@@ -101,7 +101,7 @@ function schedule() {
       showChange($('change'), q)
       setText($('high'), price(symbol, q.high))
       setText($('low'), price(symbol, q.low))
-      setText($('volume'), '$' + compact(q.volume))
+      setText($('volume'), Number.isFinite(q.volume) ? '$' + compact(q.volume) : '—')
       const title = `${last} ${symbol} · ${brand}`
       if (document.title !== title) document.title = title
     }

@@ -1,8 +1,9 @@
 // Run with "node scripts/bench.mjs [path/to/other/src]" for a same-process comparison.
-import { existsSync, readFileSync } from 'node:fs'
+import { fixtureBars } from '../tests/fixtures.js'
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-const bars = JSON.parse(readFileSync('public/data/SOL-15_MINUTE.json'))
+const bars = fixtureBars()
 const last = bars.at(-1)
 const price = last[4]
 const cases = []
@@ -24,7 +25,7 @@ for (const dir of [process.argv[2], 'src'].filter(Boolean)) {
     },
   })
 }
-console.log(bars.length, 'candles, all studies · median CPU benchmark in µs/op')
+console.log(bars.length, 'synthetic candles, all studies · median CPU benchmark in µs/op')
 for (const [op, count] of [
   ['tick', 50000],
   ['rebuild', 250],

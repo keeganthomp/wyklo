@@ -1,7 +1,7 @@
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
 import { symbols, type Ticker } from '../src/market/assets.ts'
-import { candles, row, intervalName, normalize } from '../src/market/market.ts'
+import { candles, row, intervalName, normalize, snapshotPath } from '../src/market/market.ts'
 import { frames, frameKeys, type Frame } from '../src/market/timeline.ts'
 
 const now = Date.now()
@@ -15,7 +15,7 @@ async function download(symbol: Ticker, frame: Frame) {
       const data = await candles(symbol, interval, 400, now, 16000)
       const bars = data.map((c) => row(c).map((n, i) => (i ? Number(n.toPrecision(8)) : n)))
       if (bars.length <= 80 || !normalize(bars, frames[frame])) throw Error('Invalid history')
-      files.set('public/data/' + symbol + '-' + interval + '.json', JSON.stringify(bars))
+      files.set('public/' + snapshotPath(symbol, frame), JSON.stringify(bars))
       return
     } catch (cause) {
       if (attempt === 4) throw Error('Unable to refresh ' + symbol + ' ' + frame, { cause })
@@ -33,4 +33,5 @@ async function fetchSeries() {
 
 // Leave the existing snapshots intact if a provider request fails.
 await Promise.all(Array.from({ length: 4 }, fetchSeries))
+await mkdir('public/data', { recursive: true })
 for (const [path, data] of files) await writeFile(path, data)

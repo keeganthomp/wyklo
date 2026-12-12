@@ -1,6 +1,6 @@
 // Isolated fixture for warmed, event-to-Canvas submission timing. No orders or settings.
 import { Chart } from '../src/chart/chart.ts'
-import { Market } from '../src/market/market.ts'
+import { fixtureBars } from './fixtures.js'
 import { frames } from '../src/market/timeline.ts'
 const samples = []
 let start, done
@@ -15,18 +15,15 @@ const chart = new Chart(
     },
   },
 )
-const data = new Market(
-  () => {},
-  () => {},
+const variants = ['SOL', 'BTC', 'ETH'].flatMap((symbol) =>
+  Object.keys(frames).map((frame) => [symbol, frame, fixtureBars(symbol, frame)]),
 )
-const variants = ['SOL', 'BTC', 'ETH'].flatMap((s) => Object.keys(frames).map((f) => [s, f]))
-await Promise.all(variants.map(([s, f]) => data.warm(s, f)))
-for (const [symbol, frame] of variants) {
+for (const [symbol, frame, bars] of variants) {
   await new Promise((resolve) => {
     done = resolve
     start = performance.now()
     chart.reset()
-    chart.setData(symbol, frame, data.cache.get(symbol + frame).bars)
+    chart.setData(symbol, frame, bars)
   })
 }
 samples.sort((a, b) => a - b)

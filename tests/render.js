@@ -1,7 +1,8 @@
 // Browser microbenchmark for the actual chart renderer. No network after loading the fixture.
+import { fixtureBars } from './fixtures.js'
 import { Chart } from '../src/chart/chart.ts'
 import { studies } from '../src/chart/indicators.ts'
-const bars = await fetch('data/SOL-15_MINUTE.json').then((r) => r.json())
+const bars = fixtureBars()
 await document.fonts.ready
 const chart = new Chart({ type: 'candles', enabled: Object.keys(studies), grid: true }, {})
 chart.setData('SOL', '15m', bars)

@@ -1,18 +1,24 @@
 # Wyklo
 
-Wyklo is a chart-first Solana market workspace. The client uses native ES modules, Canvas 2D and DOM controls. Wallet Standard and the Solana transaction decoder load on demand. Market previews call Jupiter directly. The Worker verifies signed submissions and claims each intent before forwarding it to Jupiter. No centralized exchange account or server-side signing key is used.
+Wyklo is a chart-first Solana trading workspace in beta. Start in **Paper** to explore charts, practice orders and share drawings. **Live** submits real mainnet transactions through your wallet. The client uses native ES modules, Canvas 2D and DOM controls. Wallet Standard and the Solana transaction decoder load on demand. Market previews call Jupiter directly. The Worker verifies signed submissions and claims each intent before forwarding it to Jupiter. No centralized exchange account or server-side signing key is used.
 
 ## Develop
 
 Use Node 24 and a full Git checkout.
 
 ```sh
-npm ci
+npm ci --ignore-scripts
 npm run check
 npm run dev
 ```
 
-The local preview serves the built Worker at [localhost:4173](http://localhost:4173) with an in-memory SQLite database. Rebuild and restart after edits. **Use Paper for testing.** Live requests still reach mainnet. Production needs the `DB` binding and the ordered migrations in `drizzle`. See [SECURITY.md](SECURITY.md) for configuration and release checks.
+The local preview serves the built Worker at [127.0.0.1:4173](http://127.0.0.1:4173) with an in-memory SQLite database. Rebuild and restart after edits. **Use Paper for testing.** Live requests still reach mainnet. Production needs the `DB` binding and the ordered migrations in `drizzle`. See [SECURITY.md](SECURITY.md) for configuration and release checks.
+
+The default build needs no provider credentials, hosting account or data downloads. It fetches live market data in the browser. The tests use synthetic candles and inert orders. For a source archive without Git history, use `npm test` and `npm run build` instead of the full history check.
+
+## License
+
+[MIT](LICENSE) covers Wyklo's original code. See the [Inter font license](public/inter-license.txt) and [bundled package notices](public/third-party.txt). Builds serve these at `/license.txt`, `/inter-license.txt` and `/third-party.txt`. External services and market data have their own terms. Review the [Jupiter API agreement](https://developers.jup.ag/docs/legal/sdk-api-license-agreement) before using or distributing data.
 
 ## Language choices
 
@@ -32,7 +38,11 @@ The local preview serves the built Worker at [localhost:4173](http://localhost:4
 - [Trading](src/trading) separates the paper ledger, exact-unit conversions, quote preparation, wallet signing and order recovery. [Rooms](src/rooms) owns synchronization, cursors and opt-in trade sharing.
 - [Worker](worker) serves the bundle and handles room and trading requests. [Shared](src/shared) holds formatting and local storage helpers.
 
-To add a market, verify its Solana mint and decimal precision, update [assets.ts](src/market/assets.ts), then run `npm run snapshot`. This network command refreshes all checked-in series. It validates every download before writing files. Review the data diff and run the checks again.
+To add a market, verify its Solana mint and decimal precision, update [assets.ts](src/market/assets.ts), then run `npm run check`.
+
+## Optional snapshots
+
+Use `npm run snapshot` only if you have permission to store the data. The command downloads and validates the supported histories before writing them to the ignored `public/data/` directory. A normal build excludes them even when present. For an authorized deployment, `npm run build -- --snapshots` embeds all histories and serves them as public files. Anyone who receives that bundle can read the data.
 
 ## Quality checks
 
@@ -101,9 +111,9 @@ The room module loads on demand. WebRTC data channels carry cursor previews and 
 
 ## Performance checks
 
-Run `node scripts/bench.mjs` to measure all indicators on 400 SOL candles. Pass a previous checkout's `src` path to alternate the two implementations in one process. Results are medians across 21 warmed batches. The test suite independently recalculates every saved series with direct window sums and separate smoothing passes. It checks missing values explicitly and uses a tolerance of 1e-11 times the price scale, or 1e-9 RSI points. Order-sizing tests verify the integer rounding bounds in both directions for every supported market.
+Run `node scripts/bench.mjs` to measure all indicators on 400 synthetic SOL candles. Pass a previous checkout's `src` path to alternate the two implementations in one process. Results are medians across 21 warmed batches. The test suite independently recalculates each market and interval, including any locally saved series, with direct window sums and separate smoothing passes. It checks missing values explicitly and uses a tolerance of 1e-11 times the price scale, or 1e-9 RSI points. Order-sizing tests verify the integer rounding bounds in both directions for every supported market.
 
-The build renders the toolbar and keypad into the initial HTML. The browser binds their controls once. The base canvas draws candles in two color batches. The local crosshair and remote pointers have separate transparent overlays. The drawing layer allocates on the first stroke. Acknowledgements reuse stroke IDs, appends paint only new lines, and undo or coordinate changes rebuild the layer. Single-step room syncs send the new drawing or message. Skipped revisions recover from a complete snapshot. Each live tick recalculates only the open candle against the state of completed candles. A new series, changed indicators or a new candle rebuilds the buffers. Interval snapshots warm on pointer or keyboard intent. The watchlist requests market histories when opened. Versioned scripts and styles use immutable browser caching. To reproduce the browser microbenchmarks, bundle tests/render.js and tests/switch.js individually with esbuild as browser ES modules and use tests/render.html as the page template with the respective bundle names in a temporary copy of public before building. Timings include JavaScript drawing commands and exclude display presentation, network latency and wallet response time. The Performance API measure `market-paint` covers selection through issuing chart commands.
+The build renders the toolbar and keypad into the initial HTML. The browser binds their controls once. The base canvas draws candles in two color batches. The local crosshair and remote pointers have separate transparent overlays. The drawing layer allocates on the first stroke. Acknowledgements reuse stroke IDs, appends paint only new lines, and undo or coordinate changes rebuild the layer. Single-step room syncs send the new drawing or message. Skipped revisions recover from a complete snapshot. Each live tick recalculates only the open candle against the state of completed candles. A new series, changed indicators or a new candle rebuilds the buffers. When enabled, interval snapshots warm on pointer or keyboard intent. The watchlist requests market histories when opened. Versioned scripts and styles use immutable browser caching. To reproduce the browser microbenchmarks, bundle tests/render.js and tests/switch.js individually with esbuild as browser ES modules and use tests/render.html as the page template with the respective bundle names in a temporary copy of public before building. Timings include JavaScript drawing commands and exclude display presentation, network latency and wallet response time. The Performance API measure `market-paint` covers selection through issuing chart commands.
 
 ## Controls
 

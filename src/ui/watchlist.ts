@@ -7,7 +7,7 @@ import { icon } from './icons.ts'
 import { watchPanel, modal, item, close } from './dialogs.ts'
 import { $, on, html, active, rows, setText, toggle } from './dom.ts'
 
-const tone = (v: number) => (v >= 0 ? 'positive' : 'negative')
+const tone = (v: number) => (Number.isFinite(v) ? (v >= 0 ? 'positive' : 'negative') : '')
 const change = (q: Quote) => 100 * (q.price / q.open - 1)
 export function showChange(el: Element, q: Quote, pct = change(q)) {
   setText(el, percent(pct))

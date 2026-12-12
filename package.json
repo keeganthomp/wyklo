@@ -1,6 +1,7 @@
 {
   "name": "wyklo",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "node tests/preview.mjs",

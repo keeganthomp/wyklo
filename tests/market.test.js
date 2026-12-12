@@ -109,3 +109,22 @@ test('one-minute VWAP retrieves missing history once and keeps it on refresh', a
   assert.equal(market.bars, bars)
   assert.equal(fetch.mock.callCount(), 5)
 })
+
+test('a clean install gets quotes before history without inventing daily statistics', async (t) => {
+  const info = { usdPrice: 25, blockId: 500, priceChange24h: 25 }
+  const { market } = setup(t, midnight, (url) =>
+    url.includes('charts/')
+      ? { candles: [quote(midnight)] }
+      : { [assets.BTC.mint]: info, [assets.ETH.mint]: { usdPrice: 9 } },
+  )
+  await market.poll()
+  assert.equal(market.quotes.BTC.price, 25)
+  assert.equal(market.quotes.BTC.open, 20)
+  assert.equal(market.quotes.BTC.tickTime, midnight * 1000)
+  assert.ok(Number.isNaN(market.quotes.BTC.volume))
+  assert.ok(Number.isNaN(market.quotes.ETH.open))
+  await market.load('ETH', '15m')
+  assert.equal(market.quotes.ETH.open, 10)
+  assert.equal(market.quotes.ETH.price, 9)
+  assert.equal(market.quotes.ETH.volume, 200)
+})

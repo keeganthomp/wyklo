@@ -34,6 +34,7 @@ interface Price {
   priceChange24h: number
 }
 declare const __OVERVIEW_JSON__: string
+declare const __SNAPSHOTS__: boolean
 declare global {
   interface Navigator {
     readonly connection?: { readonly saveData?: boolean }
@@ -46,6 +47,8 @@ const intervals = { m: 'MINUTE', h: 'HOUR', D: 'DAY', W: 'WEEK' }
 const empty: Candle[] = []
 export const intervalName = (frame: Frame) =>
   parseInt(frame) + '_' + intervals[frame.at(-1)! as keyof typeof intervals]
+export const snapshotPath = (symbol: Ticker, frame: Frame) =>
+  'data/' + symbol + '-' + intervalName(frame) + '.json'
 // Some feeds publish a close just beyond the wick. Retain both endpoints,
 // reject invalid rows, and keep real gaps instead of synthesizing history.
 export function normalize(bars: unknown, step: number): bars is Candle[] {
@@ -184,12 +187,13 @@ export class Market {
   }
   snapshots = new Set<string>()
   async warm(symbol: Ticker, frame: Frame) {
+    if (typeof __SNAPSHOTS__ !== 'undefined' && !__SNAPSHOTS__) return
     const key = symbol + frame
     if (this.cache.has(key) || this.snapshots.has(key)) return
     this.snapshots.add(key)
     try {
       const bars = await json<unknown>(
-        './data/' + symbol + '-' + intervalName(frame) + '.json',
+        './' + snapshotPath(symbol, frame),
         key === this.key ? 'high' : 'low',
       )
       if (!this.cache.has(key) && normalize(bars, frames[frame])) {
@@ -231,7 +235,7 @@ export class Market {
             tickTime: old.tickTime,
             slot: old.slot,
             fastTime: old.fastTime,
-            open: old.open,
+            open: Number.isFinite(old.open) ? old.open : q.open,
             range: old.range,
           })
         this.quotes[symbol] = q
@@ -279,9 +283,17 @@ export class Market {
       const cash = prices[usdc]?.usdPrice
       if (Number.isFinite(cash) && cash > 0) this.cash = { price: cash, tickTime: requested }
       for (const s of symbols) {
-        const p = prices[assets[s].mint],
-          q = this.quotes[s]
-        if (!q || !Number.isFinite(p?.usdPrice) || p.usdPrice <= 0) continue
+        const p = prices[assets[s].mint]
+        if (!Number.isFinite(p?.usdPrice) || p.usdPrice <= 0) continue
+        // A fresh checkout has no saved candles. Keep missing daily stats unknown.
+        const q = (this.quotes[s] ??= {
+          price: p.usdPrice,
+          updated: 0,
+          open: NaN,
+          high: NaN,
+          low: NaN,
+          volume: NaN,
+        })
         if (q.slot && !(p.blockId >= q.slot)) continue
         if (Number.isSafeInteger(p.blockId)) q.slot = p.blockId
         if (Number.isFinite(p.priceChange24h) && p.priceChange24h > -100) {

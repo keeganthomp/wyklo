@@ -6,6 +6,7 @@ const env = {
   JUPITER_API_KEY: process.env.JUPITER_API_KEY,
   SOLANA_RPC_URL: process.env.SOLANA_RPC_URL,
 }
+const host = process.env.HOST || '127.0.0.1'
 const port = Number(process.env.PORT || process.argv[process.argv.indexOf('--port') + 1]) || 4173
 createServer(async (req, res) => {
   const request = new Request('http://localhost' + req.url, {
@@ -17,4 +18,4 @@ createServer(async (req, res) => {
   const response = await worker.fetch(request, env)
   res.writeHead(response.status, Object.fromEntries(response.headers))
   res.end(Buffer.from(await response.arrayBuffer()))
-}).listen(port, '0.0.0.0', () => console.log('Preview ready at http://127.0.0.1:' + port))
+}).listen(port, host, () => console.log('Preview ready at http://' + host + ':' + port))

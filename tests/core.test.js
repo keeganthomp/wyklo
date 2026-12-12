@@ -1,3 +1,4 @@
+import { fixtureBars } from './fixtures.js'
 import { renderShell } from '../scripts/shell.ts'
 import { drawingModes } from '../src/chart/drawings.ts'
 import { snapPrice } from '../src/chart/controls.ts'
@@ -176,7 +177,7 @@ test('drawing confirmations skip paint, appends only paint new strokes, undo and
 })
 
 test('live ticks reuse buffers, leave history untouched and rebuild at candle boundaries', () => {
-  const bars = JSON.parse(readFileSync('public/data/SOL-15_MINUTE.json'))
+  const bars = fixtureBars()
   const opts = { enabled: Object.keys(studies) }
   let paints = 0
   const chart = Object.assign(Object.create(Chart.prototype), {

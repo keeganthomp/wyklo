@@ -9,7 +9,13 @@ function check(label, source) {
     throw Error('Possible credential in ' + label + '. Review privately before publishing.')
 }
 for (const path of git('ls-files', '-co', '--exclude-standard', '-z').split('\0').filter(Boolean)) {
-  if (/(^|\/)(\.env(?:\..+)?|\.dev\.vars.*|id\.json|.*keypair.*\.json|.*\.(pem|key|p12))$/i.test(path))
+  if (path.startsWith('.openai/') || path.startsWith('public/data/'))
+    throw Error('Local configuration or market data in the release tree')
+  if (
+    /(^|\/)(\.npmrc|\.env(?:\..+)?|\.dev\.vars.*|id\.json|.*keypair.*\.json|.*\.(pem|key|p12))$/i.test(
+      path,
+    )
+  )
     throw Error('Private configuration in source tree')
   if (existsSync(path) && !path.endsWith('.woff2')) check(path, readFileSync(path, 'utf8'))
 }

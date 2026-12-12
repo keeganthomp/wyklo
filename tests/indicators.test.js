@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { fixtureBars } from './fixtures.js'
+import { existsSync, readFileSync } from 'node:fs'
 import { createSeries, studies } from '../src/chart/indicators.ts'
 import { symbols } from '../src/market/assets.ts'
 import { frames, timeline } from '../src/market/timeline.ts'
-import { Market } from '../src/market/market.ts'
+import { Market, intervalName, normalize } from '../src/market/market.ts'
 
 const enabled = Object.keys(studies)
 const candles = (prices) => prices.map((p, i) => [86400 + i * 60, p, p, p, p, 1])
@@ -82,11 +83,25 @@ function compare(bars, name) {
     })
   }
 }
-test('every saved candle agrees with batch references and projects to its own timestamp', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (path) => ({
-    ok: true,
-    json: () => JSON.parse(readFileSync('public/' + path)),
-  }))
+function checkSeries(bars, name, step) {
+  assert.ok(bars.length >= 80)
+  compare(bars, name)
+  const axis = timeline(bars, step)
+  bars.forEach(([time, o, h, l, c, volume], i) => {
+    assert.ok(i === 0 || time > bars[i - 1][0])
+    assert.ok(l > 0 && volume >= 0)
+    assert.ok(h >= Math.max(o, c) && l <= Math.min(o, c))
+    assert.equal(axis.time(i), time)
+    assert.equal(axis.index(time), i)
+    assert.equal(axis.index(axis.time(i + 0.5)), i + 0.5)
+  })
+
+  return bars.length
+}
+
+test('every market and interval agrees with batch references and round-trips timestamps', async (t) => {
+  let snapshot
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(snapshot))
   const market = new Market(
     () => {},
     () => {},
@@ -94,20 +109,18 @@ test('every saved candle agrees with batch references and projects to its own ti
   let count = 0
   for (const symbol of symbols)
     for (const [frame, step] of Object.entries(frames)) {
+      snapshot = fixtureBars(symbol, frame)
       await market.warm(symbol, frame)
+      const path = './data/' + symbol + '-' + intervalName(frame) + '.json'
+      assert.equal(fetch.mock.calls.at(-1).arguments[0], path)
       const { bars } = market.cache.get(symbol + frame)
-      assert.ok(bars.length >= 80)
-      compare(bars, symbol + ' ' + frame)
-      const axis = timeline(bars, step)
-      bars.forEach(([time, o, h, l, c, volume], i) => {
-        assert.ok(i === 0 || time > bars[i - 1][0])
-        assert.ok(l > 0 && volume >= 0)
-        assert.ok(h >= Math.max(o, c) && l <= Math.min(o, c))
-        assert.equal(axis.time(i), time)
-        assert.equal(axis.index(time), i)
-        assert.equal(axis.index(axis.time(i + 0.5)), i + 0.5)
-      })
-      count += bars.length
+      count += checkSeries(bars, symbol + ' ' + frame, step)
+      const local = 'public/' + path
+      if (existsSync(local)) {
+        const saved = JSON.parse(readFileSync(local))
+        assert.ok(normalize(saved, step))
+        count += checkSeries(saved, local, step)
+      }
     }
   t.diagnostic(count + ' candles, 10 computed outputs per candle')
 })
