@@ -1,0 +1,455 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { assets, usdc, holdingUnits } from '../src/assets.js'
+import { available, newAccount, place, paperSize, money, price } from '../src/core.js'
+import {
+  prepareOrder,
+  reviewOrder,
+  liveOrder,
+  getOrder,
+  watchQuote,
+  estimate,
+  saleValue,
+  marketOrder,
+} from '../src/orders.js'
+import { dispatch as execute } from '../src/execution.js'
+import { signOrder, signing } from '../src/wallet.js'
+
+const signal = new AbortController().signal
+const order = liveOrder('BTC', true, '100', 50000, 1)
+const buy = { inputMint: usdc, outputMint: assets.BTC.mint, inAmount: '100000000', outAmount: '199999' }
+const account = { address: '1'.repeat(32) }
+// Inert v0 fixture with no instructions. Never transmit a transaction in tests.
+const wire = Uint8Array.from([1, ...new Uint8Array(64), 128, 1, 0, 0, 1, ...new Uint8Array(64), 0, 0])
+const firm = {
+  ...buy,
+  swapMode: 'ExactIn',
+  taker: account.address,
+  requestId: 'fixture',
+  transaction: btoa(String.fromCharCode(...wire)),
+  otherAmountThreshold: '199000',
+}
+const wallet = (signTransaction) => ({
+  accounts: [account],
+  features: { [signing]: { signTransaction } },
+})
+
+test('both sides accept dollars and round down with different decimals and cash prices', () => {
+  assert.equal(order.amount, '100000000')
+  assert.equal(liveOrder('BTC', false, '100', 50001, 1).amount, '199996')
+  assert.equal(liveOrder('SOL', false, '30.55', 50, 1).amount, '611000000')
+  assert.equal(liveOrder('ETH', true, '100', 3000, 1.01).amount, '99009900')
+  assert.equal(liveOrder('BONK', false, '1', 0.00000123, 1).amount, '81300813008')
+  assert.throws(() => liveOrder('BTC', true, '10.222', 50000, 1))
+  assert.throws(() => liveOrder('BTC', false, '1', undefined, 1))
+  assert.throws(() => liveOrder('SOL', true, '1', 50, 0))
+  assert.equal(money(1010.65), '$1,010.65')
+  assert.equal(price('BTC', 50000), '$50,000.00')
+})
+
+test('paper sales reserve by dollar value at the limit, and sell all leaves no dust', () => {
+  const a = newAccount()
+  a.funds.SOL = 2.12345678
+  const size = (d, p, f) => paperSize(a, 'SOL', false, d, p, f)
+  place(a, { symbol: 'SOL', buy: false, amount: size(75, 75), limit: 75 }, 50)
+  assert.equal(available(a, 'SOL'), a.funds.SOL - 1)
+  place(a, { symbol: 'SOL', buy: false, amount: size(10, 50), limit: 0 }, 50)
+  assert.equal(a.funds.USD, 10010)
+  place(a, { symbol: 'SOL', buy: false, amount: size(0, 50, 1), limit: 0 }, 50)
+  assert.equal(available(a, 'SOL'), 0)
+})
+
+test('anonymous preview requests only the pair and exact input, and returns dollar proceeds', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (url) => {
+    const params = new URL(url).searchParams
+    const isBuy = params.get('inputMint') === usdc
+    const [inputMint, outputMint, amount] = isBuy
+      ? [usdc, assets.BTC.mint, '100000000']
+      : [assets.SOL.mint, usdc, '2000000000']
+    assert.deepEqual(Object.fromEntries(params), { inputMint, outputMint, amount })
+    return Response.json({
+      inputMint,
+      outputMint,
+      inAmount: amount,
+      outAmount: isBuy ? buy.outAmount : '99880000',
+    })
+  })
+  const q = await getOrder(order, signal)
+  assert.equal(q.value, 99.9995)
+  assert.ok(q.expires > Date.now() && q.expires <= Date.now() + 8000)
+  assert.equal((await getOrder(liveOrder('SOL', false, '100', 50, 1), signal)).value, 99.88)
+  assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('binding review rejects wrong pair, signer, amount, expired price and missing protection', async (t) => {
+  // Isolate the 429 cooldown from real-time tests.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2025, 0, 1) })
+  const get = () => getOrder(order, signal, account.address)
+  let response
+  t.mock.method(globalThis, 'fetch', async () => response)
+  for (const bad of [
+    { inputMint: assets.ETH.mint },
+    { outputMint: usdc },
+    { inAmount: '10' },
+    { outAmount: '-10' },
+    { outAmount: '0' },
+    { errorCode: 1 },
+    { expireAt: 'invalid' },
+    { expireAt: '2020-01-01T00:00:00Z' },
+    { otherAmountThreshold: '0' },
+    { otherAmountThreshold: '200000' },
+    { taker: 'different' },
+    { transaction: '' },
+    { swapMode: 'ExactOut' },
+  ]) {
+    response = Response.json({ ...firm, ...bad })
+    await assert.rejects(get())
+  }
+  response = new Response(null, { status: 429 })
+  await assert.rejects(get())
+})
+
+test('edits cancel queued previews and mode changes discard in-flight responses', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const pending = Promise.withResolvers()
+  const fetch = t.mock.method(globalThis, 'fetch', () => pending.promise)
+  const show = t.mock.fn()
+  const cancel = watchQuote(() => order, show)
+  t.mock.timers.tick(150)
+  cancel()
+  const stop = watchQuote(() => order, show)
+  t.mock.timers.tick(159)
+  assert.equal(fetch.mock.callCount(), 0)
+  t.mock.timers.tick(1)
+  assert.equal(fetch.mock.callCount(), 1)
+  stop()
+  assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true)
+  pending.resolve(Response.json(buy))
+  await new Promise((resolve) => setImmediate(resolve))
+  t.mock.timers.tick(10000)
+  assert.equal(show.mock.callCount(), 0)
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('changed wallet, unsigned, expired or modified messages fail closed', async () => {
+  const q = { ...firm, expires: Date.now() + 15000 }
+  const reject = wallet(() => assert.fail('unexpected signing prompt'))
+  await assert.rejects(signOrder(reject, account, { ...q, expires: 0 }), /expired/)
+  await assert.rejects(signOrder(reject, account, { ...q, taker: 'other' }), /changed/)
+  await assert.rejects(
+    signOrder(
+      wallet(() => [{ signedTransaction: wire }]),
+      account,
+      q,
+    ),
+    /changed/,
+  )
+  const changed = wire.slice()
+  changed[1] = 1
+  changed[110] = 1
+  await assert.rejects(
+    signOrder(
+      wallet(() => [{ signedTransaction: changed }]),
+      account,
+      q,
+    ),
+    /changed/,
+  )
+})
+
+test('mock wallet review to execution sends only the matched signed order once', async (t) => {
+  const sign = t.mock.fn(({ transaction }) => {
+    transaction[1] = 1
+    return [{ signedTransaction: transaction }]
+  })
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.includes('/order?')) {
+      assert.equal(new URL(url).searchParams.get('taker'), account.address)
+      return Response.json(firm)
+    }
+    assert.equal(url, '/api/trade')
+    const body = JSON.parse(options.body)
+    assert.equal(body.requestId, firm.requestId)
+    assert.equal(atob(body.signedTransaction).charCodeAt(1), 1)
+    return Response.json({ status: 'Success', code: 0, signature: 'fixture' })
+  })
+  const q = await getOrder(order, signal, account.address)
+  assert.equal(sign.mock.callCount(), 0)
+  const { bytes, signature } = await signOrder(wallet(sign), account, q)
+  assert.match(signature, /^[1-9A-HJ-NP-Za-km-z]{64,88}$/)
+  assert.equal((await execute(q, bytes, order)).status, 'Success')
+  assert.equal(sign.mock.callCount(), 1)
+  assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('unknown execution status never resubmits or reports success', async (t) => {
+  const send = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ status: 'Failed', code: -1 }),
+  )
+  await assert.rejects(execute(firm, wire, order))
+  assert.equal(send.mock.callCount(), 1)
+})
+
+test('a connected wallet can take a matching in-flight order once without a second request', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const pending = Promise.withResolvers()
+  const fetch = t.mock.method(globalThis, 'fetch', () => pending.promise)
+  const show = t.mock.fn()
+  const stop = watchQuote(
+    () => order,
+    show,
+    () => account.address,
+  )
+  t.mock.timers.tick(5000)
+  const candidate = stop(true)
+  assert.ok(candidate?.taker)
+  assert.equal(stop(true), undefined)
+  const review = reviewOrder(candidate, order, signal, account.address)
+  pending.resolve(Response.json(firm))
+  const q = await review
+  assert.equal(q.transaction, firm.transaction)
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(show.mock.callCount(), 0)
+  assert.equal(fetch.mock.calls[0].arguments[1].priority, 'high')
+})
+
+test('recheck wallet, dollar amount, mint, units and freshness before accepting a prepared order', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(firm))
+  const prepared = prepareOrder(order, signal, account.address)
+  const q = await prepared.result
+  const review = (candidate) => reviewOrder(candidate, order, signal, account.address)
+  await review(prepared)
+  assert.equal(fetch.mock.callCount(), 1)
+  for (const changed of [
+    { taker: undefined },
+    { taker: 'other' },
+    { started: performance.now() - 1600 },
+    { order: { ...order, amount: '1' } },
+    { order: { ...order, dollars: 101 } },
+    { order: { ...order, inputMint: assets.ETH.mint } },
+    { order: { ...order, outputMint: assets.SOL.mint } },
+    { result: Promise.resolve({ ...q, expires: Date.now() + 2000 }) },
+  ]) {
+    const previous = fetch.mock.callCount()
+    await review({ ...prepared, ...changed })
+    assert.equal(fetch.mock.callCount(), previous + 1)
+  }
+})
+
+test('live inputs floor exactly once at the quoted decimal for every asset on both sides', () => {
+  let cases = 0
+  for (const [symbol, asset] of Object.entries(assets)) {
+    for (const buy of [false, true]) {
+      const scale = 10n ** BigInt(buy ? 6 : asset.decimals)
+      for (const [rate, numerator, denominator] of [
+        [1.00000000000049, 100000000000049n, 100000000000000n],
+        [0.00000123456789123, 123456789123n, 100000000000000000n],
+        [9.17e-8, 917n, 10000000000n],
+        [1.05, 105n, 100n],
+        [63123.96, 6312396n, 100n],
+      ]) {
+        for (const cents of [1n, 100n, 9134n, 700000n]) {
+          const input = (Number(cents) / 100).toFixed(2)
+          const build = () => liveOrder(symbol, buy, input, rate, rate)
+          const budget = cents * scale * denominator
+          const price = numerator * 100n
+          if (budget < price || budget / price > (1n << 64n) - 1n) assert.throws(build)
+          else {
+            const units = BigInt(build().amount)
+            assert.ok(units * price <= budget && (units + 1n) * price > budget)
+          }
+          cases++
+        }
+      }
+    }
+  }
+  assert.equal(cases, 400)
+  assert.equal(liveOrder('BTC', true, '1', 100, 1.00000000000049).amount, '999999')
+  assert.throws(() => liveOrder('SOL', false, '90071992547409.93', 50000, 1))
+  assert.throws(() => liveOrder('SOL', null, '1', 1, 1))
+})
+test('paper reservation dust cannot block spending the available balance or create value', () => {
+  const a = newAccount()
+  a.funds.USD = 0.3
+  const buy = { buy: true, symbol: 'SOL', amount: 0.1, limit: 1 }
+  place(a, buy, 2)
+  place(a, { ...buy, amount: 0.2, limit: 0 }, 2)
+  assert.equal(available(a, 'USD'), 0)
+  assert.throws(() => place(a, { ...buy, amount: 0.01 }, 2))
+  const before = structuredClone(a)
+  assert.throws(() => place(a, { ...buy, symbol: 'USD' }, 2))
+  assert.throws(() => place(a, { ...buy, buy: false, amount: 0.05, limit: 0 }, Number.MIN_VALUE))
+  assert.deepEqual(a, before)
+})
+
+test('fill price uses both quoted legs and subtracts only user-paid network costs once', () => {
+  const q = {
+    taker: account.address,
+    value: 99,
+    feeBps: 100,
+    signatureFeeLamports: 5000,
+    prioritizationFeeLamports: 95000,
+    rentFeeLamports: 2000000,
+    rentFeePayer: 'sponsor',
+  }
+  const paid = estimate(order, q, 100)
+  assert.equal(paid.fill, 50000 * (100 / 99))
+  assert.equal(paid.network, 0.01)
+  assert.equal(paid.net, 98.99)
+  assert.equal(money(paid.difference), '-$1.01')
+  const sale = liveOrder('SOL', false, '100', 50, 0.99)
+  const exit = estimate(sale, q, 100)
+  assert.equal(exit.fill, 49.5)
+  assert.equal(exit.net, paid.net)
+  assert.equal(exit.input, 100)
+  const sponsored = estimate(order, {
+    ...q,
+    signatureFeePayer: 'sponsor',
+    prioritizationFeePayer: 'sponsor',
+  })
+  assert.equal(sponsored.network, 0)
+  assert.equal(sponsored.difference, -1)
+  for (const partial of [
+    { ...q, taker: undefined },
+    { ...q, rentFeePayer: undefined, rentFeeLamports: undefined },
+    { ...q, signatureFeeLamports: -1 },
+  ]) {
+    const fees = estimate(order, partial, 100)
+    assert.ok(Number.isNaN(fees.network))
+    assert.equal(fees.net, 99)
+  }
+  assert.throws(() => estimate(order, { value: 0 }))
+})
+
+const feed = (price, cash = 1) => ({
+  quotes: { SOL: { price, tickTime: Date.now() } },
+  cash: { price: cash, tickTime: Date.now() },
+})
+test('sale alerts pin exact units through mark and cash moves, without wallet or signature', async (t) => {
+  const alert = { s: 'SOL', dollars: 100, amount: holdingUnits('SOL', 2) }
+  const market = feed(65, 0.99)
+  const fetch = t.mock.method(globalThis, 'fetch', async (url) => {
+    const params = new URL(url).searchParams
+    assert.equal(params.has('taker'), false)
+    assert.equal(params.get('amount'), '2000000000')
+    return Response.json({
+      inputMint: assets.SOL.mint,
+      outputMint: usdc,
+      inAmount: alert.amount,
+      outAmount: '130000000',
+    })
+  })
+  assert.equal(await saleValue(market, alert), 128.7)
+  assert.equal(holdingUnits('BTC', 1.2345678999), '123456789')
+  assert.equal(holdingUnits('SOL', 1.09e-7), '109')
+  assert.throws(() => marketOrder(market, 'SOL', true, '100', alert.amount))
+  await assert.rejects(saleValue(market, { ...alert, amount: '0' }))
+  market.cash.tickTime -= 16000
+  await assert.rejects(saleValue(market, alert))
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+const flush = () => new Promise((resolve) => setImmediate(resolve))
+// Start each case beyond the previous rolling request window.
+let start = Date.now()
+function quoteClock(t) {
+  start += 120000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+}
+test('edits bypass the old cooldown and late results cannot replace the active size', async (t) => {
+  const first = Promise.withResolvers()
+  const fetch = t.mock.method(globalThis, 'fetch', async (url) =>
+    new URL(url).searchParams.get('amount') === order.amount
+      ? first.promise
+      : Response.json({ ...buy, inAmount: '200000000', outAmount: '398000' }),
+  )
+  quoteClock(t)
+  const show = t.mock.fn()
+  const cancel = watchQuote(() => order, show)
+  t.mock.timers.tick(160)
+  cancel()
+  const stop = watchQuote(() => liveOrder('BTC', true, '200', 50000, 1), show)
+  t.mock.timers.tick(160)
+  await flush()
+  assert.equal(fetch.mock.callCount(), 2)
+  assert.equal(show.mock.calls[0].arguments[0].value, 199)
+  first.resolve(Response.json(buy))
+  await flush()
+  assert.equal(show.mock.callCount(), 1)
+  stop()
+})
+
+test('a slow refresh clears a guide at the dollar feed deadline and never reuses a stale price', async (t) => {
+  quoteClock(t)
+  const market = feed(50)
+  market.cash.tickTime -= 11000
+  const pending = Promise.withResolvers()
+  const q = {
+    inputMint: usdc,
+    outputMint: assets.SOL.mint,
+    inAmount: order.amount,
+    outAmount: '1980000000',
+  }
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => (++calls === 1 ? Response.json(q) : pending.promise))
+  const show = t.mock.fn()
+  const stop = watchQuote(() => marketOrder(market, 'SOL', true, '100'), show)
+  t.mock.timers.tick(160)
+  await flush()
+  assert.equal(show.mock.calls[0].arguments[0].expires, market.cash.tickTime + 15000)
+  t.mock.timers.tick(2000)
+  assert.equal(calls, 2)
+  t.mock.timers.tick(1840)
+  assert.equal(show.mock.calls.at(-1).arguments[0], null)
+  pending.resolve(Response.json(q))
+  await flush()
+  assert.equal(show.mock.calls.at(-1).arguments[0], null)
+  stop()
+})
+
+test('a wallet change while pricing discards the preview and prevents handoff', async (t) => {
+  quoteClock(t)
+  let address = account.address
+  t.mock.method(globalThis, 'fetch', async () => Response.json(firm))
+  const show = t.mock.fn()
+  const stop = watchQuote(
+    () => order,
+    show,
+    () => address,
+  )
+  t.mock.timers.tick(160)
+  address = 'other'
+  await flush()
+  assert.equal(show.mock.calls[0].arguments[0], null)
+  assert.equal(stop(true), undefined)
+})
+
+test('background pricing backs off on provider throttling and caps a burst at twelve per minute', async (t) => {
+  quoteClock(t)
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () =>
+    ++calls === 1 ? new Response(null, { status: 429 }) : Response.json(buy),
+  )
+  const show = t.mock.fn()
+  const stop = watchQuote(() => order, show)
+  t.mock.timers.tick(160)
+  await flush()
+  assert.equal(show.mock.calls[0].arguments[0], null)
+  t.mock.timers.tick(5000)
+  t.mock.timers.tick(9999)
+  assert.equal(calls, 1)
+  t.mock.timers.tick(1)
+  await flush()
+  assert.equal(show.mock.calls.at(-1).arguments[0].value, 99.9995)
+  stop()
+  for (let i = 0; i < 14; i++) {
+    const end = watchQuote(() => order, show)
+    t.mock.timers.tick(160)
+    await flush()
+    end()
+  }
+  assert.equal(calls, 12)
+  assert.equal(show.mock.calls.at(-1).arguments[0], null)
+  assert.equal((await reviewOrder(null, order, signal)).value, 99.9995)
+  assert.equal(calls, 13)
+})

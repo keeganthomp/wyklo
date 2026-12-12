@@ -1,0 +1,26 @@
+{
+  "name": "wyklo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/*.test.js",
+    "check": "npm test && npm run build && node scripts/check-secrets.mjs",
+    "format": "prettier --write src/*.js src/*.css src/index.html tests/*.js worker/*.js scripts/*.mjs build.mjs",
+    "dev": "node tests/preview.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.11",
+    "prettier": "3.6.2"
+  },
+  "prettier": {
+    "singleQuote": true,
+    "semi": false,
+    "printWidth": 105
+  },
+  "dependencies": {
+    "@solana/codecs-strings": "8.6.0",
+    "@solana/transactions": "8.6.0",
+    "@wallet-standard/app": "1.1.1"
+  }
+}

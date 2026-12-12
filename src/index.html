@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Wyklo · Solana markets</title>
+    <meta name="theme-color" content="#0c0c0d" />
+    <meta name="application-name" content="Wyklo" />
+    <meta
+      name="description"
+      content="Chart markets together in Wyklo. Share a room, draw in real time, and buy or sell in dollars."
+    />
+    <link rel="icon" href="wyklo.svg" />
+    <link rel="preload" as="font" href="inter.woff2" type="font/woff2" crossorigin />
+    <link rel="preconnect" href="https://datapi.jup.ag" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="preload" as="fetch" href="data/SOL-15_MINUTE.json" crossorigin />
+    <!-- preload -->
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <button id="home" class="brand">Wyklo</button>
+      <nav>
+        <button class="active" id="chartTab">Chart</button><button id="markets">Watchlist</button
+        ><button id="portfolio">Portfolio</button>
+      </nav>
+      <div class="spacer"></div>
+      <button id="search" aria-label="Search markets">
+        <i data-i="search"></i><span>Search markets</span><kbd>⌘ K</kbd>
+      </button>
+      <button id="share" aria-label="Share" aria-haspopup="dialog">
+        <i data-i="share"></i><span>Share</span><i data-i="people"></i><b id="roomCount"></b>
+      </button>
+      <button class="icon" id="alerts" title="Price alerts" aria-label="Price alerts">
+        <i data-i="bell"></i>
+      </button>
+      <button class="icon" id="settings" title="Settings" aria-label="Settings">
+        <i data-i="settings"></i>
+      </button>
+      <button id="feed" title="Market data">
+        <span class="dot"></span><span id="status">Connecting</span>
+      </button>
+    </header>
+    <main>
+      <section id="workspace" aria-label="Chart workspace">
+        <div class="summary">
+          <div id="instrument">
+            <button id="pair" aria-label="Select market"></button>
+            <div id="quote"><b id="price">—</b><span id="change" title="24-hour change"></span></div>
+          </div>
+          <div id="stats">
+            <div><small>24h High</small><span id="high"></span></div>
+            <div><small>24h Low</small><span id="low"></span></div>
+            <div><small>24h Volume</small><span id="volume"></span></div>
+          </div>
+          <div class="spacer"></div>
+          <button class="icon" id="star" title="Toggle watchlist" aria-label="Toggle watchlist"></button>
+          <div id="actions">
+            <button class="primary" id="buyNow">Buy</button><button id="sellNow">Sell</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div id="intervals" aria-label="Candle interval" class="row"></div>
+          <button id="interval" title="Candle interval"></button>
+          <button id="type" title="Chart style"></button>
+          <button id="indicators">Indicators</button>
+          <button
+            id="draw"
+            aria-controls="tools"
+            title="Drawing tools"
+            aria-label="Drawing tools"
+            aria-expanded="false"
+          >
+            Draw
+          </button>
+          <div class="spacer"></div>
+          <button class="icon" id="expand" aria-label="Toggle focus mode" title="Focus mode (F)">
+            <i data-i="expand"></i>
+          </button>
+        </div>
+        <div class="view">
+          <aside id="tools" inert aria-label="Drawing tools"></aside>
+          <div id="plot">
+            <canvas id="base" aria-label="Price and volume chart"></canvas><canvas id="overlay"></canvas>
+            <div id="legend"></div>
+            <div id="fillGuide" aria-hidden="true" hidden><span></span></div>
+            <button id="return" hidden>Latest</button>
+          </div>
+        </div>
+        <div id="rangebar">
+          <div class="row" id="ranges"></div>
+          <div class="spacer"></div>
+          <button id="help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
+            <i data-i="keyboard"></i></button
+          ><time id="time"></time> <button id="log">Log</button><button id="auto">Auto</button>
+        </div>
+      </section>
+    </main>
+    <dialog id="watchPanel" aria-label="Watchlist">
+      <section id="watch">
+        <div class="sectionhead">
+          <h2>Watchlist</h2>
+          <div class="spacer"></div>
+          <button id="manage" class="icon" aria-label="Edit watchlist" title="Edit watchlist">
+            <i data-i="plus"></i>
+          </button>
+          <button class="dismiss icon" aria-label="Close watchlist"><i data-i="x"></i></button>
+        </div>
+        <div class="watchrow labels">
+          <span>Asset</span><span></span><span>Price</span><span>24h</span>
+        </div>
+        <div id="rows"></div>
+      </section>
+    </dialog>
+    <dialog id="tradePanel" aria-label="Buy and sell">
+      <section id="ticket">
+        <div id="orderFields">
+          <div class="sectionhead">
+            <div>
+              <h2 id="orderTitle">Order</h2>
+              <small id="orderPrice"></small>
+            </div>
+            <div id="mode" class="switch" role="group" aria-label="Trading mode">
+              <button class="active" aria-pressed="true" title="Simulated funds">Paper</button>
+              <button aria-pressed="false" title="Real funds">Live</button>
+            </div>
+            <button class="dismiss icon" aria-label="Close order"><i data-i="x"></i></button>
+          </div>
+          <div class="orderOptions">
+            <div id="side" class="switch" role="group" aria-label="Order side">
+              <button class="active">Buy</button><button>Sell</button>
+            </div>
+            <button id="kind" aria-label="Market order type" aria-haspopup="dialog">
+              Market<i data-i="down"></i>
+            </button>
+          </div>
+          <button id="orders" hidden></button>
+          <label id="limitLabel" hidden
+            >Limit price<input
+              id="limit"
+              inputmode="decimal"
+              placeholder="0.00"
+              autocomplete="off"
+            /><strong>USD</strong></label
+          >
+          <label id="amountLabel"
+            >Amount<input id="amount" inputmode="decimal" placeholder="0.00" autocomplete="off" /><strong
+              id="unit"
+              >USD</strong
+            ></label
+          >
+          <div id="avail" class="between subtle">
+            <span>Available</span><button id="balance"></button>
+          </div>
+          <div id="presets">
+            <button>25%</button><button>50%</button><button>75%</button><button>100%</button>
+          </div>
+        </div>
+        <div id="orderEntry">
+          <div id="orderTotal" class="subtle">
+            <div class="between" id="estimateRow" hidden>
+              <span>Est. fill</span><span id="fillPrice">—</span>
+            </div>
+            <div class="between">
+              <span class="row"
+                ><span id="receiveLabel"></span>
+                <button
+                  id="proceedsAlert"
+                  aria-label="Alert on estimated proceeds"
+                  title="Alert on estimated proceeds"
+                  hidden
+                >
+                  <i data-i="bell"></i>
+                </button> </span
+              ><span id="get">—</span>
+            </div>
+            <div id="difference" hidden></div>
+          </div>
+          <div id="keypad" role="group" hidden></div>
+          <p id="liveHint" hidden>Real funds. Check price and fees before signing.</p>
+          <p id="orderError" role="alert" hidden></p>
+          <button class="primary" id="submit">Buy SOL</button>
+        </div>
+      </section>
+    </dialog>
+    <div id="mobile" role="group" aria-label="Market actions">
+      <button id="mobileWatch"><i data-i="star"></i>Watchlist</button>
+      <button id="mobileBuy"><i data-i="buy"></i>Buy</button>
+      <button id="mobileSell"><i data-i="sell"></i>Sell</button>
+      <button id="mobilePortfolio"><i data-i="pie"></i>Portfolio</button>
+    </div>
+    <dialog id="dialog" aria-labelledby="title">
+      <div class="sectionhead">
+        <h2 id="title"></h2>
+        <button class="icon" id="close" aria-label="Close"><i data-i="x"></i></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <div id="toast" popover="manual" role="status" aria-atomic="true"></div>
+  </body>
+</html>

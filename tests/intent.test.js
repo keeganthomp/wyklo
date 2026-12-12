@@ -1,0 +1,149 @@
+import { test, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { outstanding, previous, submitOnce, checkOrder } from '../src/intent.js'
+
+const q = { taker: '1'.repeat(32), requestId: '1', expires: Infinity }
+const sign = async () => ({ bytes: new Uint8Array(), signature: 'fixture' })
+const run = (send, approve = sign, quote = q, start = 1) => submitOnce(quote, start, approve, send)
+
+beforeEach(() => {
+  const entries = new Map()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      get length() {
+        return entries.size
+      },
+      key: (i) => [...entries.keys()][i],
+      getItem: (k) => entries.get(k),
+      setItem: (k, v) => entries.set(k, v),
+    },
+  })
+})
+test('parallel approvals, stale reviews and replay after a reload dispatch only once', async (t) => {
+  const pending = Promise.withResolvers()
+  const inFlight = Promise.withResolvers()
+  const send = t.mock.fn(() => {
+    inFlight.resolve()
+    return pending.promise
+  })
+  const approve = t.mock.fn(sign)
+  const first = run(send, approve)
+  await inFlight.promise
+  await Promise.all(
+    Array.from({ length: 100 }, (_, i) =>
+      assert.rejects(run(send, approve, { ...q, requestId: String(i) }), /progress/),
+    ),
+  )
+  assert.equal(previous(q.taker).signature, 'fixture')
+  pending.resolve({ status: 'Success', signature: 'fixture' })
+  await first
+  const { submitOnce: reloaded } = await import('../src/intent.js?reload')
+  await assert.rejects(reloaded(q, Date.now() + 5, approve, send), /completed/)
+  await assert.rejects(run(send, approve, { ...q, requestId: 'other' }), /completed/)
+  assert.equal(send.mock.callCount(), 1)
+  assert.equal(approve.mock.callCount(), 1)
+})
+test('a timeout blocks new approvals until a read-only check resolves the original', async (t) => {
+  const send = t.mock.fn(() => {
+    throw Error('timeout')
+  })
+  await assert.rejects(run(send), /timeout/)
+  const other = { ...q, requestId: '2' }
+  await assert.rejects(run(send, sign, other), /progress/)
+  let status = null
+  t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+    assert.equal(JSON.parse(body).method, 'getSignatureStatuses')
+    assert.equal(JSON.parse(body).signature, 'fixture')
+    return Response.json({ value: [status] })
+  })
+  assert.equal(await checkOrder(q.taker, q.requestId, true), undefined)
+  status = { confirmationStatus: 'processed', err: null }
+  await checkOrder(q.taker, q.requestId)
+  await assert.rejects(run(send, sign, other), /progress/)
+  status.confirmationStatus = 'finalized'
+  assert.equal(await checkOrder(q.taker, q.requestId), 'confirmed')
+  assert.equal(send.mock.callCount(), 1)
+  await assert.rejects(run(send, sign, other), /completed/)
+  assert.equal(
+    (await run(() => ({ signature: 'fixture' }), sign, other, Date.now() + 1)).signature,
+    'fixture',
+  )
+})
+test('canceled or expired approval allows safe retry. Storage failure blocks dispatch', async (t) => {
+  const send = t.mock.fn()
+  await assert.rejects(
+    run(send, () => {
+      throw Error('rejected')
+    }),
+    /rejected/,
+  )
+  await assert.rejects(run(send, sign, { ...q, expires: 0 }), /expired/)
+  assert.equal(previous(q.taker), undefined)
+  localStorage.setItem = () => {}
+  await assert.rejects(run(send), /storage/)
+  assert.equal(send.mock.callCount(), 0)
+})
+test('a manual check retires the order and cannot dismiss a different pending transaction', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 200 })
+  const unknown = () => {
+    throw Error('offline')
+  }
+  await assert.rejects(run(unknown, () => ({ bytes: [] })))
+  assert.equal(await checkOrder(q.taker, q.requestId, true), undefined)
+  t.mock.timers.tick(180001)
+  assert.equal(await checkOrder(q.taker, 'other', true), 'changed')
+  await assert.rejects(run(unknown), /progress/)
+  assert.equal(await checkOrder(q.taker, q.requestId, true), 'reviewed')
+  await assert.rejects(run(unknown, sign, q, Date.now() + 1), /completed/)
+})
+
+test('mismatched receipt survives reopen for recovery. Final failure releases only a new review', async (t) => {
+  await assert.rejects(
+    run(() => ({ signature: 'wrong' })),
+    /receipt/,
+  )
+  assert.equal(outstanding().address, q.taker)
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      value: [{ confirmationStatus: 'finalized', err: { InstructionError: 1 } }],
+    }),
+  )
+  assert.equal(await checkOrder(q.taker, q.requestId), 'failed')
+  assert.equal(outstanding(), undefined)
+  await assert.rejects(
+    run(() => assert.fail('duplicate')),
+    /completed/,
+  )
+})
+test('confirmation is still shown if recording completion fails. Another dispatch stays blocked', async (t) => {
+  const send = t.mock.fn(() => {
+    localStorage.setItem = () => {
+      throw Error('quota')
+    }
+    return { signature: 'fixture' }
+  })
+  assert.equal((await run(send)).signature, 'fixture')
+  await assert.rejects(run(send), /progress/)
+  assert.equal(send.mock.callCount(), 1)
+})
+
+test('a late server receipt resolves a sponsored order with no local signature without a replay', async (t) => {
+  const intent = crypto.randomUUID()
+  const send = t.mock.fn(() => {
+    throw Error('disconnected')
+  })
+  await assert.rejects(
+    run(send, () => ({ bytes: [] }), { ...q, intent }),
+    /disconnected/,
+  )
+  const check = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/trade')
+    assert.deepEqual(JSON.parse(options.body), { op: 'status', intent })
+    return Response.json({ confirmed: true, signature: 'server' })
+  })
+  assert.equal(await checkOrder(q.taker, q.requestId), 'confirmed')
+  assert.equal(check.mock.callCount(), 1)
+  assert.equal(send.mock.callCount(), 1)
+  assert.equal(outstanding(), undefined)
+})
