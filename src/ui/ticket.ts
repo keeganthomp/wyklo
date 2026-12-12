@@ -15,7 +15,7 @@ import {
   settle,
 } from '../trading/paper.ts'
 import { orderKeypad } from './keypad.ts'
-import { dialog, tradePanel, choice, modal, dismiss, close, toast } from './dialogs.ts'
+import { dialog, tradePanel, choice, confirmAction, modal, dismiss, close, toast } from './dialogs.ts'
 import { $, on, active, rows, setText, dropdown } from './dom.ts'
 
 export function bindTicket(chart: Chart, market: Market) {
@@ -37,7 +37,7 @@ export function bindTicket(chart: Chart, market: Market) {
       : live?.history() || []
   }
   const selectField = orderKeypad(tradePanel, $('keypad'), $('amount'), $('limit'))
-  function order(isBuy: boolean) {
+  function openOrder(isBuy: boolean) {
     selectSide(isBuy)
     tradePanel.showModal()
     if (!pricing)
@@ -48,8 +48,8 @@ export function bindTicket(chart: Chart, market: Market) {
     tradePanel.scrollTop = 0
     focusAmount()
   }
-  for (const id of ['buyNow', 'mobileBuy']) on(id, () => order(true))
-  for (const id of ['sellNow', 'mobileSell']) on(id, () => order(false))
+  for (const id of ['buyNow', 'mobileBuy']) on(id, () => openOrder(true))
+  for (const id of ['sellNow', 'mobileSell']) on(id, () => openOrder(false))
   const decimalText = (input: HTMLInputElement) => input.value.replace(/\.$/, '')
   type Pricing = typeof import('../trading/size.ts').default
   type Live = typeof import('../trading/live.ts').default
@@ -63,7 +63,7 @@ export function bindTicket(chart: Chart, market: Market) {
       live = trading.default
       return live
     } catch {
-      toast('Could not load live trading. Refresh and try again.')
+      return toast('Could not load live trading. Refresh and try again.')
     }
   }
   function livePortfolio() {
@@ -307,7 +307,7 @@ export function bindTicket(chart: Chart, market: Market) {
         }
         if (recovery) resetAmount()
         const room = chart.room || null
-        return live.review(draft, {
+        return live.openReview(draft, {
           build: buildOrder,
           solPrice,
           clear: () => {
@@ -364,17 +364,18 @@ export function bindTicket(chart: Chart, market: Market) {
     if (!paper) loadTrading().then(resumeQuote)
     focusAmount()
   }
-  const orderDate = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
+  let orderDate: Intl.DateTimeFormat
   function portfolio() {
     if (!paper && live) return livePortfolio()
     paperPortfolio()
   }
   function paperPortfolio() {
+    orderDate ??= new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    })
     const holdings = Object.entries(account.funds)
       .filter(([, v]) => v > 0)
       .map(([s, v]): [string, number] => (isTicker(s) ? [s, v * (quote(s)?.price ?? NaN)] : ['Cash', v]))
@@ -392,7 +393,7 @@ export function bindTicket(chart: Chart, market: Market) {
         `<button class="minor" id="cancel${i}">Cancel</button>`,
       ),
     )
-    const history = section('Order history', account.history, (o) =>
+    const pastOrders = section('Order history', account.history, (o) =>
       summary(describe(o), `@ ${price(o.symbol, o.mark)}<small>${orderDate.format(o.at)}</small>`),
     )
     modal(
@@ -400,7 +401,7 @@ export function bindTicket(chart: Chart, market: Market) {
       `
     <div class="between"><p>Estimated value</p><button class="minor" id="openLive">Live portfolio</button></div><div class="total"><h2>${money(total)}</h2></div>
     ${rows(holdings, ([s, v]) => summary(s, money(v)))}
-    ${orders}${history}
+    ${orders}${pastOrders}
     <details><summary>How paper trading works</summary>
       <p>Market orders use the estimated fill when available, otherwise the displayed price, including saved prices. Simulated funds exclude network costs. Open limits reserve funds and are checked on fresh prices while this tab is active.</p>
       <button class="minor" id="reset">Reset paper account</button>
@@ -418,14 +419,12 @@ export function bindTicket(chart: Chart, market: Market) {
       }),
     )
     on('reset', () =>
-      choice(
+      confirmAction(
         'Reset paper account?',
-        [
-          ['0', 'Keep account'],
-          ['1', 'Clear orders and restore $10,000'],
-        ],
-        (v) => {
-          if (+v) {
+        'Keep account',
+        'Clear orders and restore $10,000',
+        (confirmed) => {
+          if (confirmed) {
             account = newAccount()
             fillsChanged()
             record()
@@ -451,7 +450,7 @@ export function bindTicket(chart: Chart, market: Market) {
     try {
       return (alerts ??= (await import('./alerts.ts')).default)
     } catch {
-      toast('Alerts unavailable. Try again.')
+      return toast('Alerts unavailable. Try again.')
     }
   }
   if (read('alerts', []).length) loadAlerts()

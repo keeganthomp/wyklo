@@ -82,7 +82,7 @@
           </button>
         </div>
         <div class="view">
-          <aside id="tools" inert aria-label="Drawing tools"></aside>
+          <aside id="tools" inert aria-label="Drawing tools"><!-- drawing tools --></aside>
           <div id="plot">
             <canvas id="base" aria-label="Price and volume chart"></canvas><canvas id="overlay"></canvas>
             <div id="legend"></div>
@@ -148,7 +148,6 @@
           >
           <label
             >Amount<input id="amount" inputmode="decimal" placeholder="0.00" autocomplete="off" /><strong
-              id="unit"
               >USD</strong
             ></label
           >
@@ -179,7 +178,7 @@
             </div>
             <div id="difference" hidden></div>
           </div>
-          <div id="keypad" role="group" hidden></div>
+          <div id="keypad" role="group" hidden><!-- keypad --></div>
           <p id="liveHint" hidden>Real funds. Check price and fees before signing.</p>
           <p id="orderError" role="alert" hidden></p>
           <button class="primary" id="submit">Buy SOL</button>

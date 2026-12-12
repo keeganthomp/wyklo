@@ -36,17 +36,17 @@ To add a market, verify its Solana mint and decimal precision, update [assets.ts
 
 ## Quality checks
 
-`npm run check` runs the following checks in order. Run `npm run format` to apply formatting locally.
+`npm run check` runs the following checks in order. GitHub Actions runs the same command on pull requests and pushes to `main`. Run `npm run format` to apply formatting locally.
 
-| Command                          | Checks                                                                                                                                                          |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run typecheck`              | Strict TypeScript for browser, Worker and Node tooling. Unused locals and parameters fail the check.                                                            |
-| `npm run lint`                   | Oxlint with warnings treated as errors, including duplicate imports, circular dependencies, explicit `any` and type suppression comments.                       |
-| `npm run unused`                 | Knip follows production, tool and test entry points to find unused files, exports, types and dependencies. Review dynamic imports before deleting flagged code. |
-| `npm run format:check`           | Prettier verifies source, tests, configuration and docs.                                                                                                        |
-| `npm test`                       | Offline tests run against the source with simulated provider responses, temporary signing keys and SQLite.                                                      |
-| `npm run build`                  | esbuild produces the Worker and reports the gzipped startup scripts, including static imports.                                                                  |
-| `node scripts/check-secrets.mjs` | Checks the working tree, Git history and built Worker for common credential patterns. Manual review is still required before a public release.                  |
+| Command                          | Checks                                                                                                                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run typecheck`              | Strict TypeScript for browser, Worker and Node tooling. Missing returns, unused locals and unused parameters fail the check.                                                   |
+| `npm run lint`                   | Oxlint with warnings treated as errors, including shadowed variables, duplicate imports, circular dependencies, explicit `any` and type suppression comments.                  |
+| `npm run unused`                 | Knip follows production, tool and test entry points to find unused files, exports, class members, types and dependencies. Review dynamic imports before deleting flagged code. |
+| `npm run format:check`           | Prettier verifies source, tests, configuration and docs.                                                                                                                       |
+| `npm test`                       | Offline tests run against the source with simulated provider responses, temporary signing keys and SQLite.                                                                     |
+| `npm run build`                  | esbuild produces the Worker and reports the gzipped startup scripts, including static imports.                                                                                 |
+| `node scripts/check-secrets.mjs` | Checks the working tree, Git history and built Worker for common credential patterns. Manual review is still required before a public release.                                 |
 
 ## Data and execution
 
@@ -103,7 +103,7 @@ The room module loads on demand. WebRTC data channels carry cursor previews and 
 
 Run `node scripts/bench.mjs` to measure all indicators on 400 SOL candles. Pass a previous checkout's `src` path to alternate the two implementations in one process. Results are medians across 21 warmed batches. The test suite independently recalculates every saved series with direct window sums and separate smoothing passes. It checks missing values explicitly and uses a tolerance of 1e-11 times the price scale, or 1e-9 RSI points. Order-sizing tests verify the integer rounding bounds in both directions for every supported market.
 
-The base canvas draws candles in two color batches. The local crosshair and remote pointers have separate transparent overlays. The drawing layer allocates on the first stroke. Acknowledgements reuse stroke IDs, appends paint only new lines, and undo or coordinate changes rebuild the layer. Single-step room syncs send the new drawing or message. Skipped revisions recover from a complete snapshot. Each live tick recalculates only the open candle against the state of completed candles. A new series, changed indicators or a new candle rebuilds the buffers. Interval snapshots warm on pointer or keyboard intent. The watchlist requests market histories when opened. Versioned scripts and styles use immutable browser caching. To reproduce the browser microbenchmarks, bundle tests/render.js and tests/switch.js individually with esbuild as browser ES modules and use tests/render.html as the page template with the respective bundle names in a temporary copy of public before building. Timings include JavaScript drawing commands and exclude display presentation, network latency and wallet response time. The Performance API measure `market-paint` covers selection through issuing chart commands.
+The build renders the toolbar and keypad into the initial HTML. The browser binds their controls once. The base canvas draws candles in two color batches. The local crosshair and remote pointers have separate transparent overlays. The drawing layer allocates on the first stroke. Acknowledgements reuse stroke IDs, appends paint only new lines, and undo or coordinate changes rebuild the layer. Single-step room syncs send the new drawing or message. Skipped revisions recover from a complete snapshot. Each live tick recalculates only the open candle against the state of completed candles. A new series, changed indicators or a new candle rebuilds the buffers. Interval snapshots warm on pointer or keyboard intent. The watchlist requests market histories when opened. Versioned scripts and styles use immutable browser caching. To reproduce the browser microbenchmarks, bundle tests/render.js and tests/switch.js individually with esbuild as browser ES modules and use tests/render.html as the page template with the respective bundle names in a temporary copy of public before building. Timings include JavaScript drawing commands and exclude display presentation, network latency and wallet response time. The Performance API measure `market-paint` covers selection through issuing chart commands.
 
 ## Controls
 

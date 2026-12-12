@@ -40,6 +40,7 @@ export function outstanding() {
   } catch {
     /* Previous is checked again under the lock before signing. */
   }
+  return undefined
 }
 function save(address: string, entry: PendingOrder) {
   try {

@@ -1,4 +1,11 @@
-import type { Ticket, MarketQuote, Submission, Result, RpcValues } from './contracts.ts'
+import {
+  type Ticket,
+  type MarketQuote,
+  type Submission,
+  type Result,
+  type RpcValues,
+  quoteHeadroomMs,
+} from './contracts.ts'
 
 export async function api<T>(body: object, token?: string, timeout = 10000): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -105,7 +112,7 @@ export function budget(address: string, dollars: number, now = Date.now()) {
       q.value >= order.dollars * 0.995 &&
       q.feeBps >= 0 &&
       q.feeBps <= 50 &&
-      q.expires > Date.now() + 3000 &&
+      q.expires > Date.now() + quoteHeadroomMs &&
       q.minimum >= order.dollars * 0.99
     )
   }

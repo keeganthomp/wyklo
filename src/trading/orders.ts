@@ -1,6 +1,6 @@
 import { spendUnits, usdValue } from './units.ts'
 import { type Market, fresh, validUntil } from '../market/market.ts'
-import type { Order, Quote } from './contracts.ts'
+import { type Order, type Quote, quoteHeadroomMs } from './contracts.ts'
 import { type Ticker, assets, isTicker, usdc, dollarCents, validUnits } from '../market/assets.ts'
 
 const api = 'https://api.jup.ag/swap/v2/'
@@ -135,7 +135,8 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: strin
 }
 
 // A preview may be promoted to review only for the same connected wallet and exact input.
-export function prepareOrder(order: Order, signal: AbortSignal, taker?: string) {
+export function prepareOrder(order: Order, signal?: AbortSignal, taker?: string) {
+  requests.push(Date.now())
   return { order, taker, started: performance.now(), result: getOrder(order, signal, taker) }
 }
 
@@ -159,7 +160,8 @@ export async function reviewOrder(
   ) {
     const q = await prepared.result
     signal.throwIfAborted()
-    if (q.expires > Date.now() + 3000 && recent()) return { ...q, value: proceeds(order, q.outAmount) }
+    if (q.expires > Date.now() + quoteHeadroomMs && recent())
+      return { ...q, value: proceeds(order, q.outAmount) }
   }
   return getOrder(order, signal, taker)
 }
@@ -202,7 +204,6 @@ export function watchQuote(
     let delay = 5000
     try {
       const order = build()
-      requests.push(Date.now())
       prepared = prepareOrder(order, signal, getTaker?.())
       const q = await prepared.result
       if (stopped) return
@@ -224,6 +225,7 @@ export function watchQuote(
     clearTimeout(expiry)
     if (handoff && prepared?.taker) return prepared
     controller.abort()
+    return undefined
   }
 }
 
@@ -235,6 +237,6 @@ export async function saleValue(
 ) {
   if (waitForSlot(Date.now()) > 0) return
   const order = marketOrder(market, s, false, dollars.toFixed(2), amount)
-  const q = await getOrder(order)
-  if (Date.now() < order.validUntil) return q.value
+  const q = await prepareOrder(order).result
+  return Date.now() < order.validUntil ? q.value : undefined
 }

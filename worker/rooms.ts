@@ -9,7 +9,7 @@ import {
   sharedTradeLimit,
 } from '../src/rooms/protocol.ts'
 import { isTicker } from '../src/market/assets.ts'
-import { frames } from '../src/market/timeline.ts'
+import { isFrame } from '../src/market/timeline.ts'
 
 type Input = Record<string, unknown>
 interface State {
@@ -28,7 +28,7 @@ function text(value: unknown, max: number) {
   return value.trim()
 }
 function view({ symbol, frame }: Input) {
-  requireValue(isTicker(symbol) && typeof frame === 'string' && Object.hasOwn(frames, frame))
+  requireValue(isTicker(symbol) && isFrame(frame))
   return { symbol, frame }
 }
 async function identity(secret: unknown) {
@@ -101,7 +101,7 @@ export async function roomRequest(db: D1Database, body: Input) {
       room,
       id,
       id,
-      +(body.answered !== true),
+      Number(body.answered !== true),
       room,
       now - 30000,
     )
@@ -125,7 +125,7 @@ export async function roomRequest(db: D1Database, body: Input) {
     const pos =
       point(cursor?.p) && isTicker(cursor.symbol) ? { p: cursor.p, symbol: cursor.symbol } : null
     const preview = pos && shape(cursor?.line, true)
-    const linked = +!!body.linked
+    const linked = body.linked ? 1 : 0
     const updates = []
     if (body.trades !== undefined) {
       const { trades, tradeRev } = body
@@ -171,7 +171,7 @@ export async function roomRequest(db: D1Database, body: Input) {
         id,
         now - 6000,
         linked,
-        +(cursor !== undefined),
+        Number(cursor !== undefined),
       ),
       ...updates,
       read(),
@@ -220,7 +220,7 @@ export async function roomRequest(db: D1Database, body: Input) {
       value.length + 1,
       room,
       id,
-      +draw,
+      Number(draw),
       ...(draw ? [body.symbol, body.uid] : []),
     )
     const [saved, result] = await db.batch<State>([append, read()])
@@ -280,7 +280,7 @@ export async function roomRequest(db: D1Database, body: Input) {
       requireValue(body.peer !== id && typeof body.peer === 'string' && typeof body.allow === 'boolean')
       await sql(
         'UPDATE peers SET draw=?,cursor=NULL WHERE room=? AND id=?',
-        +body.allow,
+        Number(body.allow),
         room,
         body.peer,
       ).run()

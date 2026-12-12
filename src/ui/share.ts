@@ -76,8 +76,8 @@ export async function open(context: RoomContext) {
   const form = $('enterRoom')
   const button = form.querySelector('button')!
   button.onpointerdown = (e) => e.preventDefault()
-  form.onsubmit = async (e) => {
-    e.preventDefault()
+  form.onsubmit = async (event) => {
+    event.preventDefault()
     if (button.disabled) return
     button.disabled = true
     button.textContent = room ? 'Joining…' : 'Creating…'

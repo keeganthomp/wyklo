@@ -62,6 +62,8 @@ function rolling(
   }
 }
 
+const ema = (prev: number, v: number, n: number) => prev + ((v - prev) * 2) / (n + 1)
+
 // Fold closed candles once. Only closed bars commit state, so a tick cannot
 // accumulate volume, advance a moving average or add another RSI period.
 export function createSeries(bars: Candle[], enabled: Study[]) {
@@ -76,7 +78,6 @@ export function createSeries(bars: Candle[], enabled: Study[]) {
     values[key] = new Float64Array(buffer, i * bars.length * 8, bars.length)
   })
   const { fast, slow, sma, bands, upper, lower, vwap, rsi, macd, signal } = values
-  const ema = (prev: number, v: number, n: number) => prev + ((v - prev) * 2) / (n + 1)
   let short = bars[0][4],
     long = short,
     up = 0,

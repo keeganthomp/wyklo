@@ -1,5 +1,10 @@
 import type { Ticker } from '../market/assets.ts'
 
+// Shared by order construction, the review screen and Worker validation.
+export const triggerSlippageBps = 50
+export const triggerLifetimeDays = 7
+export const quoteHeadroomMs = 3000
+
 // A missing receipt keeps a wallet locked for the same window as the Worker claim.
 export const recoveryWindowMs = 180_000
 

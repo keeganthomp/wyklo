@@ -1,6 +1,11 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import type { Env, Lifetime } from './env.ts'
-import { type Receipt, type TriggerTerms, recoveryWindowMs } from '../src/trading/contracts.ts'
+import {
+  type Receipt,
+  type TriggerTerms,
+  recoveryWindowMs,
+  triggerSlippageBps,
+} from '../src/trading/contracts.ts'
 import { getTransactionDecoder } from '@solana/transactions'
 import { getBase58Encoder, getBase58Decoder } from '@solana/codecs-strings'
 import { assets, usdc, isTicker, validUnits } from '../src/market/assets.ts'
@@ -217,7 +222,7 @@ export async function trade(env: Env, body: Input, auth: string | null, ctx?: Li
           terms.outputMint === (buy ? mint : usdc) &&
           terms.triggerMint === mint &&
           terms.triggerCondition === (buy ? 'below' : 'above') &&
-          terms.slippageBps === 50 &&
+          terms.slippageBps === triggerSlippageBps &&
           validUnits(terms.inputAmount),
       )
       payload = { ...terms, depositRequestId: requestId, depositSignedTx: signedTransaction }

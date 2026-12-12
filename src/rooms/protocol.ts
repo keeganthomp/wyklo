@@ -1,3 +1,4 @@
+import { hasKey } from '../shared/keys.ts'
 import { drawingModes, type Point, type Drawing } from '../chart/drawings.ts'
 import type { Ticker } from '../market/assets.ts'
 import type { Frame } from '../market/timeline.ts'
@@ -30,13 +31,7 @@ export function shape(input: unknown, preview = false): Drawing | undefined {
   if (!input || typeof input !== 'object' || !('kind' in input) || !('points' in input)) return
   const { kind, points } = input
   const text = 'text' in input ? input.text : undefined
-  if (
-    typeof kind !== 'string' ||
-    !Object.hasOwn(drawingModes, kind) ||
-    kind === 'cross' ||
-    !Array.isArray(points)
-  )
-    return
+  if (!hasKey(drawingModes, kind) || kind === 'cross' || !Array.isArray(points)) return
   const n = points.length
   if (
     kind === 'brush'
@@ -49,7 +44,7 @@ export function shape(input: unknown, preview = false): Drawing | undefined {
     if (typeof text !== 'string' || !text.trim() || text.length > 80) return
     return { kind, points, text }
   }
-  return { kind: kind as Drawing['kind'], points }
+  return { kind, points }
 }
 
 export const sharedTradeLimit = 16

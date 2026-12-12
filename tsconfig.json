@@ -14,7 +14,8 @@
     "types": [],
     "allowUnreachableCode": false,
     "noImplicitOverride": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitReturns": true
   },
   "include": ["src", "worker"]
 }

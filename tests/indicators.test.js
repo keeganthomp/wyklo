@@ -62,8 +62,8 @@ function reference(bars) {
     )
     if (bars[i][0] - (bars[i][0] % 86400) > bars[start][0]) start = i
     const session = bars.slice(start, end)
-    const prices = session.map((b) => mean(b.slice(2, 5)))
-    const weights = session.map((b, j) => b[5] / prices[j])
+    const prices = session.map((bar) => mean(bar.slice(2, 5)))
+    const weights = session.map((bar, j) => bar[5] / prices[j])
     r.vwap.push(total(prices.map((v, j) => v * weights[j])) / total(weights))
   }
   return r

@@ -1,5 +1,5 @@
 import type { Connection } from './wallet.ts'
-import type { Order, ActiveTrigger } from './contracts.ts'
+import { type Order, type ActiveTrigger, triggerSlippageBps, triggerLifetimeDays } from './contracts.ts'
 import { getBase58Decoder } from '@solana/codecs-strings'
 import { api } from './execution.ts'
 import { symbols, assets, usdc } from '../market/assets.ts'
@@ -77,8 +77,8 @@ export function termsFor(order: Order, taker: string) {
     triggerMint: assets[symbol].mint,
     triggerCondition: buy ? 'below' : 'above',
     triggerPriceUsd: target,
-    slippageBps: 50,
-    expiresAt: Date.now() + 7 * 86400000,
+    slippageBps: triggerSlippageBps,
+    expiresAt: Date.now() + triggerLifetimeDays * 86400000,
   }
 }
 export async function createTrigger(connection: Connection, order: Order, active: Active) {

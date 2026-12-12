@@ -95,7 +95,7 @@ function open(s: Ticker, current = 0, sale?: Sale) {
     if (
       !target ||
       target.toFixed(digits) === current.toFixed(digits) ||
-      +target.toFixed(digits) !== target
+      Number(target.toFixed(digits)) !== target
     ) {
       input.setCustomValidity(
         'Enter a different positive amount with up to ' + digits + ' decimal places.',

@@ -75,6 +75,22 @@ export function choice<K extends string>(
       select(b.dataset.id as K)
     }
 }
+export function confirmAction(
+  title: string,
+  keep: string,
+  action: string,
+  decide: (confirmed: boolean) => void,
+) {
+  choice(
+    title,
+    [
+      ['keep', keep],
+      ['confirm', action],
+    ],
+    (key) => decide(key === 'confirm'),
+  )
+}
+
 export const tradePanel = $('tradePanel'),
   watchPanel = $('watchPanel')
 function onBackdrop(panel: HTMLDialogElement, event: MouseEvent) {

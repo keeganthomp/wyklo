@@ -9,16 +9,7 @@ type InputId =
   | 'nickname'
   | 'target'
   | 'shareURL'
-type ButtonId =
-  | 'submit'
-  | 'share'
-  | 'saveImage'
-  | 'imageAction'
-  | 'roomImage'
-  | 'send'
-  | 'orders'
-  | 'balance'
-  | 'proceedsAlert'
+type ButtonId = 'submit' | 'share' | 'saveImage' | 'imageAction' | 'roomImage' | 'proceedsAlert'
 type ElementFor<K> = K extends InputId
   ? HTMLInputElement
   : K extends ButtonId
@@ -41,8 +32,8 @@ export function setText(el: Element, text: string) {
   el.textContent = text
 }
 export const active = (el: Element, v: boolean) => {
-  el.classList.toggle('active', !!v)
-  if (el.getAttribute('aria-pressed') !== String(!!v)) el.setAttribute('aria-pressed', String(!!v))
+  el.classList.toggle('active', v)
+  if (el.getAttribute('aria-pressed') !== String(v)) el.setAttribute('aria-pressed', String(v))
 }
 export const rows = <T>(list: readonly T[], render: (item: T, index: number) => string) =>
   list.map(render).join('')

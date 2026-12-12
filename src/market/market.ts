@@ -218,15 +218,15 @@ export class Market {
       const age = updated / 1000 - last[0]
       if (age < -1 || age >= step + Math.min(120, step)) return
       const old = this.quotes[symbol],
-        fresh =
+        hasNewerTick =
           old?.tickTime !== undefined && old.tickTime > updated - 5000 && old.tickTime >= last[0] * 1000
-      if (fresh) updateBar(bars, step, old.price, old.tickTime! / 1000, old.range)
+      if (hasNewerTick) updateBar(bars, step, old.price, old.tickTime! / 1000, old.range)
       if (existing?.updated && existing.bars.at(-1)![0] > bars.at(-1)![0]) return
       this.cache.set(key, { bars: merge(existing, bars, step), updated })
       if (frame === '15m') {
         const q: Quote = { ...stats(bars), updated }
         // Keep newer batched or one-second data when a slow history request completes.
-        if (fresh)
+        if (hasNewerTick)
           Object.assign(q, {
             tickTime: old.tickTime,
             slot: old.slot,

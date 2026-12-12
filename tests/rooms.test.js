@@ -4,18 +4,23 @@ import { database } from './db.mjs'
 import { roomRequest } from '../worker/rooms.ts'
 
 const uuid = () => crypto.randomUUID()
-const line = {
+const trend = {
   kind: 'trend',
   points: [
     [10, 20],
     [25, 30],
   ],
 }
-const add = () => ({ symbol: 'SOL', line, uid: uuid() })
+const add = () => ({ symbol: 'SOL', line: trend, uid: uuid() })
 const denied =
   (code = 403) =>
   (e) =>
     e.status === code
+const clientFor =
+  (db, room) =>
+  (secret) =>
+  (op, data = {}) =>
+    roomRequest(db, { ...data, room, secret, op })
 async function setup() {
   const db = database(),
     key = uuid(),
@@ -27,10 +32,7 @@ async function setup() {
     symbol: 'SOL',
     frame: '15m',
   })
-  const request =
-    (secret) =>
-    (op, data = {}) =>
-      roomRequest(db, { room, secret, op, ...data })
+  const request = clientFor(db, room)
   const admin = request(key),
     guest = request(secret)
   const { id } = await guest('join', { name: 'B' })
@@ -95,7 +97,7 @@ test('a fresh tab is a viewer even with the same display name, and a link expire
 })
 test('relay drops preview strokes for viewers and accepts coordinates only', async () => {
   const { admin, guest, id } = await setup()
-  await guest('sync', { cursor: { p: [2, 7], symbol: 'SOL', line, privateFields: 'private' } })
+  await guest('sync', { cursor: { p: [2, 7], symbol: 'SOL', line: trend, privateFields: 'private' } })
   const { people } = await admin('sync')
   assert.deepEqual(JSON.parse(people.find((p) => p.id === id).cursor), { p: [2, 7], symbol: 'SOL' })
 })
@@ -134,10 +136,7 @@ test('a full room can post simultaneous messages and drawings without lost edits
     symbol: 'SOL',
     frame: '15m',
   })
-  const client =
-    (secret) =>
-    (op, data = {}) =>
-      roomRequest(db, { op, secret, room, ...data })
+  const client = clientFor(db, room)
   const host = client(secret)
   const guests = Array.from({ length: 11 }, () => client(uuid()))
   for (let i = 0; i < guests.length; i++) {

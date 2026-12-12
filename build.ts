@@ -1,4 +1,4 @@
-import { renderIcons } from './src/ui/icons.ts'
+import { renderShell } from './scripts/shell.ts'
 import { type Quote, stats, normalize } from './src/market/market.ts'
 import { gzipSync } from 'node:zlib'
 import { build } from 'esbuild'
@@ -53,7 +53,7 @@ const result = await build({
 })
 for (const file of result.outputFiles) include(basename(file.path), file.text)
 // Start the shared imports alongside the entry script. Rooms stay lazy.
-const html = renderIcons(await readFile('src/index.html', 'utf8'))
+const html = renderShell(await readFile('src/index.html', 'utf8'))
 const entries = Object.entries(result.metafile.outputs)
 const asset = (name: string) =>
   basename(entries.find(([, info]) => info.entryPoint === 'src/' + name)![0])

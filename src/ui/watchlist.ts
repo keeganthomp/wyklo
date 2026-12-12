@@ -15,6 +15,26 @@ export function showChange(el: Element, q: Quote, pct = change(q)) {
   if (el.className !== color) el.className = color
 }
 
+function spark(s: Ticker, q: Quote, bars: Candle[]) {
+  const v = bars.slice(windowStart(bars)).map((b) => b[4]),
+    color = change(q) >= 0 ? 'var(--up)' : 'var(--down)'
+  v[v.length - 1] = q.price
+  const lo = Math.min(...v),
+    spread = Math.max(...v) - lo || 1
+  const d = rows(v, (p, i) => {
+    const x = ((100 * i) / Math.max(1, v.length - 1)).toFixed(1)
+    const y = (28 - (24 * (p - lo)) / spread).toFixed(1)
+    return `${i ? 'L' : 'M'}${x} ${y}`
+  })
+  return `<svg viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id="g${s}" x2="0" y2="1">
+      <stop stop-color="${color}" stop-opacity=".23"/><stop offset="1" stop-color="${color}" stop-opacity="0"/>
+    </linearGradient></defs>
+    <path d="${d} V34H0Z" fill="url(#g${s})"/>
+    <path d="${d}" stroke="${color}" fill="none" stroke-width="1.3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+  </svg>`
+}
+
 export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
   let watch = read('watch', symbols.slice(0, 5)).filter(isTicker)
   function updateStar() {
@@ -35,25 +55,6 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
   }
   on('markets', watchlist)
   on('mobileWatch', watchlist)
-  function spark(s: Ticker, q: Quote, bars: Candle[]) {
-    const v = bars.slice(windowStart(bars)).map((b) => b[4]),
-      color = change(q) >= 0 ? 'var(--up)' : 'var(--down)'
-    v[v.length - 1] = q.price
-    const lo = Math.min(...v),
-      spread = Math.max(...v) - lo || 1
-    const d = rows(v, (p, i) => {
-      const x = ((100 * i) / Math.max(1, v.length - 1)).toFixed(1)
-      const y = (28 - (24 * (p - lo)) / spread).toFixed(1)
-      return `${i ? 'L' : 'M'}${x} ${y}`
-    })
-    return `<svg viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true">
-    <defs><linearGradient id="g${s}" x2="0" y2="1">
-      <stop stop-color="${color}" stop-opacity=".23"/><stop offset="1" stop-color="${color}" stop-opacity="0"/>
-    </linearGradient></defs>
-    <path d="${d} V34H0Z" fill="url(#g${s})"/>
-    <path d="${d}" stroke="${color}" fill="none" stroke-width="1.3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-  </svg>`
-  }
   function rebuildRows() {
     html(
       'rows',

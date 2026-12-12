@@ -154,8 +154,11 @@ test('Jupiter triggers validate direction, deposit receiver, mint, amount and wi
     mark: 51,
   }
   const conn = { account: { address: 'wallet' }, auth: { until: Infinity, token: 'fixture' } }
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const terms = termsFor(order, 'wallet')
   assert.equal(terms.triggerCondition, 'below')
+  assert.equal(terms.slippageBps, 50)
+  assert.equal(terms.expiresAt, Date.now() + 7 * 86400000)
   assert.throws(() => termsFor({ ...order, target: 55 }, 'wallet'))
   assert.throws(() => termsFor({ ...order, dollars: 1 }, 'wallet'))
   let receiver = 'foreign'

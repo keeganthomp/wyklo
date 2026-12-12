@@ -1,5 +1,3 @@
-import { icon } from './icons.ts'
-
 // Keep decimal text intact until validation, including trailing zeros.
 export function editDecimal(value: string, key: string, replace = false) {
   if (key === 'Backspace') return value.slice(0, -1)
@@ -43,11 +41,6 @@ export function orderKeypad(
     field.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
-  pad.innerHTML =
-    [...'123456789.0'].map((k) => '<button>' + k + '</button>').join('') +
-    '<button aria-label="Delete digit">' +
-    icon('backspace') +
-    '</button>'
   // A fast tap can finish before the first frame of a CSS :active transition.
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   function press(button: HTMLButtonElement | null) {

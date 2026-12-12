@@ -1,13 +1,19 @@
 const storageKey = (key: string) => 'wyklo:' + key
-export const read = <T>(k: string, fallback: T): T => {
+export function read<T>(k: string, fallback: T, valid?: (value: unknown) => value is T): T {
   try {
-    const value = localStorage.getItem(storageKey(k))
-    if (value !== null) return JSON.parse(value) ?? fallback
-    // Migrate pre-rename settings on the same origin without overwriting newer values.
+    // Only migrate valid settings when the current key is absent.
+    const raw = localStorage.getItem(storageKey(k))
     const legacy = 'vt:' + k
-    const previous = JSON.parse(localStorage.getItem(legacy) ?? 'null')
-    if (previous != null && save(k, previous)) localStorage.removeItem(legacy)
-    return previous ?? fallback
+    const value = JSON.parse(raw ?? localStorage.getItem(legacy) ?? 'null')
+    if (
+      value == null ||
+      typeof value !== typeof fallback ||
+      Array.isArray(value) !== Array.isArray(fallback) ||
+      (valid && !valid(value))
+    )
+      return fallback
+    if (raw === null && save(k, value)) localStorage.removeItem(legacy)
+    return value
   } catch {
     return fallback
   }

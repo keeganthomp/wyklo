@@ -24,4 +24,7 @@ export const compact = (v: number) =>
         ? number(v / 1e3) + 'K'
         : number(v)
 export const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
-export const val = (s: string) => (/^\d*\.?\d+$/.test(s) && Number.isFinite(+s) ? +s : 0)
+export function val(s: string) {
+  const value = Number(s)
+  return Number.isFinite(value) && /^\d*\.?\d+$/.test(s) ? value : 0
+}

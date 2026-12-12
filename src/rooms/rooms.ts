@@ -16,7 +16,7 @@ import type {
   Update,
 } from './protocol.ts'
 import { $, on, html, setText } from '../ui/dom.ts'
-import { dialog, close, toast, choice, tradePanel } from '../ui/dialogs.ts'
+import { dialog, close, toast, choice, confirmAction, tradePanel } from '../ui/dialogs.ts'
 import { icon } from '../ui/icons.ts'
 import { read } from '../shared/storage.ts'
 import { roomTrades } from './room-trades.ts'
@@ -46,7 +46,7 @@ export function attach(
   const entry = $('share'),
     badge = $('roomCount')
   const owner = start.id === start.host
-  const before = { symbol: chart.sym, frame: chart.frame },
+  const previousView = { symbol: chart.sym, frame: chart.frame },
     hidden = chart.hidden
   const markers = roomTrades(start.id, wake, (trades) => {
     room.trades = trades
@@ -127,7 +127,7 @@ export function attach(
       $('messages').scrollTop = $('messages').scrollHeight
     }
   }
-  function status() {
+  function updateStatus() {
     const n = room.people.length
     if (badge.textContent !== String(n)) {
       setText(badge, String(n))
@@ -191,7 +191,7 @@ export function attach(
         .join(''),
     )
     overlay.redraw()
-    status()
+    updateStatus()
   }
   const box = $('messages'),
     outbox = new Map<string, HTMLParagraphElement>()
@@ -209,17 +209,17 @@ export function attach(
     const bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 48
     if (panel.inert && last.id !== room.me) entry.classList.add('unread')
     // Reuse existing bubbles, including local messages awaiting confirmation.
-    const start = old?.length ? messages.findIndex((m) => m.uid && m.uid === old.at(-1)!.uid) : -1
-    if (start < 0) box.replaceChildren()
-    else for (let i = start + 1; i < (old?.length ?? 0); i++) box.firstChild?.remove()
-    for (let i = start + 1; i < messages.length; i++) {
+    const lastIndex = old?.length ? messages.findIndex((m) => m.uid && m.uid === old.at(-1)!.uid) : -1
+    if (lastIndex < 0) box.replaceChildren()
+    else for (let i = lastIndex + 1; i < (old?.length ?? 0); i++) box.firstChild?.remove()
+    for (let i = lastIndex + 1; i < messages.length; i++) {
       const m = messages[i],
-        pending = outbox.get(m.uid)
-      if (pending) {
-        pending.classList.remove('sending')
+        optimisticBubble = outbox.get(m.uid)
+      if (optimisticBubble) {
+        optimisticBubble.classList.remove('sending')
         outbox.delete(m.uid)
       }
-      box.append(pending || bubble(m))
+      box.append(optimisticBubble || bubble(m))
     }
     for (const node of outbox.values()) box.append(node)
     if (bottom || last.id === room.me) box.scrollTop = box.scrollHeight
@@ -395,7 +395,7 @@ export function attach(
     } finally {
       busy = false
       if (!stopped) {
-        status()
+        updateStatus()
         wake(nextSync())
         urgent = false
       }
@@ -431,7 +431,7 @@ export function attach(
     chart.drawings = read('lines' + chart.sym, [])
     chart.updateDrawings()
     const restore = () => {
-      if (!chart.room) select(before.symbol, before.frame)
+      if (!chart.room) select(previousView.symbol, previousView.frame)
     }
     if (tradePanel.open) tradePanel.addEventListener('close', restore, { once: true })
     else restore()
@@ -461,7 +461,7 @@ export function attach(
     },
     { signal },
   )
-  for (const panel of [dialog, tradePanel]) panel.addEventListener('close', () => follow(), { signal })
+  for (const modal of [dialog, tradePanel]) modal.addEventListener('close', () => follow(), { signal })
   on('hideRoom', () => toggle(false))
   on('sharing', () => {
     const { sharing, muted } = markers
@@ -479,9 +479,9 @@ export function attach(
             !muted.has(p.id),
           ]),
       ],
-      (key) => {
+      (option) => {
         if (stopped) return
-        markers.toggle(key)
+        markers.toggle(option)
         const modes = (['paper', 'live'] as const).filter((mode) => sharing[mode])
         setText($('sharing'), modes.length ? 'Sharing ' + modes.join(' & ') : 'Share my trades')
       },
@@ -494,15 +494,13 @@ export function attach(
   })
   on('leaveRoom', () =>
     owner
-      ? choice(
+      ? confirmAction(
           'End room for everyone?',
-          [
-            ['0', 'Keep room open'],
-            ['1', 'End room and delete chat and drawings'],
-          ],
-          (v) => {
+          'Keep room open',
+          'End room and delete chat and drawings',
+          (confirmed) => {
             close()
-            if (+v) leave()
+            if (confirmed) leave()
           },
         )
       : leave(),

@@ -1,3 +1,5 @@
+import { keys, hasKey } from '../shared/keys.ts'
+
 export const usdc = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 export const assets = {
   SOL: {
@@ -64,9 +66,9 @@ export const assets = {
 
 export type Ticker = keyof typeof assets
 export type Currency = Ticker | 'USD'
-export const symbols = Object.keys(assets) as Ticker[]
+export const symbols = keys(assets)
 export function isTicker(value: unknown): value is Ticker {
-  return typeof value === 'string' && Object.hasOwn(assets, value)
+  return hasKey(assets, value)
 }
 
 export const maxUnits = 18446744073709551615n

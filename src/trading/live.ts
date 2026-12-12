@@ -1,5 +1,12 @@
 import { type Mark, recordBasis, balances } from './positions.ts'
-import type { Ticket, Order, ActiveTrigger, Submission } from './contracts.ts'
+import {
+  type Ticket,
+  type Order,
+  type ActiveTrigger,
+  type Submission,
+  triggerSlippageBps,
+  triggerLifetimeDays,
+} from './contracts.ts'
 import { type Connection, type TradingWallet, signing, signOrder } from './wallet.ts'
 import {
   type PendingOrder,
@@ -59,12 +66,12 @@ const triggers = () => import('./triggers.ts')
 const fills = new Map<string, Trade[]>()
 const history = () => fills.get(connectedAddress() ?? '') || []
 function connectedAddress() {
-  if (connected?.wallet.accounts.includes(connected.account)) return connected.account.address
+  return connected?.wallet.accounts.includes(connected.account) ? connected.account.address : undefined
 }
 const line = (label: string, value: string) =>
   `<div class="between"><span>${label}</span><span>${value}</span></div>`
 const short = (address: string) => address.slice(0, 4) + '…' + address.slice(-4)
-const cost = (value: number) => (value > 0 && value < 0.01 ? '&lt;$0.01' : money(value))
+const feeLabel = (value: number) => (value > 0 && value < 0.01 ? '&lt;$0.01' : money(value))
 function receipt(review: Review, solPrice?: number) {
   const { symbol, buy } = review.order
   if (review.kind === 'cancel')
@@ -72,8 +79,8 @@ function receipt(review: Review, solPrice?: number) {
   if (review.kind === 'price')
     return (
       line(buy ? 'Buy below' : 'Sell above', price(symbol, review.order.target)) +
-      line('Expires', '7 days') +
-      line('Price tolerance', '0.5%') +
+      line('Expires', triggerLifetimeDays + ' days') +
+      line('Price tolerance', triggerSlippageBps / 100 + '%') +
       '<p>Approving deposits funds in Jupiter’s custodial vault managed by Privy. Orders run with Wyklo closed. The execution price can differ from your target. Fees apply.</p>'
     )
   const { order, quote: q } = review
@@ -82,8 +89,8 @@ function receipt(review: Review, solPrice?: number) {
     line('Est. fill per ' + symbol, price(symbol, fill)) +
     line(buy ? 'Estimated value' : 'Estimated proceeds', money(q.value)) +
     line('Minimum before network costs', money(proceeds(order, q.otherAmountThreshold))) +
-    line('Trading fee included', cost((input * (q.feeBps ?? NaN)) / 10000)) +
-    line('Network and setup', cost(network)) +
+    line('Trading fee included', feeLabel((input * (q.feeBps ?? NaN)) / 10000)) +
+    line('Network and setup', feeLabel(network)) +
     (!buy && network > 0 ? line('After costs', money(net)) : '') +
     `<button class="wallet">Wallet · ${short(q.taker)} · Change</button>
        <details><summary>Settlement details</summary><p>${assets[symbol].name} and USDC on Solana via Jupiter. Dollar values are estimates. Network costs are separate. Check the amounts in your wallet.</p><p>${assets[symbol].mint}</p></details>`
@@ -284,7 +291,7 @@ function portfolio({ mark, paper, changed }: { mark: Mark; paper: Action; change
             ' · ' +
             order.state +
             ' · Cancel'
-          b.onclick = () => review(order, { build: () => order, clear: () => {}, changed })
+          b.onclick = () => openReview(order, { build: () => order, clear: () => {}, changed })
           pane.lastElementChild!.before(b)
         }
       } catch {
@@ -295,7 +302,7 @@ function portfolio({ mark, paper, changed }: { mark: Mark; paper: Action; change
   load()
 }
 
-function review(
+function openReview(
   { symbol, buy, dollars, prepared, recovery, target, orderId, fast }: ReviewRequest,
   { build, solPrice, clear, filled, changed }: ReviewActions,
 ) {
@@ -581,5 +588,5 @@ export default {
   connectedAddress,
   quickSetup,
   portfolio,
-  review,
+  openReview,
 }

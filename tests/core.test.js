@@ -1,4 +1,6 @@
-import { renderIcons } from '../src/ui/icons.ts'
+import { renderShell } from '../scripts/shell.ts'
+import { drawingModes } from '../src/chart/drawings.ts'
+import { snapPrice } from '../src/chart/controls.ts'
 import { Chart } from '../src/chart/chart.ts'
 import { editDecimal } from '../src/ui/keypad.ts'
 import { test } from 'node:test'
@@ -6,7 +8,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { available, place, settle, newAccount } from '../src/trading/paper.ts'
 import { createSeries, studies } from '../src/chart/indicators.ts'
-import { assets, baseUnits } from '../src/market/assets.ts'
+import { read } from '../src/shared/storage.ts'
+import { chartOptions, defaults } from '../src/chart/options.ts'
+import { isFrame } from '../src/market/timeline.ts'
+import { assets, baseUnits, isTicker } from '../src/market/assets.ts'
 import { Market, stats } from '../src/market/market.ts'
 test('converts decimal input to exact base units and rejects overprecision', () => {
   assert.equal(baseUnits('100', 6), '100000000')
@@ -223,7 +228,7 @@ test('an unopened watchlist does not fetch background market histories', async (
   let watch = []
   market.select('SOL', '15m')
   market.start(() => watch)
-  const refresh = timers.find((t) => t.delay === 30000).fn
+  const refresh = timers.find((timer) => timer.delay === 30000).fn
   refresh()
   assert.deepEqual(calls, ['SOL15m', 'SOL15m'])
   watch = ['SOL', 'BTC']
@@ -335,9 +340,79 @@ test('volume, MACD and RSI read the visible edge and then follow the same crossh
 
 test('the initial HTML contains all static icons and fails on unknown names', () => {
   const source = readFileSync('src/index.html', 'utf8')
-  const icons = source.match(/data-i="/g)
-  const html = renderIcons(source)
-  assert.equal(html.match(/<svg /g).length, icons.length)
+  const html = renderShell(source)
+  for (const [, name] of source.matchAll(/data-i="([^"]+)"/g))
+    assert.ok(html.includes('class="i ' + name + '"'))
+  for (const key of ['magnet', 'eye', 'undo', 'trash']) assert.ok(html.includes('id="t-' + key + '"'))
+  for (const mode of Object.keys(drawingModes)) assert.ok(html.includes('value="' + mode + '"'))
+  assert.match(html, /aria-label="Delete digit"/)
+  assert.equal(html.match(/<button>[0-9.]<\/button>/g).length, 11)
   assert.doesNotMatch(html, /data-i="/)
-  assert.throws(() => renderIcons('<i data-i="unknown"></i>'), /Unknown icon/)
+  assert.throws(() => renderShell('<i data-i="unknown"></i>'), /Unknown icon/)
+})
+
+test('snapping uses the closest displayed OHLC level, excludes volume and keeps exact ties stable', () => {
+  const bar = Object.freeze([1000, 10, 100, 8, 12, 42])
+  assert.equal(
+    snapPrice(bar, 11, (x) => x),
+    10,
+  )
+  assert.equal(
+    snapPrice(bar, 42, (x) => x),
+    12,
+  )
+  assert.equal(snapPrice(bar, Math.log(42), Math.log), 100)
+  assert.equal(
+    snapPrice(bar, -7, (x) => -x),
+    8,
+  )
+})
+
+test('chart preferences keep valid choices and discard stale or inherited names', () => {
+  assert.deepEqual(
+    chartOptions({ type: 'constructor', enabled: null, log: 'false', trades: 'yes' }),
+    defaults,
+  )
+  assert.deepEqual(
+    chartOptions({ type: 'line', enabled: ['rsi', 'old', 'toString', null], grid: false }),
+    {
+      ...defaults,
+      type: 'line',
+      enabled: ['rsi'],
+      grid: false,
+    },
+  )
+  assert.deepEqual(chartOptions({ enabled: [] }).enabled, [])
+})
+
+test('invalid saved selection falls back without overwriting a newer setting', (t) => {
+  const entries = new Map([
+    ['wyklo:symbol', '"constructor"'],
+    ['vt:symbol', '"BTC"'],
+    ['vt:frame', '"1h"'],
+    ['wyklo:watch', '{}'],
+    ['wyklo:options', '{'],
+  ])
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor)
+    else delete globalThis.localStorage
+  })
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k) => entries.get(k) ?? null,
+      setItem: (k, v) => entries.set(k, v),
+      removeItem: (k) => entries.delete(k),
+    },
+  })
+  assert.equal(read('symbol', 'SOL', isTicker), 'SOL')
+  assert.equal(entries.get('wyklo:symbol'), '"constructor"')
+  assert.equal(read('frame', '15m', isFrame), '1h')
+  assert.equal(entries.has('vt:frame'), false)
+  assert.equal(entries.get('wyklo:frame'), '"1h"')
+  entries.set('wyklo:frame', '"toString"')
+  assert.equal(read('frame', '15m', isFrame), '15m')
+  assert.deepEqual(read('watch', []), [])
+  assert.deepEqual(read('options', {}), {})
 })

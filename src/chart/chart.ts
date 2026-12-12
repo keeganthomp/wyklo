@@ -1,3 +1,4 @@
+import type { ChartOptions } from './options.ts'
 import type { Ticker } from '../market/assets.ts'
 import { type Candle, type Frame, timeline, frames } from '../market/timeline.ts'
 import type { Drawing, Tool, Point } from './drawings.ts'
@@ -75,10 +76,10 @@ function date(t: number, full = false, daily = false) {
     d.getUTCDate() +
     ' ' +
     ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]
-  const label = full ? day + '  ' + hm : daily || hm === '00:00' ? day : hm
+  const formatted = full ? day + '  ' + hm : daily || hm === '00:00' ? day : hm
   if (dates.size >= 1024) dates.clear()
-  dates.set(key, label)
-  return label
+  dates.set(key, formatted)
+  return formatted
 }
 function stepFor(n: number) {
   const m = 10 ** Math.floor(Math.log10(n))
@@ -97,15 +98,8 @@ function canvas(el: HTMLCanvasElement, w: number, h: number) {
 export type Pixel = [x: number, y: number]
 type Transform = (v: number) => number
 type Panel = 'rsi' | 'macd'
-const panels: Panel[] = ['rsi', 'macd']
+const panelTypes: Panel[] = ['rsi', 'macd']
 const legendOrder: Study[] = ['fast', 'slow', 'sma', 'vwap', 'bands', 'volume']
-export interface ChartOptions {
-  type: 'candles' | 'line' | 'area'
-  enabled: Study[]
-  grid: boolean
-  log: boolean
-  trades: boolean
-}
 interface ChartEvents {
   tool(k: Tool): void
   text(done: (value: string) => void): void
@@ -243,7 +237,7 @@ export class Chart {
       this.history = createSeries(bars, this.activeStudies)
       this.ind = this.history.values
       this.bounds = overlays.filter((k) => this.ind[k]).map((k) => this.ind[k]!)
-      this.panels = panels.filter((k) => this.ind[k])
+      this.panels = panelTypes.filter((k) => this.ind[k])
       this.volume = enabled.includes('volume')
     }
     this.lastBar = last?.slice()
@@ -530,7 +524,8 @@ export class Chart {
   }
   hover() {
     if (!this.bars.length || !this.o || !this.x || this.queued) return
-    const { o, w, h, W, H, bars, sym, ind, points } = this
+    const { o, w, h, W, bars, sym, ind, points } = this
+    const H = this.H
     // At rest the crosshair layer is empty. Avoid clearing the whole GPU surface on ticks.
     if (this.overlayDirty) o.clearRect(0, 0, w, h)
     this.overlayDirty = !!this.cursor || points.length > 0

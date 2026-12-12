@@ -1,0 +1,29 @@
+import { drawingModes } from '../src/chart/drawings.ts'
+import { renderIcons } from '../src/ui/icons.ts'
+
+// Static controls need no client-side markup generation or SVG path table.
+export function renderShell(html: string) {
+  const tools = {
+    ...drawingModes,
+    magnet: 'Snap to candles',
+    eye: 'Show or hide drawings',
+    undo: 'Undo drawing',
+    trash: 'Clear drawings',
+  }
+  const toolbar = Object.entries(tools)
+    .map(([key, title]) => {
+      const divider = ['trend', 'magnet', 'undo'].includes(key) ? '<div class="divider"></div>' : ''
+      const mode = Object.hasOwn(drawingModes, key) ? `value="${key}"` : ''
+      return `${divider}<button id="t-${key}" ${mode} title="${title}" aria-label="${title}"><i data-i="${key}"></i></button>`
+    })
+    .join('')
+  const keypad =
+    [...'123456789.0'].map((key) => `<button>${key}</button>`).join('') +
+    '<button aria-label="Delete digit"><i data-i="backspace"></i></button>'
+  return renderIcons(
+    html
+      .replace(/\n\s*/g, ' ')
+      .replace('<!-- drawing tools -->', toolbar)
+      .replace('<!-- keypad -->', keypad),
+  )
+}

@@ -10,21 +10,8 @@ const shapes = {
   expand: 'M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5',
   reduce: 'M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5',
   x: 'M5 5l14 14M5 19 19 5',
-  cross: 'M12 2v6m0 8v6M2 12h6m8 0h6m-10 0h.01',
-  trend: 'M6 17 18 6M7 18.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M21 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
-  horizontal: 'M2 12h8m4 0h8m-8 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
-  fib: 'M3 5h18M3 10h14M3 15h18M3 20h10',
-  rect: 'M7 5h10M7 19h10M4 8v8m16-8v8M2 3h4v4H2zM18 3h4v4h-4zM2 17h4v4H2zM18 17h4v4h-4z',
-  brush: 'M4 14C0 22 12 14 14 8S10 2 8 9s-3 15 4 9 7-9 7-6-5 9 3 5',
-  text: 'M5 8V4h14v4m-7-4v16m-3 0h6',
-  ruler: 'M2 16 16 2l6 6L8 22zM6 12l3 3m1-7 2 2m2-6 3 3',
-  magnet: 'M4 4v10a8 8 0 0 0 16 0V4h-5v10a3 3 0 0 1-6 0V4zM4 9h5m6 0h5',
   eye: 'M2 12Q12-3 22 12 12 27 2 12zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   hide: 'M3 3l18 18M4 8l-2 4q6 9 14 6m-6-12q7-2 12 6l-2 3',
-  trash: 'M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15m-9 4v7m4-7v7',
-  undo: 'M9 5 3 11l6 6m-6-6h11q7 0 7 8',
-  backspace:
-    'M9 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-1.5-.7L2 12l5.5-6.3A2 2 0 0 1 9 5z M12 9l6 6m0-6-6 6',
   check: 'm4 12 5 5L20 6',
 }
 function svg(name: string, path: string) {
@@ -37,6 +24,19 @@ export function renderIcons(html: string) {
   const ring = 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0'
   // Icons used only in the initial HTML are removed from the browser bundle.
   const fixed = {
+    cross: 'M12 2v6m0 8v6M2 12h6m8 0h6m-10 0h.01',
+    trend: 'M6 17 18 6M7 18.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M21 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+    horizontal: 'M2 12h8m4 0h8m-8 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+    fib: 'M3 5h18M3 10h14M3 15h18M3 20h10',
+    rect: 'M7 5h10M7 19h10M4 8v8m16-8v8M2 3h4v4H2zM18 3h4v4h-4zM2 17h4v4H2zM18 17h4v4h-4z',
+    brush: 'M4 14C0 22 12 14 14 8S10 2 8 9s-3 15 4 9 7-9 7-6-5 9 3 5',
+    text: 'M5 8V4h14v4m-7-4v16m-3 0h6',
+    ruler: 'M2 16 16 2l6 6L8 22zM6 12l3 3m1-7 2 2m2-6 3 3',
+    magnet: 'M4 4v10a8 8 0 0 0 16 0V4h-5v10a3 3 0 0 1-6 0V4zM4 9h5m6 0h5',
+    trash: 'M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15m-9 4v7m4-7v7',
+    undo: 'M9 5 3 11l6 6m-6-6h11q7 0 7 8',
+    backspace:
+      'M9 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-1.5-.7L2 12l5.5-6.3A2 2 0 0 1 9 5z M12 9l6 6m0-6-6 6',
     people:
       'M15 20v-1.5a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5V20 M12 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M16 4.5a3.4 3.4 0 0 1 0 6.4 M17.5 14a5 5 0 0 1 4.5 5v1',
     buy: ring + 'M8 12h8M12 8v8',

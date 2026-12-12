@@ -1,18 +1,29 @@
-import { drawingModes, type Tool } from './chart/drawings.ts'
-import { assets, type Ticker } from './market/assets.ts'
+import type { Tool } from './chart/drawings.ts'
+import { assets, isTicker, type Ticker } from './market/assets.ts'
 import { Market, windowStart } from './market/market.ts'
-import { Chart, type ChartOptions } from './chart/chart.ts'
+import { Chart } from './chart/chart.ts'
+import { chartOptions, chartStyles, defaults } from './chart/options.ts'
 import { icon } from './ui/icons.ts'
-import { frames, periods, frameKeys, type Frame, type Period } from './market/timeline.ts'
+import { frames, periods, frameKeys, isFrame, type Frame, type Period } from './market/timeline.ts'
 import { studies } from './chart/indicators.ts'
 import { price, compact } from './shared/format.ts'
+import { keys } from './shared/keys.ts'
 import { read, save } from './shared/storage.ts'
 import { $, on, html, setText, active, dropdown, toggle } from './ui/dom.ts'
-import { dialog, tradePanel, watchPanel, choice, modal, dismiss, close, toast } from './ui/dialogs.ts'
+import {
+  dialog,
+  tradePanel,
+  watchPanel,
+  choice,
+  confirmAction,
+  modal,
+  dismiss,
+  close,
+  toast,
+} from './ui/dialogs.ts'
 import { bindTicket } from './ui/ticket.ts'
 import { bindWatchlist, showChange } from './ui/watchlist.ts'
 
-const keys = <T extends object>(obj: T) => Object.keys(obj) as (keyof T & string)[]
 const body = document.body
 const brand = $('home').textContent
 if (!/Mac|iPhone|iPad/.test(navigator.platform)) $('search').querySelector('kbd')!.textContent = 'Ctrl K'
@@ -24,16 +35,9 @@ function drawingTools(open: boolean) {
   if (!open) chart.setTool('cross')
 }
 on('draw', () => drawingTools($('tools').inert))
-const defaults: ChartOptions = {
-  trades: false,
-  enabled: ['slow', 'volume'],
-  type: 'candles',
-  log: false,
-  grid: true,
-}
-const settings = { ...defaults, ...read('options', {}) }
-let symbol = read<Ticker>('symbol', 'SOL'),
-  frame = read<Frame>('frame', '15m'),
+const settings = chartOptions(read('options', {}))
+let symbol = read<Ticker>('symbol', 'SOL', isTicker),
+  frame = read<Frame>('frame', '15m', isFrame),
   range: Period | '' = ''
 let dirty = false
 let selectionStart: number | undefined
@@ -196,7 +200,6 @@ const intervalNames = {
   '1D': '1 day',
   '1W': '1 week',
 }
-const chartStyles = { candles: 'Candles', line: 'Line', area: 'Area' }
 const changeInterval = (v: Frame) => select(symbol, v)
 buttons('intervals', frameKeys, changeInterval, (v) => v)
 on('interval', () => {
@@ -271,42 +274,28 @@ on('log', () => {
 })
 function clearDrawings() {
   if (!chart.drawings.length) return toast('No drawings on this chart')
-  choice(
-    `Clear ${symbol} drawings?`,
-    [
-      ['1', 'Clear all'],
-      ['0', 'Keep drawings'],
-    ],
-    (k) => {
-      if (+k) chart.remove(true)
-      close()
-    },
-  )
+  confirmAction('Clear ' + symbol + ' drawings?', 'Keep drawings', 'Clear all', (confirmed) => {
+    if (confirmed) chart.remove(true)
+    close()
+  })
 }
+const modes = $('tools').querySelectorAll<HTMLButtonElement>('button[value]')
+for (const button of modes) button.onclick = () => chart.setTool(button.value as Tool)
 function selectTool(key: Tool) {
-  for (const k in drawingModes) active($('t-' + k), key === k)
+  for (const button of modes) active(button, button.value === key)
 }
-function tool(key: Parameters<typeof icon>[0], title: string, action: () => void) {
-  const divider = ['trend', 'magnet', 'undo'].includes(key) ? '<div class="divider"></div>' : ''
-  $('tools').insertAdjacentHTML(
-    'beforeend',
-    `${divider}<button id="t-${key}" title="${title}" aria-label="${title}">${icon(key)}</button>`,
-  )
-  on('t-' + key, action)
-}
-for (const key of keys(drawingModes)) tool(key, drawingModes[key], () => chart.setTool(key))
-tool('magnet', 'Snap to candles', () => {
+on('t-magnet', () => {
   chart.snap = !chart.snap
   active($('t-magnet'), chart.snap)
 })
-tool('eye', 'Show or hide drawings', () => {
+on('t-eye', () => {
   chart.hidden = !chart.hidden
   html('t-eye', icon(chart.hidden ? 'hide' : 'eye'))
   chart.updateDrawings()
   chart.room?.redraw()
 })
-tool('undo', 'Undo drawing', () => chart.remove())
-tool('trash', 'Clear drawings', clearDrawings)
+on('t-undo', () => chart.remove())
+on('t-trash', clearDrawings)
 on('feed', () => {
   const q = market.quotes[symbol],
     t = q?.tickTime || q?.updated

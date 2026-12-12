@@ -1,6 +1,21 @@
 import type { Chart, Pixel } from './chart.ts'
+import type { Candle } from '../market/timeline.ts'
 import type { Point } from './drawings.ts'
 import { clamp } from '../shared/format.ts'
+
+// Pixel distance preserves log-scale snapping. In a tie prefer the first OHLC value.
+export function snapPrice(bar: Candle, y: number, project: (price: number) => number) {
+  let best = bar[1],
+    distance = Math.abs(project(best) - y)
+  for (let i = 2; i <= 4; i++) {
+    const d = Math.abs(project(bar[i]) - y)
+    if (d < distance) {
+      best = bar[i]
+      distance = d
+    }
+  }
+  return best
+}
 
 export function bindControls(chart: Chart) {
   const el = chart.el
@@ -27,7 +42,7 @@ export function bindControls(chart: Chart) {
   const point = ([x, y]: Pixel): Point => {
     if (!chart.snap) return [chart.timeAt(x), chart.value(y)]
     const b = chart.bars[clamp(Math.floor(chart.start + x / chart.dx), chart.first, chart.last)]
-    return [b[0], b.slice(1, 5).sort((a, b) => Math.abs(chart.y(a) - y) - Math.abs(chart.y(b) - y))[0]]
+    return [b[0], snapPrice(b, y, chart.y)]
   }
   el.onwheel = (e) => {
     e.preventDefault()

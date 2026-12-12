@@ -1,3 +1,5 @@
+import { keys, hasKey } from '../shared/keys.ts'
+
 export type Candle = [
   time: number,
   open: number,
@@ -17,6 +19,9 @@ export const frames = {
   '1D': 86400,
   '1W': 604800,
 }
+export function isFrame(value: unknown): value is Frame {
+  return hasKey(frames, value)
+}
 export const periods = {
   '1D': ['15m', 96],
   '5D': ['1h', 120],
@@ -26,7 +31,7 @@ export const periods = {
   '1Y': ['1D', 365],
   All: ['1W', 400],
 } as const satisfies Record<string, readonly [Frame, number]>
-export const frameKeys = Object.keys(frames) as Frame[]
+export const frameKeys = keys(frames)
 export function candleIndex(bars: Candle[], time: number) {
   let lo = -1,
     hi = bars.length
