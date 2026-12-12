@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="preload" as="fetch" href="data/SOL-15_MINUTE.json" crossorigin />
     <!-- preload -->
-    <script type="module" src="app.js"></script>
+    <script type="module" src="app.ts"></script>
   </head>
   <body>
     <header>
@@ -55,7 +55,9 @@
             <div><small>24h Volume</small><span id="volume"></span></div>
           </div>
           <div class="spacer"></div>
-          <button class="icon" id="star" title="Toggle watchlist" aria-label="Toggle watchlist"></button>
+          <button class="icon" id="star" title="Toggle watchlist" aria-label="Toggle watchlist">
+            <i data-i="star"></i>
+          </button>
           <div id="actions">
             <button class="primary" id="buyNow">Buy</button><button id="sellNow">Sell</button>
           </div>
@@ -144,7 +146,7 @@
               autocomplete="off"
             /><strong>USD</strong></label
           >
-          <label id="amountLabel"
+          <label
             >Amount<input id="amount" inputmode="decimal" placeholder="0.00" autocomplete="off" /><strong
               id="unit"
               >USD</strong

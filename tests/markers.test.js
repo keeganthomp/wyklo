@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { groupTrades } from '../src/markers.js'
-import { roomTrades } from '../src/room-trades.js'
+import { groupTrades } from '../src/chart/markers.ts'
+import { roomTrades } from '../src/rooms/room-trades.ts'
 
 const trade = { symbol: 'SOL', at: 60001, buy: true, paper: true, dollars: 88, wallet: 'x' }
 test('group markers by side and candle, skipping gaps and other markets', () => {

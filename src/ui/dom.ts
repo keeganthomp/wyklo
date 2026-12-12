@@ -1,0 +1,52 @@
+import { icon } from './icons.ts'
+
+type InputId =
+  | 'amount'
+  | 'limit'
+  | 'filter'
+  | 'annotation'
+  | 'message'
+  | 'nickname'
+  | 'target'
+  | 'shareURL'
+type ButtonId =
+  | 'submit'
+  | 'share'
+  | 'saveImage'
+  | 'imageAction'
+  | 'roomImage'
+  | 'send'
+  | 'orders'
+  | 'balance'
+  | 'proceedsAlert'
+type ElementFor<K> = K extends InputId
+  ? HTMLInputElement
+  : K extends ButtonId
+    ? HTMLButtonElement
+    : K extends 'tradePanel' | 'watchPanel' | 'dialog'
+      ? HTMLDialogElement
+      : K extends 'enterRoom' | 'compose'
+        ? HTMLFormElement
+        : K extends 'base' | 'overlay'
+          ? HTMLCanvasElement
+          : K extends 'chartPreview'
+            ? HTMLImageElement
+            : HTMLElement
+
+export const $ = <K extends string>(id: K) => document.getElementById(id) as ElementFor<K>
+export const on = (id: string, fn: (event: MouseEvent) => void) => ($(id).onclick = fn)
+export const html = (id: string, markup: string) => ($(id).innerHTML = markup)
+export function setText(el: Element, text: string) {
+  if (el.textContent === text) return
+  el.textContent = text
+}
+export const active = (el: Element, v: boolean) => {
+  el.classList.toggle('active', !!v)
+  if (el.getAttribute('aria-pressed') !== String(!!v)) el.setAttribute('aria-pressed', String(!!v))
+}
+export const rows = <T>(list: readonly T[], render: (item: T, index: number) => string) =>
+  list.map(render).join('')
+export const dropdown = (id: string, label: string) => html(id, label + icon('down'))
+
+export const toggle = <T>(items: T[], key: T) =>
+  items.includes(key) ? items.filter((k) => k !== key) : [...items, key]

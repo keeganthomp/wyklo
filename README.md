@@ -4,7 +4,49 @@ Wyklo is a chart-first Solana market workspace. The client uses native ES module
 
 ## Develop
 
-Use Node 24. Run `npm ci`, `npm run check`, then `npm run dev`. The check runs offline tests, builds the Worker, reports compressed startup JavaScript and scans the working tree, Git history and bundle for common credential formats. See [SECURITY.md](SECURITY.md) for provider configuration and release checks. The local preview runs the bundled Worker with an in-memory SQLite database. Rebuild and restart after edits. The Worker serves assets from `public` and bundles from `src`. Production needs the DB binding and the ordered migrations in `drizzle`. Run `python3 src/snapshot.py` with curl available to refresh all snapshots before building. To add a market, verify its Solana mint and decimal precision, update `src/assets.js`, and refresh the fixtures.
+Use Node 24 and a full Git checkout.
+
+```sh
+npm ci
+npm run check
+npm run dev
+```
+
+The local preview serves the built Worker at [localhost:4173](http://localhost:4173) with an in-memory SQLite database. Rebuild and restart after edits. **Use Paper for testing.** Live requests still reach mainnet. Production needs the `DB` binding and the ordered migrations in `drizzle`. See [SECURITY.md](SECURITY.md) for configuration and release checks.
+
+## Language choices
+
+| Where                                         | Choice                  | Why                                                                                                                                                                                                                  |
+| --------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browser and Worker                            | Strict TypeScript       | Symbols, candle tuples, drawing points and order states cross module boundaries. Shared types catch mismatches before deployment. Inputs from wallets, providers, storage and room guests still need runtime checks. |
+| Shipped client and Worker                     | JavaScript ES modules   | esbuild strips the types, splits modules and hashes assets. Wallets, quotes, alerts and rooms load on demand. The browser runs standard JavaScript with no TypeScript runtime.                                       |
+| Interface                                     | HTML, CSS and Canvas 2D | Native dialogs handle focus. CSS handles responsive layouts and transitions. Separate canvas layers let the crosshair move without redrawing candles. Static icons are rendered during the build.                    |
+| Storage                                       | SQL                     | D1 runs the conditional writes for room revisions and order claims. Tests run the same migrations against SQLite.                                                                                                    |
+| Build and snapshot refresh                    | TypeScript on Node 24   | Node runs the erasable TypeScript sources directly. The refresh job shares the app's symbols, intervals, HTTP client and candle validation. This replaces a Python script that launched Node and curl.               |
+| Tests, preview, benchmark and credential scan | JavaScript on Node 24   | Tests can feed deliberately invalid values to the real TypeScript modules. The small scripts use Node APIs directly, including dynamic imports of older JavaScript checkouts for comparisons.                        |
+
+## Where to make changes
+
+- [App](src/app.ts) wires the chart, current market, shortcuts and settings. [UI](src/ui) owns the order ticket, watchlist, dialogs, alerts and sharing.
+- [Market](src/market) owns price history, intervals and asset metadata. [Chart](src/chart) owns canvas painting, indicators, drawing controls and fill markers.
+- [Trading](src/trading) separates the paper ledger, exact-unit conversions, quote preparation, wallet signing and order recovery. [Rooms](src/rooms) owns synchronization, cursors and opt-in trade sharing.
+- [Worker](worker) serves the bundle and handles room and trading requests. [Shared](src/shared) holds formatting and local storage helpers.
+
+To add a market, verify its Solana mint and decimal precision, update [assets.ts](src/market/assets.ts), then run `npm run snapshot`. This network command refreshes all checked-in series. It validates every download before writing files. Review the data diff and run the checks again.
+
+## Quality checks
+
+`npm run check` runs the following checks in order. Run `npm run format` to apply formatting locally.
+
+| Command                          | Checks                                                                                                                                                          |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run typecheck`              | Strict TypeScript for browser, Worker and Node tooling. Unused locals and parameters fail the check.                                                            |
+| `npm run lint`                   | Oxlint with warnings treated as errors, including duplicate imports, circular dependencies, explicit `any` and type suppression comments.                       |
+| `npm run unused`                 | Knip follows production, tool and test entry points to find unused files, exports, types and dependencies. Review dynamic imports before deleting flagged code. |
+| `npm run format:check`           | Prettier verifies source, tests, configuration and docs.                                                                                                        |
+| `npm test`                       | Offline tests run against the source with simulated provider responses, temporary signing keys and SQLite.                                                      |
+| `npm run build`                  | esbuild produces the Worker and reports the gzipped startup scripts, including static imports.                                                                  |
+| `node scripts/check-secrets.mjs` | Checks the working tree, Git history and built Worker for common credential patterns. Manual review is still required before a public release.                  |
 
 ## Data and execution
 

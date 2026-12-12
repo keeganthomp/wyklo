@@ -1,0 +1,18 @@
+{
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": "error",
+    "no-debugger": "error",
+    "no-duplicate-imports": "error",
+    "no-unreachable": "error",
+    "no-unused-expressions": "error",
+    "no-empty": "error",
+    "no-useless-return": "error",
+    "no-useless-rename": "error",
+    "no-unneeded-ternary": "error",
+    "no-fallthrough": "error",
+    "no-dupe-else-if": "error",
+    "import/no-cycle": "error"
+  },
+  "plugins": ["typescript", "unicorn", "oxc", "import"]
+}

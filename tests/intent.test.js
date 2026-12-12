@@ -1,6 +1,6 @@
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { outstanding, previous, submitOnce, checkOrder } from '../src/intent.js'
+import { outstanding, previous, submitOnce, checkOrder } from '../src/trading/intent.ts'
 
 const q = { taker: '1'.repeat(32), requestId: '1', expires: Infinity }
 const sign = async () => ({ bytes: new Uint8Array(), signature: 'fixture' })
@@ -38,7 +38,7 @@ test('parallel approvals, stale reviews and replay after a reload dispatch only 
   assert.equal(previous(q.taker).signature, 'fixture')
   pending.resolve({ status: 'Success', signature: 'fixture' })
   await first
-  const { submitOnce: reloaded } = await import('../src/intent.js?reload')
+  const { submitOnce: reloaded } = await import('../src/trading/intent.ts?reload')
   await assert.rejects(reloaded(q, Date.now() + 5, approve, send), /completed/)
   await assert.rejects(run(send, approve, { ...q, requestId: 'other' }), /completed/)
   assert.equal(send.mock.callCount(), 1)

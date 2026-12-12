@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { database } from './db.mjs'
-import { roomRequest } from '../worker/rooms.js'
+import { roomRequest } from '../worker/rooms.ts'
 
 const uuid = () => crypto.randomUUID()
 const line = {
@@ -37,7 +37,7 @@ async function setup() {
   return { admin, guest, host, id, room }
 }
 test('only the host can grant, revoke, change markets or end a room', async () => {
-  const { admin, guest, id, room } = await setup()
+  const { admin, guest, id } = await setup()
   for (const op of ['access', 'end', 'view', 'add', 'clear', 'undo'])
     await assert.rejects(guest(op, { ...add(), peer: id, allow: true }), denied())
   await guest('chat', { text: 'hello' })

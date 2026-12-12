@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chartImage } from '../src/chart-image.js'
+import { chartImage } from '../src/chart/chart-image.ts'
 
 test('PNG uses the market and visible drawings only, at the chart’s pixel density', async (t) => {
   const ctx = { drawImage: t.mock.fn(), fillText: t.mock.fn(), fillRect: t.mock.fn() }

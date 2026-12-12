@@ -1,6 +1,6 @@
 // Browser microbenchmark for the actual chart renderer. No network after loading the fixture.
-import { Chart } from '../src/chart.js'
-import { studies } from '../src/core.js'
+import { Chart } from '../src/chart/chart.ts'
+import { studies } from '../src/chart/indicators.ts'
 const bars = await fetch('data/SOL-15_MINUTE.json').then((r) => r.json())
 await document.fonts.ready
 const chart = new Chart({ type: 'candles', enabled: Object.keys(studies), grid: true }, {})

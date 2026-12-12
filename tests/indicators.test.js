@@ -1,8 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { createSeries, compute, frames, studies, symbols, timeline } from '../src/core.js'
-import { Market } from '../src/market.js'
+import { createSeries, studies } from '../src/chart/indicators.ts'
+import { symbols } from '../src/market/assets.ts'
+import { frames, timeline } from '../src/market/timeline.ts'
+import { Market } from '../src/market/market.ts'
 
 const enabled = Object.keys(studies)
 const candles = (prices) => prices.map((p, i) => [86400 + i * 60, p, p, p, p, 1])
@@ -67,7 +69,7 @@ function reference(bars) {
   return r
 }
 function compare(bars, name) {
-  const actual = compute(bars, enabled)
+  const actual = createSeries(bars, enabled).values
   const ref = reference(bars)
   assert.deepEqual(Object.keys(actual).sort(), Object.keys(ref).sort())
   for (const [key, series] of Object.entries(ref)) {
@@ -114,7 +116,7 @@ test('Wilder seed, warmup and flat markets have defined behavior', () => {
     44.34, 44.09, 44.15, 43.61, 44.33, 44.83, 45.1, 45.42, 45.84, 46.08, 45.89, 46.03, 45.61, 46.28,
     46.28, 46,
   ])
-  const { rsi } = compute(data, ['rsi'])
+  const { rsi } = createSeries(data, ['rsi']).values
   assert.ok(rsi.slice(0, 14).every(Number.isNaN))
   assert.equal(rsi[14].toFixed(6), '70.464135')
   assert.equal(rsi[15].toFixed(2), '66.25')
@@ -124,7 +126,7 @@ test('Wilder seed, warmup and flat markets have defined behavior', () => {
     [1, 100],
   ]) {
     const bars = candles(Array.from({ length: 200 }, (_, i) => 201 + i * slope))
-    assert.equal(compute(bars, ['rsi']).rsi.at(-1), expected)
+    assert.equal(createSeries(bars, ['rsi']).values.rsi.at(-1), expected)
     compare(bars, 'trend ' + slope)
   }
 })
@@ -136,7 +138,7 @@ test('zero volume cannot create a VWAP and UTC midnight starts a new sum', () =>
     [86520, 20, 20, 20, 20, 20],
     [86580, 12, 12, 12, 12, 0],
   ]
-  assert.deepEqual([...compute(bars, ['vwap']).vwap], [3, NaN, 10, 40 / 3, 40 / 3])
+  assert.deepEqual([...createSeries(bars, ['vwap']).values.vwap], [3, NaN, 10, 40 / 3, 40 / 3])
 })
 test('every rolling window boundary replays ticks without counting them twice', () => {
   const bars = candles(Array.from({ length: 140 }, (_, i) => 0.000003 + i * 1e-12))
@@ -150,7 +152,7 @@ test('every rolling window boundary replays ticks without counting them twice', 
       bar[3] = Math.min(bar[1], close)
       bar[5] = close === bar[1] ? 1 : 0
       series.refresh()
-      assert.deepEqual(series.values, compute(history, enabled))
+      assert.deepEqual(series.values, createSeries(history, enabled).values)
     }
   }
   compare(bars, 'small spread')

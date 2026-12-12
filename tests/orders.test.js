@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assets, usdc, holdingUnits } from '../src/assets.js'
-import { available, newAccount, place, paperSize, money, price } from '../src/core.js'
+import { holdingUnits } from '../src/trading/units.ts'
+import { assets, usdc } from '../src/market/assets.ts'
+import { available, newAccount, place, paperSize } from '../src/trading/paper.ts'
+import { money, price } from '../src/shared/format.ts'
 import {
   prepareOrder,
   reviewOrder,
@@ -11,9 +13,9 @@ import {
   estimate,
   saleValue,
   marketOrder,
-} from '../src/orders.js'
-import { dispatch as execute } from '../src/execution.js'
-import { signOrder, signing } from '../src/wallet.js'
+} from '../src/trading/orders.ts'
+import { dispatch as execute } from '../src/trading/execution.ts'
+import { signOrder, signing } from '../src/trading/wallet.ts'
 
 const signal = new AbortController().signal
 const order = liveOrder('BTC', true, '100', 50000, 1)

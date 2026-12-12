@@ -2,11 +2,11 @@
 
 Keep credentials in the hosting provider's secret store. For local use inject them as process environment variables. Do not put secrets in source, frontend build definitions, static files, screenshots, issues or logs.
 
-| Worker setting | Purpose |
-| --- | --- |
-| `DB` | D1 binding. Apply all migrations in `drizzle` in order before routing trade requests. A missing database must prevent dispatch. |
+| Worker setting    | Purpose                                                                                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DB`              | D1 binding. Apply all migrations in `drizzle` in order before routing trade requests. A missing database must prevent dispatch.                                     |
 | `JUPITER_API_KEY` | Server-only Jupiter key with Swap and Trigger permissions. Trigger V2 requires authorization. Keyless requests are subject to provider availability and throttling. |
-| `SOLANA_RPC_URL` | Optional HTTPS mainnet RPC endpoint. The default public endpoint can throttle balance and transaction lookups. |
+| `SOLANA_RPC_URL`  | Optional HTTPS mainnet RPC endpoint. The default public endpoint can throttle balance and transaction lookups.                                                      |
 
 Never configure a wallet seed, private key or signing service. The user's wallet signs the original transaction. The Worker receives signed bytes in transit. Never log request bodies, authorization headers, RPC URLs, signed transactions or room links. A public Solana transaction signature can reveal on-chain financial activity. Protect database access and backups accordingly.
 

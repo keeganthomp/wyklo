@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getBase58Decoder } from '@solana/codecs-strings'
-import { trade, claim } from '../worker/trading.js'
+import { trade, claim } from '../worker/trading.ts'
 import { database } from './db.mjs'
-import { budget, sample, metrics } from '../src/execution.js'
-import { positions, updateBasis } from '../src/positions.js'
-import { assets, usdc } from '../src/assets.js'
-import { termsFor, createTrigger, cancelTrigger } from '../src/triggers.js'
+import { budget, sample, metrics } from '../src/trading/execution.ts'
+import { positions, updateBasis } from '../src/trading/positions.ts'
+import { assets, usdc } from '../src/market/assets.ts'
+import { termsFor, createTrigger, cancelTrigger } from '../src/trading/triggers.ts'
 
 // Random ephemeral key and inert messages with no instructions. No outbound requests.
 async function fixture() {
@@ -252,6 +252,13 @@ test('trigger creation and withdrawal are separate signed intents and never coun
   )
   const price = { ...first.body, op: 'price', target: 40, terms }
   const cancel = { ...second.body, op: 'cancel', target: 40, orderId }
+  for (const inputAmount of [50000000, '18446744073709551616']) {
+    await assert.rejects(
+      trade(env, { ...price, terms: { ...terms, inputAmount } }, bearer),
+      (e) => e.status === 400,
+    )
+  }
+  assert.equal(calls.length, 0)
   assert.equal((await trade(env, price, bearer)).signature, first.signature)
   assert.equal((await trade(env, price, bearer)).blocked, true)
   assert.equal((await trade(env, cancel, bearer)).signature, second.signature)

@@ -1,0 +1,485 @@
+import type { Chart } from '../chart/chart.ts'
+import type { Estimate } from '../trading/orders.ts'
+import type { Trade } from '../rooms/protocol.ts'
+import { assets, dollarCents, isTicker, type Ticker } from '../market/assets.ts'
+import { fresh, type Market } from '../market/market.ts'
+import { money, price, val } from '../shared/format.ts'
+import { read, save } from '../shared/storage.ts'
+import {
+  type PaperOrder,
+  paperSize,
+  tradeValue,
+  newAccount,
+  available,
+  place,
+  settle,
+} from '../trading/paper.ts'
+import { orderKeypad } from './keypad.ts'
+import { dialog, tradePanel, choice, modal, dismiss, close, toast } from './dialogs.ts'
+import { $, on, active, rows, setText, dropdown } from './dom.ts'
+
+export function bindTicket(chart: Chart, market: Market) {
+  const quote = (s: Ticker) => market.quotes[s]
+  let account = read('account', newAccount()),
+    buy = true,
+    limit = false,
+    paper = true
+  function fillsChanged() {
+    if (chart.opts.trades) chart.refreshTrades()
+  }
+  function filled(trade: Trade, room = chart.room) {
+    fillsChanged()
+    if (room === chart.room) room?.shareTrade(trade)
+  }
+  function history(): Trade[] {
+    return paper
+      ? account.history.map((o) => ({ ...o, paper: true, dollars: tradeValue(o) }))
+      : live?.history() || []
+  }
+  const selectField = orderKeypad(tradePanel, $('keypad'), $('amount'), $('limit'))
+  function order(isBuy: boolean) {
+    selectSide(isBuy)
+    tradePanel.showModal()
+    if (!pricing)
+      loadPrices()
+        .then(resumeQuote)
+        .catch(() => toast('Estimates unavailable. Try again.'))
+    else if (!paper) resumeQuote()
+    tradePanel.scrollTop = 0
+    focusAmount()
+  }
+  for (const id of ['buyNow', 'mobileBuy']) on(id, () => order(true))
+  for (const id of ['sellNow', 'mobileSell']) on(id, () => order(false))
+  const decimalText = (input: HTMLInputElement) => input.value.replace(/\.$/, '')
+  type Pricing = typeof import('../trading/size.ts').default
+  type Live = typeof import('../trading/live.ts').default
+  let live: Live | undefined
+  let recovery: ReturnType<Live['outstanding']>
+  let pricing: Pricing | undefined
+  const loadPrices = async () => (pricing ??= (await import('../trading/size.ts')).default)
+  async function loadTrading() {
+    try {
+      const [trading] = await Promise.all([import('../trading/live.ts'), loadPrices()])
+      live = trading.default
+      return live
+    } catch {
+      toast('Could not load live trading. Refresh and try again.')
+    }
+  }
+  function livePortfolio() {
+    live?.portfolio({
+      paper: paperPortfolio,
+      changed: fillsChanged,
+      mark: (s) => fresh(s === 'USD' ? market.cash : quote(s)),
+    })
+  }
+  const solPrice = () => fresh(quote('SOL'))
+  function buildOrder() {
+    if (!pricing) throw Error('Estimates unavailable. Try again.')
+    const fixed =
+      paper && fraction && !buy
+        ? pricing.holdingUnits(market.symbol, available(account, market.symbol) * fraction)
+        : undefined
+    return pricing.marketOrder(market, market.symbol, buy, decimalText($('amount')), fixed)
+  }
+  let fraction = 0
+  let stopQuote: ReturnType<Pricing['watchQuote']> | undefined
+  let preview: Estimate | null | undefined
+  function clearQuote(handoff = false) {
+    const prepared = stopQuote?.(handoff)
+    stopQuote = preview = undefined
+    pricing?.hide()
+    return prepared
+  }
+  function updateQuote() {
+    if (
+      !pricing ||
+      (!paper && !live) ||
+      !tradePanel.open ||
+      tradePanel.inert ||
+      dialog.open ||
+      document.hidden
+    )
+      return
+    stopQuote = pricing.watchQuote(
+      buildOrder,
+      (q) => {
+        preview = q
+        ticket()
+        pricing?.display(chart, q, buy, paper)
+      },
+      paper ? undefined : live?.connectedAddress,
+      solPrice,
+    )
+  }
+  tradePanel.addEventListener('close', () => clearQuote())
+  function resumeQuote() {
+    if (!tradePanel.open) return
+    recovery = paper ? undefined : live?.outstanding()
+    refreshTicket()
+  }
+  window.addEventListener('storage', (e) => {
+    if (e.key?.startsWith('wyklo:execution:') && !paper && tradePanel.open) {
+      resetAmount()
+      resumeQuote()
+    }
+  })
+  dialog.addEventListener('close', resumeQuote)
+  document.addEventListener('visibilitychange', resumeQuote)
+  // Keep the ticket comparison and any percentage amount on the quote's mark.
+  const referencePrice = () => preview?.order.mark ?? quote(market.symbol)?.price
+  const paperPrice = () => (limit ? val(decimalText($('limit'))) : (referencePrice() ?? NaN))
+  const buyingPower = () =>
+    buy ? available(account, 'USD') : available(account, market.symbol) * paperPrice()
+  function ticket() {
+    const balance = paper ? buyingPower() : 0
+    if (paper) {
+      setText($('balance'), money(balance))
+      if (fraction) {
+        const value = (balance * fraction).toFixed(2)
+        if ($('amount').value !== value) $('amount').value = value
+      }
+    }
+    setText($('orderTitle'), assets[market.symbol].name.split(' · ')[0])
+    setText($('orderPrice'), price(market.symbol, referencePrice()) + ' · ' + market.symbol)
+    const action = (buy ? 'Buy ' : 'Sell ') + market.symbol
+    const loading = !paper && !live
+    if ($('submit').disabled !== loading) $('submit').disabled = loading
+    const dollars = val(decimalText($('amount')))
+    const session = !paper && !limit && live?.quick()
+    const fast = session && dollars > 0 && dollars <= session.remaining
+    if (!paper) {
+      setText(
+        $('liveHint'),
+        recovery
+          ? 'Previous order unconfirmed. Check it before trading.'
+          : limit
+            ? 'Runs for 7 days. Funds move to a custodial vault.'
+            : session
+              ? 'Quick trade · ' + money(session.remaining) + ' left · Wallet may prompt.'
+              : 'Real funds. Check price and fees before signing.',
+      )
+    }
+    const label = paper
+      ? action
+      : loading
+        ? 'Loading…'
+        : recovery
+          ? 'Check previous order'
+          : limit
+            ? 'Review price trigger'
+            : fast
+              ? action + ' · ' + money(dollars)
+              : 'Review ' + market.symbol + (buy ? ' purchase' : ' sale')
+    setText($('submit'), label)
+    if (limit && paper) {
+      setText($('receiveLabel'), 'Remaining')
+      setText($('get'), money(Math.max(0, balance - dollars)))
+    }
+    const count = account.orders.length
+    $('orders').hidden = !paper || !count
+    if (count) setText($('orders'), count + (count === 1 ? ' open order' : ' open orders'))
+    return dollars
+  }
+  function preset(pct: number) {
+    selectField($('amount'), true)
+    fraction = pct / 100
+    refreshTicket()
+  }
+  function focusAmount() {
+    if (!$('amount').readOnly) $('amount').focus({ preventScroll: true })
+  }
+  function selectSide(isBuy: boolean) {
+    if (tradePanel.open && buy === isBuy) return focusAmount()
+    buy = isBuy
+    active(buyButton, buy)
+    active(sellButton, !buy)
+    resetAmount()
+    if (tradePanel.open) focusAmount()
+  }
+  const [buyButton, sellButton] = $('side').querySelectorAll('button')
+  buyButton.onclick = () => selectSide(true)
+  sellButton.onclick = () => selectSide(false)
+  function resetAmount() {
+    fraction = 0
+    selectField($('amount'))
+    $('amount').value = ''
+    refreshTicket()
+  }
+  function refreshTicket() {
+    clearQuote()
+    $('orderError').hidden = true
+    const dollars = ticket()
+    $('orderTotal').hidden = !paper && (limit || !!recovery)
+    $('estimateRow').hidden = $('difference').hidden = limit
+    if (limit || recovery) return
+    setText($('receiveLabel'), buy ? 'Est. value' : 'Est. proceeds')
+    pricing?.display(chart, undefined, buy, paper, !!dollars)
+    if (dollars) updateQuote()
+  }
+  function orderType(value: string) {
+    limit = value === 'limit'
+    const label = limit ? (paper ? 'Limit' : 'Price trigger') : 'Market'
+    $('limitLabel').firstChild!.textContent = paper ? 'Limit price' : 'Target'
+    dropdown('kind', label)
+    $('kind').setAttribute('aria-label', label + ' order type')
+    $('limitLabel').hidden = !limit
+    selectField($(limit ? 'limit' : 'amount'), true)
+    if (limit)
+      $('limit').value = paper
+        ? quote(market.symbol)?.price.toFixed(assets[market.symbol].digits) || ''
+        : ''
+    refreshTicket()
+  }
+  on('kind', () =>
+    choice(
+      'Order type',
+      [
+        ['market', 'Market', 'Buy or sell at the current price.', !limit],
+        paper
+          ? ['limit', 'Limit', 'Set the price you want.', limit]
+          : [
+              'limit',
+              'Price trigger',
+              'Buy below or sell above a target. Runs with the app closed.',
+              limit,
+            ],
+        ...(!paper && live
+          ? ([
+              [
+                'quick',
+                live.quick() ? 'Turn off quick trade' : 'Quick trade',
+                'Market orders with a 10-minute spending cap.',
+              ],
+              ['portfolio', 'Live portfolio', 'Balances, triggers and execution stats.'],
+            ] as const)
+          : []),
+      ],
+      (k) => {
+        if (k === 'portfolio') return livePortfolio()
+        if (k === 'quick' && live) {
+          if (live.quick()) live.stopQuick()
+          else {
+            orderType('market')
+            resetAmount()
+            return live.quickSetup(fillsChanged)
+          }
+        } else if (limit !== (k === 'limit')) {
+          live?.stopQuick()
+          orderType(k)
+        }
+        close()
+      },
+    ),
+  )
+  $('amount').oninput = () => {
+    fraction = 0
+    refreshTicket()
+  }
+  $('limit').oninput = refreshTicket
+  for (const b of $('presets').querySelectorAll('button'))
+    b.onclick = () => preset(parseInt(b.textContent))
+  on('balance', () => preset(100))
+  function record() {
+    if (!save('account', account)) toast('Browser storage unavailable. Changes are temporary.')
+    ticket()
+  }
+  on('submit', () => {
+    const input = decimalText($('amount'))
+    const target = limit ? val(decimalText($('limit'))) : 0
+    if (limit && !(target > 0 && Number.isFinite(target)) && (paper || !recovery)) {
+      $('limit').focus()
+      return toast('Enter a positive limit price')
+    }
+    try {
+      const dollars = !paper && recovery ? 0 : Number(dollarCents(input)) / 100
+      if (!paper) {
+        if (!live || dialog.open) return
+        const fast = !recovery && !limit && dollars <= (live.quick()?.remaining ?? 0)
+        const draft = {
+          symbol: market.symbol,
+          buy,
+          dollars,
+          prepared: clearQuote(true),
+          recovery,
+          target,
+          fast,
+        }
+        if (recovery) resetAmount()
+        const room = chart.room || null
+        return live.review(draft, {
+          build: buildOrder,
+          solPrice,
+          clear: () => {
+            if (!paper) {
+              resetAmount()
+              resumeQuote()
+            }
+          },
+          filled: (trade) => filled(trade, room),
+          changed: fillsChanged,
+        })
+      }
+      if (preview && !pricing?.current(preview)) {
+        refreshTicket()
+        return toast('Estimate expired. Check the new price.')
+      }
+      const amount = paperSize(account, market.symbol, buy, dollars, paperPrice(), fraction)
+      const previous = account.history[0]
+      const message = place(
+        account,
+        { symbol: market.symbol, amount, buy, limit: target },
+        preview?.fill ?? quote(market.symbol)?.price ?? NaN,
+      )
+      if (previous !== account.history[0]) filled({ ...account.history[0], paper: true })
+      resetAmount()
+      record()
+      dismiss(tradePanel)
+      toast(message)
+    } catch (e) {
+      focusAmount()
+      toast(e instanceof Error ? e.message : 'Order failed')
+    }
+  })
+  const [paperButton, liveButton] = $('mode').querySelectorAll('button')
+  paperButton.onclick = () => setMode(true)
+  liveButton.onclick = () => setMode(false)
+  liveButton.onpointerenter = () => {
+    if (!live) loadTrading()
+  }
+  function setMode(isPaper: boolean) {
+    if (paper === isPaper) return
+    paper = isPaper
+    recovery = undefined
+    fillsChanged()
+    active(paperButton, paper)
+    active(liveButton, !paper)
+    live?.stopQuick()
+    for (const id of ['avail', 'presets']) $(id).hidden = !paper
+    $('liveHint').hidden = paper
+    // Clear the draft before any live quote can start.
+    $('limit').value = ''
+    resetAmount()
+    if (limit) orderType('market')
+    if (!paper) loadTrading().then(resumeQuote)
+    focusAmount()
+  }
+  const orderDate = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+  function portfolio() {
+    if (!paper && live) return livePortfolio()
+    paperPortfolio()
+  }
+  function paperPortfolio() {
+    const holdings = Object.entries(account.funds)
+      .filter(([, v]) => v > 0)
+      .map(([s, v]): [string, number] => (isTicker(s) ? [s, v * (quote(s)?.price ?? NaN)] : ['Cash', v]))
+    const total = holdings.reduce((sum, [, value]) => sum + value, 0)
+    const describe = (o: PaperOrder) =>
+      `${o.buy ? 'Buy' : 'Sell'} ${o.symbol}<small>${money(tradeValue(o))}</small>`
+    const summary = (left: string, right: string, action = '') =>
+      `<div class="between"><span>${left}</span><span style="text-align:right">${right}</span>${action}</div>`
+    const section = <T>(title: string, data: T[], render: (o: T, i: number) => string) =>
+      data.length ? `<h3>${title}</h3>${rows(data, render)}` : ''
+    const orders = section('Open orders', account.orders, (o, i) =>
+      summary(
+        describe(o),
+        '@ ' + price(o.symbol, o.limit),
+        `<button class="minor" id="cancel${i}">Cancel</button>`,
+      ),
+    )
+    const history = section('Order history', account.history, (o) =>
+      summary(describe(o), `@ ${price(o.symbol, o.mark)}<small>${orderDate.format(o.at)}</small>`),
+    )
+    modal(
+      'Paper portfolio',
+      `
+    <div class="between"><p>Estimated value</p><button class="minor" id="openLive">Live portfolio</button></div><div class="total"><h2>${money(total)}</h2></div>
+    ${rows(holdings, ([s, v]) => summary(s, money(v)))}
+    ${orders}${history}
+    <details><summary>How paper trading works</summary>
+      <p>Market orders use the estimated fill when available, otherwise the displayed price, including saved prices. Simulated funds exclude network costs. Open limits reserve funds and are checked on fresh prices while this tab is active.</p>
+      <button class="minor" id="reset">Reset paper account</button>
+    </details>`,
+    )
+    const switcher = $('openLive')
+    switcher.onclick = async () => {
+      if ((await loadTrading()) && switcher.isConnected && !dialog.inert) livePortfolio()
+    }
+    account.orders.forEach((order, i) =>
+      on('cancel' + i, () => {
+        account.orders = account.orders.filter((row) => row !== order)
+        record()
+        paperPortfolio()
+      }),
+    )
+    on('reset', () =>
+      choice(
+        'Reset paper account?',
+        [
+          ['0', 'Keep account'],
+          ['1', 'Clear orders and restore $10,000'],
+        ],
+        (v) => {
+          if (+v) {
+            account = newAccount()
+            fillsChanged()
+            record()
+          }
+          paperPortfolio()
+        },
+      ),
+    )
+  }
+  for (const id of ['orders', 'portfolio', 'mobilePortfolio']) on(id, portfolio)
+  function checkTick(s: Ticker, p: number) {
+    const count = settle(account, s, p)
+    if (count) {
+      for (const trade of account.history.slice(0, count)) filled({ ...trade, paper: true })
+      record()
+      toast(s + ' paper limit filled')
+      if (dialog.open && $('reset')) paperPortfolio()
+    }
+    alerts?.tick(s, p)
+  }
+  let alerts: typeof import('./alerts.ts').default | undefined
+  async function loadAlerts() {
+    try {
+      return (alerts ??= (await import('./alerts.ts')).default)
+    } catch {
+      toast('Alerts unavailable. Try again.')
+    }
+  }
+  if (read('alerts', []).length) loadAlerts()
+  on('alerts', async () => (await loadAlerts())?.open(market.symbol, quote(market.symbol)?.price))
+  on('proceedsAlert', async () => {
+    const panel = await loadAlerts()
+    if (!panel || !pricing?.current(preview) || preview.order.buy) return
+    panel.open(market.symbol, preview.value, preview.order)
+    clearQuote()
+  })
+
+  function switchMarket(s: Ticker) {
+    clearQuote()
+    fraction = 0
+    $('amount').value = ''
+    $('limit').value = ''
+    if (limit) $('limit').value = quote(s)?.price.toFixed(assets[s].digits) || ''
+  }
+  return {
+    history,
+    checkTick,
+    switchMarket,
+    poll: () => alerts?.poll(market),
+    paint() {
+      if (preview) pricing?.project(chart)
+    },
+    update() {
+      if (tradePanel.open && !(paper && preview)) ticket()
+    },
+  }
+}

@@ -1,7 +1,7 @@
 // Isolated fixture for warmed, event-to-Canvas submission timing. No orders or settings.
-import { Chart } from '../src/chart.js'
-import { Market } from '../src/market.js'
-import { frames } from '../src/core.js'
+import { Chart } from '../src/chart/chart.ts'
+import { Market } from '../src/market/market.ts'
+import { frames } from '../src/market/timeline.ts'
 const samples = []
 let start, done
 const chart = new Chart(

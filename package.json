@@ -3,15 +3,28 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build.mjs",
+    "dev": "node tests/preview.mjs",
+    "build": "node build.ts",
+    "snapshot": "node scripts/snapshot.ts",
     "test": "node --test tests/*.test.js",
-    "check": "npm test && npm run build && node scripts/check-secrets.mjs",
-    "format": "prettier --write src/*.js src/*.css src/index.html tests/*.js worker/*.js scripts/*.mjs build.mjs",
-    "dev": "node tests/preview.mjs"
+    "typecheck": "tsc && tsc -p tsconfig.node.json",
+    "lint": "oxlint --deny-warnings src worker scripts tests build.ts",
+    "unused": "knip --no-progress",
+    "format": "prettier --write .",
+    "check": "npm run typecheck && npm run lint && npm run unused && npm run format:check && npm test && npm run build && node scripts/check-secrets.mjs",
+    "format:check": "prettier --check ."
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "4.20260702.1",
+    "@solana/wallet-standard-features": "1.5.0",
+    "@types/node": "24.19.5",
+    "@wallet-standard/base": "1.1.1",
+    "@wallet-standard/features": "1.1.1",
     "esbuild": "0.25.11",
-    "prettier": "3.6.2"
+    "knip": "5.88.1",
+    "oxlint": "1.97.0",
+    "prettier": "3.6.2",
+    "typescript": "5.9.3"
   },
   "prettier": {
     "singleQuote": true,
@@ -22,5 +35,8 @@
     "@solana/codecs-strings": "8.6.0",
     "@solana/transactions": "8.6.0",
     "@wallet-standard/app": "1.1.1"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

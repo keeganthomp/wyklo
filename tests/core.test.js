@@ -1,11 +1,13 @@
-import { Chart } from '../src/chart.js'
-import { editDecimal } from '../src/keypad.js'
+import { renderIcons } from '../src/ui/icons.ts'
+import { Chart } from '../src/chart/chart.ts'
+import { editDecimal } from '../src/ui/keypad.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { available, place, settle, newAccount, compute, studies } from '../src/core.js'
-import { assets, baseUnits } from '../src/assets.js'
-import { Market, stats } from '../src/market.js'
+import { available, place, settle, newAccount } from '../src/trading/paper.ts'
+import { createSeries, studies } from '../src/chart/indicators.ts'
+import { assets, baseUnits } from '../src/market/assets.ts'
+import { Market, stats } from '../src/market/market.ts'
 test('converts decimal input to exact base units and rejects overprecision', () => {
   assert.equal(baseUnits('100', 6), '100000000')
   assert.equal(baseUnits('.000000001', 9), '1')
@@ -47,7 +49,7 @@ test('market fills and reserved limit funds', () => {
 })
 test('24h data, Wilder RSI, daily VWAP and average bands', () => {
   const bars = Array.from({ length: 100 }, (_, i) => [i * 900, i + 1, i + 1, i + 1, i + 1, 1])
-  const all = compute(bars, Object.keys(studies))
+  const all = createSeries(bars, Object.keys(studies)).values
   assert.equal(stats(bars).volume, 96)
   assert.equal(all.vwap[96], 97)
   assert.equal(all.sma.at(-1), 75.5)
@@ -191,12 +193,12 @@ test('live ticks reuse buffers, leave history untouched and rebuild at candle bo
     bar[3] = Math.min(price, bar[3])
     update()
     assert.equal(chart.ind, original)
-    assert.deepEqual(chart.ind, compute(bars, opts.enabled))
+    assert.deepEqual(chart.ind, createSeries(bars, opts.enabled).values)
   }
   bars.push([bars.at(-1)[0] + 900, 58, 59, 55, 56, 50])
   update()
   assert.notEqual(chart.ind, original)
-  assert.deepEqual(chart.ind, compute(bars, opts.enabled))
+  assert.deepEqual(chart.ind, createSeries(bars, opts.enabled).values)
   opts.enabled = ['volume']
   update()
   assert.deepEqual(chart.ind, {})
@@ -299,7 +301,7 @@ test('volume, MACD and RSI read the visible edge and then follow the same crossh
     legendStudies: activeStudies,
     keys: ['volume'],
     legend: { classList: { toggle() {} }, style: { setProperty() {} } },
-    ind: compute(bars, activeStudies),
+    ind: createSeries(bars, activeStudies).values,
     readouts: [],
     panelValues: [],
     panels: ['rsi', 'macd'],
@@ -329,4 +331,13 @@ test('volume, MACD and RSI read the visible edge and then follow the same crossh
   chart.cursor = null
   chart.hover()
   assert.equal(chart.values[5].data, '$52.00')
+})
+
+test('the initial HTML contains all static icons and fails on unknown names', () => {
+  const source = readFileSync('src/index.html', 'utf8')
+  const icons = source.match(/data-i="/g)
+  const html = renderIcons(source)
+  assert.equal(html.match(/<svg /g).length, icons.length)
+  assert.doesNotMatch(html, /data-i="/)
+  assert.throws(() => renderIcons('<i data-i="unknown"></i>'), /Unknown icon/)
 })

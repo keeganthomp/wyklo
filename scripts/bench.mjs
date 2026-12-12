@@ -1,5 +1,5 @@
 // Run with "node scripts/bench.mjs [path/to/other/src]" for a same-process comparison.
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const bars = JSON.parse(readFileSync('public/data/SOL-15_MINUTE.json'))
@@ -7,7 +7,9 @@ const last = bars.at(-1)
 const price = last[4]
 const cases = []
 for (const dir of [process.argv[2], 'src'].filter(Boolean)) {
-  const { createSeries, studies } = await import(resolve(dir, 'core.js'))
+  const { createSeries, studies } = await import(
+    resolve(dir, existsSync(resolve(dir, 'core.js')) ? 'core.js' : 'chart/indicators.ts')
+  )
   const enabled = Object.keys(studies)
   const series = createSeries(bars, enabled)
   cases.push({

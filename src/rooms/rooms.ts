@@ -1,0 +1,581 @@
+import type { Drawing } from '../chart/drawings.ts'
+import type { Ticker } from '../market/assets.ts'
+import type { Frame } from '../market/timeline.ts'
+import type { Chart } from '../chart/chart.ts'
+import type {
+  RequestRoom,
+  Room,
+  Joined,
+  Peer,
+  Sync,
+  Message,
+  Line,
+  Board,
+  Mutation,
+  Cursor,
+  Update,
+} from './protocol.ts'
+import { $, on, html, setText } from '../ui/dom.ts'
+import { dialog, close, toast, choice, tradePanel } from '../ui/dialogs.ts'
+import { icon } from '../ui/icons.ts'
+import { read } from '../shared/storage.ts'
+import { roomTrades } from './room-trades.ts'
+import { links } from './links.ts'
+import { pointers, position } from './pointers.ts'
+
+const uuid = () => crypto.randomUUID()
+const safe = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+const person = (id: string, room: Room) => room.people.find((p) => p.id === id)
+export interface RoomContext {
+  chart: Chart
+  select: (symbol: Ticker, frame: Frame) => void
+  tools: (show: boolean) => void
+}
+interface Session {
+  key: string
+  secret: string
+  name: string
+  start: Joined
+  request: RequestRoom
+  saveImage: (e: MouseEvent) => void
+}
+export function attach(
+  { chart, select, tools }: RoomContext,
+  { key, secret, name, start, request, saveImage }: Session,
+) {
+  const entry = $('share'),
+    badge = $('roomCount')
+  const owner = start.id === start.host
+  const before = { symbol: chart.sym, frame: chart.frame },
+    hidden = chart.hidden
+  const markers = roomTrades(start.id, wake, (trades) => {
+    room.trades = trades
+    chart.refreshTrades()
+  })
+  const room: Room = {
+    redraw: () => overlay.redraw(),
+    trades: [],
+    shareTrade(trade) {
+      if (!stopped && trade.symbol === chart.sym) markers.share(trade)
+    },
+    key,
+    me: start.id,
+    owner,
+    people: start.people || [{ id: start.id, draw: 1, name, seen: Date.now() }],
+    toggle,
+    edit,
+    move,
+    view,
+    lines,
+  }
+  history.replaceState(null, '', '#room=' + key)
+  sessionStorage.setItem('room:' + key, secret)
+  const panel = document.createElement('aside')
+  panel.id = 'roomPanel'
+  panel.setAttribute('aria-label', 'Chart room')
+  panel.innerHTML = `
+      <div class="roomHead"><div><h2>Chart room</h2><small id="roomStatus">Connecting…</small></div>
+        <button class="icon" id="hideRoom" aria-label="Hide room">${icon('x')}</button></div>
+      <div class="roomLinks">
+        <button id="copyLink">${icon('link')}<span>Copy link</span></button>
+        <button id="roomImage" aria-label="Save chart image">${icon('download')}Save image</button>
+      </div>
+      <input id="shareURL" readonly aria-label="Room link" hidden>
+      <div id="roster"></div>
+      <div id="messages" role="log" aria-label="Room chat"><small>Start the conversation</small></div>
+      <form id="compose"><input id="message" autocomplete="off" aria-label="Message" placeholder="Message the room" maxlength="500">
+      <button aria-label="Send message" disabled>${icon('send')}</button></form>
+      <div class="between roomActions"><button id="sharing">Share my trades</button><button id="leaveRoom">${owner ? 'End room' : 'Leave room'}</button></div>`
+  document.body.append(panel)
+  let revision = 0,
+    board: Board,
+    peopleKey: string,
+    activeUntil = 0,
+    timer: number,
+    busy = false,
+    urgent = false,
+    stopped = false,
+    errors = 0
+  let pending: Line[] = [],
+    mutations = Promise.resolve(),
+    lastSend = 0,
+    sendTimer: number | undefined,
+    cursor: Cursor | null = null,
+    dirty = false,
+    lastPulse = new Map<string, number>()
+  const lifecycle = new AbortController()
+  const { signal } = lifecycle
+  const overlay = pointers(chart, room)
+  const direct = links(start.host, start.id, request, overlay.receive, () => wake(25))
+  function toggle(show = panel.inert) {
+    const plot = chart.el
+    const before = plot.clientWidth
+    document.body.classList.toggle('chatting', show)
+    panel.inert = !show
+    // Resize the backing canvases once, then ease only the composited surface.
+    const after = plot.clientWidth
+    if (after && before !== after && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      chart.resize()
+      plot.animate([{ transform: 'scaleX(' + before / after + ')' }, { transform: 'none' }], {
+        duration: show ? 210 : 155,
+        easing: 'cubic-bezier(.22,.85,.25,1)',
+      })
+    }
+    entry.setAttribute('aria-expanded', String(show))
+    if (show) {
+      entry.classList.remove('unread')
+      $('messages').scrollTop = $('messages').scrollHeight
+    }
+  }
+  function status() {
+    const n = room.people.length
+    if (badge.textContent !== String(n)) {
+      setText(badge, String(n))
+      entry.setAttribute(
+        'aria-label',
+        'Share · ' + n + (n === 1 ? ' person' : ' people') + ' in chart room',
+      )
+    }
+    const status = $('roomStatus')
+    const connection = room.people.some((p) => p.id !== room.me && direct.has(p.id))
+      ? 'Direct connection'
+      : 'Server connection'
+    if (status.title !== connection) status.title = connection
+    setText(
+      status,
+      errors
+        ? 'Reconnecting…'
+        : !person(start.host, room)
+          ? 'Host offline'
+          : n === 1
+            ? 'Waiting for guests'
+            : n + ' here',
+    )
+  }
+  function roster(people: Peer[], payload?: Sync) {
+    markers.received(people, payload)
+    room.people = people
+    const me = person(room.me, room)
+    if (room.allowed !== !!me?.draw) {
+      room.allowed = !!me?.draw
+      tools(false)
+      $('draw').textContent = room.allowed ? 'Draw' : 'View only'
+      $('draw').setAttribute(
+        'aria-label',
+        room.allowed ? 'Drawing tools' : 'View only. Ask the host for drawing access.',
+      )
+      $('t-trash').hidden = !owner
+    }
+    const next = people.map((p) => p.id + p.draw).join()
+    if (peopleKey === next) return
+    peopleKey = next
+    for (const id of lastPulse.keys()) if (!person(id, room)) lastPulse.delete(id)
+    html(
+      'roster',
+      people
+        .map((p) => {
+          const isHost = p.id === start.host
+          const role = isHost ? 'Host' : p.draw ? 'Can draw' : 'View only'
+          const label =
+            p.id === room.me
+              ? isHost && p.name === 'Host'
+                ? 'You'
+                : safe(p.name) + ' · You'
+              : safe(p.name)
+          const control =
+            owner && !isHost
+              ? `<button data-peer="${p.id}" aria-label="Allow ${label.replaceAll('"', '&quot;')} to draw" role="switch" aria-checked="${!!p.draw}">${role}<span class="toggle"></span></button>`
+              : `<small>${role}</small>`
+          return `<div><span>${label}</span>${control}</div>`
+        })
+        .join(''),
+    )
+    overlay.redraw()
+    status()
+  }
+  const box = $('messages'),
+    outbox = new Map<string, HTMLParagraphElement>()
+  function bubble(m: Pick<Message, 'id' | 'text'> & { name?: string }) {
+    const node = document.createElement('p')
+    const label = document.createElement('small')
+    label.textContent =
+      m.id === room.me ? 'You' : m.name + (m.id === start.host && m.name !== 'Host' ? ' · Host' : '')
+    node.append(label, m.text)
+    return node
+  }
+  function chat(messages: Message[], old?: Message[]) {
+    const last = messages.at(-1)
+    if (!last || (last.uid && last.uid === old?.at(-1)?.uid)) return
+    const bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 48
+    if (panel.inert && last.id !== room.me) entry.classList.add('unread')
+    // Reuse existing bubbles, including local messages awaiting confirmation.
+    const start = old?.length ? messages.findIndex((m) => m.uid && m.uid === old.at(-1)!.uid) : -1
+    if (start < 0) box.replaceChildren()
+    else for (let i = start + 1; i < (old?.length ?? 0); i++) box.firstChild?.remove()
+    for (let i = start + 1; i < messages.length; i++) {
+      const m = messages[i],
+        pending = outbox.get(m.uid)
+      if (pending) {
+        pending.classList.remove('sending')
+        outbox.delete(m.uid)
+      }
+      box.append(pending || bubble(m))
+    }
+    for (const node of outbox.values()) box.append(node)
+    if (bottom || last.id === room.me) box.scrollTop = box.scrollHeight
+  }
+  function lines() {
+    if (!board) return
+    const shared = board.lines.filter((l) => l.symbol === chart.sym)
+    chart.drawings = shared.concat(
+      pending.filter((l) => l.symbol === chart.sym && !shared.some((s) => s.uid === l.uid)),
+    )
+    chart.updateDrawings()
+  }
+  function apply(data: Update) {
+    if (data.revision <= revision || (!data.board && !data.delta)) return
+    const old = board
+    if (data.delta) {
+      if (data.revision !== revision + 1) return wake()
+      const { op, item } = data.delta
+      board =
+        op === 'chat'
+          ? { ...old, messages: [...old.messages, item].slice(-80) }
+          : { ...old, lines: [...old.lines, item] }
+    } else if (data.board) board = data.board
+    revision = data.revision
+    if (old?.messages !== board.messages) chat(board.messages, old?.messages)
+    if (follow(!old)) return
+    if (old?.lines !== board.lines) lines()
+  }
+  function follow(initial = false) {
+    if ((owner && !initial) || tradePanel.open || (dialog.open && !dialog.inert)) return false
+    if (chart.sym === board.symbol && chart.frame === board.frame) return false
+    select(board.symbol, board.frame)
+    return true
+  }
+  function mutate(
+    op: Mutation,
+    params: {
+      symbol?: Ticker
+      frame?: Frame
+      line?: Drawing
+      uid?: string
+      text?: string
+      allow?: boolean
+      peer?: string
+    },
+  ) {
+    mutations = mutations
+      .then(async () => {
+        if (stopped) return
+        const data = await request(op, { ...params, revision, delta: true })
+        if (stopped) return
+        apply(data)
+        if (data.people) roster(data.people)
+        direct.send({ refresh: true })
+        wake(30)
+      })
+      .catch((e) => {
+        if (!stopped) {
+          toast(e.message)
+          if (op === 'view') select(board.symbol, board.frame)
+          if (op === 'chat') {
+            outbox.get(params.uid!)?.remove()
+            outbox.delete(params.uid!)
+            if (!input.value) input.value = params.text ?? ''
+            updateSend()
+          }
+          wake()
+        }
+      })
+      .finally(() => {
+        if (op === 'add' && !stopped) {
+          pending = pending.filter((p) => p.uid !== params.uid!)
+          if (!board.lines.some((l) => l.uid === params.uid!)) lines()
+        }
+      })
+  }
+  function view(symbol: Ticker, frame: Frame) {
+    if (owner && (symbol !== chart.sym || frame !== chart.frame)) mutate('view', { symbol, frame })
+  }
+  function edit(op: 'add' | 'clear' | 'undo', line?: Drawing) {
+    if (!room.allowed) return toast('Ask the host for drawing access')
+    if (op === 'clear' && !owner) return
+    const symbol = chart.sym
+    if (line) {
+      if (line.kind === 'brush' && line.points.length > 1024) {
+        const a = line.points
+        line.points = Array.from({ length: 1024 }, (_, i) => a[Math.round((i * (a.length - 1)) / 1023)])
+      }
+      const uid = uuid()
+      pending.push({ ...line, uid, symbol })
+      lines()
+      mutate(op, { line, symbol, uid })
+    } else mutate(op, { symbol })
+  }
+  function move() {
+    if (sendTimer || room.people.length < 2) return
+    sendTimer = setTimeout(
+      () => {
+        sendTimer = undefined
+        lastSend = performance.now()
+        const next = position(chart)
+        if (
+          !next?.line &&
+          !cursor?.line &&
+          next?.symbol === cursor?.symbol &&
+          next?.p[0] === cursor?.p[0] &&
+          next?.p[1] === cursor?.p[1]
+        )
+          return
+        cursor = next
+        direct.send({ from: room.me, cursor })
+        if (room.people.some(relayed)) {
+          dirty = true
+          if (!errors && lastSend > activeUntil) wake()
+          activeUntil = lastSend + 1200
+        }
+      },
+      Math.max(0, 33 - (performance.now() - lastSend)),
+    )
+  }
+  function relayed(p: Peer) {
+    return p.id !== room.me && (!direct.has(p.id) || (!owner && p.id !== start.host && !p.linked))
+  }
+  function nextSync() {
+    if (errors) return Math.min(8000, 700 * 2 ** errors)
+    if (urgent) return 20
+    if (document.hidden) return 3500
+    if (room.people.some(relayed)) return performance.now() < activeUntil ? 110 : 380
+    return owner ? 900 : 1800
+  }
+  function wake(delay = 0) {
+    if (stopped) return
+    if (busy) {
+      urgent = true
+      return
+    }
+    clearTimeout(timer)
+    timer = setTimeout(sync, delay)
+  }
+  async function sync() {
+    busy = true
+    try {
+      const payload: Sync = {
+        revision,
+        delta: true,
+        answered: direct.answered(),
+        linked: !owner && direct.has(start.host),
+      }
+      if (dirty) {
+        payload.cursor = cursor
+        dirty = false
+      }
+      markers.prepare(payload)
+      const data = await request('sync', payload)
+      if (stopped) return
+      errors = 0
+      if (!data.people) throw Error('Invalid roster')
+      roster(data.people, payload)
+      if (payload.trades) direct.send({ refresh: true })
+      apply(data)
+      direct.sync(data.people)
+      for (const p of data.people) {
+        if (!relayed(p) || lastPulse.get(p.id) === p.seen) continue
+        if (p.cursor) activeUntil = performance.now() + 1200
+        lastPulse.set(p.id, p.seen)
+        overlay.receive(p.id, p.cursor ? JSON.parse(p.cursor) : null)
+      }
+    } catch (e) {
+      if (stopped) return
+      if (e instanceof Error && 'status' in e && (e.status === 410 || e.status === 403))
+        return finish(e.message)
+      errors++
+    } finally {
+      busy = false
+      if (!stopped) {
+        status()
+        wake(nextSync())
+        urgent = false
+      }
+    }
+  }
+  function finish(msg: string) {
+    if (stopped) return
+    stopped = true
+    lifecycle.abort()
+    clearTimeout(copiedTimer)
+    document.body.classList.remove('chatting')
+    clearTimeout(sendTimer)
+    clearTimeout(timer)
+    direct.close()
+    overlay.close()
+    sessionStorage.removeItem('room:' + key)
+    history.replaceState(null, '', location.pathname)
+    chart.room = null
+    if (room.trades.length) chart.refreshTrades()
+    tools(false)
+    $('draw').textContent = 'Draw'
+    $('draw').setAttribute('aria-label', 'Drawing tools')
+    $('t-trash').hidden = false
+    chart.hidden = hidden
+    html('t-eye', icon(hidden ? 'hide' : 'eye'))
+    badge.textContent = ''
+    entry.classList.remove('joined', 'unread')
+    entry.removeAttribute('aria-expanded')
+    entry.removeAttribute('aria-controls')
+    entry.setAttribute('aria-label', 'Share')
+    entry.setAttribute('aria-haspopup', 'dialog')
+    panel.remove()
+    chart.drawings = read('lines' + chart.sym, [])
+    chart.updateDrawings()
+    const restore = () => {
+      if (!chart.room) select(before.symbol, before.frame)
+    }
+    if (tradePanel.open) tradePanel.addEventListener('close', restore, { once: true })
+    else restore()
+    toast(msg)
+  }
+  async function leave() {
+    try {
+      await request(owner ? 'end' : 'leave')
+      finish(owner ? 'Room ended' : 'You left the room')
+    } catch (e) {
+      if (!owner || (e instanceof Error && 'status' in e && e.status === 410))
+        finish('You left the room')
+      else toast('Could not end room. Try again.')
+    }
+  }
+  const escape = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && !document.querySelector('dialog[open]') && !panel.inert) {
+      e.stopImmediatePropagation()
+      toggle(false)
+    }
+  }
+  document.addEventListener('keydown', escape, { capture: true, signal })
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (!document.hidden) wake()
+    },
+    { signal },
+  )
+  for (const panel of [dialog, tradePanel]) panel.addEventListener('close', () => follow(), { signal })
+  on('hideRoom', () => toggle(false))
+  on('sharing', () => {
+    const { sharing, muted } = markers
+    choice(
+      'Share my trades',
+      [
+        ['paper', 'Share my paper trades', '', sharing.paper],
+        ['live', 'Share my live trades', '', sharing.live],
+        ...room.people
+          .filter((p) => p.id !== room.me)
+          .map((p): [string, string, string, boolean] => [
+            p.id,
+            'Show trades from ' + safe(p.name),
+            '',
+            !muted.has(p.id),
+          ]),
+      ],
+      (key) => {
+        if (stopped) return
+        markers.toggle(key)
+        const modes = (['paper', 'live'] as const).filter((mode) => sharing[mode])
+        setText($('sharing'), modes.length ? 'Sharing ' + modes.join(' & ') : 'Share my trades')
+      },
+      true,
+    )
+    const note = document.createElement('p')
+    note.textContent =
+      'Choose which new buys and sells to show in this room. Amounts and wallet addresses stay private.'
+    $('content').prepend(note)
+  })
+  on('leaveRoom', () =>
+    owner
+      ? choice(
+          'End room for everyone?',
+          [
+            ['0', 'Keep room open'],
+            ['1', 'End room and delete chat and drawings'],
+          ],
+          (v) => {
+            close()
+            if (+v) leave()
+          },
+        )
+      : leave(),
+  )
+  on('roster', (e) => {
+    const b = (e.target as Element).closest('button')
+    if (!b) return
+    const allow = b.getAttribute('aria-checked') !== 'true'
+    b.disabled = true
+    b.setAttribute('aria-checked', String(allow))
+    b.firstChild!.textContent = allow ? 'Can draw' : 'View only'
+    mutate('access', { peer: b.dataset.peer, allow })
+    mutations.finally(() => {
+      if (!b.isConnected) return
+      b.disabled = false
+      b.setAttribute('aria-checked', String(!allow))
+      b.firstChild!.textContent = allow ? 'View only' : 'Can draw'
+    })
+  })
+  let copiedTimer: number
+  async function copyLink() {
+    const url = location.origin + location.pathname + '#room=' + key
+    const input = $('shareURL')
+    const label = $('copyLink').querySelector('span')!
+    try {
+      await navigator.clipboard.writeText(url)
+      if (stopped) return
+      input.hidden = true
+      setText(label, 'Copied')
+      clearTimeout(copiedTimer)
+      copiedTimer = setTimeout(() => setText(label, 'Copy link'), 1800)
+    } catch {
+      if (stopped) return
+      input.hidden = false
+      input.value = url
+      input.select()
+    }
+  }
+  on('copyLink', copyLink)
+  on('roomImage', saveImage)
+  const input = $('message'),
+    send = $('compose').querySelector('button')!
+  function updateSend() {
+    send.disabled = !input.value.trim()
+  }
+  input.oninput = updateSend
+  send.onpointerdown = (e) => e.preventDefault()
+  $('compose').onsubmit = (e) => {
+    e.preventDefault()
+    const text = input.value.trim()
+    if (!text) return
+    input.value = ''
+    updateSend()
+    const uid = uuid(),
+      node = bubble({ id: room.me, text })
+    node.classList.add('sending')
+    outbox.set(uid, node)
+    box.querySelector(':scope > small')?.remove()
+    box.append(node)
+    box.scrollTop = box.scrollHeight
+    mutate('chat', { text, uid })
+  }
+  entry.classList.add('joined')
+  entry.removeAttribute('aria-haspopup')
+  entry.setAttribute('aria-controls', panel.id)
+  chart.hidden = false
+  html('t-eye', icon('eye'))
+  chart.room = room
+  chart.drawings = []
+  roster(room.people)
+  apply(start)
+  toggle(true)
+  direct.sync(room.people)
+  wake()
+  if (start.room) copyLink()
+}

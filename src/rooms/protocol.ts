@@ -1,0 +1,120 @@
+import { drawingModes, type Point, type Drawing } from '../chart/drawings.ts'
+import type { Ticker } from '../market/assets.ts'
+import type { Frame } from '../market/timeline.ts'
+
+export interface Trade {
+  symbol: Ticker
+  at: number
+  buy: boolean
+  paper: boolean
+  name?: string
+  dollars?: number
+}
+export interface ChartRoom {
+  key: string
+  owner: boolean
+  allowed?: boolean
+  trades: Trade[]
+  edit(action: 'undo' | 'clear' | 'add', drawing?: Drawing): void
+  toggle(show?: boolean): void
+  move(): void
+  redraw(): void
+  lines(): void
+  view(symbol: Ticker, frame: Frame): void
+  shareTrade(trade: Trade): void
+}
+// Only chart coordinates cross the wire. Never screen pixels, HTML or account data.
+export const point = (p: unknown): p is Point =>
+  Array.isArray(p) && p.length === 2 && p.every((v) => Number.isFinite(v) && Math.abs(v) < 1e12)
+export function shape(input: unknown, preview = false): Drawing | undefined {
+  if (!input || typeof input !== 'object' || !('kind' in input) || !('points' in input)) return
+  const { kind, points } = input
+  const text = 'text' in input ? input.text : undefined
+  if (
+    typeof kind !== 'string' ||
+    !Object.hasOwn(drawingModes, kind) ||
+    kind === 'cross' ||
+    !Array.isArray(points)
+  )
+    return
+  const n = points.length
+  if (
+    kind === 'brush'
+      ? n < 1 || n > (preview ? 64 : 1024)
+      : n !== (kind === 'text' || kind === 'horizontal' ? 1 : 2)
+  )
+    return
+  if (!points.every(point)) return
+  if (kind === 'text') {
+    if (typeof text !== 'string' || !text.trim() || text.length > 80) return
+    return { kind, points, text }
+  }
+  return { kind: kind as Drawing['kind'], points }
+}
+
+export const sharedTradeLimit = 16
+export type SharedTrade = [minute: number, symbol: Ticker, buy: boolean, paper: boolean]
+export interface Peer {
+  id: string
+  name: string
+  draw: number
+  seen: number
+  cursor?: string
+  tradeRev?: number
+  trades?: string
+  linked?: number
+  offer?: string
+  answer?: string
+}
+export interface Cursor {
+  p: Point
+  symbol: Ticker
+  line?: Drawing
+}
+export interface Room extends ChartRoom {
+  me: string
+  people: Peer[]
+}
+export interface Message {
+  uid: string
+  id: string
+  text: string
+  name: string
+  at: number
+}
+export interface Line extends Drawing {
+  uid: string
+  symbol: Ticker
+  id?: string
+}
+export interface Board {
+  symbol: Ticker
+  frame: Frame
+  messages: Message[]
+  lines: Line[]
+}
+export interface Update {
+  revision: number
+  people?: Peer[]
+  board?: Board
+  delta?: { op: 'chat'; item: Message } | { op: 'add'; item: Line }
+}
+export interface Joined extends Update {
+  id: string
+  host: string
+  room?: string
+  board: Board
+}
+export interface Sync {
+  revision: number
+  delta: boolean
+  linked: boolean
+  answered: boolean
+  cursor?: Cursor | null
+  trades?: SharedTrade[]
+  tradeRev?: number
+  tradeVersions?: Record<string, number>
+}
+export type Mutation = 'add' | 'undo' | 'clear' | 'access' | 'chat' | 'view'
+export type Operation = Mutation | 'sync' | 'offer' | 'answer' | 'end' | 'leave'
+export type RequestRoom = (op: Operation, params?: object) => Promise<Update>

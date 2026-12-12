@@ -1,0 +1,449 @@
+import { drawingModes, type Tool } from './chart/drawings.ts'
+import { assets, type Ticker } from './market/assets.ts'
+import { Market, windowStart } from './market/market.ts'
+import { Chart, type ChartOptions } from './chart/chart.ts'
+import { icon } from './ui/icons.ts'
+import { frames, periods, frameKeys, type Frame, type Period } from './market/timeline.ts'
+import { studies } from './chart/indicators.ts'
+import { price, compact } from './shared/format.ts'
+import { read, save } from './shared/storage.ts'
+import { $, on, html, setText, active, dropdown, toggle } from './ui/dom.ts'
+import { dialog, tradePanel, watchPanel, choice, modal, dismiss, close, toast } from './ui/dialogs.ts'
+import { bindTicket } from './ui/ticket.ts'
+import { bindWatchlist, showChange } from './ui/watchlist.ts'
+
+const keys = <T extends object>(obj: T) => Object.keys(obj) as (keyof T & string)[]
+const body = document.body
+const brand = $('home').textContent
+if (!/Mac|iPhone|iPad/.test(navigator.platform)) $('search').querySelector('kbd')!.textContent = 'Ctrl K'
+function drawingTools(open: boolean) {
+  if (open && chart.room && !chart.room.allowed) return toast('Ask the host for drawing access')
+  $('tools').inert = !open
+  $('draw').setAttribute('aria-expanded', String(open))
+  active($('draw'), open)
+  if (!open) chart.setTool('cross')
+}
+on('draw', () => drawingTools($('tools').inert))
+const defaults: ChartOptions = {
+  trades: false,
+  enabled: ['slow', 'volume'],
+  type: 'candles',
+  log: false,
+  grid: true,
+}
+const settings = { ...defaults, ...read('options', {}) }
+let symbol = read<Ticker>('symbol', 'SOL'),
+  frame = read<Frame>('frame', '15m'),
+  range: Period | '' = ''
+let dirty = false
+let selectionStart: number | undefined
+const chart: Chart = new Chart(settings, {
+  trades() {
+    const shared = chart.room?.trades || []
+    return settings.trades ? ticket.history().concat(shared) : shared
+  },
+  paint: () => {
+    ticket.paint()
+    if (selectionStart === undefined) return
+    performance.clearMeasures('market-paint')
+    performance.measure('market-paint', { start: selectionStart, end: performance.now() })
+    selectionStart = undefined
+  },
+  tool: selectTool,
+  custom: () => {
+    if (range) {
+      range = ''
+      paintControls()
+    }
+  },
+  text: (done) => {
+    modal(
+      'Add text',
+      '<label class="field"><input id="annotation" maxlength="80" placeholder="Chart note"></label><button id="add" class="primary">Add to chart</button>',
+    )
+    $('annotation').focus()
+    on('add', () => {
+      const text = $('annotation').value.trim()
+      if (text) done(text)
+      close()
+    })
+    $('annotation').onkeydown = (e) => {
+      if (e.key === 'Enter') $('add').click()
+    }
+  },
+})
+const market: Market = new Market(schedule, (s, p) => ticket.checkTick(s, p))
+const ticket = bindTicket(chart, market)
+const watchlist = bindWatchlist(market, select)
+let summaryKey = ''
+function schedule() {
+  const bars = market.bars
+  if (range && bars.length) {
+    chart.count =
+      range === 'All' ? bars.length : bars.length - windowStart(bars, periods[range][1] * frames[frame])
+  }
+  chart.setData(symbol, frame, bars)
+  if (frame === '1m' && settings.enabled.includes('vwap')) market.extendSession()
+  if (dirty) return
+  dirty = true
+  requestAnimationFrame(() => {
+    dirty = false
+    const q = market.quotes[symbol]
+    const key = q && [symbol, q.price, q.open, q.volume, q.high, q.low].join()
+    if (q && summaryKey !== key) {
+      summaryKey = key ?? ''
+      const last = price(symbol, q.price)
+      setText($('price'), last)
+      showChange($('change'), q)
+      setText($('high'), price(symbol, q.high))
+      setText($('low'), price(symbol, q.low))
+      setText($('volume'), '$' + compact(q.volume))
+      const title = `${last} ${symbol} · ${brand}`
+      if (document.title !== title) document.title = title
+    }
+    if (watchPanel.open) watchlist.updateRows()
+    ticket.update()
+    clock()
+  })
+}
+function isFresh(t?: number) {
+  return t !== undefined && Date.now() - t < 90000
+}
+function clock() {
+  if (document.hidden) return
+  setText($('time'), new Date().toISOString().slice(11, 16) + ' UTC')
+  const q = market.quotes[symbol],
+    ok = isFresh(market.current?.updated) && isFresh(q?.tickTime || q?.updated)
+  $('feed').classList.toggle('online', ok)
+  setText($('status'), ok ? 'Live' : market.bars.length ? 'Snapshot' : 'Connecting')
+
+  ticket.poll()
+  active($('auto'), chart.scale === 1 && !chart.panY)
+}
+function select(s: Ticker, f = frame, count?: number, period: Period | '' = '', following = false) {
+  if (chart.room && !following) {
+    if (!chart.room.owner) {
+      dismiss(watchPanel)
+      return toast('The host chooses the room chart')
+    }
+    chart.room.view(s, f)
+  }
+  range = period
+  selectionStart = performance.now()
+  const switched = s !== symbol
+
+  symbol = s
+  frame = f
+  dropdown('pair', s)
+  $('pair').setAttribute('aria-label', s + ' · Select market')
+  $('pair').title = assets[s].name
+  if (switched) {
+    ticket.switchMarket(s)
+    summaryKey = ''
+    $('price').textContent = '—'
+    for (const id of ['change', 'high', 'low', 'volume']) setText($(id), '')
+  }
+  chart.reset(count)
+  chart.setTool('cross')
+  market.select(s, f)
+  chart.room?.lines()
+  paintControls()
+  dismiss(watchPanel)
+}
+let preferenceTimer: ReturnType<typeof setTimeout>
+function paintControls() {
+  for (const [id, value] of [
+    ['intervals', frame],
+    ['ranges', range],
+  ])
+    for (const b of $(id).children) active(b, b.textContent === value)
+  dropdown('interval', frame)
+  $('interval').setAttribute('aria-label', 'Interval · ' + intervalNames[frame])
+  dropdown('type', chartStyles[settings.type])
+  watchlist.updateStar()
+  active($('log'), settings.log)
+  clearTimeout(preferenceTimer)
+  preferenceTimer = setTimeout(() => {
+    save('options', settings)
+    if (!chart.room) {
+      save('symbol', symbol)
+      save('frame', frame)
+    }
+  }, 200)
+}
+function buttons<K extends Frame | Period>(
+  id: string,
+  entries: K[],
+  fn: (v: K) => void,
+  interval: (v: K) => Frame,
+) {
+  for (const v of entries) {
+    const b = document.createElement('button')
+    b.textContent = v
+    b.title = id === 'ranges' ? (v === 'All' ? 'All available history' : 'Show ' + v) : v + ' candles'
+    b.onclick = () => fn(v)
+    const anticipate = () => market.warm(symbol, interval(v))
+    b.onpointerenter = b.onfocus = anticipate
+    $(id).append(b)
+  }
+}
+const intervalNames = {
+  '1m': '1 minute',
+  '5m': '5 minutes',
+  '15m': '15 minutes',
+  '1h': '1 hour',
+  '4h': '4 hours',
+  '1D': '1 day',
+  '1W': '1 week',
+}
+const chartStyles = { candles: 'Candles', line: 'Line', area: 'Area' }
+const changeInterval = (v: Frame) => select(symbol, v)
+buttons('intervals', frameKeys, changeInterval, (v) => v)
+on('interval', () => {
+  if (!navigator.connection?.saveData) for (const f of frameKeys) market.warm(symbol, f)
+  choice(
+    'Interval',
+    frameKeys.map((k) => [k, intervalNames[k], '', k === frame]),
+    (k) => {
+      changeInterval(k)
+      close()
+    },
+  )
+})
+buttons(
+  'ranges',
+  keys(periods),
+  (v) => select(symbol, periods[v][0], periods[v][1], v),
+  (v) => periods[v][0],
+)
+on('home', () => select('SOL', '15m'))
+for (const id of ['chartTab', 'return'])
+  on(id, () => {
+    range = ''
+    chart.reset()
+    paintControls()
+  })
+on('type', () =>
+  choice(
+    'Chart style',
+    keys(chartStyles).map((k) => [k, chartStyles[k], '', settings.type === k]),
+    (k) => {
+      settings.type = k
+      paintControls()
+      chart.render()
+      close()
+    },
+  ),
+)
+function indicators() {
+  choice(
+    'Indicators',
+    keys(studies).map((k) => [
+      k,
+      studies[k][0],
+      k === 'vwap' && frames[frame] >= 86400 ? 'Available on intraday charts' : studies[k][2],
+      settings.enabled.includes(k),
+    ]),
+    (k) => {
+      settings.enabled = toggle(settings.enabled, k)
+      paintControls()
+      schedule()
+    },
+    true,
+  )
+}
+on('indicators', indicators)
+function focus() {
+  body.classList.toggle('focus')
+  html('expand', icon(body.classList.contains('focus') ? 'reduce' : 'expand'))
+}
+on('expand', focus)
+on('auto', () => {
+  chart.scale = 1
+  chart.panY = 0
+  chart.render()
+  clock()
+})
+on('log', () => {
+  settings.log = !settings.log
+  paintControls()
+  chart.render()
+})
+function clearDrawings() {
+  if (!chart.drawings.length) return toast('No drawings on this chart')
+  choice(
+    `Clear ${symbol} drawings?`,
+    [
+      ['1', 'Clear all'],
+      ['0', 'Keep drawings'],
+    ],
+    (k) => {
+      if (+k) chart.remove(true)
+      close()
+    },
+  )
+}
+function selectTool(key: Tool) {
+  for (const k in drawingModes) active($('t-' + k), key === k)
+}
+function tool(key: Parameters<typeof icon>[0], title: string, action: () => void) {
+  const divider = ['trend', 'magnet', 'undo'].includes(key) ? '<div class="divider"></div>' : ''
+  $('tools').insertAdjacentHTML(
+    'beforeend',
+    `${divider}<button id="t-${key}" title="${title}" aria-label="${title}">${icon(key)}</button>`,
+  )
+  on('t-' + key, action)
+}
+for (const key of keys(drawingModes)) tool(key, drawingModes[key], () => chart.setTool(key))
+tool('magnet', 'Snap to candles', () => {
+  chart.snap = !chart.snap
+  active($('t-magnet'), chart.snap)
+})
+tool('eye', 'Show or hide drawings', () => {
+  chart.hidden = !chart.hidden
+  html('t-eye', icon(chart.hidden ? 'hide' : 'eye'))
+  chart.updateDrawings()
+  chart.room?.redraw()
+})
+tool('undo', 'Undo drawing', () => chart.remove())
+tool('trash', 'Clear drawings', clearDrawings)
+on('feed', () => {
+  const q = market.quotes[symbol],
+    t = q?.tickTime || q?.updated
+  modal(
+    'Market data',
+    `<p>${assets[symbol].name}</p><p>Jupiter prices in USD. Chart times use UTC.</p>
+    <p>${t ? 'Last quote received ' + new Date(t).toLocaleString() : 'Using saved prices.'}</p>
+    <p>Latest chart candle begins ${market.bars.length ? new Date(market.bars.at(-1)![0] * 1000).toLocaleString() : '—'}.</p>
+    <button id="retry" class="primary">Refresh data</button>`,
+  )
+  on('retry', () => {
+    market.load(symbol, frame, true)
+    market.poll()
+    close()
+  })
+})
+on('settings', () =>
+  choice(
+    'Chart settings',
+    [
+      [
+        'trades',
+        'Show my trades',
+        'Paper history or live fills from this tab. Only you see these.',
+        settings.trades,
+      ],
+      ['grid', 'Grid lines', '', settings.grid],
+      ['log', 'Logarithmic price scale', '', settings.log],
+      ['default', 'Reset chart defaults', 'Restores candles, EMA 21 and volume.'],
+    ],
+    (k) => {
+      if (k === 'default') {
+        Object.assign(settings, defaults)
+        chart.reset()
+        range = ''
+      } else settings[k] = !settings[k]
+      paintControls()
+      if (k === 'trades' || k === 'default') chart.refreshTrades()
+      else chart.render()
+      schedule()
+      if (k === 'default') close()
+    },
+    true,
+  ),
+)
+const commands: Record<string, string> = {
+  d: 'draw',
+  w: 'markets',
+  b: 'buyNow',
+  s: 'sellNow',
+  '/': 'search',
+  i: 'indicators',
+  f: 'expand',
+  a: 'alerts',
+}
+on('help', () =>
+  modal(
+    'Keyboard shortcuts',
+    [
+      ['Search markets', '⌘ K or /'],
+      ['Indicators', 'I'],
+      ['Price alert', 'A'],
+      ['Buy or sell', 'B / S'],
+      ['Watchlist', 'W'],
+      ['Drawing tools', 'D'],
+      ['Focus mode', 'F'],
+      ['Time intervals', '1 – 7'],
+      ['Zoom', '+ / −'],
+      ['Reset view', '0'],
+      ['Undo drawing', '⌘ Z'],
+      ['Exit tool or focus', 'Esc'],
+    ]
+      .map(([a, b]) => '<div class="between">' + a + '<kbd>' + b + '</kbd></div>')
+      .join(''),
+  ),
+)
+document.addEventListener('keydown', (e) => {
+  if (
+    dialog.open ||
+    tradePanel.open ||
+    watchPanel.open ||
+    (e.target instanceof Element && e.target.closest('input, #roomPanel'))
+  )
+    return
+  const k = e.key.toLowerCase()
+  if (e.metaKey || e.ctrlKey) {
+    if (k === 'k') {
+      e.preventDefault()
+      watchlist.markets()
+    }
+    if (k === 'z') {
+      e.preventDefault()
+      chart.remove()
+    }
+    return
+  }
+  if (k === 'escape') {
+    if (chart.tool !== 'cross') chart.setTool('cross')
+    else if (!$('tools').inert) drawingTools(false)
+    else if (body.classList.contains('focus')) focus()
+  }
+  if (k === '+' || k === '=') chart.zoom(0.82)
+  if (k === '-') chart.zoom(1.2)
+  if (k === '0') $('chartTab').click()
+  const interval = frameKeys[Number(k) - 1]
+  if (interval || Object.hasOwn(commands, k)) {
+    e.preventDefault()
+    if (interval) changeInterval(interval)
+    else $(commands[k]).click()
+  }
+})
+select(symbol, frame)
+market.start(watchlist.visible)
+setInterval(clock, 1000)
+
+const share = $('share')
+const loadShare = () => import('./ui/share.ts')
+async function openShare() {
+  if (chart.room) return chart.room.toggle()
+  if (share.disabled) return
+  share.disabled = true
+  try {
+    const { open } = await loadShare()
+    await open({ chart, select: (s, f) => select(s, f, undefined, '', true), tools: drawingTools })
+  } catch {
+    toast('Sharing unavailable. Try again.')
+  } finally {
+    share.disabled = false
+  }
+}
+share.onclick = openShare
+share.addEventListener('pointerenter', () => loadShare().catch(() => {}), { once: true })
+function handleInvite() {
+  if (chart.room) {
+    history.replaceState(null, '', '#room=' + chart.room.key)
+    toast('Leave this room before joining another')
+  } else if (location.hash.startsWith('#room=')) openShare()
+}
+window.addEventListener('hashchange', handleInvite)
+handleInvite()

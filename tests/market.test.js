@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Market, stats, normalize, windowStart } from '../src/market.js'
-import { assets } from '../src/assets.js'
+import { Market, stats, normalize, windowStart } from '../src/market/market.ts'
+import { assets } from '../src/market/assets.ts'
 
 const row = (time) => [time, 10, 12, 9, 11, 200]
 const quote = (time) => ({ time, open: 10, high: 12, low: 9, close: 11, volume: 200 })

@@ -1,0 +1,27 @@
+import { assets, type Ticker } from '../market/assets.ts'
+
+const formats = new Map<number, Intl.NumberFormat>()
+export function number(value: number, n = 2) {
+  if (!Number.isFinite(value)) return '—'
+  if (!formats.has(n))
+    formats.set(
+      n,
+      new Intl.NumberFormat('en-US', { minimumFractionDigits: n, maximumFractionDigits: n }),
+    )
+  return formats.get(n)!.format(value)
+}
+export const money = (v: number | undefined, digits = 2) =>
+  v !== undefined && Number.isFinite(v) ? (v < 0 ? '-$' : '$') + number(Math.abs(v), digits) : '—'
+export const price = (sym: Ticker, v: number | undefined) => money(v, assets[sym].digits)
+export const percent = (v: number) =>
+  Number.isFinite(v) ? (v >= 0 ? '+' : '') + number(v || 0) + '%' : '—'
+export const compact = (v: number) =>
+  v >= 1e9
+    ? number(v / 1e9) + 'B'
+    : v >= 1e6
+      ? number(v / 1e6) + 'M'
+      : v >= 1e3
+        ? number(v / 1e3) + 'K'
+        : number(v)
+export const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
+export const val = (s: string) => (/^\d*\.?\d+$/.test(s) && Number.isFinite(+s) ? +s : 0)
