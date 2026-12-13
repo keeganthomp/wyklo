@@ -187,10 +187,15 @@ strong {
   font-weight: 525;
   font-size: 1.27rem;
   margin-left: 10px;
+  min-width: 4.1em;
 }
 .change {
   color: #54c59c;
   font-size: 0.91rem;
+  min-width: 4.3em;
+}
+.change.down {
+  color: #eb7981;
 }
 #frames,
 #quote div {
@@ -241,11 +246,18 @@ button[aria-pressed='true']:not(.features button) {
   width: 100%;
   height: 100%;
 }
-.sample {
+.feed {
+  min-width: 3.3em;
   letter-spacing: -0.01em;
-
-  color: #909095;
-  font-size: 0.76rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+#chart-status:not([hidden]) {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  font-size: 0.875rem;
+  color: var(--muted);
 }
 body:has(.full) {
   overflow: hidden;
@@ -259,6 +271,7 @@ body:has(.full) {
 }
 #quote {
   position: absolute;
+  width: min(235px, 87%);
   top: 11%;
   right: 10%;
   padding: 21px;
@@ -268,6 +281,7 @@ body:has(.full) {
   box-shadow: 0 15px 50px #0007;
 }
 #quote div {
+  justify-content: space-between;
   margin: 18px 0;
 }
 h3 {
@@ -276,11 +290,13 @@ h3 {
 }
 output {
   display: block;
+  font-variant-numeric: tabular-nums;
   font-size: 1.6rem;
   letter-spacing: -0.04em;
 }
 #quote small {
   color: #bbb;
+  font-variant-numeric: tabular-nums;
 }
 #pointers {
   position: absolute;
@@ -438,7 +454,7 @@ footer {
     height: auto;
     padding: 16px 8px 6px;
     flex-wrap: wrap;
-    gap: 6px 10px;
+    gap: 6px clamp(6px, 2.2vw, 10px);
     font-size: 0.92rem;
   }
   .bar b {

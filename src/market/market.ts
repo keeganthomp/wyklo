@@ -41,8 +41,9 @@ declare global {
   }
 }
 
-const priceURL =
-  'https://api.jup.ag/price/v3?ids=' + [usdc, ...symbols.map((s) => assets[s].mint)].join(',')
+const mints = [usdc, ...symbols.map((s) => assets[s].mint)].join(',')
+export const usdPrices = (ids: string, timeout?: number) =>
+  json<Record<string, Price>>('https://api.jup.ag/price/v3?ids=' + ids, 'auto', timeout)
 const intervals = { m: 'MINUTE', h: 'HOUR', D: 'DAY', W: 'WEEK' }
 const empty: Candle[] = []
 export const intervalName = (frame: Frame) =>
@@ -97,7 +98,7 @@ export async function candles(
   )
   return data.candles
 }
-function updateBar(bars: Candle[], step: number, price: number, time: number, range?: Candle) {
+export function updateBar(bars: Candle[], step: number, price: number, time: number, range?: Candle) {
   let bar = bars.at(-1)!
   const elapsed = time - bar[0]
   if (elapsed < 0 || elapsed >= 2 * step) return false
@@ -279,7 +280,7 @@ export class Market {
     this.fetching = true
     try {
       const requested = Date.now()
-      const prices = await json<Record<string, Price>>(priceURL)
+      const prices = await usdPrices(mints)
       const cash = prices[usdc]?.usdPrice
       if (Number.isFinite(cash) && cash > 0) this.cash = { price: cash, tickTime: requested }
       for (const s of symbols) {

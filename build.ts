@@ -43,28 +43,34 @@ if (snapshots) {
     }
   }
 }
-const result = await build({
-  entryPoints: ['src/app.ts', 'src/style.css', 'src/home/home.ts', 'src/home/home.css'],
-  bundle: true,
-  minify: true,
-  splitting: true,
-  entryNames: '[name]-[hash]',
-  metafile: true,
-  outdir: 'dist',
-  write: false,
-  external: ['*.woff2'],
-  format: 'esm',
-  target: 'es2022',
-  // A string is inlined. An object becomes a separate fetch on the startup path.
-  define: {
-    __SNAPSHOTS__: String(snapshots),
-    __OVERVIEW_JSON__: JSON.stringify(JSON.stringify(overview)),
-  },
-})
-for (const file of result.outputFiles) include(basename(file.path), file.text)
+// Keep the homepage in one script without the workspace's market cache or snapshots.
+const client = (entryPoints: string[], splitting: boolean) =>
+  build({
+    entryPoints,
+    bundle: true,
+    minify: true,
+    splitting,
+    entryNames: '[name]-[hash]',
+    metafile: true,
+    outdir: 'dist',
+    write: false,
+    external: ['*.woff2'],
+    format: 'esm',
+    target: 'es2022',
+    // A string is inlined. An object becomes a separate fetch on the startup path.
+    define: {
+      __SNAPSHOTS__: String(snapshots),
+      __OVERVIEW_JSON__: JSON.stringify(JSON.stringify(overview)),
+    },
+  })
+const [app, home] = await Promise.all([
+  client(['src/app.ts', 'src/style.css'], true),
+  client(['src/home/home.ts', 'src/home/home.css'], false),
+])
+for (const file of [...app.outputFiles, ...home.outputFiles]) include(basename(file.path), file.text)
 // Start the shared imports alongside the entry script. Rooms stay lazy.
 const html = renderShell(await readFile('src/index.html', 'utf8'))
-const entries = Object.entries(result.metafile.outputs)
+const entries = Object.entries({ ...app.metafile.outputs, ...home.metafile.outputs })
 const asset = (name: string) =>
   basename(entries.find(([, info]) => info.entryPoint === 'src/' + name)![0])
 const script = asset('app.ts')
@@ -72,7 +78,7 @@ const initial = new Set<string>()
 function visit(path: string) {
   if (initial.has(path)) return
   initial.add(path)
-  for (const entry of result.metafile.outputs[path].imports)
+  for (const entry of app.metafile.outputs[path].imports)
     if (entry.kind === 'import-statement') visit(entry.path)
 }
 visit('dist/' + script)

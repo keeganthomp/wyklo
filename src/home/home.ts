@@ -1,4 +1,8 @@
-import { random, terrain } from './terrain.ts'
+import { fresh, validUntil } from '../market/market.ts'
+import { frames, isFrame, type Candle } from '../market/timeline.ts'
+import { number, percent, price } from '../shared/format.ts'
+import { SolPreview } from './preview.ts'
+import { terrain } from './terrain.ts'
 // Older invites predate the dedicated workspace route.
 function followInvite() {
   if (location.hash.startsWith('#room=')) location.replace('/app' + location.hash)
@@ -19,7 +23,7 @@ function press(group: NodeListOf<HTMLButtonElement>, selected: HTMLButtonElement
   group.forEach((b) => b.setAttribute('aria-pressed', String(b === selected)))
 }
 
-// Rasterize once per size. Scrolling and pointer movement do no canvas work.
+// Allocate the backing store only on resize.
 type Paint = (ctx: CanvasRenderingContext2D, w: number, h: number) => void
 function surface(id: string, paint: Paint) {
   const el = document.querySelector<HTMLCanvasElement>(id)!
@@ -28,15 +32,16 @@ function surface(id: string, paint: Paint) {
     height = 0
   const redraw = () => {
     if (!width || !height) return
-    const ratio = Math.min(devicePixelRatio, 2)
-    el.width = Math.round(width * ratio)
-    el.height = Math.round(height * ratio)
-    ctx.scale(ratio, ratio)
+    ctx.clearRect(0, 0, width, height)
     paint(ctx, width, height)
   }
   new ResizeObserver(([entry]) => {
     width = entry.contentRect.width
     height = entry.contentRect.height
+    const ratio = Math.min(devicePixelRatio, 2)
+    el.width = Math.round(width * ratio)
+    el.height = Math.round(height * ratio)
+    ctx.scale(ratio, ratio)
     redraw()
   }).observe(el)
   return redraw
@@ -47,97 +52,167 @@ surface('#terrain', (ctx, w, h) => {
   terrain(ctx, w, h)
 })
 
-let interval = 2
+const market = new SolPreview()
+const headline = document.querySelector('.bar b')!
+const change = document.querySelector('.change')!
+const feed = document.querySelector('.feed')!
+const status = document.querySelector<HTMLElement>('#chart-status')!
+const time = new Intl.DateTimeFormat('en-US', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'UTC',
+})
+const date = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+
 const redraw = surface('#candles', (ctx, w, h) => {
-  const rand = random(112 + interval)
-  const n = Math.max(14, Math.round((w - 60) / 7.6))
-  const step = (w - 62) / n
-  const floor = h - 45
-  const path = [
-    0.16, 0.29, 0.22, 0.43, 0.39, 0.51, 0.56, 0.38, 0.3, 0.45, 0.35, 0.48, 0.68, 0.62, 0.83, 0.74, 0.69,
-    0.56, 0.6, 0.78, 0.71, 0.85, 0.81, 0.88,
-  ]
-  const y = (value: number) => floor - (floor - 16) * value
+  const bars = market.chartBars()
+  status.hidden = !!bars
+  if (!bars) return
+  const plot = w - 76
+  const count = Math.min(bars.length, Math.max(12, Math.round(plot / 8)))
+  const step = (plot * 0.95) / count
+  const body = Math.max(2, Math.min(8, Math.round(0.66 * step)))
+  const floor = h - 58
+  const visible = bars.slice(-count)
+  let low = Infinity,
+    high = -Infinity,
+    volume = 1
+  for (const bar of visible) {
+    low = Math.min(low, bar[3])
+    high = Math.max(high, bar[2])
+    volume = Math.max(volume, bar[5])
+  }
+  const middle = (high + low) / 2
+  const span = Math.max(high - low, 0.006)
+  const y = (value: number) => 17 + (floor - 17) * (0.5 - (value - middle) / span)
+  const x = (i: number) => Math.round((i + 0.5) * step)
+  const last = visible.at(-1)!
+  const live = last[4] === fresh(market.tick)
+  const level = y(last[4])
   ctx.font = '12px Inter, sans-serif'
   ctx.textAlign = 'right'
-  for (let i = 0; i < 5; i++) {
-    const level = y(0.88 - (i - 0.38) * 0.18)
-    ctx.fillStyle = '#96969d'
-    if (i > 0 || h > 346) ctx.fillText((149 - i).toFixed(2), w - 14, level + 4)
+  ctx.fillStyle = '#96969d'
+  for (let i = -2; i <= 2; i++) {
+    const value = middle + (i * span) / 4
+    if (!live || Math.abs(y(value) - level) > 23)
+      ctx.fillText(value.toFixed(span < 1 ? 3 : 2), w - 13, y(value) + 4)
   }
-  ctx.fillStyle = '#54c59c'
-  ctx.globalAlpha = 0.5
-  for (let x = 0; x < w - 62; x += 6) ctx.fillRect(x, y(0.88), 3, 1)
-  ctx.globalAlpha = 1
-  const end = Math.floor(n * 0.945)
-  const minutes = [1, 5, 15, 60, 240, 1440][interval]
-  const labels = Math.max(2, Math.floor(w / 122))
-  const date = new Intl.DateTimeFormat(
-    'en-US',
-    minutes >= 240
-      ? { month: 'short', day: 'numeric', timeZone: 'UTC' }
-      : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' },
-  )
-  ctx.fillStyle = '#929298'
+  const labels = Math.max(2, Math.floor(plot / 105))
+  const format = frames[market.frame] >= 14400 ? date : time
   ctx.textAlign = 'center'
-  for (let i = 0; i < labels; i++) {
-    const index = Math.round(5 + ((end - 10) * i) / (labels - 1))
-    ctx.fillText(
-      date.format(Date.UTC(2026, 4, 12, 16, (index - end) * minutes)),
-      (index + 0.5) * step,
-      h - 13,
-    )
+  for (let i = 0; i < Math.min(labels, count); i++) {
+    const index = Math.round((count - 1) * ((i + 0.5) / labels))
+    ctx.fillText(format.format(visible[index][0] * 1000), x(index), h - 11)
   }
-  ctx.textAlign = 'right'
-  let prev = 0.16
-  for (let i = 0; i <= end; i++) {
-    const t = (i / end) ** (0.72 + interval * 0.14) * (path.length - 1)
-    const a = Math.floor(t)
-    const price =
-      path[a] + ((path[a + 1] ?? path[a]) - path[a]) * (t - a) + (i === end ? 0 : (rand() - 0.5) * 0.099)
-    const x = Math.round((i + 0.5) * step)
-    const top = y(Math.max(prev, price)),
-      bottom = y(Math.min(prev, price))
-    const wick = rand() * 12
-    ctx.fillStyle = price >= prev ? '#54c59c' : '#eb7981'
-    ctx.fillRect(x - 0.5, top - wick, 1, bottom - top + wick + rand() * 11)
-    ctx.fillRect(x - 2.5, top, 5, Math.max(bottom - top, 1.6))
-    ctx.globalAlpha = 0.24
-    ctx.fillRect(x - 2.5, floor + 8, 5, -(rand() * 13 + Math.abs(price - prev) * 140))
+  const color = (bar: Candle) => (bar[4] >= bar[1] ? '#54c59c' : '#eb7981')
+  for (let i = 0; i < count; i++) {
+    const bar = visible[i]
+    const top = y(Math.max(bar[1], bar[4]))
+    const bottom = y(Math.min(bar[1], bar[4]))
+    ctx.fillStyle = color(bar)
+    ctx.fillRect(x(i), y(bar[2]), 1, Math.max(1, y(bar[3]) - y(bar[2])))
+    ctx.fillRect(x(i) - Math.floor(body / 2), top, body, Math.max(bottom - top, 1.4))
+    ctx.globalAlpha = 0.27
+    ctx.fillRect(x(i) - Math.floor(body / 2), h - 31, body, (-22 * bar[5]) / volume)
     ctx.globalAlpha = 1
-    prev = price
   }
-  ctx.fillStyle = '#54c59c'
-  ctx.beginPath()
-  ctx.roundRect(w - 60, y(0.88) - 11, 55, 22, 5)
-  ctx.fill()
-  ctx.fillStyle = '#07150f'
-  ctx.fillText('148.62', w - 13, y(0.88) + 4)
+  if (live) {
+    ctx.fillStyle = color(last)
+    ctx.globalAlpha = 0.5
+    for (let i = 0; i < plot; i += 6) ctx.fillRect(i, level, 3, 1)
+    ctx.globalAlpha = 1
+    ctx.beginPath()
+    ctx.roundRect(plot, level - 11, 71, 22, 5)
+    ctx.fill()
+    ctx.fillStyle = '#080809'
+    ctx.fillText(number(last[4], 3), plot + 35, level + 4)
+  }
   if (!pointers.hidden) {
     ctx.strokeStyle = '#fafafa'
     ctx.lineWidth = 1.4
     ctx.beginPath()
-    ctx.moveTo(w * 0.23, y(0.11))
-    ctx.lineTo(w * 0.85, y(0.66))
+    ctx.moveTo(plot * 0.23, floor * 0.89)
+    ctx.lineTo(plot * 0.9, floor * 0.34)
     ctx.stroke()
   }
 })
-intervals.forEach(
-  (button, i) =>
-    (button.onclick = () => {
-      press(intervals, button)
-      interval = i
-      redraw()
-    }),
-)
-amounts.forEach(
-  (button) =>
-    (button.onclick = () => {
-      press(amounts, button)
-      quote.querySelector('output')!.value =
-        (Number(button.innerText.slice(1)) / 148.62).toFixed(4) + ' SOL'
-    }),
-)
+
+function estimate() {
+  const current = fresh(market.tick)
+  const button = quote.querySelector('button[aria-pressed="true"]')!
+  const dollars = Number(button.textContent.slice(1))
+  quote.querySelector('output')!.value = current ? number(dollars / current, 4) + ' SOL' : '—'
+  quote.querySelector('small')!.textContent = current
+    ? 'Estimated at ' + price('SOL', current) + ' per SOL'
+    : 'Waiting for price'
+}
+
+let near = false,
+  timer = 0,
+  expiry = 0
+let displayed: number | undefined
+function render() {
+  const current = fresh(market.tick)
+  const delta = current && market.tick?.change
+  headline.textContent = price('SOL', current)
+  change.textContent = delta === undefined ? '' : percent(delta)
+  change.classList.toggle('down', (delta ?? 0) < 0)
+  const label = current ? 'Live' : 'Offline'
+  if (feed.textContent !== label) feed.textContent = label
+  if (current !== displayed) {
+    displayed = current
+    estimate()
+    redraw()
+  }
+  clearTimeout(expiry)
+  if (current) expiry = window.setTimeout(render, validUntil(market.tick) - Date.now())
+}
+
+async function refreshChart() {
+  if (await market.load()) {
+    redraw()
+    if (!status.hidden) status.textContent = 'Chart unavailable'
+  }
+}
+function refresh() {
+  void refreshChart()
+  market.poll().then(render)
+}
+function schedule() {
+  clearInterval(timer)
+  if (!near || document.hidden) return
+  if (market.tick) render()
+  if (!fresh(market.tick)) feed.textContent = 'Sync'
+  refresh()
+  timer = window.setInterval(refresh, 5000)
+}
+new IntersectionObserver(
+  ([entry]) => {
+    near = entry.isIntersecting
+    schedule()
+  },
+  { rootMargin: '180px' },
+).observe(terminal)
+document.addEventListener('visibilitychange', schedule)
+
+intervals.forEach((button) => {
+  button.onclick = () => {
+    const frame = button.textContent
+    if (!isFrame(frame) || frame === market.frame) return
+    press(intervals, button)
+    market.frame = frame
+    status.textContent = 'Loading chart…'
+    redraw()
+    void refreshChart()
+  }
+})
+amounts.forEach((button) => {
+  button.onclick = () => {
+    press(amounts, button)
+    estimate()
+  }
+})
 function feature(button: HTMLButtonElement) {
   press(controls, button)
   quote.hidden = button.id !== 'trading'

@@ -29,7 +29,8 @@
         <div class="terminal">
           <div class="bar">
             <strong>SOL<span>/USD</span></strong
-            ><b>$148.62</b><span class="change">+3.24%</span><small class="sample">Demo</small>
+            ><b>—</b><span class="change" title="24-hour change"></span
+            ><small class="feed" role="status">Sync</small>
             <div id="frames" role="group" aria-label="Chart interval">
               <button>1m</button><button>5m</button><button aria-pressed="true">15m</button
               ><button>1h</button><button>4h</button><button>1D</button>
@@ -39,11 +40,8 @@
             </button>
           </div>
           <div class="plot">
-            <canvas
-              id="candles"
-              role="img"
-              aria-label="Illustrative Solana candlestick chart in dollars"
-            ></canvas>
+            <canvas id="candles" role="img" aria-label="Solana candlestick chart in US dollars"></canvas>
+            <span id="chart-status">Loading chart…</span>
             <div id="pointers" hidden>
               <span class="pointer">Maya</span>
               <span class="pointer">Leo</span>
@@ -53,7 +51,7 @@
               <div role="group" aria-label="Sample amount in dollars">
                 <button>$25</button><button aria-pressed="true">$100</button><button>$500</button>
               </div>
-              <output>0.6729 SOL</output><small>Estimated at $148.62 per SOL</small>
+              <output aria-live="off">—</output><small>Waiting for price</small>
             </div>
           </div>
         </div>
