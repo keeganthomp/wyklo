@@ -534,3 +534,51 @@ footer {
     transition: none !important;
   }
 }
+
+.guides {
+  display: flex;
+  gap: clamp(16px, 3vw, 42px);
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.guides a:hover {
+  color: white;
+}
+.guide {
+  width: min(89%, 700px);
+  margin: clamp(52px, 8vw, 112px) auto 120px;
+}
+.guide h1 {
+  font-size: clamp(2.6rem, 5vw, 4.5rem);
+}
+.guide h2 {
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  letter-spacing: -0.045em;
+  margin-top: 3rem;
+}
+.guide p {
+  font-size: 1.1rem;
+  line-height: 1.65;
+  color: #bdbdc3;
+  margin-top: 1rem;
+}
+.guide img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 2.5rem;
+}
+@media (max-width: 700px) {
+  footer {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 28px;
+    padding: 24px 0 40px;
+  }
+  .guides {
+    order: 1;
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+}

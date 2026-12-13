@@ -1,3 +1,4 @@
+import { discover } from './scripts/discovery.ts'
 import { renderIcons } from './src/ui/icons.ts'
 import { renderShell } from './scripts/shell.ts'
 import { type Quote, stats, normalize, snapshotPath } from './src/market/market.ts'
@@ -104,6 +105,7 @@ for (const key of [
       .replace('<!-- preload -->', preload),
   )
 }
+discover(files, asset('home/home.css'))
 const cloud = process.argv.includes('--cloud')
 await build({
   entryPoints: [cloud ? 'server/index.ts' : 'worker/index.ts'],

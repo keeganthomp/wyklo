@@ -54,7 +54,7 @@ export async function open(context: RoomContext) {
     } catch (e) {
       if (e instanceof Error && 'status' in e && e.status === 410) {
         sessionStorage.removeItem('room:' + room)
-        history.replaceState(null, '', location.pathname)
+        history.replaceState(null, '', '/app')
         return toast(e.message)
       }
     }
@@ -99,7 +99,7 @@ export async function open(context: RoomContext) {
     dialog.addEventListener(
       'close',
       () => {
-        if (!chart.room && invite() === room) history.replaceState(null, '', location.pathname)
+        if (!chart.room && invite() === room) history.replaceState(null, '', '/app')
       },
       { once: true },
     )

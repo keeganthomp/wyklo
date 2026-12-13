@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { discover } from '../scripts/discovery.ts'
+import { symbols } from '../src/market/assets.ts'
+import { frameKeys } from '../src/market/timeline.ts'
+import { roomPath } from '../src/rooms/invite.ts'
+
+const origin = 'https://example.org'
+const files = {
+  'app.html': ['text/html', '<head><!-- discovery --><script src="app.js"></script></head>'],
+  'index.html': ['text/html', '<head><!-- discovery --></head><!-- footer -->'],
+}
+discover(files, 'home.css', origin)
+globalThis.__FILES__ = files
+const { default: worker } = await import('../worker/index.ts')
+delete globalThis.__FILES__
+const get = (path) => worker.fetch(new Request(origin + path), {})
+
+test('only public pages appear in the sitemap and have readable metadata', async () => {
+  const sitemap = await (await get('/sitemap.xml')).text()
+  const urls = Array.from(sitemap.matchAll(/<loc>(.*?)<\/loc>/g), (m) => m[1])
+  assert.deepEqual(
+    urls.map((u) => new URL(u).pathname),
+    ['/', '/app', '/charts', '/paper-trading', '/chart-rooms'],
+  )
+  for (const url of urls) {
+    const page = await (await get(new URL(url).pathname)).text()
+    assert.ok(page.includes('rel="canonical" href="' + url + '"'))
+    const schema = JSON.parse(page.match(/application\/ld\+json">([^<]+)/)[1])
+    assert.equal(schema['@graph'][1].url, url)
+    assert.equal(
+      (await get(new URL(schema['@graph'][1].image).pathname)).headers.get('content-type'),
+      'image/jpeg',
+    )
+  }
+})
+
+test('every invite has a distinct static preview without reading room state or reflecting inputs', async () => {
+  const images = new Set()
+  for (const symbol of symbols)
+    for (const frame of frameKeys) {
+      const path = roomPath(symbol, frame)
+      const res = await get(path + '?name=private_value#room=private_value')
+      assert.equal(res.headers.get('x-robots-tag'), 'noindex')
+      const html = await res.text()
+      assert.ok(html.includes(symbol + '/USD · ' + frame))
+      assert.ok(html.includes('src="/app.js"'))
+      assert.doesNotMatch(html, /private_value|application\/ld\+json/)
+      const url = new URL(html.match(/property="og:image" content="([^"]+)"/)[1])
+      assert.equal(url.origin, origin)
+      images.add(Buffer.from(await (await get(url.pathname)).arrayBuffer()).toString('base64'))
+    }
+  assert.equal(images.size, symbols.length * frameKeys.length)
+  assert.equal((await get('/room/SOL/2m')).status, 404)
+  assert.equal((await get('/room/UNKNOWN/15m')).status, 404)
+})

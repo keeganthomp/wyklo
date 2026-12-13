@@ -111,11 +111,11 @@ test('every market and interval agrees with batch references and round-trips tim
     for (const [frame, step] of Object.entries(frames)) {
       snapshot = fixtureBars(symbol, frame)
       await market.warm(symbol, frame)
-      const path = './data/' + symbol + '-' + intervalName(frame) + '.json'
+      const path = '/data/' + symbol + '-' + intervalName(frame) + '.json'
       assert.equal(fetch.mock.calls.at(-1).arguments[0], path)
       const { bars } = market.cache.get(symbol + frame)
       count += checkSeries(bars, symbol + ' ' + frame, step)
-      const local = 'public/' + path
+      const local = 'public' + path
       if (existsSync(local)) {
         const saved = JSON.parse(readFileSync(local))
         assert.ok(normalize(saved, step))

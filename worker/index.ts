@@ -71,16 +71,23 @@ export default {
     const [type, data] = files[key]
     const cache = /-[A-Z0-9]{8}\.(css|js)$/.test(key)
       ? 'public,max-age=31536000,immutable'
-      : key.endsWith('.html')
+      : type === 'text/html'
         ? 'no-cache'
         : key.endsWith('.json')
           ? 'public,max-age=300'
           : 'public,max-age=86400'
-    const content = key.endsWith('.woff2') ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0)) : data
+    const invite = key.startsWith('room/')
+    const page = invite ? files['app.html'][1].replace(/<!--meta-->.*?<!--\/meta-->/s, () => data) : data
+    const content = /\.(woff2|jpg|png)$/.test(key)
+      ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+      : type === 'text/html' || key === 'robots.txt' || key === 'llms.txt' || key === 'sitemap.xml'
+        ? page.replaceAll('__WYKLO_ORIGIN__', url.origin)
+        : page
     return new Response(content, {
       headers: {
         'content-type': type,
         'cache-control': cache,
+        ...(invite ? { 'x-robots-tag': 'noindex' } : {}),
         'referrer-policy': 'no-referrer',
       },
     })

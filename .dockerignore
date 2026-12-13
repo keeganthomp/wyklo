@@ -5,6 +5,8 @@
 !package-lock.json
 !build.ts
 !scripts/shell.ts
+!scripts/cards.ts
+!scripts/discovery.ts
 !public/*.svg
 !public/*.txt
 !public/*.woff2

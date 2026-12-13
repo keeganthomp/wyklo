@@ -193,7 +193,7 @@ export class Market {
     this.snapshots.add(key)
     try {
       const bars = await json<unknown>(
-        './' + snapshotPath(symbol, frame),
+        '/' + snapshotPath(symbol, frame),
         key === this.key ? 'high' : 'low',
       )
       if (!this.cache.has(key) && normalize(bars, frames[frame])) {

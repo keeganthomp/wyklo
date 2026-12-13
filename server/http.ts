@@ -60,7 +60,7 @@ function acceptsGzip(value = '') {
 
 export function createAppServer(worker: App, env: Env, { liveTrading = false } = {}) {
   // Only successful, immutable-in-process static paths can populate this cache.
-  const compressed = new Map<string, Buffer>()
+  const compressed = new Map<string, { origin: string; body: Buffer }>()
   return createServer({ headersTimeout: 10000, requestTimeout: 15000 }, async (req, res) => {
     for (const [key, value] of Object.entries(security)) res.setHeader(key, value)
     res.setHeader('cache-control', 'no-store')
@@ -102,12 +102,15 @@ export function createAppServer(worker: App, env: Env, { liveTrading = false } =
         response.status === 200 &&
         !path.startsWith('/api/') &&
         !headers.get('cache-control')?.includes('no-store') &&
-        !headers.get('content-type')?.startsWith('font/')
+        !/^(font|image)\//.test(headers.get('content-type') ?? '')
       if (cacheable) res.setHeader('vary', 'Accept-Encoding')
       const zipped = cacheable && acceptsGzip(req.headers['accept-encoding'])
-      let body = zipped ? compressed.get(path) : undefined
+      const origin = new URL(request.url).origin
+      const entry = zipped ? compressed.get(path) : undefined
+      let body = entry?.origin === origin ? entry.body : undefined
+      let encoded = !!body
       if (!body) {
-        if (!liveTrading && (path === '/app' || path === '/app.html')) {
+        if (!liveTrading && (path === '/app' || path === '/app.html' || path.startsWith('/room/'))) {
           const page = await response.text()
           body = Buffer.from(
             page.replace('<head>', '<head><meta name="wyklo-paper-only" content="true">'),
@@ -115,10 +118,11 @@ export function createAppServer(worker: App, env: Env, { liveTrading = false } =
         } else body = Buffer.from(await response.arrayBuffer())
         if (zipped && body.length >= 1024) {
           body = await compress(body)
-          compressed.set(path, body)
+          compressed.set(path, { origin, body })
+          encoded = true
         }
       }
-      if (zipped && compressed.has(path)) res.setHeader('content-encoding', 'gzip')
+      if (encoded) res.setHeader('content-encoding', 'gzip')
       res.setHeader('content-length', body.length)
       res.writeHead(response.status, Object.fromEntries(headers))
       res.end(body)
