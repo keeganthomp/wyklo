@@ -44,6 +44,17 @@ run "reject_unprotected_live" {
   expect_failures = [google_cloud_run_v2_service.app]
 }
 
+run "reject_unmonitored_live" {
+  command = plan
+  variables {
+    domain            = "trade.example.com"
+    high_availability = true
+    live_trading      = true
+    secret_versions   = { JUPITER_API_KEY = 1, SOLANA_RPC_URL = 2 }
+  }
+  expect_failures = [google_cloud_run_v2_service.app]
+}
+
 run "reject_mutable_image" {
   command = plan
   variables {
@@ -72,6 +83,7 @@ run "protected_live" {
   assert {
     condition = (
       google_cloud_run_v2_service.app.default_uri_disabled &&
+      google_cloud_run_v2_service.app.scaling[0].min_instance_count == 1 &&
       google_cloud_run_v2_service.app.ingress == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER" &&
       google_sql_database_instance.main.settings[0].availability_type == "REGIONAL" &&
       length(google_secret_manager_secret_iam_member.runtime) == 2 &&

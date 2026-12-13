@@ -42,7 +42,7 @@ resource "google_cloud_run_v2_service" "app" {
   default_uri_disabled = local.public
 
   scaling {
-    min_instance_count = 0
+    min_instance_count = var.live_trading ? 1 : 0
     max_instance_count = var.max_instances
   }
 
@@ -103,8 +103,10 @@ resource "google_cloud_run_v2_service" "app" {
 
   lifecycle {
     precondition {
-      condition     = !var.live_trading || (local.public && var.high_availability && length(local.secrets) == 2)
-      error_message = "Live requires the HTTPS edge, regional HA and both pinned provider secret versions."
+      condition = !var.live_trading || (
+        local.public && var.high_availability && var.alert_email != null && length(local.secrets) == 2
+      )
+      error_message = "Live requires the HTTPS edge, regional HA, alert email and both pinned provider secret versions."
     }
   }
   depends_on = [google_project_iam_member.sql, google_secret_manager_secret_iam_member.runtime, google_sql_database.app]

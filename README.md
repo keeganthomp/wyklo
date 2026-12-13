@@ -12,7 +12,9 @@ npm run check
 npm run dev
 ```
 
-The local preview serves the built Worker at [127.0.0.1:4173](http://127.0.0.1:4173) with an in-memory SQLite database. Rebuild and restart after edits. **Use Paper for testing.** Live requests still reach mainnet. Production needs the `DB` binding and the ordered migrations in `drizzle`. See [SECURITY.md](SECURITY.md) for configuration and release checks.
+The local preview serves the built Worker at [127.0.0.1:4173](http://127.0.0.1:4173) with an in-memory SQLite database. Rebuild and restart after edits. It defaults to Paper with the live endpoint blocked. Explicitly enabling `LIVE_TRADING=true` targets mainnet. Use inert fixtures for tests. The Worker target needs the `DB` binding and the ordered migrations in `drizzle`. See [SECURITY.md](SECURITY.md) for configuration and release checks.
+
+For Google Cloud, see the [Cloud Run deployment guide](infra/gcp/README.md). Run `npm run build:cloud` to produce the Node service. It shares the client and request handlers with the Worker. It uses a private Cloud SQL database with IAM authentication. Public HTTPS and Live are separate opt-ins.
 
 The default build needs no provider credentials, hosting account or data downloads. It fetches live market data in the browser. The tests use synthetic candles and inert orders. For a source archive without Git history, use `npm test` and `npm run build` instead of the full history check.
 
@@ -27,7 +29,7 @@ The default build needs no provider credentials, hosting account or data downloa
 | Browser and Worker                            | Strict TypeScript       | Symbols, candle tuples, drawing points and order states cross module boundaries. Shared types catch mismatches before deployment. Inputs from wallets, providers, storage and room guests still need runtime checks. |
 | Shipped client and Worker                     | JavaScript ES modules   | esbuild strips the types, splits modules and hashes assets. Wallets, quotes, alerts and rooms load on demand. The browser runs standard JavaScript with no TypeScript runtime.                                       |
 | Interface                                     | HTML, CSS and Canvas 2D | Native dialogs handle focus. CSS handles responsive layouts and transitions. Separate canvas layers let the crosshair move without redrawing candles. Static icons are rendered during the build.                    |
-| Storage                                       | SQL                     | D1 runs the conditional writes for room revisions and order claims. Tests run the same migrations against SQLite.                                                                                                    |
+| Storage                                       | SQL                     | D1 and PostgreSQL share conditional writes and unique constraints. PostgreSQL uses transaction-scoped advisory locks for competing claims and room joins.                                                            |
 | Build and snapshot refresh                    | TypeScript on Node 24   | Node runs the erasable TypeScript sources directly. The refresh job shares the app's symbols, intervals, HTTP client and candle validation. This replaces a Python script that launched Node and curl.               |
 | Tests, preview, benchmark and credential scan | JavaScript on Node 24   | Tests can feed deliberately invalid values to the real TypeScript modules. The small scripts use Node APIs directly, including dynamic imports of older JavaScript checkouts for comparisons.                        |
 
@@ -37,6 +39,7 @@ The default build needs no provider credentials, hosting account or data downloa
 - [Market](src/market) owns price history, intervals and asset metadata. [Chart](src/chart) owns canvas painting, indicators, drawing controls and fill markers.
 - [Trading](src/trading) separates the paper ledger, exact-unit conversions, quote preparation, wallet signing and order recovery. [Rooms](src/rooms) owns synchronization, cursors and opt-in trade sharing.
 - [Worker](worker) serves the bundle and handles room and trading requests. [Shared](src/shared) holds formatting and local storage helpers.
+- [Server](server) adapts the Worker to Node HTTP and PostgreSQL. [Infrastructure](infra/gcp) defines Cloud Run, database access, budgets and optional public HTTPS in Terraform.
 
 To add a market, verify its Solana mint and decimal precision, update [assets.ts](src/market/assets.ts), then run `npm run check`.
 
@@ -46,7 +49,7 @@ Use `npm run snapshot` only if you have permission to store the data. The comman
 
 ## Quality checks
 
-`npm run check` runs the following checks in order. GitHub Actions runs the same command on pull requests and pushes to `main`. Run `npm run format` to apply formatting locally.
+`npm run check` runs the following checks in order. GitHub Actions runs the same command on pull requests and pushes to `main`. CI also runs the PostgreSQL integration tests, production dependency audit, Docker build and Terraform validation with mock plans. Run `npm run format` to apply formatting locally.
 
 | Command                          | Checks                                                                                                                                                                         |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -55,8 +58,8 @@ Use `npm run snapshot` only if you have permission to store the data. The comman
 | `npm run unused`                 | Knip follows production, tool and test entry points to find unused files, exports, class members, types and dependencies. Review dynamic imports before deleting flagged code. |
 | `npm run format:check`           | Prettier verifies source, tests, configuration and docs.                                                                                                                       |
 | `npm test`                       | Offline tests run against the source with simulated provider responses, temporary signing keys and SQLite.                                                                     |
-| `npm run build`                  | esbuild produces the Worker and reports the gzipped startup scripts, including static imports.                                                                                 |
-| `node scripts/check-secrets.mjs` | Checks the working tree, Git history and built Worker for common credential patterns. Manual review is still required before a public release.                                 |
+| `npm run build`                  | esbuild produces the Worker and reports gzipped startup size. `npm run build:cloud` builds the Node version.                                                                   |
+| `node scripts/check-secrets.mjs` | Checks the working tree, Git history and both builds for common credential patterns. Manual review is still required before a public release.                                  |
 
 ## Data and execution
 
