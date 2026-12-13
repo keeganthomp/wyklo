@@ -13,3 +13,4 @@
 !src/**/*.ts
 !src/**/*.css
 !src/index.html
+!src/home/index.html

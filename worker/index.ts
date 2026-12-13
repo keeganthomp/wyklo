@@ -65,7 +65,8 @@ export default {
       }
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 })
-    const key = url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
+    const key =
+      url.pathname === '/' ? 'index.html' : url.pathname === '/app' ? 'app.html' : url.pathname.slice(1)
     if (!Object.hasOwn(files, key)) return new Response('Not found', { status: 404 })
     const [type, data] = files[key]
     const cache = /-[A-Z0-9]{8}\.(css|js)$/.test(key)

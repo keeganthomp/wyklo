@@ -6,7 +6,7 @@ import { database } from './db.mjs'
 
 const html = '<!doctype html><html><head></head><body>' + 'x'.repeat(2048) + '</body></html>'
 const paper = html.replace('<head>', '<head><meta name="wyklo-paper-only" content="true">')
-globalThis.__FILES__ = { 'index.html': ['text/html', html] }
+globalThis.__FILES__ = { 'index.html': ['text/html', '<h1>Wyklo</h1>'], 'app.html': ['text/html', html] }
 const { default: worker } = await import('../worker/index.ts')
 delete globalThis.__FILES__
 
@@ -57,14 +57,15 @@ test('health checks bypass app work and the adapter drains nested receipt writes
 
 test('the preview serves protected compressed static assets without caching API replies', async (t) => {
   const base = await serve(t)
-  const page = await fetch(base)
+  assert.equal(await (await fetch(base)).text(), '<h1>Wyklo</h1>')
+  const page = await fetch(base + '/app')
   assert.equal(page.headers.get('content-encoding'), 'gzip')
   assert.equal(page.headers.get('vary'), 'Accept-Encoding')
   assert.equal(page.headers.get('referrer-policy'), 'no-referrer')
   assert.equal(page.headers.get('x-content-type-options'), 'nosniff')
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/)
   assert.equal(await page.text(), paper)
-  const plain = await fetch(base + '/index.html', { headers: { 'accept-encoding': 'gzip;q=0' } })
+  const plain = await fetch(base + '/app.html', { headers: { 'accept-encoding': 'gzip;q=0' } })
   assert.equal(plain.headers.has('content-encoding'), false)
   assert.equal(await plain.text(), paper)
   const room = JSON.stringify({
@@ -84,7 +85,7 @@ test('the preview serves protected compressed static assets without caching API 
 
 test('both APIs reject foreign origins, malformed JSON and oversized chunked UTF-8', async (t) => {
   const base = await serve(t, worker, { liveTrading: true })
-  assert.equal(await (await fetch(base)).text(), html)
+  assert.equal(await (await fetch(base + '/app')).text(), html)
   for (const path of ['/api/room', '/api/trade']) {
     const url = base + path
     assert.equal((await post(url, '{}', { origin: 'https://example.org' })).status, 403)

@@ -1,6 +1,7 @@
 {
   "entry": [
     "src/app.ts!",
+    "src/home/home.ts!",
     "worker/index.ts!",
     "server/index.ts!",
     "scripts/bench.mjs",

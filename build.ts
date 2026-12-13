@@ -1,3 +1,4 @@
+import { renderIcons } from './src/ui/icons.ts'
 import { renderShell } from './scripts/shell.ts'
 import { type Quote, stats, normalize, snapshotPath } from './src/market/market.ts'
 import { gzipSync } from 'node:zlib'
@@ -42,7 +43,7 @@ if (snapshots) {
   }
 }
 const result = await build({
-  entryPoints: ['src/app.ts', 'src/style.css'],
+  entryPoints: ['src/app.ts', 'src/style.css', 'src/home/home.ts', 'src/home/home.css'],
   bundle: true,
   minify: true,
   splitting: true,
@@ -84,8 +85,17 @@ const preload =
     .slice(1)
     .map((path) => `<link rel="modulepreload" href="${basename(path)}">`)
     .join('')
-for (const key of ['index.html', ...Object.keys(files).filter((k) => k.endsWith('.html'))]) {
-  const page = key === 'index.html' ? html : files[key][1]
+include(
+  'index.html',
+  renderIcons(await readFile('src/home/index.html', 'utf8'))
+    .replace('home.css', asset('home/home.css'))
+    .replace('home.ts', asset('home/home.ts')),
+)
+for (const key of [
+  'app.html',
+  ...Object.keys(files).filter((k) => k.endsWith('.html') && k !== 'index.html'),
+]) {
+  const page = key === 'app.html' ? html : files[key][1]
   include(
     key,
     page

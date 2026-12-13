@@ -107,7 +107,7 @@ export function createAppServer(worker: App, env: Env, { liveTrading = false } =
       const zipped = cacheable && acceptsGzip(req.headers['accept-encoding'])
       let body = zipped ? compressed.get(path) : undefined
       if (!body) {
-        if (!liveTrading && (path === '/' || path === '/index.html')) {
+        if (!liveTrading && (path === '/app' || path === '/app.html')) {
           const page = await response.text()
           body = Buffer.from(
             page.replace('<head>', '<head><meta name="wyklo-paper-only" content="true">'),

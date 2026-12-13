@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Wyklo — Live charts, trading and chart rooms</title>
+    <meta
+      name="description"
+      content="Study live markets, practice trading in dollars, and draw on the same chart with friends. Open Wyklo in your browser without signing up."
+    />
+    <meta name="theme-color" content="#080809" />
+    <link rel="icon" href="wyklo.svg" />
+    <link rel="preload" as="font" href="inter.woff2" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="home.css" />
+    <script type="module" src="home.ts"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/">Wyklo</a>
+      <nav aria-label="Main">
+        <a href="#charts">Charts</a><a href="#trading">Trading</a><a href="#rooms">Rooms</a
+        ><a href="#faq">FAQ</a>
+      </nav>
+      <a class="pill" href="/app">Open app</a>
+    </header>
+    <main>
+      <section class="hero">
+        <canvas id="terrain" aria-hidden="true"></canvas>
+        <h1>More chart. <span>Less noise.</span></h1>
+        <p>Track live markets, trade in dollars, and draw together on one shared chart.</p>
+        <a class="pill light" href="/app">Start charting</a><small>No sign-up needed</small>
+      </section>
+      <section id="preview" aria-label="Interactive preview">
+        <div class="terminal">
+          <div class="bar">
+            <strong>SOL<span>/USD</span></strong
+            ><b>$148.62</b><span class="change">+3.24%</span><small class="sample">Demo</small>
+            <div id="frames" role="group" aria-label="Chart interval">
+              <button>1m</button><button>5m</button><button aria-pressed="true">15m</button
+              ><button>1h</button><button>4h</button><button>1D</button>
+            </div>
+            <button id="expand" aria-label="Expand chart" aria-pressed="false">
+              <i data-i="expand"></i><i data-i="reduce"></i>
+            </button>
+          </div>
+          <div class="plot">
+            <canvas
+              id="candles"
+              role="img"
+              aria-label="Illustrative Solana candlestick chart in dollars"
+            ></canvas>
+            <div id="pointers" hidden>
+              <span class="pointer">Maya</span>
+              <span class="pointer">Leo</span>
+            </div>
+            <div id="quote" hidden>
+              <h3>Buy SOL</h3>
+              <div role="group" aria-label="Sample amount in dollars">
+                <button>$25</button><button aria-pressed="true">$100</button><button>$500</button>
+              </div>
+              <output>0.6729 SOL</output><small>Estimated at $148.62 per SOL</small>
+            </div>
+          </div>
+        </div>
+        <div class="features" role="group" aria-label="Choose a feature to preview">
+          <button id="charts" aria-pressed="true">
+            <i data-i="trend"></i><strong>Charts</strong
+            ><span
+              >Keep the chart in view. Bring up drawing tools and indicators when you need them.</span
+            >
+          </button>
+          <button id="trading">
+            <i data-i="buy"></i><strong>Trading</strong
+            ><span>Enter a dollar amount and see what it buys before you place an order.</span>
+          </button>
+          <button id="rooms">
+            <i data-i="people"></i><strong>Chart rooms</strong
+            ><span
+              >Send one link. See each other’s cursors, draw together, and decide who can edit.</span
+            >
+          </button>
+        </div>
+      </section>
+      <section id="faq">
+        <h2>Questions</h2>
+        <div>
+          <details>
+            <summary>Do I need an account?</summary>
+            <p>
+              Open a chart and start exploring right away. You can practice with simulated dollars and
+              join a room without connecting a wallet.
+            </p>
+          </details>
+          <details>
+            <summary>Which markets can I follow?</summary>
+            <p>
+              Wyklo tracks Solana markets, including SOL, BTC, ETH, and JUP. Bitcoin and Ethereum prices
+              follow their wrapped versions on Solana and may differ from native prices.
+            </p>
+          </details>
+          <details>
+            <summary>Can I practice before trading?</summary>
+            <p>
+              Yes. Wyklo opens in Paper mode. Buy and sell with a simulated balance, then review your
+              trades on the chart. Practice orders stay in your browser.
+            </p>
+          </details>
+          <details>
+            <summary>How does live trading work?</summary>
+            <p>
+              Where Live is enabled, connect a compatible Solana wallet. Enter your order in dollars,
+              review the estimate, and sign in your wallet. Orders settle in USDC. Fees apply and the
+              final amount can change.
+            </p>
+          </details>
+          <details>
+            <summary>Who can see my chart room?</summary>
+            <p>
+              Anyone with the link can join for 24 hours. The host picks the market and controls drawing
+              access. Each person chooses whether to share their trade markers. Balances and order sizes
+              stay private.
+            </p>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer><a class="brand" href="/">Wyklo</a><a href="/app" class="pill">Open app</a></footer>
+  </body>
+</html>

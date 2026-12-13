@@ -53,7 +53,7 @@ resource "google_compute_security_policy" "edge" {
       }
       static = {
         priority   = 400
-        expression = "(request.method == 'GET' || request.method == 'HEAD') && request.path.matches('^/(?:[a-zA-Z0-9_-]+[.](?:js|css|woff2|svg|txt|html)|data/[A-Z0-9_-]+[.]json)?$')"
+        expression = "(request.method == 'GET' || request.method == 'HEAD') && request.path.matches('^/(?:app|[a-zA-Z0-9_-]+[.](?:js|css|woff2|svg|txt|html)|data/[A-Z0-9_-]+[.]json)?$')"
         requests   = 600
         seconds    = 60
       }
