@@ -14,7 +14,6 @@
     sans-serif;
   letter-spacing: -0.02em;
   --muted: #a4a4aa;
-  --line: #ffffff18;
   --ease: cubic-bezier(0.2, 0.8, 0.3, 1);
   scroll-behavior: smooth;
 }
@@ -90,32 +89,26 @@ nav a:hover,
 summary:hover {
   color: white;
 }
-.pill {
+.open {
+  padding: 14px 0;
+  font-size: 0.925rem;
+  font-weight: 520;
+}
+.open:hover {
+  color: var(--muted);
+}
+.start {
   display: inline-flex;
-  justify-content: center;
   align-items: center;
-  font-weight: 530;
-  letter-spacing: -0.023em;
   border-radius: 100px;
-  background: #ffffff09;
-  box-shadow: inset 0 0 0 1px #ffffff28;
-  font-size: 0.9rem;
-  padding: 0 21px;
-  height: 40px;
-}
-.pill:hover {
-  background: #ffffff17;
-}
-.light {
   color: #101012;
   background: #fafafa;
   height: 52px;
   padding: 0 29px;
   font-weight: 570;
   font-size: 1rem;
-  box-shadow: 0 4px 24px #0003;
 }
-.light:hover {
+.start:hover {
   background: #e4e4e6;
   transform: translateY(-2px);
 }
@@ -126,20 +119,16 @@ summary:hover {
   padding: clamp(85px, 8vw, 150px) 16px clamp(171px, 14vw, 292px);
 }
 h1 {
-  font-size: clamp(3rem, 6.65vw, 7.7rem);
-  line-height: 1.06;
-  font-weight: 510;
-  letter-spacing: -0.069em;
-  word-spacing: 0.036em;
-}
-h1 span {
-  color: #aaaab0;
+  font-size: clamp(2.875rem, 5.85vw, 6.5rem);
+  line-height: 1.1;
+  letter-spacing: -0.055em;
+  font-weight: 450;
+  text-wrap: balance;
 }
 .hero small {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: auto;
   margin-top: 15px;
   display: block;
   color: #919196;
@@ -147,7 +136,7 @@ h1 span {
   letter-spacing: -0.006em;
 }
 .hero p {
-  max-width: 24em;
+  max-width: 25em;
   margin: 24px auto 32px;
   font-size: clamp(1.125rem, 1.42vw, 1.42rem);
   line-height: 1.49;
@@ -163,7 +152,7 @@ h1 span {
   width: 100%;
   height: clamp(435px, 37vw, 750px);
   pointer-events: none;
-  mask-image: linear-gradient(transparent, black 24%, black 72%, transparent);
+  mask-image: linear-gradient(transparent, black 24%, black 55%, transparent 77%);
 }
 #preview,
 #faq {
@@ -173,13 +162,6 @@ h1 span {
   scroll-margin: 6vh;
 }
 .terminal {
-  border-radius: 22px;
-  background: #0e0e10;
-  box-shadow:
-    0 36px 100px #0008,
-    inset 0 1px #ffffff13,
-    0 0 0 6px #ffffff05;
-  border: 1px solid #ffffff22;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -188,7 +170,7 @@ h1 span {
   height: 76px;
   display: flex;
   align-items: center;
-  padding: 0 27px;
+  padding: 0 10px;
   gap: 14px;
   font-size: 1.05rem;
   letter-spacing: -0.034em;
@@ -261,9 +243,7 @@ button[aria-pressed='true']:not(.features button) {
 }
 .sample {
   letter-spacing: -0.01em;
-  padding: 3px 7px;
-  background: #ffffff0a;
-  border-radius: 6px;
+
   color: #909095;
   font-size: 0.76rem;
 }
@@ -272,9 +252,10 @@ body:has(.full) {
 }
 .full {
   position: fixed;
-  inset: 12px;
+  inset: 0;
   z-index: 5;
-  box-shadow: 0 0 0 30px #080809;
+  padding: 12px;
+  background: #080809;
 }
 #quote {
   position: absolute;
@@ -284,7 +265,6 @@ body:has(.full) {
   background: #1e1e20e8;
   backdrop-filter: blur(18px);
   border-radius: 20px;
-  border: 1px solid var(--line);
   box-shadow: 0 15px 50px #0007;
 }
 #quote div {
@@ -341,29 +321,13 @@ output {
   grid-template-columns: repeat(3, 1fr);
 }
 .features {
-  margin: 48px 0 128px;
+  margin: 56px 0 96px;
 }
 .features button {
-  border-top: 1px solid #ffffff25;
-  position: relative;
   text-align: left;
   color: var(--muted);
   padding: 24px 0 12px;
   align-self: start;
-}
-.features button:before {
-  content: '';
-  position: absolute;
-  top: -1px;
-  width: 100%;
-  height: 1px;
-  background: white;
-  transform-origin: left;
-  transform: scaleX(0);
-  transition: transform 0.32s var(--ease);
-}
-.features button[aria-pressed='true']:before {
-  transform: scaleX(1);
 }
 .features button:is([aria-pressed='true'], :hover) {
   color: white;
@@ -387,16 +351,12 @@ output {
 }
 #faq {
   grid-template-columns: 30% 1fr;
-  padding: 72px 0 116px;
-  border-top: 1px solid var(--line);
+  padding: 60px 0 100px;
 }
 h2 {
   font-weight: 500;
   letter-spacing: -0.06em;
   font-size: clamp(2.25rem, 3.5vw, 3.25rem);
-}
-details {
-  border-bottom: 1px solid var(--line);
 }
 summary {
   display: flex;
@@ -405,7 +365,7 @@ summary {
   list-style: none;
   gap: 24px;
   cursor: pointer;
-  padding: 24px 0;
+  padding: 20px 0;
   font-size: 1.15rem;
   color: #e7e7eb;
   letter-spacing: -0.035em;
@@ -427,7 +387,6 @@ details[open] summary:after {
   margin: 0 6% 24px 0;
 }
 footer {
-  border-top: 1px solid var(--line);
   height: 128px;
 }
 @media (max-width: 900px) {
@@ -457,32 +416,27 @@ footer {
     padding: 64px 16px 159px;
   }
   h1 {
-    font-size: clamp(2.9rem, 13.5vw, 4.7rem);
-    line-height: 1.02;
-    letter-spacing: -0.066em;
-  }
-  h1 span {
-    display: block;
+    font-size: clamp(2.65rem, 12.8vw, 4.5rem);
+    max-width: 6em;
+    margin: auto;
   }
   .hero p {
     font-size: 1.06rem;
     max-width: 19em;
     margin: 20px auto 26px;
   }
-  .light {
+  .start {
     height: 48px;
     font-size: 0.96rem;
   }
   #terrain {
     height: clamp(230px, 72vw, 310px);
     bottom: -57px;
-  }
-  .terminal {
-    border-radius: 17px;
+    mask-image: linear-gradient(transparent, black 26%, black 62%, transparent 82%);
   }
   .bar {
     height: auto;
-    padding: 16px 16px 6px;
+    padding: 16px 8px 6px;
     flex-wrap: wrap;
     gap: 6px 10px;
     font-size: 0.92rem;
@@ -490,9 +444,6 @@ footer {
   .bar b {
     font-size: 1.03rem;
     margin: 0;
-  }
-  .sample {
-    padding: 3px 5px;
   }
   .bar .change {
     font-size: 0.83rem;

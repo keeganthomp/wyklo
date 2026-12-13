@@ -94,8 +94,6 @@ const redraw = surface('#candles', (ctx, w, h) => {
   ctx.textAlign = 'right'
   for (let i = 0; i < 5; i++) {
     const level = y(0.88 - (i - 0.38) * 0.18)
-    ctx.fillStyle = '#ffffff0c'
-    ctx.fillRect(0, level, w - 62, 1)
     ctx.fillStyle = '#96969d'
     if (i > 0 || h > 346) ctx.fillText((149 - i).toFixed(2), w - 14, level + 4)
   }
