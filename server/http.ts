@@ -1,0 +1,130 @@
+import { createServer, type IncomingMessage } from 'node:http'
+import { Readable } from 'node:stream'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
+import type { Env, Lifetime } from '../worker/env.ts'
+
+interface App {
+  fetch(request: Request, env: Env, ctx: Lifetime): Promise<Response>
+}
+
+const compress = promisify(gzip)
+const security = {
+  'content-security-policy': [
+    "default-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' blob:",
+    "connect-src 'self' https://api.jup.ag https://datapi.jup.ag",
+    "base-uri 'none'",
+    "object-src 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; '),
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'cross-origin-resource-policy': 'same-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+}
+
+function requestFrom(req: IncomingMessage) {
+  const { host } = req.headers
+  if (!host || !/^[a-z0-9.[\]:-]+$/i.test(host) || !req.url?.startsWith('/')) throw Error()
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)
+  const origin = new URL((local ? 'http://' : 'https://') + host)
+  const url = new URL(req.url, origin)
+  if (url.origin !== origin.origin) throw Error()
+  url.search = url.hash = ''
+  const headers = new Headers()
+  for (const key of ['content-type', 'content-length', 'content-encoding', 'origin', 'sec-fetch-site']) {
+    const value = req.headers[key]
+    if (typeof value === 'string') headers.set(key, value)
+  }
+  if (url.pathname === '/api/trade' && req.headers.authorization)
+    headers.set('authorization', req.headers.authorization)
+  const init: RequestInit & { duplex: 'half' } = { method: req.method, headers, duplex: 'half' }
+  if (req.method === 'POST')
+    init.body = Readable.toWeb(req, { strategy: { highWaterMark: 1 } }) as ReadableStream<Uint8Array>
+  return { request: new Request(url, init), path: url.pathname }
+}
+
+function acceptsGzip(value = '') {
+  return value.split(',').some((part) => {
+    const [name, quality = '1'] = part
+      .trim()
+      .toLowerCase()
+      .split(/\s*;\s*q\s*=\s*/)
+    return name === 'gzip' && Number(quality) > 0
+  })
+}
+
+export function createAppServer(worker: App, env: Env, { liveTrading = false } = {}) {
+  // Only successful, immutable-in-process static paths can populate this cache.
+  const compressed = new Map<string, Buffer>()
+  return createServer({ headersTimeout: 10000, requestTimeout: 15000 }, async (req, res) => {
+    for (const [key, value] of Object.entries(security)) res.setHeader(key, value)
+    res.setHeader('cache-control', 'no-store')
+    function stop(code: number) {
+      res.shouldKeepAlive = false
+      res.writeHead(code).end()
+    }
+    let parsed
+    try {
+      parsed = requestFrom(req)
+    } catch {
+      return stop(400)
+    }
+    const { request, path } = parsed
+    if (request.url.startsWith('https:')) res.setHeader('strict-transport-security', 'max-age=31536000')
+    const read = req.method === 'GET' || req.method === 'HEAD'
+    if (path === '/healthz') {
+      if (!read) return stop(405)
+      res.writeHead(200).end('ok')
+      return
+    }
+    if (!liveTrading && path === '/api/trade') return stop(403)
+
+    // Request-based Cloud Run can suspend CPU as soon as the response ends.
+    const tasks: Promise<unknown>[] = []
+    const ctx: Lifetime = { waitUntil: (p) => tasks.push(p.catch(() => undefined)) }
+    try {
+      let response
+      try {
+        response = await worker.fetch(request, env, ctx)
+      } finally {
+        while (tasks.length) await Promise.all(tasks.splice(0))
+      }
+      if (!req.complete) res.shouldKeepAlive = false
+      if (res.destroyed) return
+      const headers = response.headers
+      const cacheable =
+        read &&
+        response.status === 200 &&
+        !path.startsWith('/api/') &&
+        !headers.get('cache-control')?.includes('no-store') &&
+        !headers.get('content-type')?.startsWith('font/')
+      if (cacheable) res.setHeader('vary', 'Accept-Encoding')
+      const zipped = cacheable && acceptsGzip(req.headers['accept-encoding'])
+      let body = zipped ? compressed.get(path) : undefined
+      if (!body) {
+        if (!liveTrading && (path === '/' || path === '/index.html')) {
+          const page = await response.text()
+          body = Buffer.from(
+            page.replace('<head>', '<head><meta name="wyklo-paper-only" content="true">'),
+          )
+        } else body = Buffer.from(await response.arrayBuffer())
+        if (zipped && body.length >= 1024) {
+          body = await compress(body)
+          compressed.set(path, body)
+        }
+      }
+      if (zipped && compressed.has(path)) res.setHeader('content-encoding', 'gzip')
+      res.setHeader('content-length', body.length)
+      res.writeHead(response.status, Object.fromEntries(headers))
+      res.end(body)
+    } catch {
+      if (!res.headersSent) stop(503)
+      else res.destroy()
+    }
+  })
+}

@@ -1,7 +1,8 @@
-import type { D1Database, ExecutionContext } from '@cloudflare/workers-types'
+import type { ExecutionContext } from '@cloudflare/workers-types'
+import type { Database } from './database.ts'
 
 export interface Env {
-  DB: D1Database
+  DB: Database
   SOLANA_RPC_URL?: string
   JUPITER_API_KEY?: string
 }

@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types'
+import { type Database, guardedWrite } from './database.ts'
 import {
   type Board,
   type Peer,
@@ -37,7 +37,33 @@ async function identity(secret: unknown) {
   return Array.from(new Uint8Array(hash).slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-export async function roomRequest(db: D1Database, body: Input) {
+// Append on the database's current revision, even for concurrent senders.
+// Both engines take the item as a bound JSON string.
+function appendItem(db: Database, draw: boolean) {
+  if (db.postgres) {
+    const list = draw ? 'lines' : 'messages'
+    const source = draw
+      ? 'board'
+      : `CASE WHEN jsonb_array_length(board->'messages')>=80
+      THEN board #- '{messages,0}' ELSE board END`
+    return `jsonb_insert(${source}, '{${list},-1}', ?::jsonb, true)`
+  }
+  const path = draw ? '$.lines[#]' : '$.messages[#]'
+  const source = draw
+    ? 'board'
+    : `CASE WHEN json_array_length(board,'$.messages')>=80 THEN json_remove(board,'$.messages[0]') ELSE board END`
+  return `json_insert(${source},'${path}',json(?))`
+}
+
+function drawingGuard(db: Database) {
+  return db.postgres
+    ? `AND board->>'symbol'=? AND jsonb_array_length(board->'lines')<250
+        AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(board->'lines') WHERE value->>'uid'=?)`
+    : `AND json_extract(board,'$.symbol')=? AND json_array_length(board,'$.lines')<250
+        AND NOT EXISTS(SELECT 1 FROM json_each(board,'$.lines') WHERE json_extract(value,'$.uid')=?)`
+}
+
+export async function roomRequest(db: Database, body: Input) {
   const { op, room, secret } = body
   const id = await identity(secret),
     now = Date.now()
@@ -74,8 +100,8 @@ export async function roomRequest(db: D1Database, body: Input) {
   const read = () =>
     sql(
       `SELECT host,revision,
-      CASE WHEN revision=? AND delta IS NOT NULL THEN delta
-           WHEN revision<>? THEN board END AS payload
+      CAST(CASE WHEN revision=? AND delta IS NOT NULL THEN delta
+           WHEN revision<>? THEN board END AS text) AS payload
       FROM rooms WHERE id=? AND expires>?`,
       since + 1,
       op === 'sync' || body.delta ? Number(body.revision) || 0 : 0,
@@ -89,13 +115,16 @@ export async function roomRequest(db: D1Database, body: Input) {
       ? { revision: state.revision, delta: value }
       : { revision: state.revision, board: value }
   }
+  const changed = db.postgres
+    ? 'tradeRev::text IS DISTINCT FROM (?::jsonb ->> id)'
+    : `tradeRev IS NOT json_extract(?, '$."' || id || '"')`
   const roster = () =>
     sql(
-      `SELECT id,name,draw,seen,linked,cursor,
-      CASE WHEN trades IS NOT NULL THEN tradeRev END AS tradeRev,
-      CASE WHEN trades IS NOT NULL AND tradeRev IS NOT json_extract(?, '$."' || id || '"') THEN trades END AS trades,
+      `SELECT id,name,draw,CAST(seen AS double precision) AS seen,linked,cursor,
+      CASE WHEN trades IS NOT NULL THEN CAST(tradeRev AS double precision) END AS "tradeRev",
+      CASE WHEN trades IS NOT NULL AND ${changed} THEN trades END AS trades,
       CASE WHEN (SELECT host FROM rooms WHERE id=?)=? AND linked=0 AND answer IS NULL THEN offer END AS offer,
-      CASE WHEN id=? AND linked=0 AND ? THEN answer END AS answer
+      CASE WHEN id=? AND linked=0 AND ?=1 THEN answer END AS answer
     FROM peers WHERE room=? AND seen>? ORDER BY rowid`,
       JSON.stringify(body.tradeVersions || {}),
       room,
@@ -119,7 +148,7 @@ export async function roomRequest(db: D1Database, body: Input) {
       people,
     }
   }
-  // The high-frequency path uses one database round trip and skips idle writes.
+  // Batch presence and reads into one transaction, skipping idle writes.
   if (op === 'sync') {
     const cursor = body.cursor as Partial<Cursor> | null | undefined
     const pos =
@@ -162,7 +191,7 @@ export async function roomRequest(db: D1Database, body: Input) {
     const results = await db.batch([
       sql(
         `UPDATE peers SET seen=?,linked=?,cursor=CASE WHEN draw=1 THEN ? ELSE ? END
-        WHERE room=? AND id=? AND (seen<? OR linked<>? OR ?)`,
+        WHERE room=? AND id=? AND (seen<? OR linked<>? OR ?=1)`,
         now,
         linked,
         preview ? JSON.stringify({ ...pos, line: preview }) : pos && JSON.stringify(pos),
@@ -198,22 +227,13 @@ export async function roomRequest(db: D1Database, body: Input) {
           uid: validId(body.uid) ? body.uid : crypto.randomUUID(),
         }
     const value = JSON.stringify(item)
-    const path = draw ? '$.lines[#]' : '$.messages[#]'
-    const source = draw
-      ? 'board'
-      : `CASE WHEN json_array_length(board,'$.messages')>=80 THEN json_remove(board,'$.messages[0]') ELSE board END`
-    const guard = draw
-      ? `AND json_extract(board,'$.symbol')=?
-      AND json_array_length(board,'$.lines')<250
-      AND NOT EXISTS(SELECT 1 FROM json_each(board,'$.lines') WHERE json_extract(value,'$.uid')=?)`
-      : ''
     const append = sql(
-      `UPDATE rooms SET revision=revision+1,delta=?,board=json_insert(${source},?,json(?))
-      WHERE id=? AND expires>? AND length(board)+?<240000
-      AND EXISTS(SELECT 1 FROM peers WHERE room=? AND id=? AND draw>=?) ${guard}
+      `UPDATE rooms SET revision=revision+1,delta=?,board=${appendItem(db, draw)}
+      WHERE id=? AND expires>? AND length(CAST(board AS text))+?<240000
+      AND EXISTS(SELECT 1 FROM peers WHERE room=? AND id=? AND draw>=?${db.postgres ? ' FOR UPDATE' : ''})
+      ${draw ? drawingGuard(db) : ''}
       RETURNING revision`,
       JSON.stringify({ op, item }),
-      path,
       value,
       room,
       now,
@@ -228,7 +248,10 @@ export async function roomRequest(db: D1Database, body: Input) {
     if (!saved.results.length) {
       if (draw) {
         requireValue((await member.first<Member>())?.draw, 'The host controls drawing access.', 403)
-        const state = await sql('SELECT board FROM rooms WHERE id=?', room).first<{ board: string }>()
+        const state = await sql(
+          'SELECT CAST(board AS text) AS board FROM rooms WHERE id=?',
+          room,
+        ).first<{ board: string }>()
         requireValue(state, 'This room has ended.', 410)
         const board: Board = JSON.parse(state.board)
         requireValue(board.symbol === body.symbol, 'The chart changed. Try again.', 409)
@@ -239,18 +262,20 @@ export async function roomRequest(db: D1Database, body: Input) {
     return response
   }
   const readState = () =>
-    sql('SELECT host,revision,board FROM rooms WHERE id=? AND expires>?', room, now).first<
-      State & { board: string }
-    >()
+    sql(
+      'SELECT host,revision,CAST(board AS text) AS board FROM rooms WHERE id=? AND expires>?',
+      room,
+      now,
+    ).first<State & { board: string }>()
   let state = await readState()
   requireValue(state, 'This room has ended or the link has expired.', 410)
   const host = state.host === id
   if (op === 'join') {
     const name = text(body.name, 24)
-    await sql(
+    const join = sql(
       `INSERT INTO peers(room,id,name,seen) SELECT ?,?,?,?
       WHERE (SELECT count(*) FROM peers WHERE room=? AND seen>?)<12 OR EXISTS(SELECT 1 FROM peers WHERE room=? AND id=?)
-      ON CONFLICT(room,id) DO UPDATE SET seen=excluded.seen,linked=0,cursor=NULL,offer=NULL,answer=NULL,trades=NULL,tradeRev=MAX(tradeRev,excluded.seen)`,
+      ON CONFLICT(room,id) DO UPDATE SET seen=excluded.seen,linked=0,cursor=NULL,offer=NULL,answer=NULL,trades=NULL,tradeRev=CASE WHEN peers.tradeRev>excluded.seen THEN peers.tradeRev ELSE excluded.seen END`,
       room,
       id,
       name,
@@ -259,7 +284,8 @@ export async function roomRequest(db: D1Database, body: Input) {
       now - 30000,
       room,
       id,
-    ).run()
+    )
+    await guardedWrite(db, 'join:' + room, join)
   }
   const self = await member.first<Member>()
   requireValue(self, op === 'join' ? 'This room is full.' : 'Join the room first.', 403)
@@ -325,7 +351,7 @@ export async function roomRequest(db: D1Database, body: Input) {
         const value = JSON.stringify(board)
         const result = await sql(
           `UPDATE rooms SET revision=revision+1,delta=NULL,board=? WHERE id=? AND revision=?
-          AND EXISTS(SELECT 1 FROM peers WHERE room=? AND id=? AND draw=1)`,
+          AND EXISTS(SELECT 1 FROM peers WHERE room=? AND id=? AND draw=1${db.postgres ? ' FOR UPDATE' : ''})`,
           value,
           room,
           state.revision,

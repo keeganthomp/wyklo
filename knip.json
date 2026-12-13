@@ -2,6 +2,7 @@
   "entry": [
     "src/app.ts!",
     "worker/index.ts!",
+    "server/index.ts!",
     "scripts/bench.mjs",
     "tests/*.test.js",
     "tests/{render,switch}.js"
@@ -9,6 +10,7 @@
   "project": [
     "src/**/*.{ts,js}!",
     "worker/**/*.{ts,js}!",
+    "server/**/*.ts!",
     "scripts/*.{ts,mjs,js}",
     "tests/*.{ts,js,mjs}"
   ],

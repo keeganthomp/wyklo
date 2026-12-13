@@ -4,27 +4,55 @@ import { roomRequest } from './rooms.ts'
 
 declare const __FILES__: Record<string, [string, string]>
 const files = __FILES__
+
+const maxBytes = 64000
+async function input(request: Request) {
+  if (Number(request.headers.get('content-length')) > maxBytes) throw new Response(null, { status: 413 })
+  const reader = request.body?.getReader()
+  if (!reader) throw new Response(null, { status: 400 })
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  let size = 0,
+    text = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > maxBytes) throw new Response(null, { status: 413 })
+      text += decoder.decode(value, { stream: true })
+    }
+    const data = JSON.parse(text + decoder.decode())
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error()
+    return data as Record<string, unknown>
+  } catch (e) {
+    if (e instanceof Response) throw e
+    throw new Response(null, { status: 400 })
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: Lifetime) {
     const url = new URL(request.url)
     const trading = url.pathname === '/api/trade'
     if (trading || url.pathname === '/api/room') {
-      if (trading && request.headers.get('sec-fetch-site') === 'cross-site')
+      const site = request.headers.get('sec-fetch-site')
+      const origin = request.headers.get('origin')
+      if ((site && site !== 'same-origin') || (origin && origin !== url.origin))
         return new Response(null, { status: 403 })
+      if (request.method !== 'POST') return new Response(null, { status: 405 })
       if (
-        request.method !== 'POST' ||
-        !request.headers.get('content-type')?.startsWith('application/json')
+        !/^application\/json(?:;|$)/i.test(request.headers.get('content-type') ?? '') ||
+        request.headers.has('content-encoding')
       )
-        return new Response(null, { status: 405 })
-      if (Number(request.headers.get('content-length')) > 64000)
-        return new Response(null, { status: 413 })
+        return new Response(null, { status: 415 })
       try {
-        const data = await request.text()
-        if (data.length > 64000) return new Response(null, { status: 413 })
+        const data = await input(request)
         return Response.json(
           trading
-            ? await trade(env, JSON.parse(data), request.headers.get('authorization'), ctx)
-            : await roomRequest(env.DB, JSON.parse(data)),
+            ? await trade(env, data, request.headers.get('authorization'), ctx)
+            : await roomRequest(env.DB, data),
           {
             headers: { 'cache-control': 'no-store' },
           },
@@ -36,6 +64,7 @@ export default {
         })
       }
     }
+    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 })
     const key = url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
     if (!Object.hasOwn(files, key)) return new Response('Not found', { status: 404 })
     const [type, data] = files[key]

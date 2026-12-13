@@ -1,0 +1,15 @@
+**
+!Dockerfile
+!LICENSE
+!package.json
+!package-lock.json
+!build.ts
+!scripts/shell.ts
+!public/*.svg
+!public/*.txt
+!public/*.woff2
+!server/*.ts
+!worker/*.ts
+!src/**/*.ts
+!src/**/*.css
+!src/index.html

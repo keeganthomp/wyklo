@@ -15,7 +15,7 @@ import type {
   Cursor,
   Update,
 } from './protocol.ts'
-import { $, on, html, setText } from '../ui/dom.ts'
+import { $, on, html, setText, paperOnly } from '../ui/dom.ts'
 import { dialog, close, toast, choice, confirmAction, tradePanel } from '../ui/dialogs.ts'
 import { icon } from '../ui/icons.ts'
 import { read } from '../shared/storage.ts'
@@ -469,7 +469,7 @@ export function attach(
       'Share my trades',
       [
         ['paper', 'Share my paper trades', '', sharing.paper],
-        ['live', 'Share my live trades', '', sharing.live],
+        ...(paperOnly ? [] : [['live', 'Share my live trades', '', sharing.live] as const]),
         ...room.people
           .filter((p) => p.id !== room.me)
           .map((p): [string, string, string, boolean] => [

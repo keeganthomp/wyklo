@@ -21,3 +21,15 @@ id.json
 .openai/
 public/data/
 .npmrc
+
+# Cloud credentials, Terraform state and plans
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfvars.json
+*.tfplan
+*.plan
+*.tfbackend
+.terraformrc
+*credentials*.json
+*.sa-key.json

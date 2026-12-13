@@ -24,6 +24,7 @@ type ElementFor<K> = K extends InputId
             ? HTMLImageElement
             : HTMLElement
 
+export const paperOnly = !!globalThis.document?.querySelector('meta[name="wyklo-paper-only"]')
 export const $ = <K extends string>(id: K) => document.getElementById(id) as ElementFor<K>
 export const on = (id: string, fn: (event: MouseEvent) => void) => ($(id).onclick = fn)
 export const html = (id: string, markup: string) => ($(id).innerHTML = markup)

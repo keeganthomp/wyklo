@@ -94,11 +94,14 @@ for (const key of ['index.html', ...Object.keys(files).filter((k) => k.endsWith(
       .replace('<!-- preload -->', preload),
   )
 }
+const cloud = process.argv.includes('--cloud')
 await build({
-  entryPoints: ['worker/index.ts'],
+  entryPoints: [cloud ? 'server/index.ts' : 'worker/index.ts'],
   bundle: true,
   format: 'esm',
-  target: 'es2022',
-  outfile: 'dist/server/index.js',
+  platform: cloud ? 'node' : 'browser',
+  packages: cloud ? 'external' : 'bundle',
+  target: cloud ? 'node24' : 'es2022',
+  outfile: cloud ? 'dist/start.mjs' : 'dist/server/index.js',
   define: { __FILES__: JSON.stringify(files) },
 })

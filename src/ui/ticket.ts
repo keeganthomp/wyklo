@@ -16,7 +16,7 @@ import {
 } from '../trading/paper.ts'
 import { orderKeypad } from './keypad.ts'
 import { dialog, tradePanel, choice, confirmAction, modal, dismiss, close, toast } from './dialogs.ts'
-import { $, on, active, rows, setText, dropdown } from './dom.ts'
+import { $, on, active, rows, setText, dropdown, paperOnly } from './dom.ts'
 
 export function bindTicket(chart: Chart, market: Market) {
   const quote = (s: Ticker) => market.quotes[s]
@@ -341,11 +341,15 @@ export function bindTicket(chart: Chart, market: Market) {
       toast(e instanceof Error ? e.message : 'Order failed')
     }
   })
-  const [paperButton, liveButton] = $('mode').querySelectorAll('button')
-  paperButton.onclick = () => setMode(true)
-  liveButton.onclick = () => setMode(false)
-  liveButton.onpointerenter = () => {
-    if (!live) loadTrading()
+  const mode = $('mode')
+  const [paperButton, liveButton] = mode.querySelectorAll('button')
+  if (paperOnly) mode.outerHTML = '<small id="mode">Paper trading</small>'
+  else {
+    paperButton.onclick = () => setMode(true)
+    liveButton.onclick = () => setMode(false)
+    liveButton.onpointerenter = () => {
+      if (!live) loadTrading()
+    }
   }
   function setMode(isPaper: boolean) {
     if (paper === isPaper) return
@@ -399,7 +403,7 @@ export function bindTicket(chart: Chart, market: Market) {
     modal(
       'Paper portfolio',
       `
-    <div class="between"><p>Estimated value</p><button class="minor" id="openLive">Live portfolio</button></div><div class="total"><h2>${money(total)}</h2></div>
+    <div class="between"><p>Estimated value</p>${paperOnly ? '' : '<button class="minor" id="openLive">Live portfolio</button>'}</div><div class="total"><h2>${money(total)}</h2></div>
     ${rows(holdings, ([s, v]) => summary(s, money(v)))}
     ${orders}${pastOrders}
     <details><summary>How paper trading works</summary>
@@ -408,9 +412,10 @@ export function bindTicket(chart: Chart, market: Market) {
     </details>`,
     )
     const switcher = $('openLive')
-    switcher.onclick = async () => {
-      if ((await loadTrading()) && switcher.isConnected && !dialog.inert) livePortfolio()
-    }
+    if (switcher)
+      switcher.onclick = async () => {
+        if ((await loadTrading()) && switcher.isConnected && !dialog.inert) livePortfolio()
+      }
     account.orders.forEach((order, i) =>
       on('cancel' + i, () => {
         account.orders = account.orders.filter((row) => row !== order)

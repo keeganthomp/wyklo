@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types'
+import { type Database, guardedWrite } from './database.ts'
 import type { Env, Lifetime } from './env.ts'
 import {
   type Receipt,
@@ -88,17 +88,17 @@ async function rpc(env: Env, { method, address, signature }: Input) {
 }
 
 export async function claim(
-  db: D1Database,
+  db: Database,
   { id, request, message, fingerprint, started }: Claim,
   now = Date.now(),
 ) {
   // This conditional insert is the only path to dispatch. Never retry an ambiguous write.
-  const result = await db
+  const insert = db
     .prepare(
-      `INSERT OR IGNORE INTO intents(id,request,message,fingerprint,created)
+      `INSERT INTO intents(id,request,message,fingerprint,created)
     SELECT ?,?,?,?,? WHERE NOT EXISTS (
       SELECT 1 FROM intents WHERE fingerprint=? AND created>? AND (completed IS NULL OR completed>?)
-    )`,
+    ) ON CONFLICT DO NOTHING`,
     )
     .bind(
       id,
@@ -110,7 +110,7 @@ export async function claim(
       now - recoveryWindowMs,
       Math.min(now - 3000, typeof started === 'number' && Number.isSafeInteger(started) ? started : now),
     )
-    .run()
+  const result = await guardedWrite(db, 'intent:' + fingerprint, insert)
   return result.meta.changes === 1
 }
 
@@ -235,7 +235,7 @@ export async function trade(env: Env, body: Input, auth: string | null, ctx?: Li
   return operation
 }
 async function settle(
-  DB: D1Database,
+  DB: Database,
   record: Awaited<ReturnType<typeof signed>>,
   op: string,
   url: string,

@@ -9,7 +9,7 @@ import { studies } from './chart/indicators.ts'
 import { price, compact } from './shared/format.ts'
 import { keys } from './shared/keys.ts'
 import { read, save } from './shared/storage.ts'
-import { $, on, html, setText, active, dropdown, toggle } from './ui/dom.ts'
+import { $, on, html, setText, active, dropdown, toggle, paperOnly } from './ui/dom.ts'
 import {
   dialog,
   tradePanel,
@@ -319,7 +319,9 @@ on('settings', () =>
       [
         'trades',
         'Show my trades',
-        'Paper history or live fills from this tab. Only you see these.',
+        paperOnly
+          ? 'Your private paper trade history.'
+          : 'Paper history or live fills from this tab. Only you see these.',
         settings.trades,
       ],
       ['grid', 'Grid lines', '', settings.grid],
