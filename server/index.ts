@@ -32,7 +32,10 @@ async function start() {
   })
   pool.on('error', () => console.error('Idle database connection lost'))
   const env = { DB: postgres(pool), JUPITER_API_KEY, SOLANA_RPC_URL }
-  const server = createAppServer(worker, env, { liveTrading })
+  const server = createAppServer(worker, env, {
+    liveTrading,
+    trustedEdge: process.env.TRUST_EDGE === 'true',
+  })
   server.listen(Number(PORT || 8080), '0.0.0.0')
   process.once('SIGTERM', () => {
     server.close(() => {

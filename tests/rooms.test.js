@@ -145,7 +145,10 @@ test('a full room can post simultaneous messages and drawings without lost edits
   }
   await assert.rejects(client(uuid())('join', { name: 'Overflow' }), denied())
   const members = [host, ...guests]
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
   for (let i = 0; i < 10; i++) {
+    now += 1000
     await Promise.all(members.map((member, n) => member('chat', { text: 'hello ' + n + '-' + i })))
     await Promise.all(members.map((member) => member('add', add())))
   }
@@ -190,4 +193,19 @@ test('sharing only permits compact markers for yourself. Opt out survives late w
   assert.equal((await peer()).trades, null)
   await guest('leave')
   assert.equal(await peer(), undefined)
+})
+
+test('undo targets the visible stroke across concurrent edits and cannot remove another guest’s drawing', async () => {
+  const { admin, guest, id } = await setup()
+  await admin('access', { peer: id, allow: true })
+  const a = add(),
+    b = add(),
+    c = add()
+  await guest('add', a)
+  await guest('add', b)
+  await admin('add', c)
+  const undo = async (uid) => (await guest('undo', { symbol: 'SOL', uid })).board.lines.map((l) => l.uid)
+  assert.deepEqual(await undo(a.uid), [b.uid, c.uid])
+  assert.deepEqual(await undo(a.uid), [b.uid, c.uid])
+  assert.deepEqual(await undo(c.uid), [b.uid, c.uid])
 })

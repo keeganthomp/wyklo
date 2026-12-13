@@ -38,7 +38,12 @@ export const active = (el: Element, v: boolean) => {
 }
 export const rows = <T>(list: readonly T[], render: (item: T, index: number) => string) =>
   list.map(render).join('')
-export const dropdown = (id: string, label: string) => html(id, label + icon('down'))
+export function dropdown(id: string, label: string) {
+  const el = $(id)
+  if (el.firstChild?.nodeType === Node.TEXT_NODE) {
+    if (el.firstChild.nodeValue !== label) el.firstChild.nodeValue = label
+  } else el.innerHTML = label + icon('down')
+}
 
 export const toggle = <T>(items: T[], key: T) =>
   items.includes(key) ? items.filter((k) => k !== key) : [...items, key]

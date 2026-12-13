@@ -38,3 +38,14 @@ CREATE TABLE IF NOT EXISTS wyklo.intents (
 );
 CREATE INDEX IF NOT EXISTS intents_recent ON wyklo.intents(fingerprint, created);
 CREATE INDEX IF NOT EXISTS intents_cleanup ON wyklo.intents(created);
+
+CREATE TABLE IF NOT EXISTS wyklo.room_limits (
+  bucket text PRIMARY KEY,
+  available bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS room_limits_cleanup ON wyklo.room_limits(available);
+
+ALTER TABLE wyklo.peers
+  ADD COLUMN IF NOT EXISTS chat_at bigint NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS edit_at bigint NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS control_at bigint NOT NULL DEFAULT 0;

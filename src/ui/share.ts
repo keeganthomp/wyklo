@@ -16,9 +16,19 @@ async function post<T>(data: object): Promise<T> {
     signal: AbortSignal.timeout(8000),
   })
   if (!res.ok)
-    throw Object.assign(Error(res.status >= 500 ? 'Connection interrupted' : await res.text()), {
-      status: res.status,
-    })
+    throw Object.assign(
+      Error(
+        res.status === 429
+          ? 'Too fast. Try again in a moment.'
+          : res.status >= 500
+            ? 'Connection interrupted'
+            : await res.text(),
+      ),
+      {
+        retry: Math.min(60, Number(res.headers.get('retry-after')) || 1) * 1000,
+        status: res.status,
+      },
+    )
   return res.json()
 }
 
@@ -27,12 +37,11 @@ export async function open(context: RoomContext) {
   const room = invite()
   const saved = read('nickname', '')
   const saveImage = (event: MouseEvent) => saveChart(chart, event.currentTarget as HTMLButtonElement)
+  // Load the room chunk while guests read the prompt or type a name.
+  const loadRoom = () => import('../rooms/rooms.ts')
   async function enter(name: string, secret: string, form?: HTMLFormElement) {
     const data = room ? { op: 'join', room } : { op: 'create', symbol: chart.sym, frame: chart.frame }
-    const [start, { attach }] = await Promise.all([
-      post<Joined>({ ...data, name, secret }),
-      import('../rooms/rooms.ts'),
-    ])
+    const [start, { attach }] = await Promise.all([post<Joined>({ ...data, name, secret }), loadRoom()])
     const key = room || start.room
     if (!key) throw Error('Invalid room link.')
     const request: RequestRoom = (op, params = {}) => post<Update>({ ...params, room: key, secret, op })
@@ -70,6 +79,7 @@ export async function open(context: RoomContext) {
     <p class="roomNote">24-hour room · Direct connections may reveal your IP.</p>
     ${room ? '' : `<button id="saveImage" aria-label="Save chart image">${icon('download')}Save chart image<small>PNG</small></button>`}`,
   )
+  if (!navigator.connection?.saveData) loadRoom().catch(() => {})
   if (!room) on('saveImage', saveImage)
   const input = $('nickname')
   input.value = saved

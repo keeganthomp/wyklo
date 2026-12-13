@@ -19,7 +19,7 @@ export interface ChartRoom {
   edit(action: 'undo' | 'clear' | 'add', drawing?: Drawing): void
   toggle(show?: boolean): void
   move(): void
-  redraw(): void
+  redraw(immediate?: boolean): void
   lines(): void
   view(symbol: Ticker, frame: Frame): void
   shareTrade(trade: Trade): void

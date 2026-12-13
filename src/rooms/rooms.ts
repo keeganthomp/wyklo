@@ -22,7 +22,7 @@ import { icon } from '../ui/icons.ts'
 import { read } from '../shared/storage.ts'
 import { roomTrades } from './room-trades.ts'
 import { links } from './links.ts'
-import { pointers, position } from './pointers.ts'
+import { pointers, position, sample } from './pointers.ts'
 
 const uuid = () => crypto.randomUUID()
 const safe = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -54,7 +54,7 @@ export function attach(
     chart.refreshTrades()
   })
   const room: Room = {
-    redraw: () => overlay.redraw(),
+    redraw: (project) => overlay.redraw(project),
     trades: [],
     shareTrade(trade) {
       if (!stopped && trade.symbol === chart.sym) markers.share(trade)
@@ -92,13 +92,16 @@ export function attach(
     peopleKey: string,
     activeUntil = 0,
     timer: number,
+    due = Infinity,
     busy = false,
     urgent = false,
     stopped = false,
     errors = 0
+  const removing = new Set<string>()
   let pending: Line[] = [],
+    visible: Line[] = [],
     mutations = Promise.resolve(),
-    lastSend = 0,
+    lastSend = -Infinity,
     sendTimer: number | undefined,
     cursor: Cursor | null = null,
     dirty = false,
@@ -106,7 +109,7 @@ export function attach(
   const lifecycle = new AbortController()
   const { signal } = lifecycle
   const overlay = pointers(chart, room)
-  const direct = links(start.host, start.id, request, overlay.receive, () => wake(25))
+  const direct = links(start.host, start.id, request, overlay.receive, () => wake(8))
   function toggle(show = panel.inert) {
     const plot = chart.el
     const before = plot.clientWidth
@@ -222,15 +225,18 @@ export function attach(
       box.append(optimisticBubble || bubble(m))
     }
     for (const node of outbox.values()) box.append(node)
+    updateSend()
     if (bottom || last.id === room.me) box.scrollTop = box.scrollHeight
   }
   function lines() {
     if (!board) return
     const shared = board.lines.filter((l) => l.symbol === chart.sym)
-    chart.drawings = shared.concat(
-      pending.filter((l) => l.symbol === chart.sym && !shared.some((s) => s.uid === l.uid)),
-    )
+    visible = shared
+      .concat(pending.filter((l) => l.symbol === chart.sym && !shared.some((s) => s.uid === l.uid)))
+      .filter((l) => !removing.has(l.uid))
+    chart.drawings = visible
     chart.updateDrawings()
+    overlay.reconcile()
   }
   function apply(data: Update) {
     if (data.revision <= revision || (!data.board && !data.delta)) return
@@ -267,6 +273,7 @@ export function attach(
       allow?: boolean
       peer?: string
     },
+    removed?: string[],
   ) {
     mutations = mutations
       .then(async () => {
@@ -283,6 +290,13 @@ export function attach(
           toast(e.message)
           if (op === 'view') select(board.symbol, board.frame)
           if (op === 'chat') {
+            if (e.status === 429) {
+              clearTimeout(cooldown)
+              cooldown = setTimeout(() => {
+                cooldown = undefined
+                updateSend()
+              }, e.retry)
+            }
             outbox.get(params.uid!)?.remove()
             outbox.delete(params.uid!)
             if (!input.value) input.value = params.text ?? ''
@@ -292,7 +306,12 @@ export function attach(
         }
       })
       .finally(() => {
-        if (op === 'add' && !stopped) {
+        if (stopped) return
+        if (removed) {
+          for (const uid of removed) removing.delete(uid)
+          lines()
+        }
+        if (op === 'add') {
           pending = pending.filter((p) => p.uid !== params.uid!)
           if (!board.lines.some((l) => l.uid === params.uid!)) lines()
         }
@@ -306,50 +325,66 @@ export function attach(
     if (op === 'clear' && !owner) return
     const symbol = chart.sym
     if (line) {
-      if (line.kind === 'brush' && line.points.length > 1024) {
-        const a = line.points
-        line.points = Array.from({ length: 1024 }, (_, i) => a[Math.round((i * (a.length - 1)) / 1023)])
-      }
+      line.points = sample(line.points, 1024)
       const uid = uuid()
-      pending.push({ ...line, uid, symbol })
+      pending.push({ ...line, uid, symbol, id: room.me })
       lines()
+      if (room.people.length > 1) {
+        const draft = { ...line, uid, points: sample(line.points, 64) }
+        direct.send({ from: room.me, cursor: { symbol, p: line.points.at(-1)!, line: draft } })
+        lastSend = performance.now()
+      }
       mutate(op, { line, symbol, uid })
-    } else mutate(op, { symbol })
+    } else {
+      // Target exactly what the user saw, even if another stroke arrives during undo.
+      const mine = visible.filter((l) => l.symbol === symbol && (owner || l.id === room.me))
+      const removed = (op === 'clear' ? mine : mine.slice(-1)).map((l) => l.uid)
+      if (!removed.length) return
+      for (const uid of removed) removing.add(uid)
+      lines()
+      mutate(op, { symbol, uid: op === 'undo' ? removed[0] : undefined }, removed)
+    }
   }
   function move() {
-    if (sendTimer || room.people.length < 2) return
-    sendTimer = setTimeout(
-      () => {
-        sendTimer = undefined
-        lastSend = performance.now()
-        const next = position(chart)
-        if (
-          !next?.line &&
-          !cursor?.line &&
-          next?.symbol === cursor?.symbol &&
-          next?.p[0] === cursor?.p[0] &&
-          next?.p[1] === cursor?.p[1]
-        )
-          return
-        cursor = next
-        direct.send({ from: room.me, cursor })
-        if (room.people.some(relayed)) {
-          dirty = true
-          if (!errors && lastSend > activeUntil) wake()
-          activeUntil = lastSend + 1200
-        }
-      },
-      Math.max(0, 33 - (performance.now() - lastSend)),
+    if (sendTimer !== undefined || room.people.length < 2) return
+    // Prioritize ink over passive motion as the room grows.
+    const elapsed = performance.now() - lastSend
+    const interval = room.people.length > 4 && !chart.points.length ? 33 : 16
+    if (elapsed >= interval - 1) sendPosition()
+    else sendTimer = setTimeout(sendPosition, interval - elapsed)
+  }
+  function sendPosition() {
+    sendTimer = undefined
+    const next = position(chart)
+    if (
+      !next?.line &&
+      !cursor?.line &&
+      next?.symbol === cursor?.symbol &&
+      next?.p[0] === cursor?.p[0] &&
+      next?.p[1] === cursor?.p[1]
     )
+      return
+    lastSend = performance.now()
+    cursor = next
+    direct.send({ from: room.me, cursor })
+    if (room.people.some(relayed)) {
+      dirty = true
+      if (!errors && lastSend > activeUntil) wake()
+      activeUntil = lastSend + 1200
+    }
   }
   function relayed(p: Peer) {
     return p.id !== room.me && (!direct.has(p.id) || (!owner && p.id !== start.host && !p.linked))
   }
-  function nextSync() {
+  function nextSync(started: number) {
     if (errors) return Math.min(8000, 700 * 2 ** errors)
-    if (urgent) return 20
+    if (urgent) return 0
     if (document.hidden) return 3500
-    if (room.people.some(relayed)) return performance.now() < activeUntil ? 110 : 380
+    if (room.people.some(relayed)) {
+      // Include transit time in the active polling budget; never overlap requests.
+      const now = performance.now()
+      return now < activeUntil ? Math.max(16, 110 - (now - started)) : 380
+    }
     return owner ? 900 : 1800
   }
   function wake(delay = 0) {
@@ -358,10 +393,15 @@ export function attach(
       urgent = true
       return
     }
+    const at = performance.now() + delay
+    if (at >= due) return
+    due = at
     clearTimeout(timer)
     timer = setTimeout(sync, delay)
   }
   async function sync() {
+    const started = performance.now()
+    due = Infinity
     busy = true
     try {
       const payload: Sync = {
@@ -398,7 +438,7 @@ export function attach(
       busy = false
       if (!stopped) {
         updateStatus()
-        wake(nextSync())
+        wake(nextSync(started))
         urgent = false
       }
     }
@@ -408,6 +448,7 @@ export function attach(
     stopped = true
     lifecycle.abort()
     clearTimeout(copiedTimer)
+    clearTimeout(cooldown)
     document.body.classList.remove('chatting')
     clearTimeout(sendTimer)
     clearTimeout(timer)
@@ -545,21 +586,22 @@ export function attach(
   on('roomImage', saveImage)
   const input = $('message'),
     send = $('compose').querySelector('button')!
+  let cooldown: number | undefined
   function updateSend() {
-    send.disabled = !input.value.trim()
+    send.disabled = cooldown !== undefined || outbox.size >= 4 || !input.value.trim()
   }
   input.oninput = updateSend
   send.onpointerdown = (e) => e.preventDefault()
   $('compose').onsubmit = (e) => {
     e.preventDefault()
     const text = input.value.trim()
-    if (!text) return
+    if (!text || send.disabled) return
     input.value = ''
-    updateSend()
     const uid = uuid(),
       node = bubble({ id: room.me, text })
     node.classList.add('sending')
     outbox.set(uid, node)
+    updateSend()
     box.querySelector(':scope > small')?.remove()
     box.append(node)
     box.scrollTop = box.scrollHeight

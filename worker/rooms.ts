@@ -63,16 +63,51 @@ function drawingGuard(db: Database) {
         AND NOT EXISTS(SELECT 1 FROM json_each(board,'$.lines') WHERE json_extract(value,'$.uid')=?)`
 }
 
-export async function roomRequest(db: Database, body: Input) {
+function limited(spacing: number): never {
+  throw new Response('Slow down and try again shortly.', {
+    status: 429,
+    headers: { 'Retry-After': String(Math.ceil(spacing / 1000)), 'Cache-Control': 'no-store' },
+  })
+}
+
+export async function roomRequest(db: Database, body: Input, client = 'shared') {
   const { op, room, secret } = body
   const id = await identity(secret),
     now = Date.now()
   const sql = (q: string, ...args: unknown[]) => db.prepare(q).bind(...args)
+  // One timestamp represents the queue of accepted requests. Spend capacity atomically
+  // across replicas, with no fixed-window boundary burst or write on rejection.
+  async function admit(bucket: string, burst: number, spacing: number) {
+    const result = await sql(
+      `INSERT INTO room_limits(bucket,available) VALUES(?,?)
+      ON CONFLICT(bucket) DO UPDATE SET available=
+        CASE WHEN room_limits.available < ? THEN excluded.available ELSE room_limits.available+? END
+      WHERE room_limits.available <= ?`,
+      bucket,
+      now + spacing,
+      now,
+      spacing,
+      now + (burst - 1) * spacing,
+    ).run()
+    if (!result.meta.changes) limited(spacing)
+  }
+  const cleanup = () =>
+    sql(
+      'DELETE FROM room_limits WHERE available < ? AND bucket IN (SELECT bucket FROM room_limits WHERE available < ? ORDER BY available LIMIT 64)',
+      now - 60000,
+      now - 60000,
+    )
+  const shared = client === 'shared'
   if (op === 'create') {
     const key = crypto.randomUUID(),
       board = { ...view(body), lines: [], messages: [] }
+    await admit('create:' + client, shared ? 24 : 4, shared ? 1000 : 30000)
     await db.batch([
-      sql('DELETE FROM rooms WHERE expires < ?', now),
+      cleanup(),
+      sql(
+        'DELETE FROM rooms WHERE id IN (SELECT id FROM rooms WHERE expires < ? ORDER BY expires LIMIT 16)',
+        now,
+      ),
       sql(
         'INSERT INTO rooms(id,host,expires,board) VALUES(?,?,?,?)',
         key,
@@ -91,6 +126,18 @@ export async function roomRequest(db: Database, body: Input) {
     return { room: key, id, host: id, board, revision: 1 }
   }
   requireValue(validId(room))
+  if (body.tradeVersions !== undefined) {
+    const versions = body.tradeVersions
+    requireValue(
+      versions &&
+        typeof versions === 'object' &&
+        !Array.isArray(versions) &&
+        Object.keys(versions).length <= 12 &&
+        Object.entries(versions).every(
+          ([key, v]) => /^[a-f0-9]{32}$/.test(key) && Number.isSafeInteger(v),
+        ),
+    )
+  }
   // Clients one revision behind need only the new message or drawing.
   // Older tabs and readers recovering after a gap get a complete board.
   const since =
@@ -100,9 +147,11 @@ export async function roomRequest(db: Database, body: Input) {
   const read = () =>
     sql(
       `SELECT host,revision,
-      CAST(CASE WHEN revision=? AND delta IS NOT NULL THEN delta
+      CAST(CASE WHEN NOT EXISTS(SELECT 1 FROM peers WHERE room=rooms.id AND id=?) THEN NULL
+           WHEN revision=? AND delta IS NOT NULL THEN delta
            WHEN revision<>? THEN board END AS text) AS payload
       FROM rooms WHERE id=? AND expires>?`,
+      id,
       since + 1,
       op === 'sync' || body.delta ? Number(body.revision) || 0 : 0,
       room,
@@ -125,7 +174,7 @@ export async function roomRequest(db: Database, body: Input) {
       CASE WHEN trades IS NOT NULL AND ${changed} THEN trades END AS trades,
       CASE WHEN (SELECT host FROM rooms WHERE id=?)=? AND linked=0 AND answer IS NULL THEN offer END AS offer,
       CASE WHEN id=? AND linked=0 AND ?=1 THEN answer END AS answer
-    FROM peers WHERE room=? AND seen>? ORDER BY rowid`,
+    FROM peers WHERE room=? AND seen>? AND EXISTS(SELECT 1 FROM peers AS self WHERE self.room=? AND self.id=?) ORDER BY rowid`,
       JSON.stringify(body.tradeVersions || {}),
       room,
       id,
@@ -133,6 +182,8 @@ export async function roomRequest(db: Database, body: Input) {
       Number(body.answered !== true),
       room,
       now - 30000,
+      room,
+      id,
     )
   const snapshot = (state: State, people: Peer[]) => {
     requireValue(state, 'This room has ended or the link has expired.', 410)
@@ -209,11 +260,27 @@ export async function roomRequest(db: Database, body: Input) {
     return snapshot(results.at(-2)!.results[0] as State, results.at(-1)!.results as Peer[])
   }
   const member = sql('SELECT draw,name FROM peers WHERE room=? AND id=?', room, id)
+  // Debit the member's own allowance in place of the previous membership read.
+  // Peer fields are fixed here and never taken from the request.
+  async function spend(field: 'chat_at' | 'edit_at' | 'control_at', burst: number, spacing: number) {
+    const self = await sql(
+      `UPDATE peers SET ${field}=CASE WHEN ${field} < ? THEN ? ELSE ${field}+? END
+       WHERE room=? AND id=? AND ${field}<=? RETURNING draw,name`,
+      now,
+      now + spacing,
+      spacing,
+      room,
+      id,
+      now + (burst - 1) * spacing,
+    ).first<Member>()
+    if (self) return self
+    requireValue(await member.first<Member>(), 'Join the room first.', 403)
+    limited(spacing)
+  }
   if (op === 'add' || op === 'chat') {
     // Append to the latest board atomically, even if all guests send at once.
-    const self = await member.first<Member>()
-    requireValue(self, 'Join the room first.', 403)
     const draw = op === 'add'
+    const self = await (draw ? spend('edit_at', 18, 167) : spend('chat_at', 4, 1000))
     if (draw) requireValue(self.draw, 'The host controls drawing access.', 403)
     const line = draw && shape(body.line)
     if (draw) requireValue(line && validId(body.uid) && isTicker(body.symbol))
@@ -261,6 +328,46 @@ export async function roomRequest(db: Database, body: Input) {
     }
     return response
   }
+  if (op === 'join') {
+    const name = text(body.name, 24)
+    await admit('join:' + client, shared ? 60 : 16, shared ? 100 : 3000)
+    // A bounded cleanup also runs when there are many admissions but few new rooms.
+    if (Math.random() < 1 / 16) await cleanup().run()
+    // Avoid loading large boards or allocating per-room buckets for invalid links.
+    const current = await sql('SELECT host FROM rooms WHERE id=? AND expires>?', room, now).first<{
+      host: string
+    }>()
+    requireValue(current, 'This room has ended or the link has expired.', 410)
+    await admit('room:' + room, 20, 1000)
+    // Retire stale sessions before counting seats. Always reserve the host's seat.
+    const prune = sql(
+      'DELETE FROM peers WHERE room=? AND id<>? AND seen<=?',
+      room,
+      current.host,
+      now - 30000,
+    )
+    const join = sql(
+      `INSERT INTO peers(room,id,name,seen) SELECT ?,?,?,?
+      WHERE (SELECT count(*) FROM peers WHERE room=?)<12 OR EXISTS(SELECT 1 FROM peers WHERE room=? AND id=?)
+      ON CONFLICT(room,id) DO UPDATE SET seen=excluded.seen,linked=0,cursor=NULL,offer=NULL,answer=NULL,trades=NULL,tradeRev=CASE WHEN peers.tradeRev>excluded.seen THEN peers.tradeRev ELSE excluded.seen END`,
+      room,
+      id,
+      name,
+      now,
+      room,
+      room,
+      id,
+    )
+    await guardedWrite(db, 'join:' + room, join, prune)
+  }
+  const actor =
+    op === 'clear' || op === 'undo'
+      ? await spend('edit_at', 18, 167)
+      : op === 'offer' || op === 'answer' || op === 'access' || op === 'view'
+        ? await spend('control_at', 24, 250)
+        : null
+  const self = actor ?? (await member.first<Member>())
+  requireValue(self, op === 'join' ? 'This room is full.' : 'Join the room first.', 403)
   const readState = () =>
     sql(
       'SELECT host,revision,CAST(board AS text) AS board FROM rooms WHERE id=? AND expires>?',
@@ -270,25 +377,6 @@ export async function roomRequest(db: Database, body: Input) {
   let state = await readState()
   requireValue(state, 'This room has ended or the link has expired.', 410)
   const host = state.host === id
-  if (op === 'join') {
-    const name = text(body.name, 24)
-    const join = sql(
-      `INSERT INTO peers(room,id,name,seen) SELECT ?,?,?,?
-      WHERE (SELECT count(*) FROM peers WHERE room=? AND seen>?)<12 OR EXISTS(SELECT 1 FROM peers WHERE room=? AND id=?)
-      ON CONFLICT(room,id) DO UPDATE SET seen=excluded.seen,linked=0,cursor=NULL,offer=NULL,answer=NULL,trades=NULL,tradeRev=CASE WHEN peers.tradeRev>excluded.seen THEN peers.tradeRev ELSE excluded.seen END`,
-      room,
-      id,
-      name,
-      now,
-      room,
-      now - 30000,
-      room,
-      id,
-    )
-    await guardedWrite(db, 'join:' + room, join)
-  }
-  const self = await member.first<Member>()
-  requireValue(self, op === 'join' ? 'This room is full.' : 'Join the room first.', 403)
   const owner = () => requireValue(host, 'Only the host can do that.', 403)
   switch (op) {
     case 'join':
@@ -344,7 +432,9 @@ export async function roomRequest(db: Database, body: Input) {
           const mine = (l: Line) => l.symbol === board.symbol && (host || l.id === id)
           if (op === 'clear') board.lines = board.lines.filter((l) => !mine(l))
           else {
-            const i = board.lines.findLastIndex(mine)
+            const i = board.lines.findLastIndex(
+              (l) => mine(l) && (body.uid === undefined || l.uid === body.uid),
+            )
             if (i !== -1) board.lines.splice(i, 1)
           }
         }

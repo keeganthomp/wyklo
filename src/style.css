@@ -2,7 +2,7 @@
   font-family: Inter;
   src: url(inter.woff2) format('woff2');
   font-weight: 100 900;
-  font-display: swap;
+  font-display: optional;
 }
 :root {
   color-scheme: dark;
@@ -219,6 +219,8 @@ kbd {
   border-radius: 8px;
   color: #9e9ea1;
   margin-left: 21px;
+  min-width: 48px;
+  text-align: center;
 }
 main {
   height: calc(100dvh - var(--head) - var(--foot));
@@ -276,6 +278,19 @@ main {
   gap: clamp(20px, 3.6vw, 68px);
   font-weight: 480;
 }
+#stats > div {
+  min-width: 98px;
+  line-height: 17px;
+}
+#stats span {
+  display: block;
+  min-height: 17px;
+}
+@media (min-width: 941px) and (min-height: 481px) {
+  #instrument {
+    min-width: clamp(247px, 22vw, 300px);
+  }
+}
 #stats small {
   display: block;
   font-weight: 430;
@@ -304,6 +319,14 @@ main {
 #rangebar button:hover {
   color: white;
 }
+/* Press immediately. Ease only the release, leaving click and scroll semantics intact. */
+:is(.toolbar, #rangebar, #tools) button:is(:active, [aria-pressed='true']) {
+  transition-duration: 0s;
+}
+:is(.toolbar, #rangebar, #tools) button:active {
+  background-color: #ffffff20;
+  transform: scale(0.94);
+}
 .toolbar .i {
   width: 18px;
 }
@@ -319,6 +342,12 @@ main {
 #interval {
   display: none;
 }
+#type {
+  min-width: 85px;
+}
+#interval {
+  min-width: 57px;
+}
 #intervals {
   margin-right: 22px;
 }
@@ -332,6 +361,8 @@ main {
 }
 .view {
   --rail: 50px;
+  --rail-in: 145ms var(--glide);
+  --rail-out: 105ms ease-in;
   padding: 0 18px 0 16px;
   margin-top: 7px;
   --rail-inset: 12px;
@@ -361,7 +392,7 @@ dialog {
     0 4px 14px #0003,
     0 1px 4px #0002;
   border-radius: 16px;
-  transition: transform var(--slide-in);
+  transition: transform var(--rail-in);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -373,11 +404,11 @@ dialog {
 }
 #tools[inert] {
   transform: translateX(calc(-100% - var(--rail-inset) - 24px));
-  transition: transform var(--slide-out);
+  transition: transform var(--rail-out);
 }
 #tools:not([inert]) + #plot #legend {
   transform: translateX(calc(var(--rail) + var(--rail-inset)));
-  transition: transform var(--slide-in);
+  transition: transform var(--rail-in);
 }
 #tools button {
   width: 34px;
@@ -444,7 +475,7 @@ canvas {
   max-width: min(320px, 65vw);
 }
 #legend {
-  transition: transform var(--slide-out);
+  transition: transform var(--rail-out);
   position: absolute;
   left: 16px;
   top: 12px;
@@ -483,6 +514,7 @@ canvas {
   color: var(--gray);
 }
 #time {
+  min-width: 66px;
   margin-right: 16px;
 }
 #rangebar .active {
@@ -668,7 +700,18 @@ h2 {
   border-radius: 50%;
   background: #858589;
 }
-.online .dot {
+#feed[data-state='connecting'] {
+  animation: connecting 1.25s ease-in-out infinite alternate;
+}
+@keyframes connecting {
+  from {
+    opacity: 0.48;
+  }
+  to {
+    opacity: 0.87;
+  }
+}
+#feed[data-state='live'] .dot {
   background: #ddd;
 }
 body.focus #workspace {
@@ -726,6 +769,10 @@ dialog .field {
   border-color: #ffffff14;
   border-radius: 12px;
   height: 45px;
+}
+dialog:is([data-view='interval'], [data-view='chart'], [data-view='indicators']) {
+  --in: 125ms var(--glide);
+  --out: 75ms ease-in;
 }
 dialog[data-view='markets'] {
   width: min(480px, calc(100vw - 24px));
@@ -1061,7 +1108,9 @@ dialog[data-view='chart'] #content button {
   font-size: 13px;
   color: #b6b6b9;
   gap: 9px;
-  min-width: 75px;
+  flex: none;
+  width: 62px;
+  justify-content: flex-start;
   height: 34px;
   margin-left: 5px;
 }
@@ -1381,7 +1430,7 @@ dialog[open][inert]::backdrop {
     grid-template-rows: clamp(80px, 12dvh, 108px) 46px minmax(0, 1fr) 46px;
   }
   #feed {
-    min-width: 49px;
+    width: 56px;
     font-size: 12px;
     margin-left: 4px;
   }
@@ -1517,8 +1566,7 @@ dialog[open][inert]::backdrop {
     gap: 0;
   }
   #rangebar .spacer,
-  #log,
-  #auto.active {
+  #log {
     display: none;
   }
   .toolbar {
@@ -1549,11 +1597,17 @@ dialog[open][inert]::backdrop {
   }
 }
 @media (max-width: 375px) {
+  #type {
+    min-width: 72px;
+  }
+  #interval {
+    min-width: 49px;
+  }
   header {
     gap: 0;
   }
   #feed {
-    min-width: auto;
+    width: 51px;
   }
   .toolbar button {
     font-size: 12px;
@@ -1811,6 +1865,8 @@ dialog[open][inert]::backdrop {
 }
 /* Shared charts */
 #share {
+  flex: none;
+  width: 82px;
   position: relative;
   color: #b9b9bd;
   height: 36px;
@@ -1824,6 +1880,7 @@ dialog[open][inert]::backdrop {
   color: var(--ink);
   border-radius: 11px;
 }
+#share.joined span,
 #share.joined .share,
 #share:not(.joined) .people,
 #roomCount:empty {
@@ -1833,6 +1890,8 @@ dialog[open][inert]::backdrop {
   width: 16px;
 }
 #roomCount {
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
   font-weight: 540;
   margin-left: -4px;
 }
@@ -2150,6 +2209,7 @@ dialog[open][inert]::backdrop {
 }
 @media (max-width: 800px) {
   #share {
+    width: 76px;
     padding: 0 6px;
     height: 42px;
   }
@@ -2189,6 +2249,7 @@ dialog[open][inert]::backdrop {
     display: none;
   }
   #feed {
+    justify-content: center;
     width: 24px;
   }
 }

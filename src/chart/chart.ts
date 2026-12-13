@@ -1,12 +1,12 @@
 import type { ChartOptions } from './options.ts'
 import type { Ticker } from '../market/assets.ts'
 import { type Candle, type Frame, timeline, frames } from '../market/timeline.ts'
-import type { Drawing, Tool, Point } from './drawings.ts'
+import { brushOutside, brushPreview, outside, type Drawing, type Tool, type Point } from './drawings.ts'
 import type { ChartRoom, Trade } from '../rooms/protocol.ts'
 import { type Study, type Series, type SeriesKey, createSeries, studies } from './indicators.ts'
 import { bindControls } from './controls.ts'
 import { markers } from './markers.ts'
-import { read, save } from '../shared/storage.ts'
+import { read, saveLater } from '../shared/storage.ts'
 import { clamp, number, compact, price, percent } from '../shared/format.ts'
 import { $, rows } from '../ui/dom.ts'
 
@@ -144,7 +144,6 @@ export class Chart {
   declare cursor?: Pixel | null
   declare preview?: Point | null
   declare glide?: { start: number; offset: number; velocity: number } | null
-  declare hold?: number
   declare count?: number
   declare x: Transform
   declare y: Transform
@@ -173,6 +172,7 @@ export class Chart {
   declare inkFrame: number
   declare queued: number
   declare overlayDirty: boolean
+  declare cross?: Pixel | null
   declare volume: boolean
   declare hidden: boolean
   declare firstPaint: boolean
@@ -197,7 +197,11 @@ export class Chart {
     this.h = h
     this.c = canvas($('base'), w, h)
     this.o = canvas($('overlay'), w, h)
-    this.render()
+    // ResizeObserver runs after animation callbacks. Don't present a blank backing store.
+    if (this.queued) cancelAnimationFrame(this.queued)
+    this.queued = 0
+    this.paint()
+    if (this.glide) this.render()
   }
   reset(count?: number) {
     this.stopMotion()
@@ -268,13 +272,15 @@ export class Chart {
   }
   paint() {
     const { c, w, h, bars, opts, ind, sym, frame } = this
+    // Axes and indicator panels can move on base redraws.
+    this.cross = null
     if (!c || !w || !h) return
     c.fillStyle = '#0c0c0d'
     c.fillRect(0, 0, w, h)
     if (!bars.length) {
       this.o.clearRect(0, 0, w, h)
       this.paintDrawings()
-      this.room?.redraw()
+      this.room?.redraw(true)
       this.legend.replaceChildren()
       this.legendKey = null
       this.legendStudies = null
@@ -503,7 +509,7 @@ export class Chart {
       if (!this.projection || next.some((v, i) => v !== this.projection[i])) {
         this.projection = next
         this.paintDrawings()
-        this.room?.redraw()
+        this.room?.redraw(true)
       }
     }
     if (!this.fills && (this.opts.trades || this.room?.trades?.length))
@@ -526,8 +532,17 @@ export class Chart {
     if (!this.bars.length || !this.o || !this.x || this.queued) return
     const { o, w, h, W, bars, sym, ind, points } = this
     const H = this.H
-    // At rest the crosshair layer is empty. Avoid clearing the whole GPU surface on ticks.
-    if (this.overlayDirty) o.clearRect(0, 0, w, h)
+    // Clear the previous cross and label strips. Tool previews may span the entire surface.
+    if (this.cross) {
+      const [x, y] = this.cross
+      o.clearRect(x - 2, 0, 4, h)
+      o.clearRect(0, y - 2, w, 4)
+      o.clearRect(clamp(x - 55, 0, W - 110) - 4, H - 1, 118, h - H + 1)
+      o.clearRect(W - 80, clamp(y, 12, H - 12) - 14, w - W + 80, 28)
+      if (this.panelHeight)
+        for (let base = this.bottom; base < H; base += this.panelHeight) o.clearRect(0, base, 260, 30)
+      this.cross = null
+    } else if (this.overlayDirty) o.clearRect(0, 0, w, h)
     this.overlayDirty = !!this.cursor || points.length > 0
     let i = this.last
     if (this.cursor) {
@@ -544,6 +559,7 @@ export class Chart {
           })
         }
         const cx = round(this.x(i))
+        if (!points.length) this.cross = [cx, round(py)]
         line(o, cx, 0, cx, H, '#78828e', 1, [4, 4])
         line(o, 0, round(py), W, round(py), '#78828e', 1, [4, 4])
         if (py < this.bottom)
@@ -553,7 +569,13 @@ export class Chart {
     }
     if (points.length && this.tool !== 'cross') {
       const preview = this.preview && this.tool !== 'brush'
-      this.draw(o, { kind: this.tool, points: preview ? [...points, this.preview!] : points })
+      if (points.length === 1 && !preview) {
+        const [time, value] = points[0]
+        o.fillStyle = mint
+        o.beginPath()
+        o.arc(this.tx(time), this.y(value), 3, 0, 2 * Math.PI)
+        o.fill()
+      } else this.draw(o, { kind: this.tool, points: preview ? [...points, this.preview!] : points })
     }
     if (this.room && (this.cursor || this.wasPointing)) {
       this.room.move()
@@ -654,9 +676,11 @@ export class Chart {
     if (!points.length) return
     const color = '#dbdbdd'
     if (kind === 'brush') {
+      if (c === this.ink && points !== this.points && brushOutside(this, points)) return
       c.strokeStyle = color
       c.lineWidth = 2
       c.lineJoin = 'round'
+      if (points === this.points) return c.stroke(brushPreview(this))
       c.beginPath()
       for (const [t, p] of points) c.lineTo(this.tx(t), this.y(p))
       c.stroke()
@@ -667,6 +691,7 @@ export class Chart {
     const [time, value] = points.at(-1)!,
       a = this.tx(time),
       b = this.y(value)
+    if ((kind === 'rect' || kind === 'trend') && c === this.ink && outside(this, x, y, a, b)) return
     if (kind === 'horizontal') line(c, 0, y, this.W, y, color, 1.5)
     if (kind === 'trend') line(c, x, y, a, b, color, 1.8)
     if (kind === 'text') label(c, text || '', x, y, 'white')
@@ -697,10 +722,11 @@ export class Chart {
   }
   setTool(k: Tool) {
     this.stopMotion()
+    const changed = this.tool !== k
     this.tool = k
     this.points = []
     this.preview = null
-    this.events.tool(k)
+    if (changed) this.events.tool(k)
     this.hover()
   }
   add(obj: Drawing) {
@@ -709,19 +735,19 @@ export class Chart {
       this.setTool('cross')
       return
     }
-    this.drawings = [...this.drawings, obj]
-    this.updateDrawings()
-    save('lines' + this.sym, this.drawings)
+    this.storeDrawings([...this.drawings, obj])
     this.setTool('cross')
   }
   remove(all = false) {
     if (this.room) return this.room.edit(all ? 'clear' : 'undo')
-    this.drawings = all ? [] : this.drawings.slice(0, -1)
-    save('lines' + this.sym, this.drawings)
+    this.storeDrawings(all ? [] : this.drawings.slice(0, -1))
+  }
+  private storeDrawings(lines: Drawing[]) {
+    this.drawings = lines
     this.updateDrawings()
+    saveLater('lines' + this.sym, lines)
   }
   stopMotion() {
-    clearTimeout(this.hold)
     this.glide = null
   }
   zoom(factor: number, anchor?: number, target = anchor) {

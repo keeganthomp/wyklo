@@ -1,5 +1,6 @@
 import type { Env, Lifetime } from './env.ts'
 import { trade } from './trading.ts'
+import { roomGate, source } from './room-gate.ts'
 import { roomRequest } from './rooms.ts'
 
 declare const __FILES__: Record<string, [string, string]>
@@ -48,11 +49,12 @@ export default {
       )
         return new Response(null, { status: 415 })
       try {
+        const key = trading ? '' : source(request)
         const data = await input(request)
         return Response.json(
           trading
             ? await trade(env, data, request.headers.get('authorization'), ctx)
-            : await roomRequest(env.DB, data),
+            : await roomRequest(env.DB, data, await roomGate(key, data)),
           {
             headers: { 'cache-control': 'no-store' },
           },

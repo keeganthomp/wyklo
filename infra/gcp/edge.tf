@@ -48,7 +48,7 @@ resource "google_compute_security_policy" "edge" {
       room = {
         priority   = 300
         expression = "request.method == 'POST' && request.path == '/api/room'"
-        requests   = 600
+        requests   = 1350
         seconds    = 10
       }
       static = {
@@ -94,11 +94,12 @@ resource "google_compute_security_policy" "edge" {
 }
 
 resource "google_compute_backend_service" "edge" {
-  count                 = local.edge_count
-  name                  = "${local.name}-run"
-  load_balancing_scheme = "EXTERNAL_MANAGED"
-  protocol              = "HTTP"
-  security_policy       = google_compute_security_policy.edge[0].id
+  count                  = local.edge_count
+  name                   = "${local.name}-run"
+  load_balancing_scheme  = "EXTERNAL_MANAGED"
+  protocol               = "HTTP"
+  security_policy        = google_compute_security_policy.edge[0].id
+  custom_request_headers = ["X-Wyklo-Client-IP:{client_ip_address}"]
 
   backend {
     group = google_compute_region_network_endpoint_group.edge[0].id

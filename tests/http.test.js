@@ -132,3 +132,21 @@ test('live requests require opt-in and internal errors and sensitive request met
     { url: base + '/api/trade', auth: 'Bearer fixture', cookie: null },
   ])
 })
+
+test('the Node adapter ignores forwarded identities and accepts only the configured edge header', async (t) => {
+  const app = {
+    async fetch(req) {
+      return new Response(req.headers.get('cf-connecting-ip'))
+    },
+  }
+  const plain = await serve(t, app),
+    edge = await serve(t, app, { trustedEdge: true })
+  const headers = {
+    'cf-connecting-ip': '192.0.2.1',
+    'x-forwarded-for': '192.0.2.2',
+    'x-wyklo-client-ip': '192.0.2.3',
+  }
+  assert.equal(await (await post(plain + '/api/room', '{}', headers)).text(), '127.0.0.1')
+  assert.equal(await (await post(edge + '/api/room', '{}', headers)).text(), '192.0.2.3')
+  assert.equal((await post(edge + '/api/room', '{}', { 'x-wyklo-client-ip': 'invalid' })).status, 400)
+})

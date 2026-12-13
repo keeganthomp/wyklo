@@ -16,9 +16,8 @@ export interface Database {
 
 // SQLite serializes writes. PostgreSQL needs the lock in a separate statement
 // so the conditional write sees the previous holder's commit at READ COMMITTED.
-export async function guardedWrite(db: Database, key: string, write: Statement) {
-  if (!db.postgres) return write.run()
+export async function guardedWrite(db: Database, key: string, write: Statement, before?: Statement) {
+  if (!db.postgres) return before ? (await db.batch([before, write]))[1] : write.run()
   const lock = db.prepare('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))').bind(key)
-  const [, result] = await db.batch([lock, write])
-  return result
+  return (await db.batch(before ? [lock, before, write] : [lock, write])).at(-1)!
 }

@@ -1,6 +1,36 @@
-import type { Point } from '../chart/drawings.ts'
+import type { Drawing, Point } from '../chart/drawings.ts'
 import type { Chart } from '../chart/chart.ts'
 import { type Room, type Cursor, point, shape } from './protocol.ts'
+
+// Cache the arrow and name on one small sheet, even when the label flips at an edge.
+function sprite(name: string, dpr: number) {
+  const image = document.createElement('canvas')
+  const c = image.getContext('2d')!
+  const font = '550 11px Inter,sans-serif'
+  c.font = font
+  const width = Math.ceil(c.measureText(name).width) + 16
+  image.width = Math.ceil((width + 20) * dpr)
+  image.height = Math.ceil(22 * dpr)
+  c.scale(dpr, dpr)
+  c.beginPath()
+  c.moveTo(2, 2)
+  c.lineTo(6, 18)
+  c.lineTo(10, 11)
+  c.lineTo(17, 8)
+  c.closePath()
+  c.fillStyle = '#f4f4f5'
+  c.strokeStyle = '#18181a'
+  c.lineWidth = 1.8
+  c.stroke()
+  c.fill()
+  c.beginPath()
+  c.roundRect(20, 0, width, 22, 7)
+  c.fill()
+  c.font = font
+  c.fillStyle = '#171719'
+  c.fillText(name, 28, 15)
+  return { image, width, dpr }
+}
 
 // Separate surface keeps remote cursors off both the candle and local crosshair paths.
 export function pointers(chart: Chart, room: Room) {
@@ -8,17 +38,26 @@ export function pointers(chart: Chart, room: Room) {
   layer.className = 'peers'
   chart.el.append(layer)
   const c = layer.getContext('2d')!
-  const states = new Map<string, Cursor & { x: number; y: number; at: number; width?: number }>()
+  const states = new Map<
+    string,
+    Cursor & { x: number; y: number; at: number; sprite?: ReturnType<typeof sprite> }
+  >()
+  // Hold a bounded, non-authoritative preview across the gap between pen-up and sync.
+  const finishing = new Map<string, { line: Drawing; symbol: Chart['sym']; until: number }>()
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let frame = 0,
     expiry: number,
     lastTime = 0,
     preview = false
   const dirty: { x: number; y: number; width: number }[] = []
-  function redraw() {
-    if (!frame && (preview || dirty.length || states.size)) frame = requestAnimationFrame(paint)
+  function redraw(project = false) {
+    if (!preview && !dirty.length && !states.size && !finishing.size) return
+    if (project) {
+      cancelAnimationFrame(frame)
+      paint(performance.now(), true)
+    } else if (!frame) frame = requestAnimationFrame(paint)
   }
-  function paint() {
+  function paint(now: number, project = false) {
     frame = 0
     const { W, bottom, tx, y } = chart
     if (!tx || !chart.bars.length) {
@@ -43,10 +82,24 @@ export function pointers(chart: Chart, room: Room) {
     c.beginPath()
     c.rect(0, 0, W, bottom)
     c.clip()
-    const now = performance.now()
-    const ease = reduced.matches ? 1 : 1 - Math.exp(-(now - lastTime) / 26)
+    const ease = project || reduced.matches ? 1 : 1 - Math.exp(-Math.max(0, now - lastTime) / 14)
     lastTime = now
     let nextExpiry = Infinity
+    for (const [id, draft] of finishing) {
+      if (
+        draft.until <= now ||
+        draft.symbol !== chart.sym ||
+        !room.people.some((p) => p.id === id && p.draw)
+      ) {
+        finishing.delete(id)
+        continue
+      }
+      nextExpiry = Math.min(nextExpiry, draft.until)
+      if (!chart.hidden) {
+        preview = true
+        chart.draw(c, draft.line)
+      }
+    }
     for (const [id, s] of states) {
       const user = room.people.find((p) => p.id === id)
       if (!user || s.symbol !== chart.sym || now - s.at > 3200) {
@@ -62,42 +115,32 @@ export function pointers(chart: Chart, room: Room) {
         chart.draw(c, s.line)
       }
       if (x < 0 || x > W || py < 0 || py > bottom) continue
-      s.x = Number.isFinite(s.x) ? s.x + (x - s.x) * ease : x
-      s.y = Number.isFinite(s.y) ? s.y + (py - s.y) * ease : py
-      if (Math.abs(x - s.x) + Math.abs(py - s.y) > 0.4) redraw()
-      c.save()
-      c.translate(s.x, s.y)
-      c.beginPath()
-      c.moveTo(0, 0)
-      c.lineTo(4, 16)
-      c.lineTo(8, 9)
-      c.lineTo(15, 6)
-      c.closePath()
-      c.fillStyle = '#f4f4f5'
-      c.strokeStyle = '#18181a'
-      c.lineWidth = 1.8
-      c.stroke()
-      c.fill()
-      c.font = '550 11px Inter,sans-serif'
-      const width = (s.width ??= c.measureText(user.name).width + 16)
-      const left = x + width + 10 > W ? -width - 5 : 9,
-        top = py + 36 > bottom ? -25 : 11
+      if (!Number.isFinite(s.x) || s.line || ease === 1) {
+        s.x = x
+        s.y = py
+      } else {
+        s.x += (x - s.x) * ease
+        s.y += (py - s.y) * ease
+        if (Math.abs(x - s.x) + Math.abs(py - s.y) > 0.4) redraw()
+      }
+      if (s.sprite?.dpr !== dpr) s.sprite = sprite(user.name, dpr)
+      const { width, image } = s.sprite
+      const left = s.x + width + 10 > W ? -width - 5 : 9,
+        top = s.y + 36 > bottom ? -25 : 11
+      const px = Math.round(s.x * dpr) / dpr
+      const sy = Math.round(s.y * dpr) / dpr
+      c.drawImage(image, 0, 0, 20 * dpr, 20 * dpr, px - 2, sy - 2, 20, 20)
+      c.drawImage(image, 20 * dpr, 0, width * dpr, 22 * dpr, px + left, sy + top, width, 22)
       dirty.push({
         x: Math.floor(s.x + Math.min(left, 0)) - 4,
         y: Math.floor(s.y) - 28,
         width: Math.ceil(width) + 32,
       })
-      c.beginPath()
-      c.roundRect(left, top, width, 22, 7)
-      c.fill()
-      c.fillStyle = '#171719'
-      c.fillText(user.name, left + 8, top + 15)
-      c.restore()
     }
     c.restore()
     if (!frame) {
       clearTimeout(expiry)
-      if (states.size) expiry = setTimeout(redraw, nextExpiry - now)
+      if (nextExpiry < Infinity) expiry = setTimeout(redraw, Math.max(1, nextExpiry - now))
     }
   }
   function receive(id: string, cursor: Cursor | null) {
@@ -113,19 +156,50 @@ export function pointers(chart: Chart, room: Room) {
       symbol: chart.sym,
       line: user.draw ? shape(cursor.line, true) : undefined,
     }
-    states.set(id, { ...(states.get(id) ?? { x: NaN, y: NaN }), ...data, at: performance.now() })
+    const at = performance.now()
+    const uid = cursor.line?.uid
+    if (data.line && typeof uid === 'string' && /^[a-f0-9-]{36}$/.test(uid)) {
+      data.line.uid = uid
+      states.delete(id)
+      if (!chart.drawings.some((l) => l.uid === uid))
+        finishing.set(id, { line: data.line, symbol: chart.sym, until: at + 1600 })
+      redraw()
+      return data
+    }
+    const state = states.get(id)
+    if (state?.symbol === data.symbol) {
+      state.p = data.p
+      state.line = data.line
+      state.at = at
+    } else states.set(id, { ...data, x: NaN, y: NaN, at })
     redraw()
     return data
   }
   return {
     receive,
     redraw,
+    reconcile() {
+      for (const [id, draft] of finishing)
+        if (chart.drawings.some((l) => l.uid === draft.line.uid)) {
+          finishing.delete(id)
+          redraw()
+        }
+    },
     close() {
       clearTimeout(expiry)
       cancelAnimationFrame(frame)
       layer.remove()
     },
   }
+}
+// Keep the entire gesture visible on the wire, with exact endpoints.
+export function sample(points: Point[], limit: number) {
+  return points.length <= limit
+    ? points
+    : Array.from(
+        { length: limit },
+        (_, i) => points[Math.round((i * (points.length - 1)) / (limit - 1))],
+      )
 }
 export function position(chart: Chart) {
   if (!chart.cursor || !chart.timeAt || !chart.bars.length) return null
@@ -135,7 +209,7 @@ export function position(chart: Chart) {
   const { points, preview, tool } = chart
   const line =
     points.length && preview && tool !== 'cross'
-      ? { kind: tool, points: tool === 'brush' ? points.slice(-64) : [points[0], preview] }
+      ? { kind: tool, points: tool === 'brush' ? sample(points, 64) : [points[0], preview] }
       : undefined
   return { p, symbol: chart.sym, line } satisfies Cursor
 }

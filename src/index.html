@@ -33,8 +33,13 @@
       <button class="icon" id="settings" title="Settings" aria-label="Settings">
         <i data-i="settings"></i>
       </button>
-      <button id="feed" title="Market data">
-        <span class="dot"></span><span id="status">Connecting</span>
+      <button
+        id="feed"
+        title="Market data"
+        aria-label="Market data · Connecting"
+        data-state="connecting"
+      >
+        <span class="dot"></span><span id="status">Sync</span>
       </button>
     </header>
     <main>
@@ -58,9 +63,9 @@
           </div>
         </div>
         <div class="toolbar">
-          <div id="intervals" aria-label="Candle interval" class="row"></div>
-          <button id="interval" title="Candle interval"></button>
-          <button id="type" title="Chart style"></button>
+          <div id="intervals" aria-label="Candle interval" class="row"><!-- intervals --></div>
+          <button id="interval" title="Candle interval">15m<i data-i="down"></i></button>
+          <button id="type" title="Chart style">Candles<i data-i="down"></i></button>
           <button id="indicators">Indicators</button>
           <button
             id="draw"
@@ -86,11 +91,12 @@
           </div>
         </div>
         <div id="rangebar">
-          <div class="row" id="ranges"></div>
+          <div class="row" id="ranges"><!-- ranges --></div>
           <div class="spacer"></div>
           <button id="help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
             <i data-i="keyboard"></i></button
-          ><time id="time"></time> <button id="log">Log</button><button id="auto">Auto</button>
+          ><time id="time"></time> <button id="log">Log</button
+          ><button id="auto" class="active" aria-pressed="true">Auto</button>
         </div>
       </section>
     </main>

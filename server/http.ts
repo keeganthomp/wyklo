@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage } from 'node:http'
+import { isIP } from 'node:net'
 import { Readable } from 'node:stream'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
@@ -27,7 +28,7 @@ const security = {
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 }
 
-function requestFrom(req: IncomingMessage) {
+function requestFrom(req: IncomingMessage, trustedEdge: boolean) {
   const { host } = req.headers
   if (!host || !/^[a-z0-9.[\]:-]+$/i.test(host) || !req.url?.startsWith('/')) throw Error()
   const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)
@@ -39,6 +40,12 @@ function requestFrom(req: IncomingMessage) {
   for (const key of ['content-type', 'content-length', 'content-encoding', 'origin', 'sec-fetch-site']) {
     const value = req.headers[key]
     if (typeof value === 'string') headers.set(key, value)
+  }
+  if (url.pathname === '/api/room') {
+    // Only the public deployment's load balancer sets this header. Never parse forwarded chains.
+    const ip = trustedEdge ? req.headers['x-wyklo-client-ip'] : req.socket.remoteAddress
+    if (typeof ip === 'string' && isIP(ip)) headers.set('cf-connecting-ip', ip)
+    else if (trustedEdge) throw Error()
   }
   if (url.pathname === '/api/trade' && req.headers.authorization)
     headers.set('authorization', req.headers.authorization)
@@ -58,7 +65,11 @@ function acceptsGzip(value = '') {
   })
 }
 
-export function createAppServer(worker: App, env: Env, { liveTrading = false } = {}) {
+export function createAppServer(
+  worker: App,
+  env: Env,
+  { liveTrading = false, trustedEdge = false } = {},
+) {
   // Only successful, immutable-in-process static paths can populate this cache.
   const compressed = new Map<string, { origin: string; body: Buffer }>()
   return createServer({ headersTimeout: 10000, requestTimeout: 15000 }, async (req, res) => {
@@ -70,7 +81,7 @@ export function createAppServer(worker: App, env: Env, { liveTrading = false } =
     }
     let parsed
     try {
-      parsed = requestFrom(req)
+      parsed = requestFrom(req, trustedEdge)
     } catch {
       return stop(400)
     }

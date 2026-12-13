@@ -98,6 +98,24 @@ test('PostgreSQL storage', { skip: !connectionString }, async (t) => {
     assert.equal(await db.prepare('SELECT id FROM intents WHERE id=?').bind(id).first(), null)
   })
 
+  await t.test('atomic room limits hold under concurrent database clients', async (clock) => {
+    const now = Date.now()
+    clock.mock.method(Date, 'now', () => now)
+    const source = uuid(),
+      secret = uuid()
+    const create = () =>
+      roomRequest(db, { op: 'create', name: 'Host', secret, symbol: 'SOL', frame: '15m' }, source)
+    const { room } = await create()
+    const burst = async (fn, count, allowed) => {
+      const results = await Promise.allSettled(Array.from({ length: count }, fn))
+      assert.equal(results.filter((r) => r.status === 'fulfilled').length, allowed)
+      for (const r of results) if (r.status === 'rejected') assert.equal(r.reason.status, 429)
+    }
+    await burst(create, 12, 3)
+    await burst(() => roomRequest(db, { op: 'chat', secret, room, text: 'hi' }), 32, 4)
+    const { board } = await roomRequest(db, { op: 'sync', room, secret })
+    assert.equal(board.messages.length, 4)
+  })
   await t.test('concurrent room edits, revisions, permissions, privacy and capacity', async () => {
     const secret = uuid()
     const { room } = await roomRequest(db, {

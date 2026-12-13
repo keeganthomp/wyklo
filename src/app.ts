@@ -41,6 +41,7 @@ let symbol = read<Ticker>('symbol', 'SOL', isTicker),
   range: Period | '' = ''
 let dirty = false
 let selectionStart: number | undefined
+let automatic: boolean | undefined
 const chart: Chart = new Chart(settings, {
   trades() {
     const shared = chart.room?.trades || []
@@ -48,6 +49,11 @@ const chart: Chart = new Chart(settings, {
   },
   paint: () => {
     ticket.paint()
+    const auto = chart.scale === 1 && !chart.panY
+    if (auto !== automatic) {
+      automatic = auto
+      active($('auto'), auto)
+    }
     if (selectionStart === undefined) return
     performance.clearMeasures('market-paint')
     performance.measure('market-paint', { start: selectionStart, end: performance.now() })
@@ -118,11 +124,24 @@ function clock() {
   setText($('time'), new Date().toISOString().slice(11, 16) + ' UTC')
   const q = market.quotes[symbol],
     ok = isFresh(market.current?.updated) && isFresh(q?.tickTime || q?.updated)
-  $('feed').classList.toggle('online', ok)
-  setText($('status'), ok ? 'Live' : market.bars.length ? 'Snapshot' : 'Connecting')
+  const feed = $('feed')
+  const state = ok
+    ? 'live'
+    : market.bars.length
+      ? 'snapshot'
+      : market.pending.has(market.key)
+        ? 'connecting'
+        : 'offline'
+  if (feed.dataset.state !== state) {
+    feed.dataset.state = state
+    feed.setAttribute('aria-label', 'Market data · ' + state)
+    setText(
+      $('status'),
+      { live: 'Live', snapshot: 'Saved', connecting: 'Sync', offline: 'Offline' }[state],
+    )
+  }
 
   ticket.poll()
-  active($('auto'), chart.scale === 1 && !chart.panY)
 }
 function select(s: Ticker, f = frame, count?: number, period: Period | '' = '', following = false) {
   if (chart.room && !following) {
@@ -181,15 +200,14 @@ function buttons<K extends Frame | Period>(
   fn: (v: K) => void,
   interval: (v: K) => Frame,
 ) {
-  for (const v of entries) {
-    const b = document.createElement('button')
-    b.textContent = v
+  const controls = $(id).querySelectorAll('button')
+  entries.forEach((v, i) => {
+    const b = controls[i]
     b.title = id === 'ranges' ? (v === 'All' ? 'All available history' : 'Show ' + v) : v + ' candles'
     b.onclick = () => fn(v)
     const anticipate = () => market.warm(symbol, interval(v))
     b.onpointerenter = b.onfocus = anticipate
-    $(id).append(b)
-  }
+  })
 }
 const intervalNames = {
   '1m': '1 minute',
@@ -280,6 +298,7 @@ function clearDrawings() {
   })
 }
 const modes = $('tools').querySelectorAll<HTMLButtonElement>('button[value]')
+selectTool(chart.tool)
 for (const button of modes) button.onclick = () => chart.setTool(button.value as Tool)
 function selectTool(key: Tool) {
   for (const button of modes) active(button, button.value === key)
@@ -429,7 +448,9 @@ async function openShare() {
   }
 }
 share.onclick = openShare
-share.addEventListener('pointerenter', () => loadShare().catch(() => {}), { once: true })
+const warmShare = () => loadShare().catch(() => {})
+share.addEventListener('pointerenter', warmShare, { once: true })
+share.addEventListener('focus', warmShare, { once: true })
 function handleInvite() {
   if (chart.room) {
     history.replaceState(null, '', '#room=' + chart.room.key)
