@@ -1,7 +1,11 @@
 import { $, on, html, rows } from './dom.ts'
 import { icon } from './icons.ts'
+import { sheetDrag } from './sheet.ts'
 
 export const mobileSheetQuery = '(max-width: 800px), (max-height: 540px) and (pointer: coarse)'
+const swipe = sheetDrag(mobileSheetQuery, dismiss)
+window.addEventListener('resize', () => swipe.cancel())
+window.addEventListener('blur', () => swipe.cancel())
 export const dialog = $('dialog')
 let toastTimer: ReturnType<typeof setTimeout>
 export function toast(msg: string) {
@@ -27,7 +31,17 @@ export function notify(msg: string) {
 }
 // Every bottom tab uses the same presentation. Separate native dialogs keep
 // a confirmation or picker above its originating sheet with focus intact.
-export function showPanel(panel: HTMLDialogElement, sheet?: 'watchlist' | 'trade' | 'portfolio') {
+type ContentSheet = 'portfolio' | 'alert'
+const closing = new WeakMap<HTMLDialogElement, { sheet?: string; view?: string }>()
+export function showPanel(panel: HTMLDialogElement, sheet?: 'watchlist' | 'trade' | ContentSheet) {
+  swipe.cancel()
+  // A prompt may reuse this dialog mid-exit. A refresh of the same view should
+  // still finish closing, but the old animation must never close a new prompt.
+  const exit = closing.get(panel)
+  if (exit && (exit.sheet !== sheet || exit.view !== panel.dataset.view)) {
+    closing.delete(panel)
+    panel.inert = false
+  }
   if (sheet) panel.dataset.sheet = sheet
   else delete panel.dataset.sheet
   if (panel.open) return
@@ -35,7 +49,7 @@ export function showPanel(panel: HTMLDialogElement, sheet?: 'watchlist' | 'trade
   panel.scrollTop = 0
   if (panel === dialog) $('close').blur()
 }
-export function modal(title: string, contents: string, sheet?: 'portfolio') {
+export function modal(title: string, contents: string, sheet?: ContentSheet) {
   dialog.dataset.view = title.toLowerCase().split(' ')[0]
   $('title').textContent = title
   html('content', contents)
@@ -45,9 +59,16 @@ export function modal(title: string, contents: string, sheet?: 'portfolio') {
 // Keep the native modal in the top layer until the slide finishes, including on Safari.
 export async function dismiss(panel: HTMLDialogElement) {
   if (!panel.open || panel.inert) return
+  swipe.cancel(panel)
   panel.inert = true
   const motion = panel.getAnimations()
-  if (motion.length) await Promise.allSettled(motion.map((animation) => animation.finished))
+  if (motion.length) {
+    const exit = { sheet: panel.dataset.sheet, view: panel.dataset.view }
+    closing.set(panel, exit)
+    await Promise.allSettled(motion.map((animation) => animation.finished))
+    if (closing.get(panel) !== exit) return
+    closing.delete(panel)
+  }
   panel.close()
   panel.inert = false
 }
@@ -118,10 +139,17 @@ for (const panel of [dialog, tradePanel, watchPanel]) {
   // The keyboard can move a dialog between pointerdown and click.
   let startedOutside = false
   panel.onpointerdown = (event) => {
-    startedOutside = onBackdrop(panel, event)
+    startedOutside = event.isPrimary && onBackdrop(panel, event)
+    swipe.start(panel, event)
   }
-  panel.onpointercancel = () => {
+  panel.onpointermove = swipe.move
+  panel.onpointerup = swipe.end
+  panel.onlostpointercapture = (event) => {
+    if (event.target === panel) swipe.cancel(panel, event.pointerId)
+  }
+  panel.onpointercancel = (event) => {
     startedOutside = false
+    swipe.cancel(panel, event.pointerId)
   }
   panel.onclick = (event) => {
     if (startedOutside && onBackdrop(panel, event)) dismiss(panel)

@@ -13,6 +13,13 @@ export function number(value: number, n = 2) {
 export const money = (v: number | undefined, digits = 2) =>
   v !== undefined && Number.isFinite(v) ? (v < 0 ? '-$' : '$') + number(Math.abs(v), digits) : '—'
 export const price = (sym: Ticker, v: number | undefined) => money(v, assets[sym].digits)
+// Format first so half ticks and tiny assets use exactly the displayed price.
+export function levelInput(sym: Ticker, value: number) {
+  const digits = assets[sym].digits
+  const text = number(value, digits).replaceAll(',', '')
+  const units = Math.round(Number(text) * 10 ** digits)
+  return units > 0 && Number.isSafeInteger(units) ? text : ''
+}
 export const percent = (v: number) =>
   Number.isFinite(v) ? (v >= 0 ? '+' : '') + number(v || 0) + '%' : '—'
 export const compact = (v: number) =>

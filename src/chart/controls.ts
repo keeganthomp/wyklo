@@ -5,6 +5,7 @@ import type { Point } from './drawings.ts'
 import { clamp } from '../shared/format.ts'
 
 const levels = ['', 'Open', 'High', 'Low', 'Close']
+const holdMs = 175
 export const candleWidth = (dx: number) => Math.max(1, Math.round(dx * 0.66))
 
 // Compare both axes in pixels. A body edge can be nearer than a wick at the exact pointer price.
@@ -83,6 +84,9 @@ export function bindControls(chart: Chart) {
   }
   const beginDrag = (p: Pixel, time: number, touch: boolean) => ({
     selection: chart.selection,
+    // A finger left over from a pinch can pan but cannot start a hold.
+    inspectAt: Infinity,
+    view: chart.viewRevision,
     moving: false,
     finishing: chart.points.length > 0,
     p,
@@ -124,6 +128,7 @@ export function bindControls(chart: Chart) {
     if (chart.selection?.moving) return
     chart.stopMotion()
     if (chart.selection) chart.deselect()
+    if (chart.pinned) chart.unpin(false)
     const [x] = pos(e)
     if (x > chart.W) {
       chart.scale = clamp(chart.scale * Math.exp(-e.deltaY * 0.002), 0.3, 6)
@@ -148,6 +153,7 @@ export function bindControls(chart: Chart) {
     el.setPointerCapture(e.pointerId)
     touches.set(e.pointerId, p)
     if (touches.size > 1) return discardGesture()
+    if (chart.pinned) chart.unpin(false)
     chart.cursor = p
     pointer(e)
     if (chart.selection) chart.deselect()
@@ -160,6 +166,15 @@ export function bindControls(chart: Chart) {
       }
     }
     dragState = beginDrag(p, e.timeStamp, e.pointerType === 'touch' && chart.tool === 'cross')
+    if (
+      dragState.touch &&
+      !drawingClick &&
+      p[0] >= 0 &&
+      p[0] < chart.W &&
+      p[1] >= 0 &&
+      p[1] < chart.bottom
+    )
+      dragState.inspectAt = e.timeStamp + holdMs
     // Preview immediately, but wait for release to commit in case a second finger starts a pinch.
     if (chart.tool !== 'cross') {
       const pt = point(p)
@@ -185,7 +200,8 @@ export function bindControls(chart: Chart) {
       }
     }
     const drag = dragState
-    if (!drag && e.pointerType === 'touch') return
+    if (!drag && (e.pointerType === 'touch' || chart.pinned)) return
+    if (drag && drag.view !== chart.viewRevision) return
     if (drag?.selection) {
       const selected = drag.selection
       if (chart.selection !== selected) return
@@ -204,7 +220,7 @@ export function bindControls(chart: Chart) {
       drag.selection = undefined
     }
     // A short hold locks inspection instead of panning.
-    const inspect = drag?.touch && !drag.moving && e.timeStamp - drag.time >= 175
+    const inspect = drag && !drag.moving && e.timeStamp >= drag.inspectAt
     if (drag?.touch && !inspect) {
       if (!drag.moving && Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) < 4) return
       chart.cursor = null
@@ -262,6 +278,23 @@ export function bindControls(chart: Chart) {
   el.onpointerup = (e) => {
     if (!touches.delete(e.pointerId)) return
     const drag = dragState
+    if (drag && drag.view !== chart.viewRevision) {
+      dragState = null
+      if (e.pointerType === 'touch' && chart.cursor) {
+        chart.cursor = null
+        refresh()
+      }
+      return
+    }
+    // Compare timestamps on release too. A stationary hold has no move events
+    // and needs no timer per touch. A pan never turns into a hold on a pause.
+    if (drag && !drag.moving && e.timeStamp >= drag.inspectAt) {
+      dragState = null
+      chart.cursor = null
+      chart.pin(pos(e))
+      refresh()
+      return
+    }
     if (drag?.selection) {
       dragState = null
       if (chart.selection !== drag.selection) return

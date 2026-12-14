@@ -223,6 +223,100 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     },
   )
 
+  await t.test(
+    'stale pins cancel and 1,200 draft cycles preserve side and precision without submitting',
+    async () => {
+      chart.h = 410
+      chart.y = () => 50
+      const { bindLevels } = await import('../src/ui/levels.ts')
+      const levels = bindLevels(chart, ticket)
+      chart.unpin = () => {
+        chart.pinned = null
+        levels.show()
+      }
+      chart.pinned = [1000, 0.000012345]
+      levels.show(chart.pinned[1])
+      const pending = get('levelAlert').onclick()
+      get('levelClose').onclick()
+      await pending
+      assert.equal(get('levelActions').hidden, true)
+      assert.equal(!!get('dialog').open, false)
+      assert.equal(saved.size, 0)
+
+      chart.pinned = [2000, 0.000012345]
+      levels.show(chart.pinned[1])
+      await get('levelAlert').onclick()
+      assert.equal(get('waitingAlert').dataset.symbol, 'BONK')
+      assert.equal(get('dialog').dataset.sheet, 'alert')
+      assert.equal(get('target').value, '0.000012345')
+      tick(0.0000124)
+      ticket.poll()
+      assert.equal(get('dialog').dataset.sheet, 'alert')
+      assert.equal(get('target').value, '0.000012345')
+      get('dialog').close()
+      chart.unpin()
+
+      chart.pinned = [2200, 0.000012345]
+      get('mobileBuy').onclick()
+      get('mode-1').onclick()
+      assert.equal(get('kind').getAttribute('aria-label'), 'Price trigger order type')
+      assert.equal(get('limit').value, '0.000012345')
+      get('mode-0').onclick()
+      get('tradePanel').open = false
+      chart.pinned = [2300, 0.000012346]
+      get('mobileSell').onclick()
+      get('tradePanel').dispatchEvent(new Event('close'))
+      assert.equal(get('limit').value, '0.000012346')
+      get('tradePanel').close()
+      chart.unpin()
+      assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')
+      assert.equal(get('limit').value, '')
+
+      // Reuse the same listeners, ticket, alert module and underlying nodes.
+      for (let i = 0; i < 1200; i++) {
+        const text = (0.000012 + i * 1e-9).toFixed(9)
+        const pin = (chart.pinned = [3000 + i, Number(text)])
+        levels.show(pin[1])
+        assert.equal(get('levelPrice').textContent, '$' + text)
+        assert.equal(get('levelBuy').hidden, false)
+        assert.equal(get('levelSell').hidden, false)
+        assert.equal(get('levelOrder').hidden, true)
+        if (i % 3 === 2) {
+          await get('levelAlert').onclick()
+          assert.equal(get('target').value, text)
+          get('dialog').close()
+        } else {
+          const buy = i % 3 === 0
+          const side = buy ? 'Buy' : 'Sell'
+          get((i % 2 ? 'mobile' : 'level') + side).onclick()
+          assert.equal(get('tradePanel').open, true)
+          assert.equal(get('limit').value, text)
+          assert.equal(get('amount').value, '')
+          assert.equal(get('side-' + (buy ? 0 : 1)).getAttribute('aria-pressed'), 'true')
+          get('amount').value = '9.10'
+          get('amount').oninput()
+          tick(0.0000125 + i * 1e-9)
+          ticket.poll()
+          get(buy ? 'levelSell' : 'levelBuy').onclick()
+          assert.equal(get('limit').value, text)
+          assert.equal(get('amount').value, '9.10')
+          get('tradePanel').close()
+        }
+        assert.equal(chart.pinned, pin)
+        get('levelClose').onclick()
+        get('levelBuy').onclick()
+        assert.equal(get('levelActions').hidden, true)
+        assert.equal(get('tradePanel').open, false)
+        assert.equal(get('dialog').open, false)
+      }
+      assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')
+      assert.equal(get('limit').value, '')
+      assert.equal(saved.size, 0)
+      assert.equal(network.mock.callCount(), 0)
+      market.quotes.BONK = { price: 0.00001234 }
+    },
+  )
+
   const level = 0.000012345
   await ticket.alertAt(level)
   assert.equal(get('waitingAlert').dataset.symbol, 'BONK')
@@ -264,5 +358,21 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   saved.set(pending, JSON.stringify({ id: 'uncertain', at: Date.now() }))
   ticket.orderAt(98765, false)
   assert.equal(get('submit').textContent, 'Check previous order')
+  get('tradePanel').close()
+  market.quotes.BTC = { price: 47000, tickTime: Date.now() }
+  chart.pinned = [4000, 47500.005]
+  await get('levelAlert').onclick()
+  assert.equal(get('target').value, '47500.01')
+  market.quotes.BTC.tickTime -= 60000
+  get('createAlert').onclick()
+  assert.equal(get('dialog').open, true)
+  assert.equal(JSON.parse(saved.get('wyklo:alerts')).length, 1)
+  market.quotes.BTC = { price: 48000, tickTime: Date.now() }
+  get('createAlert').onclick()
+  assert.deepEqual(JSON.parse(saved.get('wyklo:alerts')).at(-1), {
+    s: 'BTC',
+    target: 47500.01,
+    above: false,
+  })
   assert.equal(network.mock.callCount(), 0)
 })

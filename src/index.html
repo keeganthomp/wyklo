@@ -95,7 +95,11 @@
           </div>
           <div id="levelActions" role="group" aria-label="Selected price" hidden>
             <strong id="levelPrice"></strong>
-            <button id="levelAlert" title="Set price alert"><i data-i="bell"></i>Alert</button>
+            <button id="levelBuy" aria-haspopup="dialog" hidden>Buy</button>
+            <button id="levelSell" aria-haspopup="dialog" hidden>Sell</button>
+            <button id="levelAlert" title="Set price alert" aria-label="Alert" aria-haspopup="dialog">
+              <i data-i="bell"></i><span>Alert</span>
+            </button>
             <button id="levelOrder" aria-haspopup="dialog">Order</button>
             <button id="levelClose" class="icon" aria-label="Deselect drawing">
               <i data-i="x"></i>

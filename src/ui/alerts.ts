@@ -3,7 +3,7 @@ import { fresh, type Market } from '../market/market.ts'
 import { read, save } from '../shared/storage.ts'
 import { val, money, price } from '../shared/format.ts'
 import { $, on, rows } from './dom.ts'
-import { dialog, modal, close, notify } from './dialogs.ts'
+import { dialog, modal, close, notify, toast } from './dialogs.ts'
 
 type Sale = { amount: string; dollars: number }
 type Alert = { s: Ticker; target: number; above: boolean } & (
@@ -44,8 +44,14 @@ function tick(s: Ticker, value: number, amount?: string) {
 function poll(market: Market) {
   const waiting = dialog.open && !dialog.inert && $('waitingAlert')?.dataset
   if (waiting && isTicker(waiting.symbol)) {
-    const mark = fresh(market.quotes[waiting.symbol])
-    if (mark !== undefined) open(waiting.symbol, mark, undefined, Number(waiting.level) || undefined)
+    if (fresh(market.quotes[waiting.symbol]) !== undefined)
+      open(
+        waiting.symbol,
+        market,
+        undefined,
+        Number(waiting.level) || undefined,
+        dialog.dataset.sheet === 'alert' ? 'alert' : undefined,
+      )
   }
   if (!alerts.length || Date.now() < next) return
   next = Date.now() + 20000
@@ -66,13 +72,23 @@ async function reprice(market: Market, sale: Alert & Sale) {
   }
 }
 
-function open(s: Ticker, current: number | undefined, sale?: Sale, level?: number) {
+function open(s: Ticker, source: Market | number, sale?: Sale, level?: number, sheet?: 'alert') {
+  // Proceeds refer to one specific quote. Price alerts use the latest mark
+  // at confirmation in case the market crossed the draft while it was open.
+  const latest = () => (typeof source === 'number' ? source : fresh(source.quotes[s]))
+  const current = latest()
   const digits = sale ? 2 : assets[s].digits
   const step = 10 ** -digits
   const initial = current && (level ?? Math.max(current * 1.01, current + step))
   const waiting = level
-    ? `Your selected price is ${price(s, level)}.`
+    ? sheet
+      ? ''
+      : `Your selected price is ${price(s, level)}.`
     : 'You can still manage your alerts.'
+  const pending =
+    sheet && level
+      ? `<label class="field">Price<input id="target" value="${level.toFixed(digits)}" readonly>USD</label>`
+      : ''
   const detail = sale
     ? `Track the same quantity of ${s} as this ${money(sale.dollars)} sale. Estimated proceeds are ${money(current)} before network costs.`
     : `Alert me when ${s} crosses this price.`
@@ -83,29 +99,33 @@ function open(s: Ticker, current: number | undefined, sale?: Sale, level?: numbe
       <label class="field">${sale ? 'Proceeds' : 'Price'}<input id="target" inputmode="decimal" value="${initial.toFixed(digits)}">USD</label>
       <button id="createAlert" class="primary">Create alert</button>
       <p>${sale ? 'Checked periodically while this tab is active. No order is placed.' : 'Keep this tab active for alerts.'}</p>`
-      : `<p role="status" id="waitingAlert" data-symbol="${s}" data-level="${level ?? ''}">Waiting for a fresh ${s} price. ${waiting}</p>`) +
+      : `${pending}<p role="status" id="waitingAlert" data-symbol="${s}" data-level="${level ?? ''}">Waiting for a fresh ${s} price. ${waiting}</p>`) +
       rows(
         alerts,
         (a, i) => `<div class="entry">
           <span>${title(a)} ${a.above ? 'above' : 'below'} ${format(a, a.target)}</span>
           <button class="minor" id="remove${i}">Remove</button></div>`,
       ),
+    sheet,
   )
   alerts.forEach((a, i) =>
     on('remove' + i, () => {
       alerts = alerts.filter((row) => row !== a)
       save('alerts', alerts)
-      open(s, current, sale, level)
+      open(s, source, sale, level, sheet)
     }),
   )
   if (!current) return
   const input = $('target')
   input.oninput = () => input.setCustomValidity('')
   on('createAlert', () => {
+    if (!dialog.open || dialog.inert) return
+    const mark = latest()
+    if (mark === undefined) return toast('Wait for a fresh ' + s + ' price and try again.')
     const target = val(input.value)
     if (
       !target ||
-      (sale ? money(target) === money(current) : price(s, target) === price(s, current)) ||
+      (sale ? money(target) === money(mark) : price(s, target) === price(s, mark)) ||
       Number(target.toFixed(digits)) !== target
     ) {
       input.setCustomValidity(
@@ -114,7 +134,7 @@ function open(s: Ticker, current: number | undefined, sale?: Sale, level?: numbe
       input.reportValidity()
       return
     }
-    const alert = { s, target, above: target > current }
+    const alert = { s, target, above: target > mark }
     alerts.push(sale ? { ...alert, amount: sale.amount, dollars: sale.dollars } : alert)
     const saved = save('alerts', alerts)
     close()

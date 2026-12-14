@@ -36,6 +36,7 @@ test('touch has immediate price feedback and distinguishes pan from held inspect
     bars: Array(60),
     x: () => 1,
     W: 480,
+    bottom: 180,
     visible: 40,
     dx: 10,
     scale: 1,
@@ -733,4 +734,164 @@ test('an optimistic move and its competing server result repaint even with equal
   chart.paintDrawings()
   assert.equal(pixel(80), 0)
   assert.ok(pixel(145))
+})
+
+test('a stationary touch pins the candle and exact price locally, then a tap clears the overlay', (t) => {
+  const { chart, el, pointer } = editableChart(t, 'touch')
+  const start = pointer(260, 87.5)
+  const moves = []
+  chart.room = { move: () => moves.push(position(chart)) }
+  const time = chart.bars[Math.floor(chart.start + start.offsetX / chart.dx)][0]
+  const value = chart.value(start.offsetY)
+  el.onpointerdown(start)
+  el.onpointerup({ ...start, timeStamp: 185 })
+  el.onlostpointercapture(start)
+  el.onpointerleave()
+  assert.deepEqual(chart.pinned, [time, value])
+  assert.equal(chart.events.level.mock.calls[0].arguments[0], value)
+  assert.equal(chart.cursor, null)
+  assert.equal(position(chart), null)
+  assert.ok(chart.cross)
+  assert.equal(moves.length, 2)
+  assert.equal(moves[1], null)
+  chart.hover()
+  assert.equal(moves.length, 2)
+  el.onpointerdown(pointer(235, 85))
+  el.onpointerup(pointer(235, 85, { timeStamp: 184 }))
+  assert.equal(chart.pinned, null)
+  assert.equal(chart.cross, null)
+  assert.deepEqual(
+    chart.events.level.mock.calls.map((c) => c.arguments),
+    [[value], []],
+  )
+  assert.ok(!chart.o.getImageData(0, 0, chart.w, chart.h).data.some(Boolean))
+})
+
+test('held inspection coalesces a pointer storm, uses the release sample, and follows live projections', (t) => {
+  const { chart, el, pointer, flush } = editableChart(t, 'touch')
+  const bars = fixtureBars('BONK')
+  chart.ink = null
+  chart.drawings = []
+  chart.setData('BONK', '15m', bars)
+  chart.opts.log = true
+  chart.paint()
+  const paint = t.mock.method(chart, 'paint')
+  const hover = t.mock.method(chart, 'hover')
+  const start = pointer(80, 95)
+  el.onpointerdown(start)
+  el.onpointermove(pointer(82, 96, { timeStamp: 40 }))
+  for (let i = 0; i < 10000; i++)
+    el.onpointermove(pointer(80 + (i % 200), 95 + (i % 20), { timeStamp: 200 + i }))
+  assert.equal(flush(), 1)
+  assert.equal(hover.mock.callCount(), 2)
+  assert.equal(paint.mock.callCount(), 0)
+  assert.equal(chart.offset, 0)
+  const end = pointer(302, 117.75, { timeStamp: 10200 })
+  const bar = bars[Math.floor(chart.start + end.offsetX / chart.dx)]
+  const value = chart.value(end.offsetY)
+  el.onpointermove(pointer(300, 114, { timeStamp: 10199.5 }))
+  el.onpointerup(end)
+  assert.equal(flush(), 0)
+  assert.deepEqual(chart.pinned, [bar[0], value])
+  assert.equal(chart.events.level.mock.callCount(), 1)
+  const before = chart.cross
+  const next = bars.at(-1).slice()
+  next[0] += 900
+  next[2] *= 1.04
+  chart.setData('BONK', '15m', [...bars.slice(1), next])
+  chart.paint()
+  assert.deepEqual(chart.pinned, [bar[0], value])
+  assert.ok(chart.cross[0] < before[0])
+  assert.ok(Math.abs(chart.cross[0] - chart.tx(bar[0])) <= 0.5)
+  assert.ok(Math.abs(chart.cross[1] - chart.y(value)) <= 0.5)
+  assert.equal(chart.events.level.mock.callCount(), 1)
+  chart.setData('SOL', '15m', fixtureBars())
+  assert.equal(chart.pinned, null)
+  assert.deepEqual(chart.events.level.mock.calls[1].arguments, [])
+})
+
+test('pins never come from interrupted gestures, a paused pan, another pane, or a stale chart', (t) => {
+  const { chart, el, pointer } = editableChart(t, 'touch')
+  chart.drawings = []
+  chart.events.custom = () => {}
+  const start = pointer(155, 96)
+  const release = pointer(155, 96, { timeStamp: 600 })
+  for (const cancel of ['onlostpointercapture', 'onpointercancel']) {
+    el.onpointerdown(start)
+    el[cancel](start)
+    el.onpointerup(release)
+  }
+  el.onpointerdown(start)
+  el.onpointermove(pointer(175, 96, { timeStamp: 30 }))
+  el.onpointermove(pointer(176, 96, { timeStamp: 420 }))
+  el.onpointerup(release)
+  assert.ok(chart.offset > 0)
+  el.onpointerdown(start)
+  const second = pointer(280, 85, { pointerId: 2, timeStamp: 220 })
+  el.onpointerdown(second)
+  el.onpointerup(second)
+  el.onpointerup(release)
+  for (const p of [pointer(100, chart.bottom), pointer(chart.W, 85), pointer(-1, 88)]) {
+    el.onpointerdown(p)
+    el.onpointerup(release)
+    el.onpointerdown(start)
+    el.onpointerup({ ...p, timeStamp: 500 })
+  }
+  el.onpointerdown(start)
+  chart.unpin()
+  el.onpointerup(release)
+  assert.equal(chart.cursor, null)
+  el.onpointerdown(start)
+  chart.setData('ETH', '15m', fixtureBars('ETH'))
+  el.onpointermove(release)
+  el.onpointerup(release)
+  assert.equal(chart.cursor, null)
+  assert.ok(!chart.pinned)
+  assert.equal(chart.events.level.mock.callCount(), 0)
+})
+
+test('only bare touch holds create pins, never mouse drags, pens, or drawing handles', (t) => {
+  const { chart, el, pointer } = editableChart(t, 'touch')
+  for (const pointerType of ['mouse', 'pen']) {
+    el.onpointerdown(pointer(200, 44, { pointerType }))
+    el.onpointerup(pointer(200, 44, { pointerType, timeStamp: 500 }))
+    assert.ok(!chart.pinned)
+  }
+  el.onpointerdown(pointer(70, 70))
+  el.onpointerup(pointer(70, 70, { timeStamp: 500 }))
+  assert.ok(!chart.pinned)
+  assert.equal(chart.selection.line, chart.drawings[0])
+  el.onpointerdown(pointer(200, 44))
+  el.onpointerup(pointer(200, 44, { timeStamp: 500 }))
+  assert.ok(chart.pinned)
+  assert.equal(chart.selection, undefined)
+  chart.setTool('trend')
+  assert.equal(chart.pinned, null)
+  assert.equal(chart.cross, null)
+})
+
+test('a pinned price stays visible when history rolls or auto-scaling moves it beyond the pane', (t) => {
+  const { chart, el, pointer } = editableChart(t, 'touch')
+  chart.ink = null
+  chart.drawings = []
+  const bars = chart.bars
+  el.onpointerdown(pointer(3, 125))
+  // The feed swaps history one frame before the release. Its new axis isn't painted yet.
+  const time = bars[chart.first][0]
+  const value = chart.value(125)
+  const next = bars.at(-1).slice()
+  next[0] += 900
+  chart.setData('SOL', '15m', [...bars.slice(1), next])
+  el.onpointerup(pointer(3, 125, { timeStamp: 220 }))
+  assert.deepEqual(chart.pinned, [time, value])
+  assert.ok(chart.o.getImageData(0, 125, chart.w, 2).data.some(Boolean))
+  chart.paint()
+  assert.ok(chart.tx(time) < 0)
+  assert.ok(chart.o.getImageData(0, Math.floor(chart.y(value)), chart.w, 2).data.some(Boolean))
+  chart.panY = 5
+  chart.paint()
+  assert.ok(chart.y(value) >= chart.bottom)
+  assert.ok(chart.o.getImageData(chart.W, chart.bottom - 18, chart.axis, 10).data.some(Boolean))
+  chart.unpin()
+  assert.ok(!chart.o.getImageData(0, 0, chart.w, chart.h).data.some(Boolean))
 })

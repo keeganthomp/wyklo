@@ -21,6 +21,7 @@ import {
   close,
   toast,
 } from './ui/dialogs.ts'
+import { bindLevels } from './ui/levels.ts'
 import { bindTicket } from './ui/ticket.ts'
 import { bindWatchlist, showChange } from './ui/watchlist.ts'
 
@@ -43,6 +44,7 @@ const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
 $('search').querySelector('kbd')!.textContent = modifier + ' K'
 function drawingTools(open: boolean) {
   if (open && chart.room && !chart.room.allowed) return toast('Ask the host for drawing access')
+  chart.unpin()
   $('tools').inert = !open
   chart.panelLeft = open ? 62 : 12
   if (chart.panels?.length) chart.render()
@@ -73,6 +75,7 @@ const chart: Chart = new Chart(settings, {
   },
   paint: () => {
     ticket.paint()
+    if (chart.pinned) levels.position()
     const auto = chart.scale === 1 && !chart.panY
     if (auto !== automatic) {
       automatic = auto
@@ -84,14 +87,7 @@ const chart: Chart = new Chart(settings, {
     selectionStart = undefined
   },
   tool: selectTool,
-  level(value) {
-    const actions = $('levelActions')
-    actions.hidden = !value || value <= 0 || Number(value.toFixed(assets[chart.sym].digits)) === 0
-    if (!actions.hidden && value) {
-      setText($('levelPrice'), price(chart.sym, value))
-      actions.classList.toggle('high', chart.y(value) > chart.h - 105)
-    }
-  },
+  level: (value) => levels.show(value),
   history(canUndo, canRedo) {
     $('t-undo').disabled = !canUndo
     $('t-redo').disabled = !canRedo
@@ -121,33 +117,7 @@ const chart: Chart = new Chart(settings, {
 const market: Market = new Market(schedule, (s, p) => ticket.checkTick(s, p))
 const ticket = bindTicket(chart, market)
 const watchlist = bindWatchlist(market, select)
-function selectedLevel() {
-  const selected = chart.selection
-  if (selected?.anchor && !selected.moving) return selected.line.points[selected.anchor.y][1]
-  return undefined
-}
-on('levelClose', () => chart.setTool('cross'))
-on('levelAlert', () => {
-  const level = selectedLevel()
-  if (level) ticket.alertAt(level)
-})
-on('levelOrder', () => {
-  const level = selectedLevel()
-  if (!level) return
-  const current = chart.selection
-  choice(
-    symbol + ' at ' + price(symbol, level),
-    [
-      ['buy', 'Prepare buy order'],
-      ['sell', 'Prepare sell order'],
-    ],
-    async (side) => {
-      await dismiss(dialog)
-      if (current !== chart.selection || selectedLevel() !== level) toast('Select the level again')
-      else ticket.orderAt(level, side === 'buy')
-    },
-  )
-})
+const levels = bindLevels(chart, ticket)
 let summaryKey = ''
 function schedule() {
   const bars = market.bars
@@ -319,6 +289,7 @@ on('type', () =>
     'Chart style',
     keys(chartStyles).map((k) => [k, chartStyles[k], '', settings.type === k]),
     (k) => {
+      chart.unpin()
       settings.type = k
       paintControls()
       chart.render()
@@ -401,6 +372,7 @@ function toggleDrawings() {
   chart.room?.redraw()
 }
 function editDrawing(redo: boolean) {
+  chart.unpin()
   if (chart.hidden) return toast('Show drawings before editing them')
   if (redo) chart.redo()
   else chart.remove()
@@ -521,7 +493,8 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.altKey || e.isComposing) return
   if (k === 'escape') {
-    if (chart.tool !== 'cross' || chart.selection) chart.setTool('cross')
+    if (chart.pinned) chart.unpin()
+    else if (chart.tool !== 'cross' || chart.selection) chart.setTool('cross')
     else if (!$('tools').inert) drawingTools(false)
     else if (body.classList.contains('focus')) focus()
   }

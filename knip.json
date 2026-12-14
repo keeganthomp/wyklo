@@ -5,6 +5,7 @@
     "worker/index.ts!",
     "server/index.ts!",
     "scripts/bench.mjs",
+    "scripts/bench-gestures.mjs",
     "scripts/bench-routing.ts",
     "tests/*.test.js",
     "tests/{render,switch}.js"

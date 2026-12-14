@@ -3,7 +3,7 @@ import type { Estimate } from '../trading/orders.ts'
 import type { Trade } from '../rooms/protocol.ts'
 import { assets, dollarCents, type Ticker } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
-import { money, number, price, val } from '../shared/format.ts'
+import { money, levelInput, price, val } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
 import {
   type PaperOrder,
@@ -19,6 +19,7 @@ import { orderKeypad } from './keypad.ts'
 import {
   dialog,
   tradePanel,
+  watchPanel,
   showPanel,
   mobileSheetQuery,
   choice,
@@ -51,23 +52,19 @@ export function bindTicket(chart: Chart, market: Market) {
       : live?.history() || []
   }
   const selectField = orderKeypad(tradePanel, $('keypad'), $('amount'), $('limit'))
-  // Match the chart’s displayed tick, including half ticks and sub-cent assets.
+  let beforePin: { limit: boolean; target: string; paper: boolean } | undefined
   function chartLevel(level: number) {
-    const digits = assets[market.symbol].digits
-    const text = number(level, digits).replaceAll(',', '')
-    if (
-      chart.sym === market.symbol &&
-      val(text) > 0 &&
-      Number.isSafeInteger(Math.round(Number(text) * 10 ** digits))
-    )
-      return text
+    const text = chart.sym === market.symbol && levelInput(market.symbol, level)
+    if (text) return text
     toast('Choose a valid price on this market.')
     return ''
   }
   function orderAt(level: number, isBuy: boolean) {
-    if (tradePanel.open || dialog.open) return
+    if (tradePanel.open || dialog.open || watchPanel.open) return
     const text = chartLevel(level)
     if (!text) return
+    restoreTicket()
+    if (chart.pinned) beforePin = { limit, target: $('limit').value, paper }
     live?.stopQuick()
     orderType('limit', text)
     openOrder(isBuy)
@@ -82,8 +79,14 @@ export function bindTicket(chart: Chart, market: Market) {
     else if (!paper) resumeQuote()
     focusAmount()
   }
-  for (const id of ['buyNow', 'mobileBuy']) on(id, () => openOrder(true))
-  for (const id of ['sellNow', 'mobileSell']) on(id, () => openOrder(false))
+  function openSide(isBuy: boolean) {
+    if (tradePanel.open || dialog.open || watchPanel.open) return
+    if (chart.pinned) return orderAt(chart.pinned[1], isBuy)
+    restoreTicket()
+    openOrder(isBuy)
+  }
+  for (const id of ['buyNow', 'mobileBuy']) on(id, () => openSide(true))
+  for (const id of ['sellNow', 'mobileSell']) on(id, () => openSide(false))
   const decimalText = (input: HTMLInputElement) => input.value.replace(/\.$/, '')
   type Pricing = typeof import('../trading/size.ts').default
   type Live = typeof import('../trading/live.ts').default
@@ -151,7 +154,25 @@ export function bindTicket(chart: Chart, market: Market) {
       solPrice,
     )
   }
-  tradePanel.addEventListener('close', () => clearQuote())
+  // The native close event can run after the next tap. Restore just once,
+  // before a new draft can inherit a pin from a dismissed ticket.
+  function restoreTicket() {
+    if (!beforePin) return
+    const previous = beforePin
+    beforePin = undefined
+    fraction = 0
+    $('amount').value = ''
+    if (previous.limit && previous.paper === paper) orderType('limit', previous.target)
+    else {
+      $('limit').value = ''
+      orderType('market')
+    }
+  }
+  tradePanel.addEventListener('close', () => {
+    if (tradePanel.open) return
+    clearQuote()
+    restoreTicket()
+  })
   function resumeQuote() {
     if (!tradePanel.open) return
     recovery = paper ? undefined : live?.outstanding()
@@ -337,6 +358,7 @@ export function bindTicket(chart: Chart, market: Market) {
     if (message) notify(message)
   }
   on('submit', () => {
+    if (!tradePanel.open || tradePanel.inert || dialog.open) return
     const input = decimalText($('amount'))
     const text = limit ? decimalText($('limit')) : ''
     const target = val(text)
@@ -425,7 +447,10 @@ export function bindTicket(chart: Chart, market: Market) {
     // Clear the draft before any live quote can start.
     $('limit').value = ''
     resetAmount()
-    if (limit) orderType('market')
+    if (limit && beforePin && chart.pinned) {
+      orderType('limit', chartLevel(chart.pinned[1]))
+      selectField($('amount'))
+    } else if (limit) orderType('market')
     if (!paper) loadTrading().then(resumeQuote)
     focusAmount()
   }
@@ -526,13 +551,15 @@ export function bindTicket(chart: Chart, market: Market) {
   if (read('alerts', []).length) loadAlerts()
   async function alertAt(level?: number) {
     const s = market.symbol
+    const pin = level === undefined ? undefined : chart.pinned
     const target = level === undefined ? undefined : chartLevel(level)
     if (target === '') return
     const panel = await loadAlerts()
-    if (s === market.symbol && !dialog.open && !tradePanel.open)
-      panel?.open(s, fresh(quote(s)), undefined, target ? Number(target) : undefined)
+    if (pin && chart.pinned !== pin) return
+    if (s === market.symbol && !dialog.open && !tradePanel.open && !watchPanel.open)
+      panel?.open(s, market, undefined, target ? Number(target) : undefined, pin ? 'alert' : undefined)
   }
-  on('alerts', () => alertAt())
+  on('alerts', () => alertAt(chart.pinned?.[1]))
   on('proceedsAlert', async () => {
     const panel = await loadAlerts()
     if (!panel || !pricing?.current(preview) || preview.order.buy) return
@@ -541,6 +568,7 @@ export function bindTicket(chart: Chart, market: Market) {
   })
 
   function switchMarket(s: Ticker) {
+    beforePin = undefined
     discardReview?.()
     clearQuote()
     fraction = 0

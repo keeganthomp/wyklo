@@ -166,6 +166,8 @@ export class Chart {
   declare legendKey: number | null
   declare tradeInfo?: HTMLElement
   declare cursor?: Pixel | null
+  pinned: Point | null = null
+  viewRevision = 0
   declare preview?: Point | null
   declare glide?: { start: number; offset: number; velocity: number } | null
   declare count?: number
@@ -234,11 +236,13 @@ export class Chart {
     if (this.glide) this.render()
   }
   goLatest() {
+    this.unpin(false)
     this.stopMotion()
     this.offset = 0
     this.render()
   }
   reset(count?: number) {
+    this.unpin(false)
     this.stopMotion()
     this.deselect()
     this.count = count
@@ -249,6 +253,7 @@ export class Chart {
     this.render()
   }
   setData(s: Ticker, f: Frame, bars: Candle[]) {
+    if (!bars.length && this.bars?.length) this.unpin(false)
     if (s !== this.sym || f !== this.frame) {
       this.enabled = null
       this.sym = s
@@ -575,6 +580,26 @@ export class Chart {
       return studies[k][0] + '   ' + (k === 'rsi' ? number(v) : price(this.sym, v))
     }))
   }
+  // Keep pinned inspection local. Room pointers follow the active cursor,
+  // never a saved market coordinate, and exports omit the overlay entirely.
+  pin([x, y]: Pixel) {
+    if (!(x >= 0 && x < this.W && y >= 0 && y < this.bottom) || !this.bars.length) return
+    const value = this.value(y)
+    if (!Number.isFinite(value) || value <= 0) return
+    const i = clamp(Math.floor(this.start + x / this.dx), this.first, this.last)
+    // The next batch may have replaced bars before its paint. Use the time
+    // projection the user saw rather than indexing into unpainted history.
+    this.pinned = [Math.round(this.timeAt(this.x(i))), value]
+    this.events.level?.(value)
+  }
+  unpin(redraw = true) {
+    // Invalidate an unfinished hold too, even if its pointer is still captured.
+    this.viewRevision = (this.viewRevision ?? 0) + 1
+    if (!this.pinned) return
+    this.pinned = null
+    this.events.level?.()
+    if (redraw) this.hover()
+  }
   hover() {
     if (this.drafting !== !!this.points.length && this.events?.history) this.historyChanged()
     if (!this.bars.length || !this.o || !this.x || this.queued) return
@@ -583,11 +608,9 @@ export class Chart {
     // Clear the previous cross and label strips. Tool previews may span the entire surface.
     if (this.cross) {
       const [x, y] = this.cross
-      if (this.snapped) {
-        o.clearRect(x - 8, y - 8, 16, 16)
-        if (this.snapped.x > W - 51)
-          o.clearRect(W - 45, clamp(y, 12, this.bottom - 12) - 35, w - W + 45, 70)
-      }
+      o.clearRect(x - 8, y - 8, 16, 16)
+      if (this.snapped && this.snapped.x > W - 51)
+        o.clearRect(W - 45, clamp(y, 12, this.bottom - 12) - 35, w - W + 45, 70)
       o.clearRect(x - 2, 0, 4, h)
       o.clearRect(0, y - 2, w, 4)
       o.clearRect(clamp(x - 55, 0, W - 110) - 4, H - 1, 118, h - H + 1)
@@ -597,15 +620,22 @@ export class Chart {
       this.cross = null
     } else if (this.overlayDirty) o.clearRect(0, 0, w, h)
     const selected = this.selection
-    this.overlayDirty = !!this.cursor || points.length > 0 || !!selected
+    const pin = this.pinned
+    const cursor = pin ? [this.tx(pin[0]), this.y(pin[1])] : this.cursor
+    this.overlayDirty = !!cursor || points.length > 0 || !!selected
     let i = this.last
     const drawing = selected?.moving || (this.tool && this.tool !== 'cross')
     const hit = (this.snapped = drawing && this.cursor ? snapTarget(this, this.cursor) : null)
-    if (this.cursor) {
-      const px = hit?.x ?? this.cursor[0],
-        py = hit?.y ?? this.cursor[1]
-      if (px < W && py < H && px >= 0 && py >= 0) {
-        i = clamp(Math.floor(this.start + px / this.dx), this.first, this.last)
+    if (cursor) {
+      const px = hit?.x ?? cursor[0],
+        py = hit?.y ?? cursor[1]
+      const inTime = px >= 0 && px < W
+      const inPrice = py >= 0 && py < this.bottom
+      if (pin || (inTime && py >= 0 && py < H)) {
+        if (inTime) i = clamp(Math.floor(this.start + px / this.dx), this.first, this.last)
+        // A rolling window may move the pinned candle offscreen or drop it.
+        // Keep the price line without showing OHLC from a different candle.
+        if (pin && bars[i][0] !== pin[0]) i = this.last
         if (points.length && this.tool !== 'brush' && py < this.bottom) {
           const end: Point = hit?.point ?? [this.timeAt(px), this.value(py)]
           if (this.tool === 'horizontal' || this.tool === 'text') points[0] = end
@@ -626,13 +656,14 @@ export class Chart {
             label(o, values[j], this.panelLeft, base + 15, studies[k][1])
           })
         }
-        const cx = Math.floor(drawing ? px : this.x(i)) + 0.5
+        const cx = Math.floor(drawing || pin ? px : this.x(i)) + 0.5
         const cy = Math.floor(py) + 0.5
-        if (!points.length && !selected) this.cross = [cx, cy]
-        line(o, cx, 0, cx, H, '#88888d', 1, [4, 4])
-        line(o, 0, cy, W, cy, '#88888d', 1, [4, 4])
-        if (py < this.bottom) {
-          const value = price(sym, hit?.point[1] ?? this.value(py))
+        if (!points.length && !selected && inTime && (!pin || inPrice)) this.cross = [cx, cy]
+        if (inTime) line(o, cx, 0, cx, H, '#88888d', 1, [4, 4])
+        if (!pin || inPrice) line(o, 0, cy, W, cy, '#88888d', 1, [4, 4])
+        if (pin && this.cross) handle(o, cx, cy, true)
+        if (inPrice || pin) {
+          const value = price(sym, pin?.[1] ?? hit?.point[1] ?? this.value(py))
           const y = clamp(py, 12, this.bottom - 12)
           if (hit) {
             const width = w - W + 42
@@ -647,17 +678,22 @@ export class Chart {
               '#121214',
               width,
             )
+          } else if (pin) {
+            const prefix = inPrice ? '' : py < 0 ? '↑ ' : '↓ '
+            const left = inPrice ? W : W - 16
+            block(o, prefix + value, left, y, mint, '#121214', w - left)
           } else block(o, value, W, y, '#39393d', '#fff', w - W)
         }
-        block(
-          o,
-          date(drawing ? (hit?.point[0] ?? this.timeAt(px)) : bars[i][0], true),
-          clamp(cx - 55, 0, W - 110),
-          H + 14,
-          '#39393d',
-          '#fff',
-          110,
-        )
+        if (inTime)
+          block(
+            o,
+            date(pin?.[0] ?? (drawing ? (hit?.point[0] ?? this.timeAt(px)) : bars[i][0]), true),
+            clamp(cx - 55, 0, W - 110),
+            H + 14,
+            '#39393d',
+            '#fff',
+            110,
+          )
       }
     }
     if (points.length && this.tool !== 'cross') {
@@ -704,7 +740,7 @@ export class Chart {
       this.room.move()
       this.wasPointing = !!this.cursor
     }
-    const reading = !!this.cursor
+    const reading = !!this.cursor || !!(pin && pin[0] === bars[i][0])
     const key = reading ? i : -i - 1
     if (this.legendKey === key) return
     this.legendKey = key
@@ -896,6 +932,7 @@ export class Chart {
     this.resetDrawings()
   }
   private resetDrawings() {
+    this.unpin(false)
     this.deselect()
     this.past = []
     this.future = []
@@ -919,6 +956,7 @@ export class Chart {
     return !this.room && !this.points.length && !this.selection?.moving && !!this.future?.length
   }
   setTool(k: Tool) {
+    this.unpin(false)
     this.deselect()
     this.stopMotion()
     const changed = this.tool !== k
