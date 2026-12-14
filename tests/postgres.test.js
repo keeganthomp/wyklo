@@ -116,6 +116,85 @@ test('PostgreSQL storage', { skip: !connectionString }, async (t) => {
     const { board } = await roomRequest(db, { op: 'sync', room, secret })
     assert.equal(board.messages.length, 4)
   })
+  async function roomPair() {
+    const secret = uuid()
+    const { room, id } = await roomRequest(
+      db,
+      {
+        op: 'create',
+        secret,
+        name: 'Host',
+        symbol: 'SOL',
+        frame: '15m',
+      },
+      uuid(),
+    )
+    const client = (key) => (op, data) => roomRequest(db, { room, secret: key, op, ...data })
+    const guest = client(uuid())
+    const joined = await guest('join', { name: 'Guest' })
+    return { host: client(secret), guest, hostId: id, guestId: joined.id }
+  }
+
+  await t.test('chat retries deduplicate per sender and stop at the history boundary', async (clock) => {
+    const { host, guest, hostId, guestId } = await roomPair()
+    let now = Date.now()
+    clock.mock.method(Date, 'now', () => now)
+    const message = { uid: uuid(), text: 'same ID', retryFrom: 1 }
+    await Promise.all([host('chat', message), host('chat', message), guest('chat', message)])
+    const saved = await host('sync')
+    assert.equal(saved.revision, 3)
+    assert.deepEqual(saved.board.messages.map((m) => m.id).sort(), [hostId, guestId].sort())
+    assert.ok(saved.board.messages.every((m) => m.uid === message.uid))
+    await assert.rejects(host('chat', { ...message, text: 'different' }), { status: 409 })
+
+    for (let i = 0; i < 80; i++) {
+      now += 1000
+      await guest('chat', { text: 'newer ' + i })
+    }
+    await assert.rejects(host('chat', message), { status: 412 })
+    const after = await host('sync')
+    assert.equal(after.revision, 83)
+    assert.equal(after.board.messages.length, 80)
+    assert.ok(after.board.messages.every((m) => m.uid !== message.uid))
+  })
+
+  await t.test(
+    'only one correction wins a stroke revision and revocation prevents later writes',
+    async () => {
+      const { host, guest, guestId } = await roomPair()
+      await host('access', { peer: guestId, allow: true })
+      const uid = uuid()
+      const move = (price, rev = 0) => ({
+        uid,
+        symbol: 'SOL',
+        rev,
+        line: {
+          kind: 'trend',
+          points: [
+            [10, price],
+            [25, 30],
+          ],
+        },
+      })
+      await guest('add', move(20))
+      await assert.rejects(host('replace', move(21)), { status: 409 })
+      const drafts = [move(22), move(23)]
+      const results = await Promise.allSettled(drafts.map((draft) => guest('replace', draft)))
+      const winner = results.findIndex((r) => r.status === 'fulfilled')
+      assert.notEqual(winner, -1)
+      assert.equal(results[1 - winner].reason.status, 409)
+      const saved = await guest('replace', drafts[winner])
+      assert.equal(saved.revision, 3)
+      assert.deepEqual(saved.board.lines, [
+        { ...drafts[winner].line, uid, id: guestId, symbol: 'SOL', rev: 1 },
+      ])
+      await assert.rejects(guest('undo', move(20)), { status: 409 })
+      await host('access', { peer: guestId, allow: false })
+      await assert.rejects(guest('replace', move(24, 1)), { status: 403 })
+      assert.deepEqual((await host('sync')).board, saved.board)
+    },
+  )
+
   await t.test('concurrent room edits, revisions, permissions, privacy and capacity', async () => {
     const secret = uuid()
     const { room } = await roomRequest(db, {

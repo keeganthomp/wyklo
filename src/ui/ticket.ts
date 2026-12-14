@@ -3,7 +3,7 @@ import type { Estimate } from '../trading/orders.ts'
 import type { Trade } from '../rooms/protocol.ts'
 import { assets, dollarCents, isTicker, type Ticker } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
-import { money, price, val } from '../shared/format.ts'
+import { money, number, price, val } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
 import {
   type PaperOrder,
@@ -47,6 +47,27 @@ export function bindTicket(chart: Chart, market: Market) {
       : live?.history() || []
   }
   const selectField = orderKeypad(tradePanel, $('keypad'), $('amount'), $('limit'))
+  // Match the chart’s displayed tick, including half ticks and sub-cent assets.
+  function chartLevel(level: number) {
+    const digits = assets[market.symbol].digits
+    const text = number(level, digits).replaceAll(',', '')
+    if (
+      chart.sym === market.symbol &&
+      val(text) > 0 &&
+      Number.isSafeInteger(Math.round(Number(text) * 10 ** digits))
+    )
+      return text
+    toast('Choose a valid price on this market.')
+    return ''
+  }
+  function orderAt(level: number, isBuy: boolean) {
+    if (tradePanel.open || dialog.open) return
+    const text = chartLevel(level)
+    if (!text) return
+    live?.stopQuick()
+    orderType('limit', text)
+    openOrder(isBuy)
+  }
   function openOrder(isBuy: boolean) {
     selectSide(isBuy)
     tradePanel.showModal()
@@ -234,12 +255,14 @@ export function bindTicket(chart: Chart, market: Market) {
     const dollars = ticket()
     $('orderTotal').hidden = !paper && (limit || !!recovery)
     $('estimateRow').hidden = $('difference').hidden = limit
+    $('minimumRow').hidden = limit || buy
+    setText($('minimum'), '—')
     if (limit || recovery) return
     setText($('receiveLabel'), buy ? 'Est. value' : 'Est. proceeds')
     pricing?.display(chart, undefined, buy, paper, !!dollars)
     if (dollars) updateQuote()
   }
-  function orderType(value: string) {
+  function orderType(value: string, target?: string) {
     limit = value === 'limit'
     const label = limit ? (paper ? 'Limit' : 'Price trigger') : 'Market'
     $('limitLabel').firstChild!.textContent = paper ? 'Limit price' : 'Target'
@@ -248,9 +271,8 @@ export function bindTicket(chart: Chart, market: Market) {
     $('limitLabel').hidden = !limit
     selectField($(limit ? 'limit' : 'amount'), true)
     if (limit)
-      $('limit').value = paper
-        ? quote(market.symbol)?.price.toFixed(assets[market.symbol].digits) || ''
-        : ''
+      $('limit').value =
+        target ?? (paper ? quote(market.symbol)?.price.toFixed(assets[market.symbol].digits) || '' : '')
     refreshTicket()
   }
   on('kind', () =>
@@ -496,11 +518,15 @@ export function bindTicket(chart: Chart, market: Market) {
     }
   }
   if (read('alerts', []).length) loadAlerts()
-  on('alerts', async () => {
+  async function alertAt(level?: number) {
     const s = market.symbol
+    const target = level === undefined ? undefined : chartLevel(level)
+    if (target === '') return
     const panel = await loadAlerts()
-    if (s === market.symbol && !dialog.open) panel?.open(s, fresh(quote(s)))
-  })
+    if (s === market.symbol && !dialog.open && !tradePanel.open)
+      panel?.open(s, fresh(quote(s)), undefined, target ? Number(target) : undefined)
+  }
+  on('alerts', () => alertAt())
   on('proceedsAlert', async () => {
     const panel = await loadAlerts()
     if (!panel || !pricing?.current(preview) || preview.order.buy) return
@@ -518,6 +544,8 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   return {
     history,
+    alertAt,
+    orderAt,
     checkTick,
     switchMarket,
     poll() {

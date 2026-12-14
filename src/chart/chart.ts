@@ -1,7 +1,16 @@
+import { eachAnchor, fibLevels, moveAnchor, type Anchor } from './anchors.ts'
 import type { ChartOptions } from './options.ts'
 import type { Ticker } from '../market/assets.ts'
 import { type Candle, type Frame, timeline, frames } from '../market/timeline.ts'
-import { brushOutside, brushPreview, outside, type Drawing, type Tool, type Point } from './drawings.ts'
+import {
+  brushOutside,
+  brushPreview,
+  outside,
+  sameStroke,
+  type Drawing,
+  type Tool,
+  type Point,
+} from './drawings.ts'
 import type { ChartRoom, Trade } from '../rooms/protocol.ts'
 import { type Study, type Series, type SeriesKey, createSeries, studies } from './indicators.ts'
 import { bindControls, candleWidth, snapTarget } from './controls.ts'
@@ -109,7 +118,9 @@ type Transform = (v: number) => number
 type Panel = 'rsi' | 'macd'
 const panelTypes: Panel[] = ['rsi', 'macd']
 const legendOrder: Study[] = ['fast', 'slow', 'sma', 'vwap', 'bands', 'volume']
+
 interface ChartEvents {
+  level?(value?: number): void
   tool(k: Tool): void
   text(done: (value: string) => void): void
   custom(): void
@@ -134,7 +145,8 @@ export class Chart {
   private past: Drawing[][] = []
   private future: Drawing[][] = []
   declare drawings: Drawing[]
-  declare painted?: { projection: unknown[]; lines: Drawing[] } | null
+  declare selection?: { line: Drawing; anchor: Anchor | null; moving: boolean }
+  declare painted?: { projection: unknown[]; lines: Drawing[]; omit?: Drawing } | null
   declare projection: unknown[]
   declare enabled: Study[] | null
   declare activeStudies: Study[]
@@ -228,6 +240,7 @@ export class Chart {
   }
   reset(count?: number) {
     this.stopMotion()
+    this.deselect()
     this.count = count
     this.offset = this.panY = 0
     this.scale = 1
@@ -583,9 +596,10 @@ export class Chart {
         for (let base = this.bottom; base < H; base += this.panelHeight) o.clearRect(0, base, 260, 30)
       this.cross = null
     } else if (this.overlayDirty) o.clearRect(0, 0, w, h)
-    this.overlayDirty = !!this.cursor || points.length > 0
+    const selected = this.selection
+    this.overlayDirty = !!this.cursor || points.length > 0 || !!selected
     let i = this.last
-    const drawing = this.tool && this.tool !== 'cross'
+    const drawing = selected?.moving || (this.tool && this.tool !== 'cross')
     const hit = (this.snapped = drawing && this.cursor ? snapTarget(this, this.cursor) : null)
     if (this.cursor) {
       const px = hit?.x ?? this.cursor[0],
@@ -614,7 +628,7 @@ export class Chart {
         }
         const cx = Math.floor(drawing ? px : this.x(i)) + 0.5
         const cy = Math.floor(py) + 0.5
-        if (!points.length) this.cross = [cx, cy]
+        if (!points.length && !selected) this.cross = [cx, cy]
         line(o, cx, 0, cx, H, '#88888d', 1, [4, 4])
         line(o, 0, cy, W, cy, '#88888d', 1, [4, 4])
         if (py < this.bottom) {
@@ -653,7 +667,39 @@ export class Chart {
       if (this.tool !== 'brush' && (!hit || hit.point[0] !== time || hit.point[1] !== value))
         handle(o, this.tx(time), this.y(value), false)
     }
-    if (hit) handle(o, hit.x, hit.y, true)
+    if (selected) {
+      const { line: original, anchor, moving } = selected
+      let draft = original
+      o.save()
+      o.beginPath()
+      o.rect(0, 0, W, this.bottom)
+      o.clip()
+      if (moving && anchor && this.cursor) {
+        const [x, y] = this.cursor
+        if (x >= 0 && x < W && y >= 0 && y < this.bottom)
+          draft = moveAnchor(original, anchor, hit?.point ?? [this.timeAt(x), this.value(y)])
+        this.draw(o, draft)
+      }
+      eachAnchor(this, draft, (x, y, a, b) => handle(o, x, y, anchor?.x === a && anchor.y === b))
+      o.restore()
+    } else if (hit) handle(o, hit.x, hit.y, true)
+    if (this.touching && drawing && this.cursor && this.tool !== 'brush') {
+      const [x, y] = this.cursor
+      if (x >= 0 && x < W && y >= 0 && y < this.bottom) {
+        const [time, value] = hit?.point ?? [this.timeAt(x), this.value(y)]
+        const info = date(time, true) + ' UTC  ·  ' + price(sym, value)
+        const width = Math.ceil(o.measureText(info).width) + 20
+        block(
+          o,
+          info,
+          clamp(x - width / 2, 4, w - width - 4),
+          y > 80 ? y - 60 : Math.min(this.bottom - 14, y + 58),
+          mint,
+          '#101012',
+          width,
+        )
+      }
+    }
     if (this.room && (this.cursor || this.wasPointing)) {
       this.room.move()
       this.wasPointing = !!this.cursor
@@ -699,9 +745,53 @@ export class Chart {
     for (let j = reading ? 0 : 5; j < labels.length; j++)
       if (this.values[j].data !== labels[j]) this.values[j].data = labels[j]
   }
+  deselect() {
+    const previous = this.selection
+    if (!previous) return
+    this.selection = undefined
+    this.events.level?.()
+    if (previous.moving) this.updateDrawings()
+  }
+  // Commit once, against the stroke that was grabbed, never a replacement
+  // that happened to inherit the same array position while the pointer was down.
+  finishEdit(point: Point) {
+    const selected = this.selection
+    if (!selected?.anchor) return
+    const { line: original, anchor, moving } = selected
+    const index = this.drawings.findIndex((item) => sameStroke(item, original))
+    if (index < 0 || this.hidden || (this.room && !this.room.allowed)) return this.deselect()
+    const next = moving ? moveAnchor(original, anchor, point) : original
+    selected.moving = false
+    if (next !== original) {
+      if (this.room) {
+        this.selection = undefined
+        this.room.edit('replace', next)
+        const updated = this.drawings.find((l) => l.uid === original.uid)
+        if (!updated) return this.updateDrawings()
+        selected.line = updated
+        this.selection = selected
+      } else {
+        selected.line = next
+        this.storeDrawings(this.drawings.with(index, next))
+      }
+    }
+    if (moving && next === original) this.updateDrawings()
+    this.events.level?.(selected.line.points[anchor.y][1])
+  }
   // Allocate only on the first drawing. Pending strokes and their server
   // acknowledgements share a uid, so confirming a stroke costs no canvas work.
   updateDrawings() {
+    const selected = this.selection
+    if (
+      selected &&
+      (!this.drawings.some((item) => sameStroke(item, selected.line)) ||
+        this.hidden ||
+        (this.room && !this.room.allowed))
+    ) {
+      this.selection = undefined
+      this.events.level?.()
+      this.hover()
+    }
     this.historyChanged()
     if (this.inkFrame) return
     this.inkFrame = requestAnimationFrame(() => {
@@ -734,11 +824,13 @@ export class Chart {
     }
     const c = this.ink,
       old = this.painted
+    const omit = this.selection?.moving ? this.selection.line : undefined
     const append =
       old &&
+      old.omit === omit &&
       old.projection === projection &&
       old.lines.length <= drawings.length &&
-      old.lines.every((l, i) => l === drawings[i] || (l.uid && l.uid === drawings[i].uid))
+      old.lines.every((l, i) => sameStroke(l, drawings[i]))
     const first = append ? old.lines.length : 0
     if (first === drawings.length) return
     if (!append && old) c.clearRect(0, 0, w, h)
@@ -746,9 +838,10 @@ export class Chart {
     c.beginPath()
     c.rect(0, 0, W, bottom)
     c.clip()
-    for (let i = first; i < drawings.length; i++) this.draw(c, drawings[i])
+    for (let i = first; i < drawings.length; i++)
+      if (!omit || !sameStroke(drawings[i], omit)) this.draw(c, drawings[i])
     c.restore()
-    this.painted = { projection, lines: drawings }
+    this.painted = { projection, lines: drawings, omit }
   }
   draw(c: Context, { kind, points, text }: Drawing) {
     if (!points.length) return
@@ -792,7 +885,7 @@ export class Chart {
         )
     }
     if (kind === 'fib')
-      for (const level of [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]) {
+      for (const level of fibLevels) {
         const py = y + (b - y) * level
         line(c, x, py, a, py, level === 0.618 ? mint : color)
         label(c, level, Math.min(x, a) + 4, py - 8, color)
@@ -803,6 +896,7 @@ export class Chart {
     this.resetDrawings()
   }
   private resetDrawings() {
+    this.deselect()
     this.past = []
     this.future = []
     this.drawings = this.room ? [] : read('lines' + this.sym, [])
@@ -822,9 +916,10 @@ export class Chart {
     return 'me' in room && this.drawings.some((stroke) => 'id' in stroke && stroke.id === room.me)
   }
   get canRedo() {
-    return !this.room && !this.points.length && !!this.future?.length
+    return !this.room && !this.points.length && !this.selection?.moving && !!this.future?.length
   }
   setTool(k: Tool) {
+    this.deselect()
     this.stopMotion()
     const changed = this.tool !== k
     this.tool = k
@@ -834,15 +929,22 @@ export class Chart {
     this.hover()
   }
   add(obj: Drawing) {
-    if (this.room) {
-      this.room.edit('add', obj)
-      this.setTool('cross')
-      return
-    }
-    this.storeDrawings([...this.drawings, obj])
+    if (this.room) this.room.edit('add', obj)
+    else this.storeDrawings([...this.drawings, obj])
     this.setTool('cross')
+    const added = this.drawings.at(-1)
+    if (obj.kind === 'horizontal' && added?.points === obj.points) {
+      this.selection = {
+        line: added,
+        anchor: { index: this.drawings.length - 1, x: 0, y: 0 },
+        moving: false,
+      }
+      this.events.level?.(obj.points[0][1])
+      this.hover()
+    }
   }
   remove(all = false) {
+    if (this.selection?.moving && !all) return this.setTool('cross')
     if (this.points.length) {
       this.setTool('cross')
       if (!all) return

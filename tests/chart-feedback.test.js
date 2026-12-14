@@ -572,3 +572,165 @@ test('Alt bypasses the magnet and a second tap on the same anchor never saves an
     [1045, 99],
   ])
 })
+
+function editableChart(t, pointerType = 'mouse') {
+  const flush = frames(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { chart, context } = renderedChart()
+  chart.ink = context()
+  chart.tool = 'cross'
+  chart.snap = true
+  chart.el = { setPointerCapture() {} }
+  chart.events.tool = () => {}
+  chart.events.level = t.mock.fn()
+  const at = (x, y) => [chart.timeAt(x), chart.value(y)]
+  chart.drawings = [
+    { kind: 'trend', points: [at(70, 70), at(240, 155)] },
+    { kind: 'rect', points: [at(350, 135), at(560, 185)] },
+  ]
+  chart.paintDrawings()
+  bindControls(chart)
+  const pointer = (offsetX, offsetY, extra = {}) => ({
+    target: chart.el,
+    offsetX,
+    offsetY,
+    pointerId: 1,
+    pointerType,
+    timeStamp: 10,
+    ...extra,
+  })
+  t.after(() => {
+    flush()
+    t.mock.timers.tick(1)
+  })
+  return { chart, el: chart.el, flush, pointer, at }
+}
+
+test('one drag moves only the grabbed endpoint, snaps to a wick and undoes in one step', (t) => {
+  const { chart, el, flush, pointer } = editableChart(t, 'touch')
+  const before = chart.drawings
+  const index = chart.first + 35
+  const [time, , high] = chart.bars[index]
+  const destination = pointer(chart.x(index), chart.y(high) - 1)
+  el.onpointerdown(pointer(69, 72))
+  el.onpointermove(pointer(140, 125))
+  el.onpointermove(destination)
+  flush()
+  assert.equal(chart.drawings, before)
+  assert.equal(chart.painted.omit, before[0])
+  assert.deepEqual(chart.snapped.point, [time, high])
+  assert.equal(chart.offset, 0)
+  el.onpointerup(destination)
+  flush()
+  assert.equal(chart.painted.omit, undefined)
+  assert.equal(chart.cursor, null)
+  assert.deepEqual(chart.drawings[0].points, [[time, high], before[0].points[1]])
+  assert.equal(chart.drawings[1], before[1])
+  assert.deepEqual(chart.events.level.mock.calls.at(-1).arguments, [high])
+  const changed = chart.drawings
+  chart.remove()
+  assert.equal(chart.drawings, before)
+  assert.equal(chart.selection, undefined)
+  chart.redo()
+  assert.equal(chart.drawings, changed)
+})
+
+test('a tap selects without rewriting, Alt moves a mixed corner freely, and a bare pan still works', (t) => {
+  const { chart, el, pointer, at } = editableChart(t)
+  const before = chart.drawings
+  el.onpointerdown(pointer(155, 112))
+  el.onpointerup(pointer(155, 112))
+  assert.equal(chart.selection.line, before[0])
+  assert.equal(chart.selection.anchor, null)
+  el.onpointerdown(pointer(352, 187))
+  el.onpointerup(pointer(353, 188))
+  assert.equal(chart.drawings, before)
+  assert.equal(chart.past.length, 0)
+  const index = chart.first + 16
+  const x = chart.x(index) + 1,
+    y = chart.y(chart.bars[index][2]) - 1
+  el.onpointerdown(pointer(350, 185))
+  el.onpointerup(pointer(x, y, { altKey: true }))
+  const [time, value] = at(x, y)
+  assert.deepEqual(chart.drawings[1].points, [
+    [time, before[1].points[0][1]],
+    [before[1].points[1][0], value],
+  ])
+  assert.equal(chart.past.length, 1)
+  el.onpointerdown(pointer(260, 50))
+  el.onpointermove(pointer(290, 50))
+  el.onpointerup(pointer(290, 50))
+  assert.equal(chart.selection, undefined)
+  assert.ok(chart.offset > 0)
+})
+
+test('pinch, capture loss, escape, pointer cancellation and out-of-plot releases leave no edit residue', (t) => {
+  const { chart, el, flush, pointer } = editableChart(t, 'touch')
+  const before = chart.drawings
+  const pixels = () => Buffer.from(chart.ink.getImageData(0, 0, chart.w, chart.h).data)
+  const original = pixels()
+  for (const action of ['pinch', 'onlostpointercapture', 'onpointercancel', 'escape', 'outside']) {
+    el.onpointerdown(pointer(70, 70))
+    el.onpointermove(pointer(160, 150))
+    flush()
+    assert.ok(chart.selection.moving)
+    if (action === 'pinch') {
+      const second = pointer(210, 150, { pointerId: 2 })
+      el.onpointerdown(second)
+      el.onpointerup(second)
+    } else if (action === 'escape') chart.setTool('cross')
+    else if (action !== 'outside') el[action](pointer(160, 150))
+    el.onpointerup(pointer(action === 'outside' ? -5 : 160, 150))
+    flush()
+    assert.equal(chart.selection, undefined)
+    assert.equal(chart.drawings, before)
+    assert.equal(chart.past.length, 0)
+    assert.ok(pixels().equals(original))
+  }
+})
+
+test('room redraws preserve a drag across unrelated changes and cancel it on conflicting revisions', (t) => {
+  const { chart, el, pointer, flush } = editableChart(t)
+  const original = { ...chart.drawings[0], uid: 'a', id: 'me', rev: 1 }
+  const other = { ...chart.drawings[1], uid: 'b', id: 'other' }
+  const room = { me: 'me', allowed: true, move() {}, edit: t.mock.fn() }
+  chart.setRoom(room)
+  chart.drawings = [original, other]
+  chart.updateDrawings()
+  el.onpointerdown(pointer(70, 70))
+  el.onpointermove(pointer(180, 190))
+  chart.drawings = [other, structuredClone(original)]
+  chart.updateDrawings()
+  flush()
+  assert.equal(chart.selection.moving, true)
+  const competing = {
+    ...original,
+    rev: 2,
+    points: [original.points[0], [chart.timeAt(310), chart.value(165)]],
+  }
+  chart.drawings = [other, competing]
+  chart.updateDrawings()
+  el.onpointerup(pointer(180, 190))
+  flush()
+  assert.equal(chart.selection, undefined)
+  assert.equal(room.edit.mock.callCount(), 0)
+  el.onpointerdown(pointer(70, 70))
+  el.onpointerup(pointer(190, 130))
+  assert.equal(room.edit.mock.callCount(), 1)
+  const [op, line] = room.edit.mock.calls[0].arguments
+  assert.deepEqual([op, line.uid, line.rev], ['replace', 'a', 2])
+  assert.equal(line.points[1], competing.points[1])
+})
+
+test('an optimistic move and its competing server result repaint even with equal IDs and revisions', (t) => {
+  const { chart, at } = editableChart(t)
+  const line = { kind: 'horizontal', uid: 'same', id: 'host', rev: 1, points: [at(340, 80)] }
+  const pixel = (y) => chart.ink.getImageData(330, y, 1, 1).data[3]
+  chart.drawings = [line]
+  chart.paintDrawings()
+  assert.ok(pixel(80))
+  chart.drawings = [{ ...line, points: [at(340, 145)] }]
+  chart.paintDrawings()
+  assert.equal(pixel(80), 0)
+  assert.ok(pixel(145))
+})

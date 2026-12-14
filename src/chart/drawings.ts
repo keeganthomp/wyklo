@@ -17,6 +17,27 @@ export interface Drawing {
   points: Point[]
   text?: string
   uid?: string
+  rev?: number
+}
+
+// Server acknowledgements replace local objects. A rejected optimistic move
+// can share a revision with the winning edit. Brushes are immutable.
+type Stroke = Drawing & { id?: string; symbol?: string }
+export function sameStroke(a: Stroke, b: Stroke) {
+  return (
+    a === b ||
+    (!!a.uid &&
+      a.uid === b.uid &&
+      a.id === b.id &&
+      a.symbol === b.symbol &&
+      (a.rev ?? 0) === (b.rev ?? 0) &&
+      a.kind === b.kind &&
+      a.text === b.text &&
+      (a.points === b.points ||
+        a.kind === 'brush' ||
+        (a.points.length === b.points.length &&
+          a.points.every(([t, v], i) => t === b.points[i][0] && v === b.points[i][1]))))
+  )
 }
 
 // Only shapes without labels use this test. Leave space for stroke width and antialiasing.

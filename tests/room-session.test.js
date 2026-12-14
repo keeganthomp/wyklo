@@ -123,3 +123,158 @@ test('retries keep the same room identity and only expired links clear it', asyn
   assert.equal(get('toast').textContent, 'Room ended')
   assert.equal(location.hash, '')
 })
+
+test('queued chat failures keep separate retries, recover a dropped reply and preserve a new draft', async (t) => {
+  const { get } = roomPage(t, '', new Map())
+  const box = get('messages')
+  const rows = []
+  box.append = (node) => {
+    node.remove()
+    rows.push(node)
+    node.remove = () => {
+      const index = rows.indexOf(node)
+      if (index >= 0) rows.splice(index, 1)
+    }
+  }
+  box.replaceChildren = () => (rows.length = 0)
+  const create = document.createElement
+  document.createElement = (tag) => {
+    if (!['p', 'button', 'small'].includes(tag)) return create(tag)
+    const node = get(crypto.randomUUID())
+    node.append = (child, text) => {
+      if (text) {
+        node.firstElementChild = child
+        node.text = text
+      } else {
+        node.retry = child
+        child.remove = () => delete node.retry
+      }
+    }
+    return node
+  }
+
+  const { attach } = await import('../src/rooms/rooms.ts')
+  const board = { symbol: 'SOL', frame: '15m', lines: [], messages: [] }
+  const people = [{ id: 'me', draw: 1, name: 'Host' }]
+  const start = { host: 'me', id: 'me', board, people, revision: 1 }
+  const chart = { sym: 'SOL', frame: '15m', el: get('plot'), setRoom() {}, updateDrawings() {} }
+  const calls = []
+  const request = async (op, data) => {
+    if (op === 'sync') return { people, revision: 1 }
+    assert.equal(op, 'chat')
+    calls.push(data)
+    if (calls.length === 1) throw Error('Lost response')
+    if (calls.length === 2) throw Object.assign(Error('Wait'), { status: 429, retry: 1000 })
+    const item = { ...data, id: 'me' }
+    if (calls.length === 3)
+      return {
+        revision: 3,
+        board: {
+          ...board,
+          messages: [item, { id: 'other', name: 'Guest', uid: calls[1].uid, text: 'same uid' }],
+        },
+      }
+    return { revision: data.revision + 1, delta: { op: 'chat', item } }
+  }
+  attach({ chart, select() {}, tools() {} }, { ...start, start, key: 'key', secret: 'seat', request })
+  const input = get('message')
+  const send = get('button/compose')
+  const write = (text) => {
+    input.value = text
+    input.oninput()
+  }
+  const submit = () => get('compose').onsubmit({ preventDefault() {} })
+  const labels = () => rows.map((node) => node.text)
+  const texts = ['one', 'two', 'three', 'four']
+  for (const text of texts) {
+    write(text)
+    submit()
+  }
+  write('new draft')
+  assert.equal(send.disabled, true)
+  await setImmediate()
+  assert.deepEqual(labels(), texts)
+  assert.equal(calls.length, 2)
+  assert.ok(rows.every((row) => row.retry.disabled))
+  t.mock.timers.tick(1000)
+  await setImmediate()
+  assert.ok(rows.every((row) => !row.retry.disabled))
+  assert.equal(send.disabled, false)
+  const firstRetry = rows[0].retry
+  firstRetry.onclick()
+  firstRetry.onclick()
+  await setImmediate()
+  assert.equal(calls.length, 3)
+  assert.equal(calls[2].uid, calls[0].uid)
+  assert.equal(calls[2].retryFrom, 1)
+  assert.deepEqual(labels(), ['one', 'same uid', 'two', 'three', 'four'])
+  assert.equal(rows[0].retry, undefined)
+  for (const row of rows.slice(2)) row.retry.onclick()
+  await setImmediate()
+  assert.equal(calls[3].uid, calls[1].uid)
+  assert.equal(calls.length, 6)
+  assert.deepEqual(labels(), ['one', 'same uid', 'two', 'three', 'four'])
+  assert.ok(rows.every((row) => !row.retry))
+  assert.equal(input.value, 'new draft')
+  assert.equal(send.disabled, false)
+})
+
+test('a rapid pair of room corrections and undos restore the first line without deleting newer work', async (t) => {
+  const { get } = roomPage(t, '', new Map())
+  const { attach } = await import('../src/rooms/rooms.ts')
+  const chart = {
+    sym: 'SOL',
+    frame: '15m',
+    el: get('plot'),
+    setRoom(value) {
+      this.room = value
+    },
+    updateDrawings() {},
+  }
+  const draw = (id, n) => ({
+    id,
+    uid: crypto.randomUUID(),
+    symbol: chart.sym,
+    kind: 'horizontal',
+    points: [[100, n]],
+  })
+  const lines = [draw('A', 3), draw('A', 4), draw('B', 5)]
+  const board = { symbol: chart.sym, frame: chart.frame, messages: [], lines }
+  const requests = []
+  let current = lines[0]
+  const request = async (op, data) => {
+    requests.push([op, data.rev, data.uid])
+    current = data.line
+    return { revision: requests.length + 1, board: { ...board, lines: [current, ...lines.slice(1)] } }
+  }
+  attach(
+    { chart, select() {}, tools() {} },
+    {
+      key: crypto.randomUUID(),
+      secret: crypto.randomUUID(),
+      name: 'A',
+      start: { id: 'A', host: 'A', revision: 1, board },
+      request,
+    },
+  )
+  const move = (n) => chart.room.edit('replace', { ...chart.drawings[0], points: [[100, n]] })
+  const check = (n) => {
+    assert.deepEqual(chart.drawings[0].points, [[100, n]])
+    assert.deepEqual(chart.drawings.slice(1), lines.slice(1))
+  }
+  move(6)
+  check(6)
+  move(7)
+  check(7)
+  chart.room.edit('undo')
+  check(6)
+  chart.room.edit('undo')
+  check(3)
+  await setImmediate()
+  check(3)
+  assert.deepEqual(
+    requests,
+    [0, 1, 2, 3].map((rev) => ['replace', rev, lines[0].uid]),
+  )
+  assert.equal(current.rev, 4)
+})

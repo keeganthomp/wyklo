@@ -1,5 +1,5 @@
 import { roomPath } from './invite.ts'
-import type { Drawing } from '../chart/drawings.ts'
+import { sameStroke, type Drawing } from '../chart/drawings.ts'
 import type { Ticker } from '../market/assets.ts'
 import type { Frame } from '../market/timeline.ts'
 import type { Chart } from '../chart/chart.ts'
@@ -24,6 +24,12 @@ import { links } from './links.ts'
 import { pointers, position, sample } from './pointers.ts'
 
 const uuid = () => crypto.randomUUID()
+interface Correction {
+  before: Line
+  after: Line
+  // A newer addition should undo first, even when the moved line is older.
+  tail: string
+}
 const safe = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const person = (id: string, room: Room) => room.people.find((p) => p.id === id)
 export interface RoomContext {
@@ -97,6 +103,8 @@ export function attach(
     stopped = false,
     errors = 0
   const removing = new Set<string>()
+  const moving = new Set<Correction>()
+  const corrections: Correction[] = []
   let pending: Line[] = [],
     visible: Line[] = [],
     mutations = Promise.resolve(),
@@ -195,8 +203,13 @@ export function attach(
     overlay.redraw()
     updateStatus()
   }
+  interface Draft {
+    node: HTMLParagraphElement
+    retry?: HTMLButtonElement | null
+    uncertainAt?: number
+  }
   const box = $('messages'),
-    outbox = new Map<string, HTMLParagraphElement>()
+    outbox = new Map<string, Draft>()
   function bubble(m: Pick<Message, 'id' | 'text'> & { name?: string }) {
     const node = document.createElement('p')
     const label = document.createElement('small')
@@ -207,23 +220,27 @@ export function attach(
   }
   function chat(messages: Message[], old?: Message[]) {
     const last = messages.at(-1)
-    if (!last || (last.uid && last.uid === old?.at(-1)?.uid)) return
+    const previous = old?.at(-1)
+    const isPrevious = (m: Message) => previous && m.uid === previous.uid && m.id === previous.id
+    if (!last || isPrevious(last)) return
     const bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 48
     if (panel.inert && last.id !== room.me) entry.classList.add('unread')
     // Reuse existing bubbles, including local messages awaiting confirmation.
-    const lastIndex = old?.length ? messages.findIndex((m) => m.uid && m.uid === old.at(-1)!.uid) : -1
+    const lastIndex = previous ? messages.findIndex(isPrevious) : -1
     if (lastIndex < 0) box.replaceChildren()
     else for (let i = lastIndex + 1; i < (old?.length ?? 0); i++) box.firstChild?.remove()
     for (let i = lastIndex + 1; i < messages.length; i++) {
       const m = messages[i],
-        optimisticBubble = outbox.get(m.uid)
-      if (optimisticBubble) {
-        optimisticBubble.classList.remove('sending')
+        draft = m.id === room.me ? outbox.get(m.uid) : undefined
+      if (draft) {
+        draft.node.classList.remove('sending')
+        draft.node.firstElementChild!.textContent = 'You'
+        draft.retry?.remove()
         outbox.delete(m.uid)
       }
-      box.append(optimisticBubble || bubble(m))
+      box.append(draft?.node ?? bubble(m))
     }
-    for (const node of outbox.values()) box.append(node)
+    for (const { node } of outbox.values()) box.append(node)
     updateSend()
     if (bottom || last.id === room.me) box.scrollTop = box.scrollHeight
   }
@@ -233,6 +250,10 @@ export function attach(
     visible = shared
       .concat(pending.filter((l) => l.symbol === chart.sym && !shared.some((s) => s.uid === l.uid)))
       .filter((l) => !removing.has(l.uid))
+    for (const { before, after } of moving) {
+      const index = visible.findIndex((l) => sameStroke(l, before))
+      if (index !== -1) visible[index] = after
+    }
     chart.drawings = visible
     chart.updateDrawings()
     overlay.reconcile()
@@ -268,15 +289,29 @@ export function attach(
       frame?: Frame
       line?: Drawing
       uid?: string
+      rev?: number
       text?: string
+      retryFrom?: number
       allow?: boolean
       peer?: string
     },
     removed?: string[],
+    expected?: Line,
   ) {
+    let sentAt: number
     mutations = mutations
       .then(async () => {
         if (stopped) return
+        // A queued move or undo can depend on an earlier optimistic change.
+        if (expected && !board.lines.some((l) => sameStroke(l, expected)))
+          throw Error('This drawing changed. Try again.')
+        // A sync may have already confirmed this retry while another mutation was running.
+        if (op === 'chat') {
+          const draft = outbox.get(params.uid!)
+          if (!draft) return
+          if (cooldown !== undefined) return failed(params.uid!, params.text!, draft, false)
+          sentAt = revision
+        }
         const data = await request(op, { ...params, revision, delta: true })
         if (stopped) return
         apply(data)
@@ -286,6 +321,7 @@ export function attach(
       })
       .catch((e) => {
         if (!stopped) {
+          if (op === 'chat' && !outbox.has(params.uid!)) return
           notify(e.message)
           if (op === 'view') select(board.symbol, board.frame)
           if (op === 'chat') {
@@ -296,10 +332,9 @@ export function attach(
                 updateSend()
               }, e.retry)
             }
-            outbox.get(params.uid!)?.remove()
-            outbox.delete(params.uid!)
-            if (!input.value) input.value = params.text ?? ''
-            updateSend()
+            const draft = outbox.get(params.uid!)!
+            if (!e.status || e.status >= 500) draft.uncertainAt ??= sentAt
+            failed(params.uid!, params.text!, draft, e.status === 412)
           }
           wake()
         }
@@ -319,10 +354,50 @@ export function attach(
   function view(symbol: Ticker, frame: Frame) {
     if (owner && (symbol !== chart.sym || frame !== chart.frame)) mutate('view', { symbol, frame })
   }
-  function edit(op: 'add' | 'clear' | 'undo', line?: Drawing) {
+  function replace(before: Line, line: Drawing, tail: string, undo?: Correction) {
+    const { uid, symbol } = before
+    const rev = before.rev ?? 0
+    const after = { ...before, points: line.points, rev: rev + 1 }
+    const change = { before, after, tail }
+    const record = { ...change }
+    const index = undo ? corrections.indexOf(undo) : -1
+    const prior = undo && corrections.findLast((c) => sameStroke(c.after, undo.before))
+    if (undo) {
+      corrections.splice(index, 1)
+      // Undo creates a new revision. Carry it back to the next applicable undo.
+      if (prior) prior.after = after
+    } else {
+      if (corrections.length === 64) corrections.shift()
+      corrections.push(record)
+    }
+    moving.add(change)
+    lines()
+    mutate('replace', { symbol, uid, rev, line: after }, undefined, before)
+    mutations = mutations.then(() => {
+      moving.delete(change)
+      if (stopped) return
+      if (!board.lines.some((l) => sameStroke(l, after))) {
+        // A rejected undo must not turn the next attempt into a deletion.
+        if (undo && board.lines.some((l) => sameStroke(l, before))) {
+          if (prior?.after === after) prior.after = undo.before
+          if (corrections.length < 64) corrections.splice(index, 0, undo)
+        }
+        const i = corrections.indexOf(record)
+        if (i !== -1) corrections.splice(i, 1)
+      }
+      lines()
+    })
+  }
+  function edit(op: 'add' | 'clear' | 'undo' | 'replace', line?: Drawing) {
     if (!room.allowed) return notify('Ask the host for drawing access')
     if (op === 'clear' && !owner) return
     const symbol = chart.sym
+    if (op === 'replace') {
+      const before = visible.find((l) => l.uid === line?.uid && l.id === room.me && l.symbol === symbol)
+      if (!line || !before || before.kind !== line.kind || (before.rev ?? 0) !== (line.rev ?? 0))
+        return notify('This drawing changed. Try again.')
+      return replace(before, line, visible.findLast((l) => l.id === room.me)!.uid)
+    }
     if (line) {
       line.points = sample(line.points, 1024)
       const uid = uuid()
@@ -337,11 +412,19 @@ export function attach(
     } else {
       // Target exactly what the user saw, even if another stroke arrives during undo.
       const targets = visible.filter((l) => l.symbol === symbol && (op === 'clear' || l.id === room.me))
-      const removed = (op === 'clear' ? targets : targets.slice(-1)).map((l) => l.uid)
-      if (!removed.length) return
+      if (!targets.length) return
+      const last = op === 'undo' ? targets.at(-1) : undefined
+      const undo = last && corrections.findLast((c) => c.before.symbol === symbol)
+      if (last && undo?.tail === last.uid) {
+        const current = targets.find((l) => sameStroke(l, undo.after))
+        if (current) return replace(current, undo.before, last.uid, undo)
+        corrections.splice(corrections.indexOf(undo), 1)
+        return notify('This drawing changed. Undo skipped.')
+      }
+      const removed = last ? [last.uid] : targets.map((l) => l.uid)
       for (const uid of removed) removing.add(uid)
       lines()
-      mutate(op, { symbol, uid: op === 'undo' ? removed[0] : undefined }, removed)
+      mutate(op, { symbol, uid: last?.uid, rev: last?.rev }, removed, last)
     }
   }
   function move() {
@@ -590,7 +673,41 @@ export function attach(
     send = $('compose').querySelector('button')!
   let cooldown: number | undefined
   function updateSend() {
-    send.disabled = cooldown !== undefined || outbox.size >= 4 || !input.value.trim()
+    let pendingCount = 0
+    for (const draft of outbox.values()) if (draft.retry === undefined) pendingCount++
+    const blocked = cooldown !== undefined || pendingCount >= 4
+    send.disabled = blocked || !input.value.trim()
+    for (const { retry } of outbox.values()) if (retry) retry.disabled = blocked
+  }
+  function failed(uid: string, text: string, draft: Draft, expired: boolean) {
+    const bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 48
+    const { node } = draft
+    node.classList.remove('sending')
+    node.firstElementChild!.textContent = expired
+      ? 'You · Too old to verify delivery'
+      : draft.uncertainAt === undefined
+        ? 'You · Not sent'
+        : 'You · Delivery unconfirmed'
+    if (expired) {
+      draft.retry = null
+    } else {
+      const retry = (draft.retry = document.createElement('button'))
+      retry.textContent = 'Retry'
+      retry.setAttribute('aria-label', 'Retry sending ' + text.slice(0, 50))
+      retry.onpointerdown = (event) => event.preventDefault()
+      retry.onclick = () => {
+        if (retry.disabled || draft.retry !== retry || !outbox.has(uid)) return
+        retry.remove()
+        draft.retry = undefined
+        node.firstElementChild!.textContent = 'You'
+        node.classList.add('sending')
+        updateSend()
+        mutate('chat', { text, uid, retryFrom: draft.uncertainAt })
+      }
+      node.append(retry)
+    }
+    updateSend()
+    if (bottom) box.scrollTop = box.scrollHeight
   }
   input.oninput = updateSend
   send.onpointerdown = (e) => e.preventDefault()
@@ -602,7 +719,7 @@ export function attach(
     const uid = uuid(),
       node = bubble({ id: room.me, text })
     node.classList.add('sending')
-    outbox.set(uid, node)
+    outbox.set(uid, { node })
     updateSend()
     box.querySelector(':scope > small')?.remove()
     box.append(node)

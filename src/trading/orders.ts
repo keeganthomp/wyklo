@@ -110,6 +110,14 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: strin
     start + (taker ? 15000 : previewLifetimeMs),
     q.expireAt ? Date.parse(q.expireAt) : Infinity,
   )
+  // Indicative prices may omit protection. Never infer a floor from the expected output.
+  const threshold =
+    q.swapMode === 'ExactIn' &&
+    validUnits(q.otherAmountThreshold) &&
+    validUnits(q.outAmount) &&
+    BigInt(q.otherAmountThreshold) <= BigInt(q.outAmount)
+      ? q.otherAmountThreshold
+      : undefined
   if (q.errorCode === 1) throw Error('Check your available balance.')
   if (q.errorCode === 2) throw Error('Your wallet needs funds for network fees.')
   if (
@@ -127,15 +135,23 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: strin
         !q.transaction ||
         typeof q.requestId !== 'string' ||
         !q.requestId ||
-        q.swapMode !== 'ExactIn' ||
-        !validUnits(q.otherAmountThreshold) ||
-        BigInt(q.otherAmountThreshold) > BigInt(q.outAmount)))
+        !threshold))
   )
     throw Error('No matching price. Please refresh.')
   const value = proceeds(order, q.outAmount)
   if (!Number.isFinite(value) || value <= 0) throw Error('Invalid price. Please refresh.')
   const quoteMs = performance.now() - started
-  return { ...q, taker, requested: start, op: undefined, token: undefined, value, expires, quoteMs }
+  return {
+    ...q,
+    otherAmountThreshold: threshold,
+    taker,
+    requested: start,
+    op: undefined,
+    token: undefined,
+    value,
+    expires,
+    quoteMs,
+  }
 }
 
 // Retain the preview's exact inputs and both clocks across the handoff.
@@ -229,7 +245,12 @@ function waitForSlot(now: number) {
   return Math.max(retryAt - now, requests.length >= 12 ? requests[0] + 60000 - now : 0)
 }
 export type PreparedOrder = ReturnType<typeof prepareOrder>
-export type Estimate = ReturnType<typeof estimate> & { order: Order; value: number; expires: number }
+export type Estimate = ReturnType<typeof estimate> & {
+  order: Order
+  value: number
+  expires: number
+  minimum?: number
+}
 export function watchQuote(
   build: () => Order,
   show: (quote: Estimate | null) => void,
@@ -263,7 +284,8 @@ export function watchQuote(
       if (stopped) return
       const expires = Math.min(q.expires, q.requested + previewLifetimeMs, order.validUntil ?? Infinity)
       if (expires <= Date.now() || prepared.taker !== getTaker?.()) throw Error('Price expired')
-      publish({ ...estimate(order, q, solPrice?.()), order, value: q.value, expires })
+      const minimum = q.otherAmountThreshold ? proceeds(order, q.otherAmountThreshold) : undefined
+      publish({ ...estimate(order, q, solPrice?.()), order, value: q.value, expires, minimum })
       delay = Math.max(1000, expires - Date.now() - refreshLeadMs)
     } catch {
       if (stopped) return

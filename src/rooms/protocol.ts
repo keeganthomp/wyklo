@@ -16,7 +16,7 @@ export interface ChartRoom {
   owner: boolean
   allowed?: boolean
   trades: Trade[]
-  edit(action: 'undo' | 'clear' | 'add', drawing?: Drawing): void
+  edit(action: 'undo' | 'clear' | 'add' | 'replace', drawing?: Drawing): void
   toggle(show?: boolean): void
   move(): void
   redraw(immediate?: boolean): void
@@ -110,6 +110,6 @@ export interface Sync {
   tradeRev?: number
   tradeVersions?: Record<string, number>
 }
-export type Mutation = 'add' | 'undo' | 'clear' | 'access' | 'chat' | 'view'
+export type Mutation = 'add' | 'replace' | 'undo' | 'clear' | 'access' | 'chat' | 'view'
 export type Operation = Mutation | 'sync' | 'offer' | 'answer' | 'end' | 'leave'
 export type RequestRoom = (op: Operation, params?: object) => Promise<Update>

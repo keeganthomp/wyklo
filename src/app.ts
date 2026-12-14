@@ -71,6 +71,14 @@ const chart: Chart = new Chart(settings, {
     selectionStart = undefined
   },
   tool: selectTool,
+  level(value) {
+    const actions = $('levelActions')
+    actions.hidden = !value || value <= 0 || Number(value.toFixed(assets[chart.sym].digits)) === 0
+    if (!actions.hidden && value) {
+      setText($('levelPrice'), price(chart.sym, value))
+      actions.classList.toggle('high', chart.y(value) > chart.h - 105)
+    }
+  },
   history(canUndo, canRedo) {
     $('t-undo').disabled = !canUndo
     $('t-redo').disabled = !canRedo
@@ -100,6 +108,33 @@ const chart: Chart = new Chart(settings, {
 const market: Market = new Market(schedule, (s, p) => ticket.checkTick(s, p))
 const ticket = bindTicket(chart, market)
 const watchlist = bindWatchlist(market, select)
+function selectedLevel() {
+  const selected = chart.selection
+  if (selected?.anchor && !selected.moving) return selected.line.points[selected.anchor.y][1]
+  return undefined
+}
+on('levelClose', () => chart.setTool('cross'))
+on('levelAlert', () => {
+  const level = selectedLevel()
+  if (level) ticket.alertAt(level)
+})
+on('levelOrder', () => {
+  const level = selectedLevel()
+  if (!level) return
+  const current = chart.selection
+  choice(
+    symbol + ' at ' + price(symbol, level),
+    [
+      ['buy', 'Prepare buy order'],
+      ['sell', 'Prepare sell order'],
+    ],
+    async (side) => {
+      await dismiss(dialog)
+      if (current !== chart.selection || selectedLevel() !== level) toast('Select the level again')
+      else ticket.orderAt(level, side === 'buy')
+    },
+  )
+})
 let summaryKey = ''
 function schedule() {
   const bars = market.bars
@@ -440,6 +475,8 @@ on('help', () =>
       ['Time intervals', '1 – 7'],
       ['Zoom', '+ / −'],
       ['Reset view', '0'],
+      ['Adjust a drawing', 'Drag an endpoint'],
+      ['Alert or prepare order', 'Select a level'],
       ['Free placement', 'Hold Alt / Option'],
       ['Undo drawing', modifier + ' Z'],
       ['Redo private drawing', modifier + ' Shift Z'],
@@ -471,7 +508,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.altKey || e.isComposing) return
   if (k === 'escape') {
-    if (chart.tool !== 'cross') chart.setTool('cross')
+    if (chart.tool !== 'cross' || chart.selection) chart.setTool('cross')
     else if (!$('tools').inert) drawingTools(false)
     else if (body.classList.contains('focus')) focus()
   }

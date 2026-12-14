@@ -227,3 +227,34 @@ test('host undo is personal, only explicit host clear removes guest drawings', a
   assert.deepEqual((await guest('sync')).board.lines, board.lines)
   assert.deepEqual((await admin('clear', market)).board.lines, [])
 })
+
+test('simultaneous chat retries commit once per sender and reject reusing an ID for other text', async () => {
+  const { admin, guest, host, id } = await setup()
+  const msg = { uid: uuid(), text: 'here', delta: true, revision: 1 }
+  const [first, retry] = await Promise.all([admin('chat', msg), admin('chat', msg)])
+  assert.equal(first.revision, 2)
+  assert.deepEqual(retry, first)
+  assert.equal(first.delta.item.id, host)
+  await guest('chat', msg)
+  const restored = await admin('chat', { ...msg, retryFrom: 1 })
+  assert.equal(restored.revision, 3)
+  assert.deepEqual(
+    restored.board.messages.map((m) => m.id),
+    [host, id],
+  )
+  await assert.rejects(admin('chat', { ...msg, text: 'changed' }), denied(409))
+})
+
+test('a retry cannot repost an unconfirmed message after its history rolled off', async (t) => {
+  const { admin, guest } = await setup()
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const first = { uid: uuid(), text: 'lost response' }
+  await admin('chat', first)
+  for (let i = 0; i < 80; i++) {
+    now += 1000
+    await guest('chat', { text: 'newer ' + i })
+  }
+  await assert.rejects(admin('chat', { ...first, retryFrom: 1 }), denied(412))
+  assert.equal((await admin('sync')).revision, 82)
+})

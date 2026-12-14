@@ -62,6 +62,16 @@ function drawingGuard(db: Database) {
         AND NOT EXISTS(SELECT 1 FROM json_each(board,'$.lines') WHERE json_extract(value,'$.uid')=?)`
 }
 
+// A retry must not append the same message twice, even across concurrent requests.
+// Only the authenticated author's IDs count. The chat window holds 80 messages.
+function chatGuard(db: Database) {
+  return db.postgres
+    ? `AND (revision<=?::bigint OR jsonb_array_length(board->'messages')<80)
+       AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(board->'messages') WHERE value->>'id'=? AND value->>'uid'=?)`
+    : `AND (revision<=? OR json_array_length(board,'$.messages')<80)
+       AND NOT EXISTS(SELECT 1 FROM json_each(board,'$.messages') WHERE json_extract(value,'$.id')=? AND json_extract(value,'$.uid')=?)`
+}
+
 function limited(spacing: number): never {
   throw new Response('Slow down and try again shortly.', {
     status: 429,
@@ -293,11 +303,17 @@ export async function roomRequest(db: Database, body: Input, client = 'shared') 
           uid: validId(body.uid) ? body.uid : crypto.randomUUID(),
         }
     const value = JSON.stringify(item)
+    const from = draw ? undefined : body.retryFrom
+    if (from !== undefined)
+      requireValue(
+        typeof from === 'number' && Number.isSafeInteger(from) && from > 0 && validId(body.uid),
+      )
+    const until = typeof from === 'number' ? from + 80 : Number.MAX_SAFE_INTEGER
     const append = sql(
       `UPDATE rooms SET revision=revision+1,delta=?,board=${appendItem(db, draw)}
       WHERE id=? AND expires>? AND length(CAST(board AS text))+?<240000
       AND EXISTS(SELECT 1 FROM peers WHERE room=? AND id=? AND draw>=?${db.postgres ? ' FOR UPDATE' : ''})
-      ${draw ? drawingGuard(db) : ''}
+      ${draw ? drawingGuard(db) : chatGuard(db)}
       RETURNING revision`,
       JSON.stringify({ op, item }),
       value,
@@ -307,21 +323,34 @@ export async function roomRequest(db: Database, body: Input, client = 'shared') 
       room,
       id,
       Number(draw),
-      ...(draw ? [body.symbol, body.uid] : []),
+      ...(draw ? [body.symbol, body.uid] : [until, id, item.uid]),
     )
     const [saved, result] = await db.batch<State>([append, read()])
     const response = changes(result.results[0])
     if (!saved.results.length) {
+      const current = await member.first<Member>()
+      requireValue(current, 'Join the room first.', 403)
+      const state = await sql(
+        'SELECT revision,CAST(board AS text) AS board FROM rooms WHERE id=?',
+        room,
+      ).first<{ revision: number; board: string }>()
+      requireValue(state, 'This room has ended.', 410)
+      const board: Board = JSON.parse(state.board)
       if (draw) {
-        requireValue((await member.first<Member>())?.draw, 'The host controls drawing access.', 403)
-        const state = await sql(
-          'SELECT CAST(board AS text) AS board FROM rooms WHERE id=?',
-          room,
-        ).first<{ board: string }>()
-        requireValue(state, 'This room has ended.', 410)
-        const board: Board = JSON.parse(state.board)
+        requireValue(current.draw, 'The host controls drawing access.', 403)
         requireValue(board.symbol === body.symbol, 'The chart changed. Try again.', 409)
         if (board.lines.some((l) => l.uid === body.uid)) return response
+      } else {
+        const existing = board.messages.find((m) => m.id === id && m.uid === item.uid)
+        if (existing) {
+          requireValue(existing.text === text(body.text, 500), 'Message ID already used.', 409)
+          return response
+        }
+        requireValue(
+          state.revision <= until || board.messages.length < 80,
+          'Message too old to verify delivery.',
+          412,
+        )
       }
       throw new Response('Room full. Clear a few drawings first.', { status: 409 })
     }
@@ -360,7 +389,7 @@ export async function roomRequest(db: Database, body: Input, client = 'shared') 
     await guardedWrite(db, 'join:' + room, join, prune)
   }
   const actor =
-    op === 'clear' || op === 'undo'
+    op === 'clear' || op === 'undo' || op === 'replace'
       ? await spend('edit_at', 18, 167)
       : op === 'offer' || op === 'answer' || op === 'access' || op === 'view'
         ? await spend('control_at', 24, 250)
@@ -418,9 +447,15 @@ export async function roomRequest(db: Database, body: Input, client = 'shared') 
       ).run()
       return {}
     default: {
-      requireValue(op === 'view' || op === 'undo' || op === 'clear')
-      if (op === 'undo') requireValue(self.draw, 'The host controls drawing access.', 403)
+      requireValue(op === 'view' || op === 'undo' || op === 'clear' || op === 'replace')
+      if (op === 'undo' || op === 'replace')
+        requireValue(self.draw, 'The host controls drawing access.', 403)
       else owner()
+      const move = op === 'replace' ? shape(body.line) : undefined
+      const rev = op === 'undo' && body.rev === undefined ? 0 : body.rev
+      if (op === 'replace') requireValue(move && move.kind !== 'brush' && validId(body.uid))
+      if (op === 'replace' || op === 'undo')
+        requireValue(typeof rev === 'number' && Number.isSafeInteger(rev) && rev >= 0)
       // Destructive edits require an unchanged revision and current permission.
       for (let retry = 0; ; retry++) {
         requireValue(state, 'This room has ended.', 410)
@@ -436,11 +471,26 @@ export async function roomRequest(db: Database, body: Input, client = 'shared') 
                 l.id === id &&
                 (body.uid === undefined || l.uid === body.uid),
             )
-            if (i === -1) return { revision: state.revision, board }
-            board.lines.splice(i, 1)
+            if (i === -1 && !move) return { revision: state.revision, board }
+            const current = board.lines[i]
+            requireValue(current, 'This drawing is no longer editable.', 409)
+            if (move) {
+              requireValue(current.kind === move.kind && current.text === move.text)
+              // Retrying a lost receipt is harmless. A competing edit at the same
+              // revision must never be silently overwritten, including on undo.
+              if (
+                current.rev === Number(rev) + 1 &&
+                JSON.stringify(current.points) === JSON.stringify(move.points)
+              )
+                return { revision: state.revision, board }
+            }
+            requireValue((current.rev ?? 0) === rev, 'This drawing changed. Try again.', 409)
+            if (move) board.lines[i] = { ...current, points: move.points, rev: Number(rev) + 1 }
+            else board.lines.splice(i, 1)
           }
         }
         const value = JSON.stringify(board)
+        if (move) requireValue(value.length < 240000, 'Room full. Clear a few drawings first.', 409)
         const result = await sql(
           `UPDATE rooms SET revision=revision+1,delta=NULL,board=? WHERE id=? AND revision=?
           AND EXISTS(SELECT 1 FROM peers WHERE room=? AND id=? AND draw=1${db.postgres ? ' FOR UPDATE' : ''})`,
@@ -451,6 +501,8 @@ export async function roomRequest(db: Database, body: Input, client = 'shared') 
           id,
         ).run()
         if (result.meta.changes) return { revision: state.revision + 1, board }
+        if (op === 'undo' || op === 'replace')
+          requireValue((await member.first<Member>())?.draw, 'The host controls drawing access.', 403)
         requireValue(retry < 3, 'Room changed. Try again.', 409)
         state = await readState()
       }

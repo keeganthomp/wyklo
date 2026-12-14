@@ -42,10 +42,10 @@ function tick(s: Ticker, value: number, amount?: string) {
 // The existing visible-tab clock checks one sale every 20s, regardless of
 // alert count. Multiple thresholds for the same size share a single quote.
 function poll(market: Market) {
-  const waiting = dialog.open && !dialog.inert && $('waitingAlert')?.dataset.symbol
-  if (isTicker(waiting)) {
-    const mark = fresh(market.quotes[waiting])
-    if (mark !== undefined) open(waiting, mark)
+  const waiting = dialog.open && !dialog.inert && $('waitingAlert')?.dataset
+  if (waiting && isTicker(waiting.symbol)) {
+    const mark = fresh(market.quotes[waiting.symbol])
+    if (mark !== undefined) open(waiting.symbol, mark, undefined, Number(waiting.level) || undefined)
   }
   if (!alerts.length || Date.now() < next) return
   next = Date.now() + 20000
@@ -66,10 +66,13 @@ async function reprice(market: Market, sale: Alert & Sale) {
   }
 }
 
-function open(s: Ticker, current: number | undefined, sale?: Sale) {
+function open(s: Ticker, current: number | undefined, sale?: Sale, level?: number) {
   const digits = sale ? 2 : assets[s].digits
   const step = 10 ** -digits
-  const initial = current && Math.max(current * 1.01, current + step)
+  const initial = current && (level ?? Math.max(current * 1.01, current + step))
+  const waiting = level
+    ? `Your selected price is ${price(s, level)}.`
+    : 'You can still manage your alerts.'
   const detail = sale
     ? `Track the same quantity of ${s} as this ${money(sale.dollars)} sale. Estimated proceeds are ${money(current)} before network costs.`
     : `Alert me when ${s} crosses this price.`
@@ -80,7 +83,7 @@ function open(s: Ticker, current: number | undefined, sale?: Sale) {
       <label class="field">${sale ? 'Proceeds' : 'Price'}<input id="target" inputmode="decimal" value="${initial.toFixed(digits)}">USD</label>
       <button id="createAlert" class="primary">Create alert</button>
       <p>${sale ? 'Checked periodically while this tab is active. No order is placed.' : 'Keep this tab active for alerts.'}</p>`
-      : `<p role="status" id="waitingAlert" data-symbol="${s}">Waiting for a fresh ${s} price. You can still manage your alerts.</p>`) +
+      : `<p role="status" id="waitingAlert" data-symbol="${s}" data-level="${level ?? ''}">Waiting for a fresh ${s} price. ${waiting}</p>`) +
       rows(
         alerts,
         (a, i) => `<div class="entry">
@@ -92,7 +95,7 @@ function open(s: Ticker, current: number | undefined, sale?: Sale) {
     on('remove' + i, () => {
       alerts = alerts.filter((row) => row !== a)
       save('alerts', alerts)
-      open(s, current, sale)
+      open(s, current, sale, level)
     }),
   )
   if (!current) return
@@ -102,7 +105,7 @@ function open(s: Ticker, current: number | undefined, sale?: Sale) {
     const target = val(input.value)
     if (
       !target ||
-      target.toFixed(digits) === current.toFixed(digits) ||
+      (sale ? money(target) === money(current) : price(s, target) === price(s, current)) ||
       Number(target.toFixed(digits)) !== target
     ) {
       input.setCustomValidity(

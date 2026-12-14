@@ -93,6 +93,14 @@
               <button id="reloadChart" hidden>Try again</button>
             </div>
           </div>
+          <div id="levelActions" role="group" aria-label="Selected price" hidden>
+            <strong id="levelPrice"></strong>
+            <button id="levelAlert" title="Set price alert"><i data-i="bell"></i>Alert</button>
+            <button id="levelOrder" aria-haspopup="dialog">Order</button>
+            <button id="levelClose" class="icon" aria-label="Deselect drawing">
+              <i data-i="x"></i>
+            </button>
+          </div>
         </div>
         <div id="rangebar">
           <div class="row" id="ranges"><!-- ranges --></div>
@@ -180,6 +188,9 @@
                   <i data-i="bell"></i>
                 </button> </span
               ><span id="get">—</span>
+            </div>
+            <div class="between" id="minimumRow" hidden>
+              <span>Min. before network costs</span><span id="minimum">—</span>
             </div>
             <div id="difference" hidden></div>
           </div>

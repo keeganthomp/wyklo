@@ -39,6 +39,7 @@ function display(
   hasAmount = true,
 ) {
   const ready = current(q)
+  if (!buy) setText($('minimum'), money(ready ? q.minimum : undefined))
   if (!ready) {
     hide()
     setText($('get'), '—')
@@ -54,13 +55,18 @@ function display(
     return
   }
   bell.hidden = buy
-  setText($('get'), money(buy ? q.value : q.net))
+  setText($('get'), money(q.value))
   label = price(chart.sym, q.fill)
   setText($('fillPrice'), label)
   const delta =
     Math.abs(q.difference) < 0.005 ? '$0.00' : (q.difference > 0 ? '+' : '') + money(q.difference)
   const fee = Number.isFinite(q.network) ? 'After costs' : 'Before network costs'
-  setText(difference, delta + ' vs market · ' + fee)
+  setText(
+    difference,
+    !buy && q.network > 0
+      ? 'After costs ' + money(q.net) + ' · ' + delta + ' vs market'
+      : delta + ' vs market · ' + fee,
+  )
   if (level !== q.fill) {
     level = q.fill
     project(chart)

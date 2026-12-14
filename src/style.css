@@ -429,6 +429,52 @@ dialog {
   color: var(--ink);
   background: #ffffff1c;
 }
+#levelActions {
+  position: absolute;
+  left: calc(50% + var(--rail) / 2);
+  bottom: 42px;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  max-width: calc(100% - var(--rail) - 2 * var(--rail-inset));
+  padding: 3px 4px 3px 13px;
+  background: #1e1e21;
+  border: 1px solid #fff2;
+  border-radius: 14px;
+  box-shadow: 0 4px 16px #0005;
+}
+#tools[inert] ~ #levelActions {
+  left: 50%;
+  max-width: calc(100% - 8px);
+}
+#levelActions.high {
+  top: 40px;
+  bottom: auto;
+}
+#levelActions strong {
+  font-weight: 550;
+  white-space: nowrap;
+  font-size: 13px;
+  margin-right: 6px;
+}
+#levelActions button {
+  height: 38px;
+  gap: 5px;
+  padding: 0 9px;
+}
+#levelActions .i {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 390px) {
+  #levelActions button {
+    padding: 0 6px;
+  }
+  #levelAlert .i {
+    display: none;
+  }
+}
 #plot {
   transform-origin: left center;
   position: relative;
@@ -2204,6 +2250,15 @@ dialog[open][inert]::backdrop {
 #messages p.sending {
   opacity: 0.64;
 }
+#messages p button {
+  display: flex;
+  color: var(--up);
+  font-size: 14px;
+  padding: 7px 11px;
+  margin-top: 4px;
+  background: #ffffff0e;
+}
+#messages p button:disabled,
 #compose button:disabled {
   opacity: 0.32;
   cursor: default;
@@ -2472,7 +2527,7 @@ dialog[open][inert]::backdrop {
   }
 }
 body:has(> #tradePanel[open]) {
-  :is(#roomPanel, #tools, #return) {
+  :is(#roomPanel, #tools, #return, #levelActions) {
     visibility: hidden;
   }
   @media (min-width: 801px) {
