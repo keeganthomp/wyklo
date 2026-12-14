@@ -24,6 +24,19 @@ import {
 import { bindTicket } from './ui/ticket.ts'
 import { bindWatchlist, showChange } from './ui/watchlist.ts'
 
+// Block browser selection menus without canceling clicks, pinch, pan or drawing.
+const touchChart = matchMedia('(max-width: 800px), (pointer: coarse)')
+function keepChartGesture(event: Event) {
+  if (!touchChart.matches) return
+  const target = event.target
+  if (target instanceof Element && target.closest('input, textarea, [contenteditable]')) return
+  event.preventDefault()
+}
+for (const surface of document.querySelectorAll('body > header, body > main, #mobile')) {
+  surface.addEventListener('selectstart', keepChartGesture)
+  surface.addEventListener('contextmenu', keepChartGesture)
+}
+
 const body = document.body
 const brand = $('home').textContent
 const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'

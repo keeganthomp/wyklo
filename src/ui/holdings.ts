@@ -1,0 +1,55 @@
+import { isTicker, type Currency, type Ticker } from '../market/assets.ts'
+import { fresh, type Quote } from '../market/market.ts'
+import { money } from '../shared/format.ts'
+import { $, rows, setText } from './dom.ts'
+
+type Holding = { symbol: Currency; readonly value: number; readonly saved?: boolean; cost?: number }
+
+export function paperHoldings(
+  funds: Partial<Record<Currency, number>>,
+  quote: (s: Ticker) => Quote | undefined,
+) {
+  return Object.entries(funds)
+    .filter(([, v]) => v > 0)
+    .map(([s, v]): Holding => {
+      if (!isTicker(s)) return { symbol: 'USD', value: v }
+      return {
+        symbol: s,
+        get value() {
+          return v * (quote(s)?.price ?? NaN)
+        },
+        get saved() {
+          const q = quote(s)
+          return !!q && fresh(q) === undefined
+        },
+      }
+    })
+}
+
+// Tie the balance snapshot to this view. Replacing the dialog contents drops it.
+const snapshots = new WeakMap<Element, Holding[]>()
+export function holdingRows(holdings: Holding[]) {
+  return rows(
+    holdings,
+    (row, i) =>
+      `<div class="between"><span>${row.symbol === 'USD' ? 'Cash' : row.symbol}</span><span id="holding${i}"></span></div>` +
+      ('cost' in row && row.symbol !== 'USD'
+        ? `<div class="between"><span>Cost / Open P&L</span><span>${money(row.cost)} / <span id="profit${i}">—</span></span></div>`
+        : ''),
+  )
+}
+
+export function updateHoldings(snapshot?: Holding[], showSaved = true) {
+  const total = $('portfolioTotal')
+  if (!total) return
+  if (snapshot) snapshots.set(total, snapshot)
+  const holdings = snapshots.get(total)
+  if (!holdings) return
+  let sum = 0
+  holdings.forEach(({ symbol, value, cost, saved }, i) => {
+    sum += value
+    setText($('holding' + i), (showSaved && saved ? 'Saved · ' : '') + money(value))
+    if (symbol !== 'USD' && cost !== undefined) setText($('profit' + i), money(value - cost))
+  })
+  setText(total, money(sum))
+}

@@ -1,6 +1,7 @@
 import { $, on, html, rows } from './dom.ts'
 import { icon } from './icons.ts'
 
+export const mobileSheetQuery = '(max-width: 800px), (max-height: 540px) and (pointer: coarse)'
 export const dialog = $('dialog')
 let toastTimer: ReturnType<typeof setTimeout>
 export function toast(msg: string) {
@@ -24,14 +25,21 @@ export function notify(msg: string) {
     toastTimer = setTimeout(() => notice.hidePopover?.(), 200)
   }, 2600)
 }
-export function modal(title: string, contents: string) {
+// Every bottom tab uses the same presentation. Separate native dialogs keep
+// a confirmation or picker above its originating sheet with focus intact.
+export function showPanel(panel: HTMLDialogElement, sheet?: 'watchlist' | 'trade' | 'portfolio') {
+  if (sheet) panel.dataset.sheet = sheet
+  else delete panel.dataset.sheet
+  if (panel.open) return
+  panel.showModal()
+  panel.scrollTop = 0
+  if (panel === dialog) $('close').blur()
+}
+export function modal(title: string, contents: string, sheet?: 'portfolio') {
   dialog.dataset.view = title.toLowerCase().split(' ')[0]
   $('title').textContent = title
   html('content', contents)
-  if (!dialog.open) {
-    dialog.showModal()
-    $('close').blur()
-  }
+  showPanel(dialog, sheet)
   $('content').scrollTop = 0
 }
 // Keep the native modal in the top layer until the slide finishes, including on Safari.

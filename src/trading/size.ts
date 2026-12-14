@@ -73,10 +73,4 @@ function display(
   }
 }
 
-// Keep the chart above the keypad, including safe areas and split view.
-new ResizeObserver(([entry]) => {
-  const height = entry.borderBoxSize[0]?.blockSize
-  if (height) $('workspace').style.setProperty('--ticket-height', height + 'px')
-}).observe($('tradePanel'))
-
 export default { holdingUnits, marketOrder, watchQuote, current, hide, project, display }

@@ -1,7 +1,7 @@
 import type { Chart } from '../chart/chart.ts'
 import type { Estimate } from '../trading/orders.ts'
 import type { Trade } from '../rooms/protocol.ts'
-import { assets, dollarCents, isTicker, type Ticker } from '../market/assets.ts'
+import { assets, dollarCents, type Ticker } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
 import { money, number, price, val } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
@@ -14,10 +14,13 @@ import {
   place,
   settle,
 } from '../trading/paper.ts'
+import { holdingRows, paperHoldings, updateHoldings } from './holdings.ts'
 import { orderKeypad } from './keypad.ts'
 import {
   dialog,
   tradePanel,
+  showPanel,
+  mobileSheetQuery,
   choice,
   confirmAction,
   modal,
@@ -29,6 +32,7 @@ import {
 import { $, on, active, rows, setText, dropdown, paperOnly } from './dom.ts'
 
 export function bindTicket(chart: Chart, market: Market) {
+  const mobile = matchMedia(mobileSheetQuery)
   const quote = (s: Ticker) => market.quotes[s]
   let account = read('account', newAccount()),
     buy = true,
@@ -70,13 +74,12 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   function openOrder(isBuy: boolean) {
     selectSide(isBuy)
-    tradePanel.showModal()
+    showPanel(tradePanel, 'trade')
     if (!pricing)
       loadPrices()
         .then(resumeQuote)
         .catch(() => toast('Estimates unavailable. Try again.'))
     else if (!paper) resumeQuote()
-    tradePanel.scrollTop = 0
     focusAmount()
   }
   for (const id of ['buyNow', 'mobileBuy']) on(id, () => openOrder(true))
@@ -165,9 +168,16 @@ export function bindTicket(chart: Chart, market: Market) {
     resumeQuote()
   })
   document.addEventListener('visibilitychange', resumeQuote)
-  // Keep the ticket comparison and any percentage amount on the quote's mark.
-  const referencePrice = () => preview?.order.mark ?? quote(market.symbol)?.price
-  const paperPrice = () => (limit ? val(decimalText($('limit'))) : (referencePrice() ?? NaN))
+  // The mobile header follows the chart independently of the quoted fill and order size.
+  function updatePrice() {
+    const mark = quote(market.symbol)
+    const pinned = mobile.matches ? undefined : preview
+    const saved = !pinned && mark && fresh(mark) === undefined
+    const value = pinned?.order.mark ?? mark?.price
+    setText($('orderPrice'), price(market.symbol, value) + ' · ' + (saved ? 'Saved' : market.symbol))
+  }
+  const paperPrice = () =>
+    limit ? val(decimalText($('limit'))) : (preview?.order.mark ?? quote(market.symbol)?.price ?? NaN)
   const buyingPower = () =>
     buy ? available(account, 'USD') : available(account, market.symbol) * paperPrice()
   function ticket() {
@@ -180,11 +190,7 @@ export function bindTicket(chart: Chart, market: Market) {
       }
     }
     setText($('orderTitle'), assets[market.symbol].name.split(' · ')[0])
-    const saved = !preview && quote(market.symbol) && fresh(quote(market.symbol)) === undefined
-    setText(
-      $('orderPrice'),
-      price(market.symbol, referencePrice()) + ' · ' + (saved ? 'Saved' : market.symbol),
-    )
+    updatePrice()
     const action = (buy ? 'Buy ' : 'Sell ') + market.symbol
     const loading = !paper && !live
     if ($('submit').disabled !== loading) $('submit').disabled = loading
@@ -440,10 +446,7 @@ export function bindTicket(chart: Chart, market: Market) {
       hour: 'numeric',
       minute: '2-digit',
     })
-    const holdings = Object.entries(account.funds)
-      .filter(([, v]) => v > 0)
-      .map(([s, v]): [string, number] => (isTicker(s) ? [s, v * (quote(s)?.price ?? NaN)] : ['Cash', v]))
-    const total = holdings.reduce((sum, [, value]) => sum + value, 0)
+    const holdings = paperHoldings(account.funds, quote)
     const describe = (o: PaperOrder) =>
       `${o.buy ? 'Buy' : 'Sell'} ${o.symbol}<small>${money(tradeValue(o))}</small>`
     const summary = (left: string, right: string, action = '') =>
@@ -463,14 +466,16 @@ export function bindTicket(chart: Chart, market: Market) {
     modal(
       'Paper portfolio',
       `
-    <div class="between"><p>Estimated value</p>${paperOnly ? '' : '<button class="minor" id="openLive">View live balances</button>'}</div><div class="total"><h2>${money(total)}</h2></div>
-    ${rows(holdings, ([s, v]) => summary(s, money(v)))}
+    <div class="between"><p>Estimated value</p>${paperOnly ? '' : '<button class="minor" id="openLive">View live balances</button>'}</div><div class="total"><h2 id="portfolioTotal">—</h2></div>
+    ${holdingRows(holdings)}
     ${orders}${pastOrders}
     <details><summary>How paper trading works</summary>
       <p>Market orders use the estimated fill when available, otherwise the displayed price, including saved prices. Simulated funds exclude network costs. Open limits reserve funds and are checked on fresh prices while this tab is active.</p>
       <button class="minor" id="reset">Reset paper account</button>
     </details>`,
+      'portfolio',
     )
+    updateHoldings(holdings, mobile.matches)
     const switcher = $('openLive')
     if (switcher)
       switcher.onclick = async () => {
@@ -501,6 +506,7 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   for (const id of ['orders', 'portfolio', 'mobilePortfolio']) on(id, portfolio)
   function checkTick(s: Ticker, p: number) {
+    if (s === market.symbol && tradePanel.open && mobile.matches) updatePrice()
     const count = settle(account, s, p)
     if (count) {
       for (const trade of account.history.slice(0, count)) filled({ ...trade, paper: true })
@@ -549,8 +555,12 @@ export function bindTicket(chart: Chart, market: Market) {
     checkTick,
     switchMarket,
     poll() {
+      if (mobile.matches && dialog.open && !dialog.inert && dialog.dataset.sheet === 'portfolio')
+        updateHoldings()
       alerts?.poll(market)
-      if (tradePanel.open && !(paper && preview)) ticket()
+      if (!tradePanel.open) return
+      if (paper && preview) updatePrice()
+      else ticket()
     },
     paint() {
       if (preview) pricing?.project(chart)

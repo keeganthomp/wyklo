@@ -63,10 +63,18 @@ export function positions(balance: number, accounts: TokenAccount[], book: Book,
   return (Object.entries(amounts) as [Currency, bigint][])
     .filter(([, v]) => v > 0)
     .map(([symbol, units]) => {
-      const value = usdValue(units, mark(symbol) ?? NaN, symbol === 'USD' ? 6 : assets[symbol].decimals),
-        pos = book[symbol]
+      const pos = book[symbol]
       const cost = pos && symbol !== 'USD' && held(pos, symbol) === units ? pos.cost : undefined
-      return { symbol, value, cost, pnl: value - (cost ?? NaN) }
+      return {
+        symbol,
+        cost,
+        get value() {
+          return usdValue(units, mark(symbol) ?? NaN, symbol === 'USD' ? 6 : assets[symbol].decimals)
+        },
+        get pnl() {
+          return this.value - (cost ?? NaN)
+        },
+      }
     })
 }
 export async function balances(address: string, mark: Mark) {

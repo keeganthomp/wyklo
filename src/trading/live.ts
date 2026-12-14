@@ -23,6 +23,7 @@ import type { Trade } from '../rooms/protocol.ts'
 import { budget, measure, measureReceipt, sample, metrics, dispatch as execute } from './execution.ts'
 import { getWallets } from '@wallet-standard/app'
 import { assets } from '../market/assets.ts'
+import { holdingRows, updateHoldings } from '../ui/holdings.ts'
 import { money, price } from '../shared/format.ts'
 import { dialog, modal, close, toast } from '../ui/dialogs.ts'
 
@@ -97,8 +98,8 @@ function receipt(review: Review, solPrice?: number) {
   )
 }
 
-function flow(title: string, changed: Action, ready: Action) {
-  modal(title, '<div class="receipt"></div>')
+function flow(title: string, changed: Action, ready: Action, sheet?: 'portfolio') {
+  modal(title, '<div class="receipt"></div>', sheet)
   const pane = dialog.querySelector<HTMLElement>('.receipt')!
   const controller = new AbortController()
   const open = () => pane.isConnected && dialog.open && !dialog.inert
@@ -225,6 +226,7 @@ function portfolio({
     inPaper ? 'Live balances · Trading in Paper' : 'Live portfolio',
     changed,
     load,
+    'portfolio',
   )
   async function load() {
     const address = connectedAddress()
@@ -242,7 +244,6 @@ function portfolio({
     }
     if (!open()) return
     if (address !== connectedAddress()) return choose()
-    const total = unavailable ? NaN : rows.reduce((sum, row) => sum + row.value, 0)
     const rates = ['Quote reuse', 'Quote failures', 'Unconfirmed', 'Reconciled failure']
     const percentage = (name: string) => Number(name === 'Slippage' || rates.includes(name))
     const stats = metrics()
@@ -259,21 +260,13 @@ function portfolio({
       )
       .join('')
     pane.innerHTML =
-      '<div class="total"><p>Supported holdings</p><h2>' +
-      money(total) +
-      '</h2></div>' +
+      '<div class="total"><p>Supported holdings</p><h2 id="portfolioTotal">—</h2></div>' +
       (unavailable
         ? '<p>Balances unavailable. Refresh to retry.</p>'
         : realized
           ? line('Realized P&L', money(realized))
           : '') +
-      rows
-        .map(
-          ({ symbol, value, cost, pnl }) =>
-            line(symbol === 'USD' ? 'Cash' : symbol, money(value)) +
-            (symbol === 'USD' ? '' : line('Cost / Open P&L', money(cost) + ' / ' + money(pnl))),
-        )
-        .join('') +
+      holdingRows(rows) +
       '<p>Estimated in dollars. Cost and open P&L cover matching Wyklo purchases on this browser. External holdings, network fees and pending deposits are excluded from cost.</p>' +
       '<button class="lineitem" id="triggers">Manage price triggers</button>' +
       '<details><summary>Execution stats</summary><p>Market orders in this tab · p50 / p95</p>' +
@@ -287,6 +280,7 @@ function portfolio({
       '</button><button class="minor" id="reload">Refresh</button><button class="minor" id="paperView">' +
       (inPaper ? 'Back to Paper' : 'Switch to Paper') +
       '</button>'
+    if (!unavailable) updateHoldings(rows)
     pane.querySelector<HTMLButtonElement>('.wallet')!.onclick = choose
     pane.querySelector<HTMLButtonElement>('#reload')!.onclick = load
     pane.querySelector<HTMLButtonElement>('#paperView')!.onclick = paper

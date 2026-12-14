@@ -4,7 +4,7 @@ import type { Candle } from '../market/timeline.ts'
 import { price, percent } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
 import { icon } from './icons.ts'
-import { watchPanel, modal, item, close } from './dialogs.ts'
+import { watchPanel, showPanel, modal, item, close } from './dialogs.ts'
 import { $, on, html, rows, setText, toggle } from './dom.ts'
 
 const tone = (v: number) => (Number.isFinite(v) ? (v >= 0 ? 'positive' : 'negative') : '')
@@ -71,7 +71,7 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
     }
     if (!$('rows').childElementCount) rebuildRows()
     updateRows()
-    watchPanel.showModal()
+    showPanel(watchPanel, 'watchlist')
   }
   on('markets', watchlist)
   on('mobileWatch', watchlist)
