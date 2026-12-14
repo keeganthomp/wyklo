@@ -19,9 +19,15 @@ const busy = () => new OrderBlocked('Another order is in progress. Check your wa
 export function previous(address: string): PendingOrder | undefined {
   try {
     const raw = localStorage.getItem(key(address))
-    if (!raw) return
+    if (raw == null) return
     const entry = JSON.parse(raw)
-    if (!entry?.id || !Number.isSafeInteger(entry.at)) throw blocked()
+    if (
+      typeof entry?.id !== 'string' ||
+      !entry.id ||
+      !Number.isSafeInteger(entry.at) ||
+      (entry.closed !== undefined && !Number.isSafeInteger(entry.closed))
+    )
+      throw blocked()
     return entry
   } catch {
     throw blocked()
@@ -53,13 +59,28 @@ function save(address: string, entry: PendingOrder) {
 }
 function exclusive<T>(address: string, action: (previous?: PendingOrder) => Promise<T>) {
   if (!navigator.locks) throw blocked()
-  return navigator.locks.request(key(address), { ifAvailable: true }, (lock) => {
+  return navigator.locks.request(key(address), { ifAvailable: true }, async (lock) => {
     if (!lock) throw busy()
     return action(previous(address))
   })
 }
 function finish(address: string, entry: PendingOrder) {
-  save(address, { id: entry.id, at: entry.at, closed: Date.now() })
+  // A refreshed price can have a new request ID for the same ticket.
+  save(address, { id: entry.id, intent: entry.intent, at: entry.at, closed: Date.now() })
+}
+
+function matches(entry: PendingOrder, signature?: string) {
+  return (
+    typeof signature === 'string' &&
+    !!signature.trim() &&
+    (!entry.signature || entry.signature === signature)
+  )
+}
+
+function checkExpiry(expires: number) {
+  const now = Date.now()
+  if (!Number.isSafeInteger(expires) || expires <= now) throw Error('Price expired. Nothing sent.')
+  return now
 }
 
 export function submitOnce(
@@ -70,18 +91,23 @@ export function submitOnce(
 ) {
   return exclusive(q.taker, async (last) => {
     if (last && !last.closed) throw busy()
-    if (last && (last.id === q.requestId || (last.closed ?? 0) >= started))
+    if (
+      last &&
+      (last.id === q.requestId ||
+        (last.intent && last.intent === q.intent) ||
+        (last.closed ?? 0) >= started)
+    )
       throw new OrderBlocked('Another order completed. Start a new ticket.')
+    checkExpiry(q.expires)
     const signed = await sign()
     if (!signed) return
     const entry = {
       id: q.requestId,
-      at: Date.now(),
+      at: checkExpiry(q.expires),
       signature: signed.signature,
       intent: q.intent,
       op: q.op,
     }
-    if (entry.at >= q.expires) throw Error('Price expired. Nothing sent.')
     save(q.taker, entry)
     const result = await send(signed.bytes)
     if (result.blocked) {
@@ -90,7 +116,7 @@ export function submitOnce(
         'Similar order already submitted. Check your wallet before starting another.',
       )
     }
-    if (entry.signature && entry.signature !== result.signature) throw Error('Unexpected receipt')
+    if (!matches(entry, result.signature)) throw Error('Unexpected receipt')
     try {
       finish(q.taker, entry)
     } catch {
@@ -115,7 +141,7 @@ export function checkOrder(address: string, id: string, reviewed = false) {
           op: 'status',
           intent: entry.intent,
         }).catch(() => null)
-        if (status?.confirmed && (!entry.signature || status.signature === entry.signature)) {
+        if (status?.confirmed === true && matches(entry, status.signature)) {
           finish(address, entry)
           return 'confirmed'
         }

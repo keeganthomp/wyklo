@@ -3,6 +3,9 @@ import {
   type MarketQuote,
   type Submission,
   type Result,
+  type Receipt,
+  receiptTimeoutMs,
+  validTiming,
   type RpcValues,
   quoteHeadroomMs,
 } from './contracts.ts'
@@ -53,7 +56,7 @@ export async function dispatch(q: Submission, bytes: Uint8Array, order: Ticket, 
         btoa(String.fromCharCode(...bytes)),
     },
     token,
-    45000,
+    receiptTimeoutMs,
   )
   if (result.blocked) return result
   if (!result.signature || (op === 'market' && (result.status !== 'Success' || result.code !== 0)))
@@ -63,11 +66,23 @@ export async function dispatch(q: Submission, bytes: Uint8Array, order: Ticket, 
 
 // Keep bounded measurements in memory. No addresses, signatures or order sizes.
 const samples = new Map<string, number[]>()
-export function measure(name: string, start: number) {
-  const ms = performance.now() - start
-  performance.clearMeasures(name)
-  performance.measure(name, { start })
-  sample(name, ms)
+export function measure(name: string, start: number, end = performance.now()) {
+  if (end < start) return
+  sample(name, end - start)
+  try {
+    performance.clearMeasures(name)
+    performance.measure(name, { start, end })
+  } catch {
+    // User Timing is optional. A signed order must still proceed.
+  }
+}
+export function measureReceipt(signedAt: number, { timing }: Receipt) {
+  const end = performance.now()
+  if (validTiming(timing)) {
+    sample('Submission', timing.submissionMs)
+    sample('Confirmation', timing.confirmationMs)
+  }
+  measure('Signed to receipt', signedAt, end)
 }
 export function sample(name: string, value: number) {
   if (!Number.isFinite(value)) return

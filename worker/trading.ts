@@ -4,6 +4,7 @@ import {
   type Receipt,
   type TriggerTerms,
   recoveryWindowMs,
+  validTiming,
   triggerSlippageBps,
 } from '../src/trading/contracts.ts'
 import { getTransactionDecoder } from '@solana/transactions'
@@ -198,6 +199,7 @@ export async function trade(env: Env, body: Input, auth: string | null, ctx?: Li
     return result
   }
   requireInput(op === 'market' || op === 'price' || op === 'cancel')
+  const received = performance.now()
   const record = await signed(body)
   let url = 'swap/v2/execute',
     payload: object = { requestId, signedTransaction, lastValidBlockHeight }
@@ -229,7 +231,7 @@ export async function trade(env: Env, body: Input, auth: string | null, ctx?: Li
     }
   }
   if (!(await claim(DB, record))) return { blocked: true }
-  const operation = settle(DB, record, op, url, payload, key, ctx)
+  const operation = settle(DB, record, op, url, payload, key, received, ctx)
   // Continue saving the receipt if the mobile browser goes to sleep.
   if (ctx) ctx.waitUntil(operation.catch(() => {}))
   return operation
@@ -241,9 +243,13 @@ async function settle(
   url: string,
   payload: object,
   key: HeadersMap,
+  received: number,
   ctx?: Lifetime,
 ) {
+  const submitted = performance.now()
   const result = await upstream<Settlement>(jupiter + url, payload, key, 40000)
+  // Jupiter executes and confirms in one request. Only report timings we measured.
+  const timing = { submissionMs: submitted - received, confirmationMs: performance.now() - submitted }
   const signature = op === 'market' ? result.signature : result.txSignature
   const success =
     op === 'market'
@@ -265,6 +271,7 @@ async function settle(
   const { totalInputAmount, totalOutputAmount, inputAmountResult, outputAmountResult } = result
   return {
     status: 'Success',
+    timing: op === 'market' && validTiming(timing) ? timing : undefined,
     code: 0,
     signature,
     totalInputAmount,

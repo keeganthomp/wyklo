@@ -2,7 +2,7 @@ import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { outstanding, previous, submitOnce, checkOrder } from '../src/trading/intent.ts'
 
-const q = { taker: '1'.repeat(32), requestId: '1', expires: Infinity }
+const q = { taker: '1'.repeat(32), requestId: '1', expires: Number.MAX_SAFE_INTEGER }
 const sign = async () => ({ bytes: new Uint8Array(), signature: 'fixture' })
 const run = (send, approve = sign, quote = q, start = 1) => submitOnce(quote, start, approve, send)
 
@@ -128,22 +128,63 @@ test('confirmation is still shown if recording completion fails. Another dispatc
   assert.equal(send.mock.callCount(), 1)
 })
 
-test('a late server receipt resolves a sponsored order with no local signature without a replay', async (t) => {
-  const intent = crypto.randomUUID()
-  const send = t.mock.fn(() => {
+test('a corrupted completion cannot unlock a wallet', async (t) => {
+  const approve = t.mock.fn(sign)
+  const send = t.mock.fn()
+  const record = JSON.stringify({ id: 'previous', at: 1, closed: 'unknown' })
+  for (const value of [record, '']) {
+    localStorage.setItem('wyklo:execution:' + q.taker, value)
+    await assert.rejects(run(send, approve), /storage/)
+  }
+  assert.equal(approve.mock.callCount(), 0)
+  assert.equal(send.mock.callCount(), 0)
+})
+
+test('an expired quote neither asks for approval nor dispatches after a slow approval', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100 })
+  const send = t.mock.fn(async () => ({ signature: 'fixture' }))
+  const approve = t.mock.fn(async () => {
+    t.mock.timers.tick(10)
+    return sign()
+  })
+  for (const expires of [100, NaN, Infinity, '110']) {
+    await assert.rejects(run(send, approve, { ...q, expires }), /expired/)
+  }
+  assert.equal(approve.mock.callCount(), 0)
+  await assert.rejects(run(send, approve, { ...q, expires: 110 }), /expired/)
+  assert.equal(previous(q.taker), undefined)
+  assert.equal(send.mock.callCount(), 0)
+  await run(send, approve, { ...q, expires: 200 })
+  assert.equal(send.mock.callCount(), 1)
+})
+
+test('a dropped sponsored submission stays locked across reloads until a complete receipt arrives', async (t) => {
+  const quote = { ...q, intent: crypto.randomUUID() }
+  const approve = t.mock.fn(async () => ({ bytes: new Uint8Array() }))
+  const send = t.mock.fn(async () => {
     throw Error('disconnected')
   })
-  await assert.rejects(
-    run(send, () => ({ bytes: [] }), { ...q, intent }),
-    /disconnected/,
-  )
-  const check = t.mock.method(globalThis, 'fetch', async (url, options) => {
+  await assert.rejects(run(send, approve, quote), /disconnected/)
+  const reopened = await import('../src/trading/intent.ts?reconnect')
+  const replacement = { ...quote, requestId: 'fresh' }
+  const retry = () => reopened.submitOnce(replacement, Date.now() + 1, approve, send)
+  let response
+  const lookup = t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, '/api/trade')
-    assert.deepEqual(JSON.parse(options.body), { op: 'status', intent })
-    return Response.json({ confirmed: true, signature: 'server' })
+    assert.deepEqual(JSON.parse(options.body), { op: 'status', intent: quote.intent })
+    if (!response) throw Error('offline')
+    return Response.json(response)
   })
-  assert.equal(await checkOrder(q.taker, q.requestId), 'confirmed')
-  assert.equal(check.mock.callCount(), 1)
-  assert.equal(send.mock.callCount(), 1)
+  const check = () => reopened.checkOrder(q.taker, quote.requestId)
+  for (response of [null, { confirmed: 'false', signature: 'server' }, { confirmed: true }]) {
+    assert.equal(await check(), undefined)
+    await assert.rejects(retry(), /progress/)
+  }
+  response = { confirmed: true, signature: 'server' }
+  assert.equal(await check(), 'confirmed')
+  assert.equal(lookup.mock.callCount(), 4)
   assert.equal(outstanding(), undefined)
+  await assert.rejects(retry(), /completed/)
+  assert.equal(approve.mock.callCount(), 1)
+  assert.equal(send.mock.callCount(), 1)
 })

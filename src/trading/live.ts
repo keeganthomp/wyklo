@@ -19,7 +19,7 @@ import {
 } from './intent.ts'
 import { type PreparedOrder, reviewOrder, proceeds, estimate } from './orders.ts'
 import type { Trade } from '../rooms/protocol.ts'
-import { budget, measure, sample, metrics, dispatch as execute } from './execution.ts'
+import { budget, measure, measureReceipt, sample, metrics, dispatch as execute } from './execution.ts'
 import { getWallets } from '@wallet-standard/app'
 import { assets } from '../market/assets.ts'
 import { money, price } from '../shared/format.ts'
@@ -228,11 +228,14 @@ function portfolio({ mark, paper, changed }: { mark: Mark; paper: Action; change
     if (!open()) return
     if (address !== connectedAddress()) return choose()
     const total = unavailable ? NaN : rows.reduce((sum, row) => sum + row.value, 0)
+    const rates = ['Quote reuse', 'Quote failures', 'Unconfirmed', 'Reconciled failure']
+    const percentage = (name: string) => Number(name === 'Slippage' || rates.includes(name))
     const stats = metrics()
+      .sort((a, b) => percentage(a.name) - percentage(b.name))
       .map(({ name, count, median, p95, mean }) =>
         line(
           name + ' · ' + count,
-          ['Unconfirmed', 'Quote failures', 'Reconciled failure'].includes(name)
+          rates.includes(name)
             ? (mean * 100).toFixed(1) + '%'
             : name === 'Slippage'
               ? median.toFixed(2) + '%'
@@ -258,8 +261,11 @@ function portfolio({ mark, paper, changed }: { mark: Mark; paper: Action; change
         .join('') +
       '<p>Estimated in dollars. Cost and open P&L cover matching Wyklo purchases on this browser. External holdings, network fees and pending deposits are excluded from cost.</p>' +
       '<button class="lineitem" id="triggers">Manage price triggers</button>' +
-      '<details><summary>Execution stats</summary><p>This tab · Median / 95th percentile</p>' +
-      (stats || '<p>No live activity yet.</p>') +
+      '<details><summary>Execution stats</summary><p>Market orders in this tab · p50 / p95</p>' +
+      (stats
+        ? stats +
+          '<p>Signing includes wallet approval. Submission covers server checks and recording the order. Confirmation includes broadcast. Signed to receipt includes network time.</p>'
+        : '<p>No live market orders yet.</p>') +
       '</details>' +
       '<button class="wallet">Change wallet · ' +
       short(address) +
@@ -342,7 +348,7 @@ function openReview(
       } catch {
         // Keep the order unresolved until a definitive receipt arrives.
       }
-      if (status === 'failed' || status === 'confirmed')
+      if ((!entry.op || entry.op === 'market') && (status === 'failed' || status === 'confirmed'))
         sample('Reconciled failure', Number(status === 'failed'))
       if (current && !entry.op && status === 'confirmed') remember(address, entry.at)
       if (!open()) return
@@ -400,6 +406,7 @@ function openReview(
     const start = performance.now()
     action(amount, target ? 'Preparing trigger…' : 'Checking price…')
     let review: Review
+    let quoting = false
     try {
       const last = previous(account.address)
       if (last && !last.closed) {
@@ -424,6 +431,7 @@ function openReview(
         }
       } else {
         if ('orderId' in input) throw Error('Invalid order')
+        quoting = true
         const quoted = await reviewOrder(candidate, input, controller.signal, account.address)
         const { taker, transaction, requestId, otherAmountThreshold } = quoted
         if (!taker || !transaction || !requestId || !otherAmountThreshold)
@@ -443,11 +451,13 @@ function openReview(
             started,
           },
         }
+        sample('Quote', quoted.quoteMs)
+        sample('Quote reuse', Number(quoted.reused))
+        sample('Quote failures', 0)
       }
-      sample('Quote failures', 0)
     } catch (e) {
       fast = false
-      sample('Quote failures', 1)
+      if (quoting && open()) sample('Quote failures', 1)
       const blocked = e instanceof OrderBlocked
       action('<p></p>', blocked ? 'Close' : 'Refresh price', blocked ? close : load)
       if (open())
@@ -463,7 +473,7 @@ function openReview(
       return
     }
     if (!open()) return
-    measure('Review', start)
+    if (review.kind === 'market') measure('Review wait', start)
     const { order, quote: q } = review
 
     const refresh = () =>
@@ -490,11 +500,11 @@ function openReview(
             }
             const signingAt = performance.now()
             const signed = await signOrder(wallet, account, q)
-            measure('Wallet', signingAt)
+            signedAt = performance.now()
+            if (review.kind === 'market') measure('Signing', signingAt, signedAt)
             if (!open()) return
             if (fast && (!session || session.address !== account.address || Date.now() >= session.until))
               throw new OrderBlocked('Quick trade expired. Nothing sent.')
-            signedAt = performance.now()
             return signed
           },
           (bytes) => {
@@ -506,7 +516,7 @@ function openReview(
           },
         )
       } catch (e) {
-        if (sent && !(e instanceof OrderBlocked)) sample('Unconfirmed', 1)
+        if (review.kind === 'market' && sent && !(e instanceof OrderBlocked)) sample('Unconfirmed', 1)
         fast = false
         let last
         try {
@@ -543,13 +553,13 @@ function openReview(
         pending = false
       }
       if (!result) return
-      measure('Confirmation', signedAt)
-      sample('Unconfirmed', 0)
       if (review.kind !== 'market') {
         if (!open()) clear()
         const message = orderId ? 'Trigger canceled.' : 'Trigger created. Manage it in Live portfolio.'
         return open() ? action('<p>' + message + '</p>', 'Done', close) : toast(message)
       }
+      measureReceipt(signedAt, result)
+      sample('Unconfirmed', 0)
       const received = proceeds(review.order, result.totalOutputAmount ?? result.outputAmountResult)
       sample('Slippage', (100 * (review.quote.value - received)) / review.quote.value)
       if (!open()) {

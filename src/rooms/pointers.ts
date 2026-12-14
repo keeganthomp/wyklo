@@ -205,11 +205,19 @@ export function position(chart: Chart) {
   if (!chart.cursor || !chart.timeAt || !chart.bars.length) return null
   const [x, y] = chart.cursor
   if (x < 0 || x > chart.W || y < 0 || y > chart.bottom) return null
-  const p: Point = [chart.timeAt(x), chart.value(y)]
+  const p: Point = chart.snapped?.point ?? [chart.timeAt(x), chart.value(y)]
   const { points, preview, tool } = chart
   const line =
     points.length && preview && tool !== 'cross'
-      ? { kind: tool, points: tool === 'brush' ? sample(points, 64) : [points[0], preview] }
+      ? {
+          kind: tool,
+          points:
+            tool === 'brush'
+              ? sample(points, 64)
+              : tool === 'horizontal'
+                ? [preview]
+                : [points[0], preview],
+        }
       : undefined
   return { p, symbol: chart.sym, line } satisfies Cursor
 }

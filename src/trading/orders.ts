@@ -4,6 +4,8 @@ import { type Order, type Quote, quoteHeadroomMs } from './contracts.ts'
 import { type Ticker, assets, isTicker, usdc, dollarCents, validUnits } from '../market/assets.ts'
 
 const api = 'https://api.jup.ag/swap/v2/'
+const previewLifetimeMs = 8000
+const refreshLeadMs = 2000
 export function liveOrder(
   symbol: Ticker,
   buy: boolean,
@@ -84,6 +86,7 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: strin
   if (taker) params.set('taker', taker)
   const start = Date.now()
   const timeout = AbortSignal.timeout(taker ? 7000 : 3000)
+  const started = performance.now()
   const res = await fetch(api + 'order?' + params, {
     cache: 'no-store',
     priority: taker ? 'high' : 'auto',
@@ -104,7 +107,7 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: strin
     swapMode?: string
   } = await res.json()
   const expires = Math.min(
-    start + (taker ? 15000 : 8000),
+    start + (taker ? 15000 : previewLifetimeMs),
     q.expireAt ? Date.parse(q.expireAt) : Infinity,
   )
   if (q.errorCode === 1) throw Error('Check your available balance.')
@@ -131,13 +134,52 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: strin
     throw Error('No matching price. Please refresh.')
   const value = proceeds(order, q.outAmount)
   if (!Number.isFinite(value) || value <= 0) throw Error('Invalid price. Please refresh.')
-  return { ...q, taker, requested: start, op: undefined, token: undefined, value, expires }
+  const quoteMs = performance.now() - started
+  return { ...q, taker, requested: start, op: undefined, token: undefined, value, expires, quoteMs }
 }
 
-// A preview may be promoted to review only for the same connected wallet and exact input.
+// Retain the preview's exact inputs and both clocks across the handoff.
+// A suspended tab or a wall-clock adjustment must not extend the reuse window.
 export function prepareOrder(order: Order, signal?: AbortSignal, taker?: string) {
-  requests.push(Date.now())
-  return { order, taker, started: performance.now(), result: getOrder(order, signal, taker) }
+  const requested = Date.now()
+  requests.push(requested)
+  const controller = new AbortController()
+  const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
+  return {
+    order: { ...order },
+    taker,
+    requested,
+    started: performance.now(),
+    controller,
+    taken: false,
+    result: getOrder(order, active, taker),
+  }
+}
+
+function reusable(prepared: PreparedOrder, order: Order, taker: string) {
+  const old = prepared.order
+  const now = Date.now()
+  const age = performance.now() - prepared.started
+  const limit = previewLifetimeMs - refreshLeadMs
+  return (
+    taker &&
+    prepared.taker === taker &&
+    old.symbol === order.symbol &&
+    old.buy === order.buy &&
+    old.inputMint === order.inputMint &&
+    old.outputMint === order.outputMint &&
+    old.amount === order.amount &&
+    old.dollars === order.dollars &&
+    (old.validUntil ?? Infinity) > now + quoteHeadroomMs &&
+    age >= 0 &&
+    age < limit &&
+    now >= prepared.requested &&
+    now - prepared.requested < limit
+  )
+}
+
+function requireFresh(expires: number) {
+  if (!(expires > Date.now() + quoteHeadroomMs)) throw Error('Price expired. Refresh to try again.')
 }
 
 export async function reviewOrder(
@@ -146,24 +188,36 @@ export async function reviewOrder(
   signal: AbortSignal,
   taker: string,
 ) {
-  const old = prepared?.order
-  const recent = () => !!prepared && performance.now() - prepared.started < 1500
-  if (
-    taker &&
-    old &&
-    prepared?.taker === taker &&
-    recent() &&
-    old.inputMint === order.inputMint &&
-    old.outputMint === order.outputMint &&
-    old.amount === order.amount &&
-    old.dollars === order.dollars
-  ) {
-    const q = await prepared.result
-    signal.throwIfAborted()
-    if (q.expires > Date.now() + quoteHeadroomMs && recent())
-      return { ...q, value: proceeds(order, q.outAmount) }
+  signal.throwIfAborted()
+  const deadline = order.validUntil ?? Infinity
+  requireFresh(deadline)
+  if (prepared) {
+    if (prepared.taken) throw Error('Price already reviewed. Refresh to try again.')
+    prepared.taken = true
+    if (reusable(prepared, order, taker)) {
+      const abort = () => prepared.controller.abort()
+      signal.addEventListener('abort', abort, { once: true })
+      try {
+        const q = await prepared.result
+        signal.throwIfAborted()
+        requireFresh(deadline)
+        const expires = Math.min(q.expires, deadline, prepared.order.validUntil ?? Infinity)
+        if (
+          q.taker === taker &&
+          expires > Date.now() + quoteHeadroomMs &&
+          reusable(prepared, order, taker)
+        )
+          return { ...q, expires, value: proceeds(order, q.outAmount), reused: true }
+      } finally {
+        signal.removeEventListener('abort', abort)
+      }
+    } else prepared.controller.abort()
   }
-  return getOrder(order, signal, taker)
+  const q = await getOrder(order, signal, taker)
+  signal.throwIfAborted()
+  const expires = Math.min(q.expires, deadline)
+  requireFresh(expires)
+  return { ...q, expires, reused: false }
 }
 
 // Reserve capacity for price updates and reviews. Allow short bursts while
@@ -207,10 +261,10 @@ export function watchQuote(
       prepared = prepareOrder(order, signal, getTaker?.())
       const q = await prepared.result
       if (stopped) return
-      const expires = Math.min(q.expires, q.requested + 8000, order.validUntil ?? Infinity)
+      const expires = Math.min(q.expires, q.requested + previewLifetimeMs, order.validUntil ?? Infinity)
       if (expires <= Date.now() || prepared.taker !== getTaker?.()) throw Error('Price expired')
       publish({ ...estimate(order, q, solPrice?.()), order, value: q.value, expires })
-      delay = Math.max(1000, expires - Date.now() - 2000)
+      delay = Math.max(1000, expires - Date.now() - refreshLeadMs)
     } catch {
       if (stopped) return
       prepared = undefined

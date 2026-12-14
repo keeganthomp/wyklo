@@ -30,6 +30,8 @@ if (!/Mac|iPhone|iPad/.test(navigator.platform)) $('search').querySelector('kbd'
 function drawingTools(open: boolean) {
   if (open && chart.room && !chart.room.allowed) return toast('Ask the host for drawing access')
   $('tools').inert = !open
+  chart.panelLeft = open ? 62 : 12
+  if (chart.panels?.length) chart.render()
   $('draw').setAttribute('aria-expanded', String(open))
   active($('draw'), open)
   if (!open) chart.setTool('cross')
@@ -144,6 +146,8 @@ function clock() {
   ticket.poll()
 }
 function select(s: Ticker, f = frame, count?: number, period: Period | '' = '', following = false) {
+  if (!following && !period && s === chart.sym && f === chart.frame && chart.bars.length)
+    return void dismiss(watchPanel)
   if (chart.room && !following) {
     if (!chart.room.owner) {
       dismiss(watchPanel)
@@ -303,9 +307,13 @@ for (const button of modes) button.onclick = () => chart.setTool(button.value as
 function selectTool(key: Tool) {
   for (const button of modes) active(button, button.value === key)
 }
+active($('t-magnet'), chart.snap)
 on('t-magnet', () => {
   chart.snap = !chart.snap
   active($('t-magnet'), chart.snap)
+  save('snap', chart.snap)
+  chart.hover()
+  toast(chart.snap ? 'Snap to prices on' : 'Snap to prices off')
 })
 on('t-eye', () => {
   chart.hidden = !chart.hidden
@@ -386,6 +394,7 @@ on('help', () =>
       ['Time intervals', '1 – 7'],
       ['Zoom', '+ / −'],
       ['Reset view', '0'],
+      ['Free placement', 'Hold Alt / Option'],
       ['Undo drawing', '⌘ Z'],
       ['Exit tool or focus', 'Esc'],
     ]

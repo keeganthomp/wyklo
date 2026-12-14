@@ -5,7 +5,7 @@ import { price, percent } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
 import { icon } from './icons.ts'
 import { watchPanel, modal, item, close } from './dialogs.ts'
-import { $, on, html, active, rows, setText, toggle } from './dom.ts'
+import { $, on, html, rows, setText, toggle } from './dom.ts'
 
 const tone = (v: number) => (Number.isFinite(v) ? (v >= 0 ? 'positive' : 'negative') : '')
 const change = (q: Quote) => 100 * (q.price / q.open - 1)
@@ -33,6 +33,26 @@ function spark(s: Ticker, q: Quote, bars: Candle[]) {
     <path d="${d} V34H0Z" fill="url(#g${s})"/>
     <path d="${d}" stroke="${color}" fill="none" stroke-width="1.3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
   </svg>`
+}
+
+export function matchingMarkets(input: string) {
+  const raw = input.trim()
+  if (!raw) return symbols
+  const term = raw.toUpperCase().replace(/^\$|\/USD$/g, '')
+  if (!term) return []
+  const tickers: Ticker[] = [],
+    names: Ticker[] = [],
+    partial: Ticker[] = []
+  for (const s of symbols) {
+    const { name, mint } = assets[s]
+    // Addresses are case-sensitive. A substring is almost always a false positive.
+    if (raw === mint || s === term) return [s]
+    const title = name.toUpperCase()
+    if (s.startsWith(term)) tickers.push(s)
+    else if (title.startsWith(term)) names.push(s)
+    else if (s.includes(term) || title.includes(term)) partial.push(s)
+  }
+  return tickers.concat(names, partial)
 }
 
 export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
@@ -104,36 +124,59 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
   function markets(edit = false) {
     modal(
       edit ? 'Edit watchlist' : 'Markets',
-      `<label class="field">${icon('search')}<input id="filter"  aria-label="Search markets" placeholder="Search by name or symbol" autocomplete="off"></label><div id="matches" class="list"></div>`,
+      `<div class="field">
+        <label for="filter">${icon('search')}</label>
+        <input id="filter" role="combobox" aria-label="Search markets" aria-controls="matches" aria-expanded="true" aria-autocomplete="list"
+          placeholder="Name or symbol" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search">
+        <button id="clearSearch" aria-label="Clear search" hidden>Clear</button>
+      </div>
+      <div id="matches" class="list" role="listbox" aria-label="Markets" aria-multiselectable="${edit}"></div>`,
     )
     const filter = $('filter'),
-      matches = $('matches')
+      matches = $('matches'),
+      clear = $('clearSearch')
     let index = -1
     function show() {
       index = -1
-      const query = filter.value.trim().toLowerCase()
-      const allowed = symbols.filter((s) =>
-        `${s} ${assets[s].name} ${assets[s].mint}`.toLowerCase().includes(query),
-      )
+      filter.removeAttribute('aria-activedescendant')
+      clear.hidden = !filter.value
       html(
         'matches',
-        rows(allowed, (s) => {
+        rows(matchingMarkets(filter.value), (s) => {
           const q = market.quotes[s]
+          const selected = edit ? watch.includes(s) : s === market.symbol
           const right = edit
-            ? `<span class="${watch.includes(s) ? 'on' : ''}">${icon('star')}</span>`
+            ? icon('star')
             : q
               ? `<span style="text-align:right">${price(s, q.price)}<small class="${tone(change(q))}">${percent(change(q))}</small></span>`
               : ''
-          return item(s, assets[s].name, `data-symbol="${s}"`, right)
-        }) || '<p>No matching markets</p>',
+          return item(
+            s,
+            assets[s].name,
+            `id="match${s}" role="option" tabindex="-1" data-symbol="${s}" aria-selected="${selected}"`,
+            right,
+          )
+        }) || '<p role="status">No matching markets</p>',
       )
+      matches.scrollTop = 0
+    }
+    clear.onmousedown = (e) => e.preventDefault()
+    clear.onclick = () => {
+      filter.value = ''
+      show()
+      filter.focus({ preventScroll: true })
+    }
+    // Keep the keyboard and result positions still while editing several stars.
+    matches.onmousedown = (e) => {
+      if (edit && document.activeElement === filter) e.preventDefault()
     }
     matches.onclick = (e) => {
-      const s = e.target instanceof Element && e.target.closest('button')?.dataset.symbol
-      if (!isTicker(s)) return
+      const row = e.target instanceof Element ? e.target.closest('button') : null
+      const s = row?.dataset.symbol
+      if (!row || !isTicker(s)) return
       if (edit) {
         toggleWatch(s)
-        show()
+        row.setAttribute('aria-selected', String(watch.includes(s)))
       } else {
         close()
         select(s)
@@ -141,22 +184,27 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
     }
     show()
     filter.oninput = show
-    filter.onkeydown = (e) => {
-      const results = matches.querySelectorAll('button')
-      if (!results.length) return
-      if (e.key === 'Enter') results[Math.max(index, 0)]?.click()
-      if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+    function navigate(e: KeyboardEvent) {
+      if (e.isComposing) return
+      if (e.key === 'Escape' && filter.value) {
         e.preventDefault()
-        index =
-          e.key === 'ArrowDown'
-            ? (index + 1) % results.length
-            : index <= 0
-              ? results.length - 1
-              : index - 1
-        results.forEach((el, i) => active(el, i === index))
-        results[index].scrollIntoView({ block: 'nearest' })
+        clear.click()
+        return
       }
+      if (e.target !== filter || !['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) return
+      const results = matches.getElementsByTagName('button')
+      if (!results.length) return
+      e.preventDefault()
+      if (e.key === 'Enter') return results[Math.max(index, 0)].click()
+      results[index]?.classList.remove('active')
+      index =
+        e.key === 'ArrowDown' ? (index + 1) % results.length : (index <= 0 ? results.length : index) - 1
+      const selected = results[index]
+      selected.classList.add('active')
+      filter.setAttribute('aria-activedescendant', selected.id)
+      selected.scrollIntoView({ block: 'nearest' })
     }
+    filter.onkeydown = matches.onkeydown = clear.onkeydown = navigate
     if (!edit && !$('amount').readOnly) filter.focus()
   }
   for (const id of ['search', 'pair']) on(id, () => markets())

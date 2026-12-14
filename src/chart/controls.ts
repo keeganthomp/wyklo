@@ -17,18 +17,66 @@ export function snapPrice(bar: Candle, y: number, project: (price: number) => nu
   return best
 }
 
+// Resolve only the candle under the pointer. Clamp neither time nor price to a
+// distant bar. The same pixels define a hit on linear and logarithmic scales.
+export function snapTarget(chart: Chart, [x, y]: Pixel) {
+  if (
+    !chart.snap ||
+    chart.bypass ||
+    chart.tool === 'cross' ||
+    chart.tool === 'brush' ||
+    chart.tool === 'text' ||
+    x < 0 ||
+    x >= chart.W ||
+    y < 0 ||
+    y >= chart.bottom
+  )
+    return null
+  const i = Math.floor(chart.start + x / chart.dx)
+  if (i < chart.first || i > chart.last) return null
+  const b = chart.bars[i]
+  const center = chart.x(i)
+  if (!b || center < 0 || center >= chart.W) return null
+  const candles = chart.opts.type === 'candles'
+  const value = candles ? snapPrice(b, y, chart.y) : b[4]
+  const py = chart.y(value)
+  const radius = chart.touching ? 14 : 8
+  const body = candles && (value === b[1] || value === b[4])
+  const dx = Math.max(0, Math.abs(center - x) - (body ? chart.dx * 0.33 : 0))
+  if (py < 0 || py >= chart.bottom || dx * dx + (py - y) ** 2 > radius * radius) return null
+  const level = !candles
+    ? 'Close'
+    : value === b[1]
+      ? 'Open'
+      : value === b[2]
+        ? 'High'
+        : value === b[3]
+          ? 'Low'
+          : 'Close'
+  return { point: [b[0], value] as Point, level, x: center, y: py }
+}
+
 export function bindControls(chart: Chart) {
   const el = chart.el
   const touches = new Map<number, Pixel>()
   let dragState: ReturnType<typeof beginDrag> | null = null
   let hoverFrame = 0
+  let drawingClick = false
   function refresh() {
     if (hoverFrame) cancelAnimationFrame(hoverFrame)
     hoverFrame = 0
     chart.hover()
   }
+  function discardGesture() {
+    dragState = null
+    chart.cursor = null
+    chart.points = []
+    chart.preview = null
+    refresh()
+  }
   const beginDrag = (p: Pixel, time: number, touch: boolean) => ({
     moving: false,
+    finishing: chart.points.length > 0,
     p,
     time,
     touch,
@@ -43,11 +91,19 @@ export function bindControls(chart: Chart) {
     const r = el.getBoundingClientRect()
     return [e.clientX - r.left, e.clientY - r.top]
   }
-  const point = ([x, y]: Pixel): Point => {
-    if (!chart.snap) return [chart.timeAt(x), chart.value(y)]
-    const b = chart.bars[clamp(Math.floor(chart.start + x / chart.dx), chart.first, chart.last)]
-    return [b[0], snapPrice(b, y, chart.y)]
+  const free = ([x, y]: Pixel): Point => [chart.timeAt(x), chart.value(y)]
+  function pointer(e: PointerEvent) {
+    chart.touching = e.pointerType === 'touch'
+    chart.bypass = e.altKey
   }
+  const point = (p: Pixel) => snapTarget(chart, p)?.point ?? free(p)
+  function modifier(e: KeyboardEvent) {
+    if (e.key !== 'Alt' || e.repeat || chart.tool === 'cross' || !chart.cursor) return
+    chart.bypass = e.altKey
+    refresh()
+  }
+  el.ownerDocument?.addEventListener('keydown', modifier)
+  el.ownerDocument?.addEventListener('keyup', modifier)
   el.onwheel = (e) => {
     e.preventDefault()
     if (!chart.dx || !chart.bars.length) return
@@ -61,57 +117,38 @@ export function bindControls(chart: Chart) {
       chart.render()
     } else chart.zoom(Math.exp(clamp(e.deltaY * 0.0016, -0.45, 0.45)), x)
   }
-  el.ondblclick = () => {
+  el.ondblclick = (e) => {
+    if (drawingClick || chart.tool !== 'cross' || e.target === chart.latest) return
     chart.reset()
     chart.events.custom()
   }
   el.onpointerdown = (e) => {
     if (!chart.bars.length || !chart.x) return
-    if (e.target === chart.latest || touches.size >= 2) return
+    if (e.target === chart.latest || touches.size >= 2 || e.button > 0) return
     chart.stopMotion()
-    el.setPointerCapture(e.pointerId)
     const p = pos(e)
+    drawingClick = chart.tool !== 'cross'
+    if (!touches.size && drawingClick && (p[0] >= chart.W || p[1] >= chart.bottom)) return
+    el.setPointerCapture(e.pointerId)
     touches.set(e.pointerId, p)
-    if (touches.size > 1) {
-      dragState = null
-      chart.cursor = null
-      refresh()
-      return
-    }
-    const touch = e.pointerType === 'touch' && chart.tool === 'cross'
+    if (touches.size > 1) return discardGesture()
     chart.cursor = p
-    dragState = beginDrag(p, e.timeStamp, touch)
-    // Touch shows a price immediately. A short hold locks inspection instead of panning.
-    if (touch) return refresh()
+    dragState = beginDrag(p, e.timeStamp, e.pointerType === 'touch' && chart.tool === 'cross')
+    // Preview immediately, but wait for release to commit in case a second finger starts a pinch.
     if (chart.tool !== 'cross') {
+      pointer(e)
       const pt = point(p)
-      if (chart.tool === 'text') {
-        dragState = null
-        const room = chart.room
-        chart.events.text((text) => {
-          if (chart.room === room) chart.add({ points: [pt], kind: 'text', text })
-        })
-        return
-      }
-      if (chart.tool === 'horizontal') {
-        chart.add({ points: [pt], kind: 'horizontal' })
-        dragState = null
-        return
-      }
-      if (chart.points.length) {
-        chart.add({ points: [chart.points[0], pt], kind: chart.tool })
-        dragState = null
-        return
-      }
-      chart.points = [pt]
+      if (!dragState.finishing) chart.points = [pt]
+      chart.preview = dragState.finishing || chart.tool === 'horizontal' ? pt : null
     }
     refresh()
   }
   el.onpointermove = (e) => {
     if (!chart.bars.length || !chart.x) return
+    const prev = touches.get(e.pointerId)
+    if (!prev && (touches.size || e.pointerType === 'touch')) return
     const p = pos(e)
-    if (touches.has(e.pointerId)) {
-      const prev = touches.get(e.pointerId)!
+    if (prev) {
       touches.set(e.pointerId, p)
       if (touches.size === 2) {
         const [a, b] = touches.values()
@@ -123,6 +160,8 @@ export function bindControls(chart: Chart) {
       }
     }
     const drag = dragState
+    if (!drag && e.pointerType === 'touch') return
+    // A short hold locks inspection instead of panning.
     const inspect = drag?.touch && !drag.moving && e.timeStamp - drag.time >= 175
     if (drag?.touch && !inspect) {
       if (!drag.moving && Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) < 4) return
@@ -135,9 +174,11 @@ export function bindControls(chart: Chart) {
         drag.time = e.timeStamp
         drag.lastX = p[0]
       }
-    } else if (e.pointerType !== 'touch' || drag || chart.points.length) chart.cursor = p
+    } else {
+      chart.cursor = p
+      if (chart.tool !== 'cross') pointer(e)
+    }
     if (chart.points.length) {
-      chart.preview = point(p)
       if (chart.tool === 'brush' && drag) {
         // Recover curves sampled between frames without painting for each sample.
         const samples = e.getCoalescedEvents?.()
@@ -145,10 +186,11 @@ export function bindControls(chart: Chart) {
           for (let i = 0; i < samples.length - 1; i++) {
             const sample = samples[i]
             chart.points.push(
-              point([p[0] + sample.clientX - e.clientX, p[1] + sample.clientY - e.clientY]),
+              free([p[0] + sample.clientX - e.clientX, p[1] + sample.clientY - e.clientY]),
             )
           }
         }
+        chart.preview = free(p)
         chart.points.push(chart.preview)
       }
     } else if (drag && !inspect) {
@@ -191,11 +233,29 @@ export function bindControls(chart: Chart) {
       }
       chart.render()
     }
-    if (chart.points.length && dragState && chart.tool !== 'cross') {
+    if (chart.points.length && drag && chart.tool !== 'cross') {
       const [x, y] = pos(e),
-        [a, b] = dragState.p
-      if (Math.hypot(x - a, y - b) > 3 || chart.tool === 'brush')
-        chart.add({ points: [...chart.points, point([x, y])], kind: chart.tool })
+        [a, b] = drag.p
+      if (x < 0 || x >= chart.W || y < 0 || y >= chart.bottom) return discardGesture()
+      pointer(e)
+      const pt = point([x, y])
+      if (chart.tool === 'text') {
+        const room = chart.room
+        discardGesture()
+        chart.events.text((text) => {
+          if (chart.room === room) chart.add({ points: [pt], kind: 'text', text })
+        })
+        return
+      }
+      if (chart.tool === 'horizontal') chart.add({ points: [pt], kind: 'horizontal' })
+      else if (chart.tool === 'brush') chart.add({ points: [...chart.points, pt], kind: 'brush' })
+      else {
+        const first = chart.points[0]
+        const moved = Math.hypot(x - a, y - b) > (chart.touching ? 6 : 3)
+        if ((drag.finishing || moved) && (first[0] !== pt[0] || first[1] !== pt[1]))
+          chart.add({ points: [first, pt], kind: chart.tool })
+        else chart.preview = null
+      }
     }
     dragState = null
     if (touches.size === 1 && chart.tool === 'cross') {
@@ -207,15 +267,15 @@ export function bindControls(chart: Chart) {
       refresh()
     }
   }
-  el.onpointercancel = () => {
+  el.onpointercancel = el.onlostpointercapture = (e) => {
+    if (!touches.has(e.pointerId)) return
     touches.clear()
-    chart.cursor = null
-    dragState = null
-    chart.setTool('cross')
+    discardGesture()
   }
   el.onpointerleave = () => {
-    if (!chart.cursor) return
+    if (!chart.cursor || touches.size) return
     chart.cursor = null
+    chart.preview = null
     refresh()
   }
 }

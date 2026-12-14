@@ -220,17 +220,35 @@ test('a connected wallet can take a matching in-flight order once without a seco
   assert.equal(fetch.mock.calls[0].arguments[1].priority, 'high')
 })
 
+test('review measures only quote time and ignores provider-supplied telemetry', async (t) => {
+  let now = 100
+  t.mock.method(performance, 'now', () => now)
+  t.mock.method(globalThis, 'fetch', async () => {
+    now += 42
+    return Response.json({ ...firm, quoteMs: -123, reused: true })
+  })
+  const q = await reviewOrder(undefined, order, signal, account.address)
+  assert.equal(q.quoteMs, 42)
+  assert.equal(q.reused, false)
+})
+
 test('recheck wallet, dollar amount, mint, units and freshness before accepting a prepared order', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(firm))
   const prepared = prepareOrder(order, signal, account.address)
   const q = await prepared.result
   const review = (candidate) => reviewOrder(candidate, order, signal, account.address)
-  await review(prepared)
+  await review({ ...prepared })
   assert.equal(fetch.mock.callCount(), 1)
   for (const changed of [
     { taker: undefined },
     { taker: 'other' },
-    { started: performance.now() - 1600 },
+    { started: performance.now() - 6000 },
+    { requested: Date.now() - 6000 },
+    { started: performance.now() + 60000 },
+    { requested: Date.now() + 60000 },
+    { order: { ...order, buy: false } },
+    { order: { ...order, symbol: 'ETH' } },
+    { order: { ...order, validUntil: Date.now() + 2000 } },
     { order: { ...order, amount: '1' } },
     { order: { ...order, dollars: 101 } },
     { order: { ...order, inputMint: assets.ETH.mint } },
@@ -241,6 +259,80 @@ test('recheck wallet, dollar amount, mint, units and freshness before accepting 
     await review({ ...prepared, ...changed })
     assert.equal(fetch.mock.callCount(), previous + 1)
   }
+})
+
+test('reuse lasts up to refresh, reprices proceeds, and never extends a provider deadline', async (t) => {
+  quoteClock(t)
+  const now = Date.now()
+  const expireAt = new Date(now + 9000).toISOString()
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ ...firm, expireAt }))
+  const prepared = prepareOrder({ ...order, validUntil: now + 12000 }, signal, account.address)
+  const current = { ...order, mark: 51000, validUntil: now + 11000 }
+  t.mock.timers.tick(5999)
+  const review = () => reviewOrder(prepared, current, signal, account.address)
+  const first = review()
+  await assert.rejects(review(), /already reviewed/)
+  const q = await first
+  assert.equal(q.value, 101.99949)
+  assert.equal(q.reused, true)
+  assert.equal(q.quoteMs, (await prepared.result).quoteMs)
+  assert.equal(q.expires, now + 9000)
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('stale in-flight price refreshes once, stale dollar inputs fail before any extra request', async (t) => {
+  quoteClock(t)
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(firm))
+  const review = (input) => {
+    const prepared = prepareOrder(order, signal, account.address)
+    const result = reviewOrder(prepared, input, signal, account.address)
+    t.mock.timers.tick(6000)
+    return result
+  }
+  const validUntil = Date.now() + 12500
+  const q = await review({ ...order, validUntil })
+  assert.equal(q.requested, Date.now())
+  assert.equal(q.reused, false)
+  assert.equal(q.expires, validUntil)
+  assert.equal(fetch.mock.callCount(), 2)
+  await assert.rejects(review({ ...order, validUntil }), /expired/)
+  assert.equal(fetch.mock.callCount(), 3)
+  await assert.rejects(
+    reviewOrder(undefined, { ...order, validUntil }, signal, account.address),
+    /expired/,
+  )
+  assert.equal(fetch.mock.callCount(), 3)
+})
+
+test('provider quotes with only the signing buffer left are never offered for approval', async (t) => {
+  quoteClock(t)
+  const expireAt = new Date(Date.now() + 3000).toISOString()
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ ...firm, expireAt }))
+  const prepared = prepareOrder(order, signal, account.address)
+  await assert.rejects(reviewOrder(prepared, order, signal, account.address), /expired/)
+  assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('closing review cancels the adopted request and a dropped preview never silently retries', async (t) => {
+  quoteClock(t)
+  const fetch = t.mock.method(
+    globalThis,
+    'fetch',
+    (url, { signal: request }) =>
+      new Promise((_, reject) => request.addEventListener('abort', () => reject(request.reason))),
+  )
+  const controller = new AbortController()
+  const prepared = prepareOrder(order, signal, account.address)
+  const review = reviewOrder(prepared, order, controller.signal, account.address)
+  controller.abort()
+  await assert.rejects(review, { name: 'AbortError' })
+  assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true)
+  fetch.mock.mockImplementation(async () => {
+    throw new TypeError('Connection lost')
+  })
+  const dropped = prepareOrder(order, signal, account.address)
+  await assert.rejects(reviewOrder(dropped, order, signal, account.address), /Connection lost/)
+  assert.equal(fetch.mock.callCount(), 2)
 })
 
 test('live inputs floor exactly once at the quoted decimal for every asset on both sides', () => {

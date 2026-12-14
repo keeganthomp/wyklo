@@ -66,10 +66,23 @@ export interface Receipt {
   code: number
   status: string
   blocked?: false
+  timing?: { submissionMs: number; confirmationMs: number }
   totalInputAmount?: string
   totalOutputAmount?: string
   inputAmountResult?: string
   outputAmountResult?: string
+}
+// The client stops waiting after 45 seconds. Ignore invalid or stale telemetry.
+export const receiptTimeoutMs = 45000
+export function validTiming(timing?: Receipt['timing']): timing is NonNullable<Receipt['timing']> {
+  return (
+    !!timing &&
+    Number.isFinite(timing.submissionMs) &&
+    timing.submissionMs >= 0 &&
+    Number.isFinite(timing.confirmationMs) &&
+    timing.confirmationMs >= 0 &&
+    timing.submissionMs + timing.confirmationMs <= receiptTimeoutMs
+  )
 }
 export type Result = Receipt | { blocked: true }
 export interface TokenAccount {

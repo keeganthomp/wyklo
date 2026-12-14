@@ -300,7 +300,8 @@ main {
 .star {
   width: 18px;
 }
-.on .star {
+.on .star,
+#matches [aria-selected='true'] .star {
   fill: #c5c5c8;
   stroke: #c5c5c8;
 }
@@ -780,30 +781,37 @@ dialog[data-view='markets'] {
 dialog[data-view='markets'] .sectionhead {
   position: absolute;
   right: 18px;
-  top: 16px;
+  top: 12px;
   padding: 0;
   background: none;
 }
 dialog[data-view='markets'] h2 {
   display: none;
 }
-dialog[data-view='markets'] #content,
-dialog[data-view='edit'] #content {
+dialog:is([data-view='markets'], [data-view='edit']) #content {
+  display: flex;
+  flex-direction: column;
   padding: 0 10px 10px;
   gap: 6px;
 }
-dialog[data-view='markets'] .field,
-dialog[data-view='edit'] .field {
+dialog:is([data-view='markets'], [data-view='edit']) .field {
+  flex: none;
   background: transparent;
   border: 0;
-  border-bottom: 1px solid #ffffff12;
-  border-radius: 0;
   height: 58px;
   padding: 0 43px 0 11px;
-  gap: 12px;
+  gap: 10px;
 }
 dialog[data-view='edit'] .field {
   height: 42px;
+  padding-right: 4px;
+}
+#content .field label {
+  display: inline-flex;
+}
+#clearSearch {
+  height: 40px;
+  min-width: 44px;
 }
 #content .list button {
   padding: 13px 12px;
@@ -967,7 +975,7 @@ dialog[data-view='chart'] #content button {
 }
 #content .list {
   overflow: auto;
-  max-height: min(56dvh, 414px);
+  height: min(56dvh, 414px);
   scrollbar-width: none;
   overscroll-behavior: contain;
 }
@@ -1549,6 +1557,9 @@ dialog[open][inert]::backdrop {
     font-size: 11px;
     top: 6px;
     left: 9px;
+  }
+  #tools:not([inert]) + #plot #legend {
+    max-width: calc(100% - var(--rail) - var(--rail-inset) - 12px);
   }
   #legend.reading div,
   #legend b {

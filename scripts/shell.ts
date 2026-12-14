@@ -7,7 +7,7 @@ export function renderShell(html: string) {
   const buttons = (keys: string[]) => keys.map((k) => `<button>${k}</button>`).join('')
   const tools = {
     ...drawingModes,
-    magnet: 'Snap to candles',
+    magnet: 'Snap to candle prices · Hold Alt or Option for free placement',
     eye: 'Show or hide drawings',
     undo: 'Undo drawing',
     trash: 'Clear drawings',

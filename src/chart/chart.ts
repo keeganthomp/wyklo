@@ -4,7 +4,7 @@ import { type Candle, type Frame, timeline, frames } from '../market/timeline.ts
 import { brushOutside, brushPreview, outside, type Drawing, type Tool, type Point } from './drawings.ts'
 import type { ChartRoom, Trade } from '../rooms/protocol.ts'
 import { type Study, type Series, type SeriesKey, createSeries, studies } from './indicators.ts'
-import { bindControls } from './controls.ts'
+import { bindControls, snapTarget } from './controls.ts'
 import { markers } from './markers.ts'
 import { read, saveLater } from '../shared/storage.ts'
 import { clamp, number, compact, price, percent } from '../shared/format.ts'
@@ -21,6 +21,15 @@ const dates = new Map<number, string>()
 const spacingFor = (width: number, count: number) => width / (count + Math.max(3, count * 0.047))
 const direction = (b: Candle) => (b[4] >= b[1] ? up : down)
 const round = (x: number) => Math.round(x) + 0.5
+function handle(c: Context, x: number, y: number, snapped: boolean) {
+  c.beginPath()
+  c.arc(x, y, snapped ? 4.5 : 3, 0, Math.PI * 2)
+  c.fillStyle = '#101012'
+  c.fill()
+  c.strokeStyle = mint
+  c.lineWidth = snapped ? 2 : 1.25
+  c.stroke()
+}
 function line(
   c: Context,
   x: number,
@@ -168,6 +177,7 @@ export class Chart {
   declare visible: number
   declare axis: number
   declare panelHeight: number
+  panelLeft = 12
   declare size: number
   declare inkFrame: number
   declare queued: number
@@ -177,7 +187,10 @@ export class Chart {
   declare hidden: boolean
   declare firstPaint: boolean
   declare wasPointing: boolean
-  declare snap: boolean
+  snap = read('snap', true)
+  declare touching: boolean
+  declare bypass: boolean
+  declare snapped: ReturnType<typeof snapTarget>
   constructor(options: ChartOptions, events: ChartEvents) {
     this.opts = options
     this.events = events
@@ -208,7 +221,7 @@ export class Chart {
     this.count = count
     this.offset = this.panY = 0
     this.scale = 1
-    this.cursor = null
+    this.cursor = this.snapped = this.preview = null
     this.points = []
     this.render()
   }
@@ -218,7 +231,7 @@ export class Chart {
       this.sym = s
       this.frame = f
       this.drawings = this.room ? [] : read('lines' + s, [])
-      this.cursor = null
+      this.cursor = this.snapped = this.preview = null
       this.points = []
     }
     const last = bars.at(-1)
@@ -430,7 +443,7 @@ export class Chart {
           const py = Math.round(y(b[1])),
             cy = Math.round(y(b[4])),
             wick = Math.floor(y(b[2]))
-          c.rect(px + Math.floor(bw / 2), wick, 1, Math.max(1, Math.ceil(y(b[3])) - wick))
+          c.rect(Math.floor(x(i)), wick, 1, Math.max(1, Math.ceil(y(b[3])) - wick))
           c.rect(px, Math.min(py, cy), bw, Math.max(1, Math.abs(cy - py)))
         }
         c.fillStyle = color
@@ -501,7 +514,7 @@ export class Chart {
         series(ind.signal!, '#868689', 1.5, pos)
       }
       series(data, color, 1.5, pos)
-      label(c, this.panelLabels(last)[j], 12, base + 15, color)
+      label(c, this.panelLabels(last)[j], this.panelLeft, base + 15, color)
     })
     // A live tick only affects annotations when it actually moves the axes.
     if (this.ink || this.drawings.length || this.room) {
@@ -535,48 +548,90 @@ export class Chart {
     // Clear the previous cross and label strips. Tool previews may span the entire surface.
     if (this.cross) {
       const [x, y] = this.cross
+      if (this.snapped) {
+        o.clearRect(x - 8, y - 8, 16, 16)
+        if (this.snapped.x > W - 51)
+          o.clearRect(W - 45, clamp(y, 12, this.bottom - 12) - 35, w - W + 45, 70)
+      }
       o.clearRect(x - 2, 0, 4, h)
       o.clearRect(0, y - 2, w, 4)
       o.clearRect(clamp(x - 55, 0, W - 110) - 4, H - 1, 118, h - H + 1)
-      o.clearRect(W - 80, clamp(y, 12, H - 12) - 14, w - W + 80, 28)
+      o.clearRect(W - 80, clamp(y, 12, this.bottom - 12) - 14, w - W + 80, 28)
       if (this.panelHeight)
         for (let base = this.bottom; base < H; base += this.panelHeight) o.clearRect(0, base, 260, 30)
       this.cross = null
     } else if (this.overlayDirty) o.clearRect(0, 0, w, h)
     this.overlayDirty = !!this.cursor || points.length > 0
     let i = this.last
+    const drawing = this.tool && this.tool !== 'cross'
+    const hit = (this.snapped = drawing && this.cursor ? snapTarget(this, this.cursor) : null)
     if (this.cursor) {
-      const [px, py] = this.cursor
+      const px = hit?.x ?? this.cursor[0],
+        py = hit?.y ?? this.cursor[1]
       if (px < W && py < H && px >= 0 && py >= 0) {
         i = clamp(Math.floor(this.start + px / this.dx), this.first, this.last)
+        if (points.length && this.tool !== 'brush' && py < this.bottom) {
+          const end: Point = hit?.point ?? [this.timeAt(px), this.value(py)]
+          if (this.tool === 'horizontal' || this.tool === 'text') points[0] = end
+          this.preview =
+            this.tool === 'horizontal' || end[0] !== points[0][0] || end[1] !== points[0][1] ? end : null
+        }
         if (i !== this.last && this.panelHeight) {
           const values = this.panelLabels(i)
           this.panels.forEach((k, j) => {
             const base = this.bottom + j * this.panelHeight
             o.fillStyle = '#0c0c0d'
-            o.fillRect(9, base + 4, 4 + o.measureText(this.panelLabels(this.last)[j]).width, 22)
-            label(o, values[j], 12, base + 15, studies[k][1])
+            o.fillRect(
+              this.panelLeft - 3,
+              base + 4,
+              4 + o.measureText(this.panelLabels(this.last)[j]).width,
+              22,
+            )
+            label(o, values[j], this.panelLeft, base + 15, studies[k][1])
           })
         }
-        const cx = round(this.x(i))
-        if (!points.length) this.cross = [cx, round(py)]
-        line(o, cx, 0, cx, H, '#78828e', 1, [4, 4])
-        line(o, 0, round(py), W, round(py), '#78828e', 1, [4, 4])
-        if (py < this.bottom)
-          block(o, price(sym, this.value(py)), W, clamp(py, 12, H - 12), '#45505f', '#fff', w - W)
-        block(o, date(bars[i][0], true), clamp(cx - 55, 0, W - 110), H + 14, '#39424e', '#fff', 110)
+        const cx = Math.floor(drawing ? px : this.x(i)) + 0.5
+        const cy = Math.floor(py) + 0.5
+        if (!points.length) this.cross = [cx, cy]
+        line(o, cx, 0, cx, H, '#88888d', 1, [4, 4])
+        line(o, 0, cy, W, cy, '#88888d', 1, [4, 4])
+        if (py < this.bottom) {
+          const value = price(sym, hit?.point[1] ?? this.value(py))
+          const y = clamp(py, 12, this.bottom - 12)
+          if (hit) {
+            const width = w - W + 42
+            const byEdge = px > W - 51
+            const offset = y < 40 ? 22 : -22
+            block(
+              o,
+              hit.level + '  ' + value,
+              w - width,
+              byEdge ? y + offset : y,
+              mint,
+              '#121214',
+              width,
+            )
+          } else block(o, value, W, y, '#39393d', '#fff', w - W)
+        }
+        block(
+          o,
+          date(drawing ? (hit?.point[0] ?? this.timeAt(px)) : bars[i][0], true),
+          clamp(cx - 55, 0, W - 110),
+          H + 14,
+          '#39393d',
+          '#fff',
+          110,
+        )
       }
     }
     if (points.length && this.tool !== 'cross') {
-      const preview = this.preview && this.tool !== 'brush'
-      if (points.length === 1 && !preview) {
-        const [time, value] = points[0]
-        o.fillStyle = mint
-        o.beginPath()
-        o.arc(this.tx(time), this.y(value), 3, 0, 2 * Math.PI)
-        o.fill()
-      } else this.draw(o, { kind: this.tool, points: preview ? [...points, this.preview!] : points })
+      const [time, value] = points[0]
+      if (this.tool === 'brush' || this.tool === 'horizontal') this.draw(o, { kind: this.tool, points })
+      else if (this.preview) this.draw(o, { kind: this.tool, points: [points[0], this.preview] })
+      if (this.tool !== 'brush' && (!hit || hit.point[0] !== time || hit.point[1] !== value))
+        handle(o, this.tx(time), this.y(value), false)
     }
+    if (hit) handle(o, hit.x, hit.y, true)
     if (this.room && (this.cursor || this.wasPointing)) {
       this.room.move()
       this.wasPointing = !!this.cursor
@@ -739,6 +794,8 @@ export class Chart {
     this.setTool('cross')
   }
   remove(all = false) {
+    if (!all && this.points.length) return this.setTool('cross')
+    if (!this.drawings.length) return
     if (this.room) return this.room.edit(all ? 'clear' : 'undo')
     this.storeDrawings(all ? [] : this.drawings.slice(0, -1))
   }

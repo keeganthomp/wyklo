@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createCanvas } from '@napi-rs/canvas'
-import { bindControls } from '../src/chart/controls.ts'
+import { bindControls, snapTarget } from '../src/chart/controls.ts'
+import { position } from '../src/rooms/pointers.ts'
 import { Chart } from '../src/chart/chart.ts'
 import { read, saveLater } from '../src/shared/storage.ts'
 import { fixtureBars } from './fixtures.js'
@@ -69,21 +70,37 @@ test('touch has immediate price feedback and distinguishes pan from held inspect
   assert.equal(chart.offset, 6)
 })
 
-test('brush captures inter-frame pen samples but submits one preview per frame', (t) => {
-  const flush = frames(t)
+function drawingGesture(t, tool) {
   const el = { setPointerCapture() {} }
   const chart = {
     el,
     bars: [1],
     x: () => 1,
-    timeAt: (x) => 2 * x,
+    timeAt: (x) => x,
     value: (y) => y,
     points: [],
-    tool: 'brush',
+    tool,
     stopMotion() {},
     hover: t.mock.fn(),
+    zoom: t.mock.fn(),
+    add: t.mock.fn(),
+    events: { text: t.mock.fn() },
   }
   bindControls(chart)
+  const touch = (offsetX, pointerId = 1) => ({
+    target: el,
+    pointerType: 'touch',
+    pointerId,
+    offsetX,
+    offsetY: 80,
+  })
+  return { chart, el, touch }
+}
+
+test('brush captures inter-frame pen samples but submits one preview per frame', (t) => {
+  const flush = frames(t)
+  const { chart, el } = drawingGesture(t, 'brush')
+  chart.timeAt = (x) => 2 * x
   const e = {
     target: el,
     pointerType: 'pen',
@@ -114,6 +131,78 @@ test('brush captures inter-frame pen samples but submits one preview per frame',
   assert.equal(chart.hover.mock.callCount(), 2)
 })
 
+test('pinching, cancellation and unexpected capture loss discard unfinished strokes', (t) => {
+  const flush = frames(t)
+  for (const interrupt of ['pinch', 'onpointercancel', 'onlostpointercapture']) {
+    const { chart, el, touch } = drawingGesture(t, 'brush')
+    el.onpointerdown(touch(10))
+    el.onpointermove(touch(20))
+    if (interrupt === 'pinch') {
+      el.onpointerdown(touch(60, 2))
+      el.onpointermove(touch(100, 2))
+      assert.deepEqual(chart.zoom.mock.calls[0].arguments, [0.5, 40, 60])
+      el.onpointerup(touch(100, 2))
+    } else el[interrupt](touch(20))
+    el.onpointermove(touch(30))
+    el.onpointerup(touch(30))
+    assert.equal(flush(), 0)
+    assert.equal(chart.tool, 'brush')
+    assert.deepEqual(chart.points, [])
+    assert.equal(chart.preview, null)
+    assert.equal(chart.cursor, null)
+    el.onpointerdown(touch(50))
+    el.onpointerup(touch(70))
+    assert.equal(chart.add.mock.callCount(), 1)
+    assert.deepEqual(chart.add.mock.calls[0].arguments[0].points, [
+      [50, 80],
+      [70, 80],
+    ])
+  }
+})
+
+test('a pinch cannot commit a tool or open the text editor on the first finger down', (t) => {
+  for (const tool of ['horizontal', 'text', 'trend']) {
+    const { chart, el, touch } = drawingGesture(t, tool)
+    if (tool === 'trend') {
+      el.onpointerdown(touch(10))
+      el.onpointerup(touch(10))
+    }
+    el.onpointerdown(touch(20))
+    el.onpointerdown(touch(80, 2))
+    el.onpointerup(touch(80, 2))
+    el.onpointerup(touch(20))
+    assert.equal(chart.add.mock.callCount(), 0)
+    assert.equal(chart.events.text.mock.callCount(), 0)
+    assert.deepEqual(chart.points, [])
+  }
+})
+
+test('single-point tools commit at release and normal capture loss preserves a first anchor', (t) => {
+  for (const tool of ['horizontal', 'text', 'trend']) {
+    const { chart, el, touch } = drawingGesture(t, tool)
+    if (tool === 'trend') {
+      el.onpointerdown(touch(10))
+      el.onpointerup(touch(10))
+      el.onlostpointercapture(touch(10))
+    }
+    el.onpointerdown(touch(20))
+    el.onpointerup(touch(21))
+    if (tool === 'text') chart.events.text.mock.calls[0].arguments[0]('note')
+    assert.equal(chart.add.mock.callCount(), 1)
+    const [drawing] = chart.add.mock.calls[0].arguments
+    assert.equal(drawing.kind, tool)
+    assert.deepEqual(
+      drawing.points,
+      tool === 'trend'
+        ? [
+            [10, 80],
+            [21, 80],
+          ]
+        : [[21, 80]],
+    )
+  }
+})
+
 test('drawing writes coalesce after the frame and read back immediately', (t) => {
   const flush = frames(t)
   t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -142,6 +231,7 @@ test('partial crosshair clears match a fresh overlay at edges and indicator pane
     c: context(),
     o: context(),
     opts: { type: 'candles', grid: true, enabled: Object.keys(studies) },
+    panelLeft: 62,
     ticks: new Map(),
     w,
     h,
@@ -160,7 +250,10 @@ test('partial crosshair clears match a fresh overlay at edges and indicator pane
   chart.keys = ['fast', 'slow', 'sma', 'vwap', 'bands', 'volume']
   chart.paint()
   const overlay = chart.o
-  for (const cursor of [[4, 1], [350, 77.2], [660, 202], [370, 350], [700, 401], null]) {
+  chart.tool = 'trend'
+  chart.snap = true
+  const wick = [chart.x(chart.last), chart.y(chart.bars[chart.last][2])]
+  for (const cursor of [[4, 1], [350, 77.2], wick, [660, 202], [370, 350], [700, 401], null]) {
     chart.cursor = cursor
     chart.hover()
     chart.o = context()
@@ -174,4 +267,132 @@ test('partial crosshair clears match a fresh overlay at edges and indicator pane
     )
     chart.o = overlay
   }
+})
+
+function priceChart(t, tool) {
+  const fixture = drawingGesture(t, tool)
+  Object.assign(fixture.chart, {
+    snap: true,
+    opts: { type: 'candles' },
+    bars: [
+      [1000, 60, 100, 20, 80, 999],
+      [1900, 75, 95, 10, 40, 999],
+    ],
+    W: 130,
+    bottom: 240,
+    start: 0,
+    dx: 40,
+    first: 0,
+    last: 1,
+    x: (i) => 20 + i * 40,
+    y: (v) => 240 - 2 * v,
+    value: (y) => (240 - y) / 2,
+    timeAt: (x) => 1000 + (900 * (x - 20)) / 40,
+  })
+  return fixture
+}
+
+test('magnet targets the visible body and wick prices, on linear and logarithmic scales', (t) => {
+  const { chart } = priceChart(t, 'trend')
+  for (const y of [chart.y, (v) => 240 - 50 * Math.log(v)]) {
+    chart.y = y
+    for (const [i, label] of ['Open', 'High', 'Low', 'Close'].entries()) {
+      const v = chart.bars[0][i + 1]
+      const hit = snapTarget(chart, [22, y(v) + 1])
+      assert.equal(hit.level, label)
+      assert.deepEqual(hit.point, [1000, v])
+    }
+  }
+})
+
+test('snap respects hit area, visible prices and free placement', (t) => {
+  const { chart } = priceChart(t, 'horizontal')
+  assert.equal(snapTarget(chart, [20, 30]), null)
+  chart.touching = true
+  assert.equal(snapTarget(chart, [20, 30]).level, 'High')
+  for (const p of [
+    [20, 5],
+    [97, 50],
+    [132, 40],
+    [-1, 120],
+    [20, 240],
+  ])
+    assert.equal(snapTarget(chart, p), null)
+  for (const type of ['area', 'line']) {
+    chart.opts.type = type
+    assert.equal(snapTarget(chart, [20, 40]), null)
+    assert.equal(snapTarget(chart, [20, 80]).level, 'Close')
+  }
+  for (const tool of ['brush', 'text', 'cross'])
+    assert.equal(snapTarget({ ...chart, tool }, [20, 80]), null)
+  assert.equal(snapTarget({ ...chart, snap: false }, [20, 80]), null)
+  assert.equal(snapTarget({ ...chart, bypass: true }, [20, 80]), null)
+})
+
+test('preview, room cursor, and release agree for touch, mouse, and two-tap tools', (t) => {
+  const flush = frames(t)
+  for (const tool of ['trend', 'rect', 'fib', 'ruler', 'horizontal']) {
+    for (const pointerType of ['mouse', 'touch']) {
+      const { chart, el, touch } = priceChart(t, tool)
+      const start = { ...touch(21), pointerType, offsetY: 41 }
+      const end = { ...touch(62), pointerType, offsetY: 161 }
+      const o = createCanvas(250, 280).getContext('2d')
+      Object.assign(chart, {
+        o,
+        w: 250,
+        h: 280,
+        H: 240,
+        sym: 'SOL',
+        ind: {},
+        legendKey: 0,
+        tx: (time) => 20 + ((time - 1000) / 900) * 40,
+        hover: Chart.prototype.hover,
+        draw: Chart.prototype.draw,
+        legend: { classList: { toggle() {} }, style: { setProperty() {} } },
+        values: Array.from({ length: 5 }, () => ({})),
+        readouts: [],
+        keys: [],
+        room: { move() {} },
+      })
+      el.onpointerdown(start)
+      assert.deepEqual(chart.points[0], [1000, 100])
+      if (pointerType === 'touch' && tool !== 'horizontal') {
+        el.onpointerup(start)
+        el.onpointerdown(end)
+      } else {
+        el.onpointermove(end)
+        flush()
+      }
+      const expected =
+        tool === 'horizontal'
+          ? [[1900, 40]]
+          : [
+              [1000, 100],
+              [1900, 40],
+            ]
+      assert.deepEqual(chart.preview, [1900, 40])
+      const remote = position(chart)
+      assert.deepEqual(remote.p, chart.preview)
+      assert.deepEqual(remote.line.points, expected)
+      el.onpointerup(end)
+      assert.deepEqual(chart.add.mock.calls[0].arguments[0].points, expected)
+    }
+  }
+})
+
+test('Alt bypasses the magnet and a second tap on the same anchor never saves an empty line', (t) => {
+  const { chart, el, touch } = priceChart(t, 'trend')
+  const tap = { ...touch(22), offsetY: 42 }
+  for (let i = 0; i < 2; i++) {
+    el.onpointerdown(tap)
+    el.onpointerup(tap)
+  }
+  assert.equal(chart.add.mock.callCount(), 0)
+  const free = { ...tap, altKey: true }
+  el.onpointerdown(free)
+  el.onpointerup(free)
+  assert.deepEqual(chart.add.mock.calls[0].arguments[0].points, [
+    [1000, 100],
+    [1045, 99],
+  ])
 })

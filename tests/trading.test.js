@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { getBase58Decoder } from '@solana/codecs-strings'
 import { trade, claim } from '../worker/trading.ts'
 import { database } from './db.mjs'
-import { budget, sample, metrics } from '../src/trading/execution.ts'
+import { budget, sample, metrics, measureReceipt } from '../src/trading/execution.ts'
 import { positions, updateBasis } from '../src/trading/positions.ts'
 import { assets, usdc } from '../src/market/assets.ts'
 import { termsFor, createTrigger, cancelTrigger } from '../src/trading/triggers.ts'
@@ -120,6 +120,48 @@ test('execution metrics keep only the last 100 observations', () => {
   for (let i = 1; i <= 125; i++) sample('test', i)
   const row = metrics().find((m) => m.name === 'test')
   assert.deepEqual([row.count, row.median, row.p95], [100, 75, 120])
+})
+test('receipt timings separate the durable claim and confirmation from the browser round trip', async (t) => {
+  const { body, signature } = await (await fixture())()
+  const DB = database()
+  let clock = 100
+  t.mock.method(performance, 'now', () => clock)
+  const prepare = DB.prepare
+  t.mock.method(DB, 'prepare', (sql) => {
+    clock += 17
+    return prepare(sql)
+  })
+  t.mock.method(globalThis, 'fetch', async (url, { headers }) => {
+    assert.equal(url, 'https://api.jup.ag/swap/v2/execute')
+    assert.equal(headers['x-api-key'], 'test-only')
+    clock += 213
+    return Response.json({
+      status: 'Success',
+      code: 0,
+      signature,
+      timing: { submissionMs: 9, confirmationMs: 99 },
+    })
+  })
+  const receipt = await trade({ DB, JUPITER_API_KEY: 'test-only' }, body)
+  assert.ok(!JSON.stringify(receipt).includes('test-only'))
+  assert.deepEqual(receipt.timing, { submissionMs: 17, confirmationMs: 213 })
+
+  t.mock.method(performance, 'measure', () => {
+    throw Error('Unavailable')
+  })
+  clock = 400
+  measureReceipt(100, receipt)
+  for (const timing of [
+    undefined,
+    { submissionMs: -1, confirmationMs: 1 },
+    { submissionMs: 5, confirmationMs: 50000 },
+    { submissionMs: '2', confirmationMs: 100 },
+  ])
+    measureReceipt(100, { timing })
+  const rows = Object.fromEntries(metrics().map(({ name, count, median }) => [name, [count, median]]))
+  assert.deepEqual(rows.Submission, [1, 17])
+  assert.deepEqual(rows.Confirmation, [1, 213])
+  assert.deepEqual(rows['Signed to receipt'], [5, 300])
 })
 test('average cost and open P&L only apply to matching balances', () => {
   const book = {}
@@ -262,7 +304,9 @@ test('trigger creation and withdrawal are separate signed intents and never coun
     )
   }
   assert.equal(calls.length, 0)
-  assert.equal((await trade(env, price, bearer)).signature, first.signature)
+  const trigger = await trade(env, price, bearer)
+  assert.equal(trigger.signature, first.signature)
+  assert.equal(trigger.timing, undefined)
   assert.equal((await trade(env, price, bearer)).blocked, true)
   assert.equal((await trade(env, cancel, bearer)).signature, second.signature)
   assert.equal(calls.length, 2)
