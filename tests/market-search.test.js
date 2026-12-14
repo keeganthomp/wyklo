@@ -4,7 +4,11 @@ import { assets, symbols } from '../src/market/assets.ts'
 
 test('market search ranks symbols and names, matching addresses only in full and case', async (t) => {
   globalThis.window = { addEventListener() {} }
-  globalThis.document = { addEventListener() {}, getElementById: () => ({ querySelector() {} }) }
+  globalThis.document = {
+    addEventListener() {},
+    querySelector() {},
+    getElementById: () => ({ querySelector() {} }),
+  }
   t.after(() => {
     delete globalThis.document
     delete globalThis.window
