@@ -1,9 +1,9 @@
 import { type Ticker, assets, isTicker, validUnits } from '../market/assets.ts'
-import type { Market } from '../market/market.ts'
+import { fresh, type Market } from '../market/market.ts'
 import { read, save } from '../shared/storage.ts'
 import { val, money, price } from '../shared/format.ts'
 import { $, on, rows } from './dom.ts'
-import { modal, close, notify } from './dialogs.ts'
+import { dialog, modal, close, notify } from './dialogs.ts'
 
 type Sale = { amount: string; dollars: number }
 type Alert = { s: Ticker; target: number; above: boolean } & (
@@ -42,6 +42,11 @@ function tick(s: Ticker, value: number, amount?: string) {
 // The existing visible-tab clock checks one sale every 20s, regardless of
 // alert count. Multiple thresholds for the same size share a single quote.
 function poll(market: Market) {
+  const waiting = dialog.open && !dialog.inert && $('waitingAlert')?.dataset.symbol
+  if (isTicker(waiting)) {
+    const mark = fresh(market.quotes[waiting])
+    if (mark !== undefined) open(waiting, mark)
+  }
   if (!alerts.length || Date.now() < next) return
   next = Date.now() + 20000
   const sales = new Map<string, Alert & Sale>()
@@ -61,19 +66,21 @@ async function reprice(market: Market, sale: Alert & Sale) {
   }
 }
 
-function open(s: Ticker, current = 0, sale?: Sale) {
+function open(s: Ticker, current: number | undefined, sale?: Sale) {
   const digits = sale ? 2 : assets[s].digits
   const step = 10 ** -digits
-  const initial = Math.max(current * 1.01, current + step)
+  const initial = current && Math.max(current * 1.01, current + step)
   const detail = sale
     ? `Track the same quantity of ${s} as this ${money(sale.dollars)} sale. Estimated proceeds are ${money(current)} before network costs.`
     : `Alert me when ${s} crosses this price.`
   modal(
     sale ? 'Proceeds alert' : 'Price alerts',
-    `<p>${detail}</p>
+    (initial
+      ? `<p>${detail}</p>
       <label class="field">${sale ? 'Proceeds' : 'Price'}<input id="target" inputmode="decimal" value="${initial.toFixed(digits)}">USD</label>
       <button id="createAlert" class="primary">Create alert</button>
-      <p>${sale ? 'Checked periodically while this tab is active. No order is placed.' : 'Keep this tab active for alerts.'}</p>` +
+      <p>${sale ? 'Checked periodically while this tab is active. No order is placed.' : 'Keep this tab active for alerts.'}</p>`
+      : `<p role="status" id="waitingAlert" data-symbol="${s}">Waiting for a fresh ${s} price. You can still manage your alerts.</p>`) +
       rows(
         alerts,
         (a, i) => `<div class="entry">
@@ -88,6 +95,7 @@ function open(s: Ticker, current = 0, sale?: Sale) {
       open(s, current, sale)
     }),
   )
+  if (!current) return
   const input = $('target')
   input.oninput = () => input.setCustomValidity('')
   on('createAlert', () => {

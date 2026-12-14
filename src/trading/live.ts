@@ -18,6 +18,7 @@ import {
   canDismiss,
 } from './intent.ts'
 import { type PreparedOrder, reviewOrder, proceeds, estimate } from './orders.ts'
+import * as triggers from './triggers.ts'
 import type { Trade } from '../rooms/protocol.ts'
 import { budget, measure, measureReceipt, sample, metrics, dispatch as execute } from './execution.ts'
 import { getWallets } from '@wallet-standard/app'
@@ -62,7 +63,6 @@ function quick() {
 function stopQuick() {
   session = undefined
 }
-const triggers = () => import('./triggers.ts')
 const fills = new Map<string, Trade[]>()
 const history = () => fills.get(connectedAddress() ?? '') || []
 function connectedAddress() {
@@ -165,9 +165,10 @@ function flow(title: string, changed: Action, ready: Action) {
     }
     if (!candidates.length) {
       const home = encodeURIComponent(location.origin)
+      const app = encodeURIComponent(location.origin + '/app')
       pane.innerHTML = `<p>Open Wyklo in a wallet browser or enable a wallet extension. Return here to connect.</p>
-        <a href="https://backpack.app/ul/v1/browse/${home}?ref=${home}" rel="noreferrer">Open in Backpack</a>
-        <a href="https://phantom.com/ul/browse/${home}?ref=${home}" rel="noreferrer">Open in Phantom</a>
+        <a href="https://backpack.app/ul/v1/browse/${app}?ref=${home}" rel="noreferrer">Open in Backpack</a>
+        <a href="https://phantom.com/ul/browse/${app}?ref=${home}" rel="noreferrer">Open in Phantom</a>
         <button class="minor">Check again</button>`
       pane.querySelector('button')!.onclick = choose
     }
@@ -209,8 +210,22 @@ function quickSetup(changed: Action) {
   ready()
 }
 
-function portfolio({ mark, paper, changed }: { mark: Mark; paper: Action; changed: Action }) {
-  const { action, open, pane, choose } = flow('Live portfolio', changed, load)
+function portfolio({
+  mark,
+  paper,
+  changed,
+  inPaper,
+}: {
+  mark: Mark
+  paper: Action
+  changed: Action
+  inPaper: boolean
+}) {
+  const { action, open, pane, choose } = flow(
+    inPaper ? 'Live balances · Trading in Paper' : 'Live portfolio',
+    changed,
+    load,
+  )
   async function load() {
     const address = connectedAddress()
     if (!address) return choose()
@@ -269,7 +284,9 @@ function portfolio({ mark, paper, changed }: { mark: Mark; paper: Action; change
       '</details>' +
       '<button class="wallet">Change wallet · ' +
       short(address) +
-      '</button><button class="minor" id="reload">Refresh</button><button class="minor" id="paperView">Paper portfolio</button>'
+      '</button><button class="minor" id="reload">Refresh</button><button class="minor" id="paperView">' +
+      (inPaper ? 'Back to Paper' : 'Switch to Paper') +
+      '</button>'
     pane.querySelector<HTMLButtonElement>('.wallet')!.onclick = choose
     pane.querySelector<HTMLButtonElement>('#reload')!.onclick = load
     pane.querySelector<HTMLButtonElement>('#paperView')!.onclick = paper
@@ -279,7 +296,7 @@ function portfolio({ mark, paper, changed }: { mark: Mark; paper: Action; change
         'Checking orders…',
       )
       try {
-        const orders = await (await triggers()).activeOrders(connected!, open)
+        const orders = await triggers.activeOrders(connected!, open)
         if (!open() || connectedAddress() !== address) return
         action(
           orders.length ? '' : '<p>No active price triggers for supported markets.</p>',
@@ -321,6 +338,7 @@ function openReview(
       ? 'Previous order'
       : (buy ? 'Buy ' : 'Sell ') + symbol
   const { action, pane, open, controller, choose, schedule } = flow(title, changed, load)
+  let reviewing = true
   let checks = 0
   function remember(address: string, at: number) {
     const trade = { symbol, buy, dollars, at, paper: false }
@@ -331,6 +349,7 @@ function openReview(
   }
   const amount = orderId ? price(symbol, target) : '<h2>' + money(dollars) + '</h2>'
   function unresolved(address: string, entry: PendingOrder, current = false, detail = '') {
+    reviewing = false
     if (!open()) return toast('Order unconfirmed. Check wallet activity before trading again.')
     const when = new Date(entry.at).toLocaleString()
     const description =
@@ -419,14 +438,12 @@ function openReview(
       const candidate = prepared
       prepared = undefined
       if (target) {
-        const service = await triggers()
-        if (!open() || connectedAddress() !== account.address) return
         if ('orderId' in input) {
-          const quote = await service.cancelTrigger(connection, input, open)
+          const quote = await triggers.cancelTrigger(connection, input, open)
           review = { kind: 'cancel', order: input, quote: { ...quote, intent, started } }
         } else {
           const order = { ...input, target }
-          const quote = await service.createTrigger(connection, order, open)
+          const quote = await triggers.createTrigger(connection, order, open)
           review = { kind: 'price', order, quote: { ...quote, intent, started } }
         }
       } else {
@@ -508,6 +525,7 @@ function openReview(
             return signed
           },
           (bytes) => {
+            reviewing = false
             sent = true
             const confirmation = execute(q, bytes, order, q.op ? q.token : undefined)
             action(amount + '<p role="status">Submitted · Waiting for confirmation</p>', 'Confirming…')
@@ -588,9 +606,17 @@ function openReview(
   }
   if (recovery) return unresolved(recovery.address, recovery.entry)
   load()
+  return () => {
+    if (!reviewing || !open()) return
+    controller.abort()
+    // Disconnect the old pane so late quotes or wallet signatures cannot continue.
+    modal('Market changed', '<p>This ' + symbol + ' review ended. Nothing was sent.</p>')
+  }
 }
 
 export default {
+  minTrigger: triggers.minTrigger,
+  triggerTarget: triggers.triggerTarget,
   outstanding,
   quick,
   stopQuick,

@@ -3,18 +3,35 @@ import type { Candle } from '../market/timeline.ts'
 import type { Point } from './drawings.ts'
 import { clamp } from '../shared/format.ts'
 
-// Pixel distance preserves log-scale snapping. In a tie prefer the first OHLC value.
-export function snapPrice(bar: Candle, y: number, project: (price: number) => number) {
-  let best = bar[1],
-    distance = Math.abs(project(best) - y)
-  for (let i = 2; i <= 4; i++) {
-    const d = Math.abs(project(bar[i]) - y)
-    if (d < distance) {
-      best = bar[i]
+const levels = ['', 'Open', 'High', 'Low', 'Close']
+export const candleWidth = (dx: number) => Math.max(1, Math.round(dx * 0.66))
+
+// Compare both axes in pixels. A body edge can be nearer than a wick at the exact pointer price.
+function nearestLevel(
+  bar: Candle,
+  y: number,
+  project: (price: number) => number,
+  chart?: Chart,
+  dx = 0,
+) {
+  const candles = !chart || chart.opts.type === 'candles'
+  const body = chart && candles ? Math.max(0, dx - candleWidth(chart.dx) / 2) : dx
+  let best = 0
+  let distance = chart ? (chart.touching ? 14 : 8) ** 2 : Infinity
+  for (let i = candles ? 1 : 4; i <= 4; i++) {
+    const py = project(bar[i])
+    if (chart && (py < 0 || py >= chart.bottom)) continue
+    const d = (py - y) ** 2 + (i === 1 || i === 4 ? body : dx) ** 2
+    if (d < distance || (!best && d === distance)) {
+      best = i
       distance = d
     }
   }
   return best
+}
+
+export function snapPrice(bar: Candle, y: number, project: (price: number) => number) {
+  return bar[nearestLevel(bar, y, project)]
 }
 
 // Resolve only the candle under the pointer. Clamp neither time nor price to a
@@ -37,23 +54,10 @@ export function snapTarget(chart: Chart, [x, y]: Pixel) {
   const b = chart.bars[i]
   const center = chart.x(i)
   if (!b || center < 0 || center >= chart.W) return null
-  const candles = chart.opts.type === 'candles'
-  const value = candles ? snapPrice(b, y, chart.y) : b[4]
-  const py = chart.y(value)
-  const radius = chart.touching ? 14 : 8
-  const body = candles && (value === b[1] || value === b[4])
-  const dx = Math.max(0, Math.abs(center - x) - (body ? chart.dx * 0.33 : 0))
-  if (py < 0 || py >= chart.bottom || dx * dx + (py - y) ** 2 > radius * radius) return null
-  const level = !candles
-    ? 'Close'
-    : value === b[1]
-      ? 'Open'
-      : value === b[2]
-        ? 'High'
-        : value === b[3]
-          ? 'Low'
-          : 'Close'
-  return { point: [b[0], value] as Point, level, x: center, y: py }
+  const index = nearestLevel(b, y, chart.y, chart, Math.abs(center - x))
+  if (!index) return null
+  const value = b[index]
+  return { point: [b[0], value] as Point, level: levels[index], x: center, y: chart.y(value) }
 }
 
 export function bindControls(chart: Chart) {
@@ -82,7 +86,7 @@ export function bindControls(chart: Chart) {
     touch,
     lastX: p[0],
     velocity: 0,
-    offset: chart.offset,
+    panX: p[0],
     scale: chart.scale,
     pan: chart.panY,
   })
@@ -197,19 +201,20 @@ export function bindControls(chart: Chart) {
       const {
         p: [x, y],
         scale,
-        offset,
+        panX,
         pan,
       } = drag
       if (x >= chart.W) chart.scale = clamp(scale * Math.exp((y - p[1]) * 0.006), 0.3, 6)
       else {
-        const next = clamp(offset + (p[0] - x) / chart.dx, 0, chart.bars.length - chart.visible)
+        const next = clamp(chart.offset + (p[0] - panX) / chart.dx, 0, chart.bars.length - chart.visible)
+        drag.panX = p[0]
         if (next === chart.offset && chart.scale === 1) {
           if (drag.touch && chart.overlayDirty) refresh()
           if (!drag.touch && !hoverFrame) hoverFrame = requestAnimationFrame(refresh)
           return
         }
         chart.offset = next
-        if (chart.scale !== 1) chart.panY = pan + (p[1] - y) / chart.bottom
+        if (chart.scale !== 1) chart.panY = pan + (p[1] - y) / chart.priceHeight
       }
       chart.render()
       return

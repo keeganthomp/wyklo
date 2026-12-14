@@ -3,7 +3,6 @@ import {
   type Board,
   type Peer,
   type Cursor,
-  type Line,
   point,
   shape,
   sharedTradeLimit,
@@ -429,13 +428,16 @@ export async function roomRequest(db: Database, body: Input, client = 'shared') 
         if (op === 'view') Object.assign(board, view(body))
         else {
           requireValue(board.symbol === body.symbol, 'The chart changed. Try again.', 409)
-          const mine = (l: Line) => l.symbol === board.symbol && (host || l.id === id)
-          if (op === 'clear') board.lines = board.lines.filter((l) => !mine(l))
+          if (op === 'clear') board.lines = board.lines.filter((l) => l.symbol !== board.symbol)
           else {
             const i = board.lines.findLastIndex(
-              (l) => mine(l) && (body.uid === undefined || l.uid === body.uid),
+              (l) =>
+                l.symbol === board.symbol &&
+                l.id === id &&
+                (body.uid === undefined || l.uid === body.uid),
             )
-            if (i !== -1) board.lines.splice(i, 1)
+            if (i === -1) return { revision: state.revision, board }
+            board.lines.splice(i, 1)
           }
         }
         const value = JSON.stringify(board)

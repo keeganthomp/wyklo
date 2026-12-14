@@ -4,6 +4,7 @@ import { frames, candleIndex, frameKeys, type Frame, type Candle } from './timel
 interface Tick {
   price: number
   tickTime?: number
+  slot?: number
 }
 export interface Quote extends Tick {
   updated: number
@@ -13,7 +14,7 @@ export interface Quote extends Tick {
   volume: number
   range?: Candle
   fastTime?: number
-  slot?: number
+  changeTime?: number
 }
 interface History {
   bars: Candle[]
@@ -74,8 +75,17 @@ export function normalize(bars: unknown, step: number): bars is Candle[] {
   }
   return true
 }
-async function json<T>(url: string, priority: RequestPriority = 'auto', timeout = 8000): Promise<T> {
-  const res = await fetch(url, { priority, signal: AbortSignal.timeout(timeout) })
+async function json<T>(
+  url: string,
+  priority: RequestPriority = 'auto',
+  timeout = 8000,
+  signal?: AbortSignal,
+): Promise<T> {
+  const deadline = AbortSignal.timeout(timeout)
+  const res = await fetch(url, {
+    priority,
+    signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+  })
   if (!res.ok) throw Error('Market data unavailable')
   return res.json()
 }
@@ -85,6 +95,7 @@ export async function candles(
   count: number,
   to = Date.now(),
   timeout?: number,
+  signal?: AbortSignal,
 ) {
   const params = new URLSearchParams({
     interval,
@@ -95,6 +106,7 @@ export async function candles(
     `https://datapi.jup.ag/v2/charts/${assets[symbol].mint}?${params}`,
     'auto',
     timeout,
+    signal,
   )
   return data.candles
 }
@@ -151,7 +163,10 @@ export function stats(bars: Candle[]) {
   return { price: bars.at(-1)![4], open: bars[first][1], high, low, volume }
 }
 export const row = (c: SourceCandle): Candle => [c.time, c.open, c.high, c.low, c.close, c.volume]
-export const validUntil = (q?: Tick) => (q?.tickTime ?? NaN) + 15000
+const lifetime = 15000
+const validPrice = (p: Price) =>
+  Number.isFinite(p?.usdPrice) && p.usdPrice > 0 && Number.isSafeInteger(p.blockId) && p.blockId > 0
+export const validUntil = (q?: Tick) => (q?.tickTime ?? NaN) + lifetime
 export const fresh = (q?: Tick) => (q && Date.now() < validUntil(q) ? q.price : undefined)
 
 export class Market {
@@ -161,7 +176,7 @@ export class Market {
   key!: string
   cash?: Tick
   private fetching = false
-  private reading = false
+  private reading?: AbortController
   private retryAfter = 0
   private readonly update: () => void
   private readonly tick: (s: Ticker, price: number) => void
@@ -179,11 +194,17 @@ export class Market {
     return this.cache.get(this.key)
   }
   select(symbol: Ticker, frame: Frame) {
+    const switched = this.symbol && this.symbol !== symbol
     this.symbol = symbol
     this.frame = frame
     this.key = symbol + frame
     this.load(symbol, frame)
     if (frame !== '15m') this.load(symbol, '15m')
+    if (switched) {
+      this.reading?.abort()
+      this.reading = undefined
+      this.latest()
+    }
     this.update()
   }
   snapshots = new Set<string>()
@@ -205,6 +226,7 @@ export class Market {
       /* Fresh charts still load independently. */
     } finally {
       this.snapshots.delete(key)
+      if (key === this.key && !this.pending.has(key) && !this.current) this.update()
     }
   }
   async load(symbol: Ticker, frame: Frame, refresh = false) {
@@ -229,23 +251,27 @@ export class Market {
       if (existing?.updated && existing.bars.at(-1)![0] > bars.at(-1)![0]) return
       this.cache.set(key, { bars: merge(existing, bars, step), updated })
       if (frame === '15m') {
-        const q: Quote = { ...stats(bars), updated }
-        // Keep newer batched or one-second data when a slow history request completes.
+        // History must not reset the block watermark. A fast tick does not refresh the 24h change.
+        const q: Quote = { ...stats(bars), updated, slot: old?.slot, changeTime: old?.changeTime }
+        if (
+          old?.slot &&
+          Number.isFinite(old.open) &&
+          updated - (old.changeTime ?? old.tickTime ?? 0) < lifetime
+        )
+          q.open = old.open
         if (hasNewerTick)
           Object.assign(q, {
             tickTime: old.tickTime,
-            slot: old.slot,
             fastTime: old.fastTime,
-            open: Number.isFinite(old.open) ? old.open : q.open,
             range: old.range,
           })
         this.quotes[symbol] = q
       }
-      if (key === this.key || frame === '15m') this.update()
     } catch {
       /* Keep the labeled snapshot or the last successful response. */
     } finally {
       this.pending.delete(key)
+      if (key === this.key || frame === '15m') this.update()
     }
   }
   // Only one-minute VWAP can need more than the normal 400 candles for today.
@@ -281,11 +307,12 @@ export class Market {
     try {
       const requested = Date.now()
       const prices = await usdPrices(mints)
-      const cash = prices[usdc]?.usdPrice
-      if (Number.isFinite(cash) && cash > 0) this.cash = { price: cash, tickTime: requested }
+      const cash = prices[usdc]
+      if (validPrice(cash) && cash.blockId > (this.cash?.slot ?? 0))
+        this.cash = { price: cash.usdPrice, tickTime: requested, slot: cash.blockId }
       for (const s of symbols) {
         const p = prices[assets[s].mint]
-        if (!Number.isFinite(p?.usdPrice) || p.usdPrice <= 0) continue
+        if (!validPrice(p)) continue
         // A fresh checkout has no saved candles. Keep missing daily stats unknown.
         const q = (this.quotes[s] ??= {
           price: p.usdPrice,
@@ -295,13 +322,20 @@ export class Market {
           low: NaN,
           volume: NaN,
         })
-        if (q.slot && !(p.blockId >= q.slot)) continue
-        if (Number.isSafeInteger(p.blockId)) q.slot = p.blockId
+        if (p.blockId < (q.slot ?? 0)) continue
+        // A same-block correction can fix metadata but cannot renew a price.
+        const repeat = p.blockId === q.slot
+        if (repeat && (q.range || fresh(q) !== p.usdPrice)) continue
+        q.slot = p.blockId
+        if (!repeat) q.changeTime ??= 0
         if (Number.isFinite(p.priceChange24h) && p.priceChange24h > -100) {
           const open = p.usdPrice / (1 + p.priceChange24h / 100)
-          if (Number.isFinite(open) && open > 0) q.open = open
+          if (Number.isFinite(open) && open > 0) {
+            q.open = open
+            q.changeTime = repeat ? q.tickTime : requested
+          }
         }
-        if (s === this.symbol && Date.now() - (q.fastTime ?? 0) < 4000) continue
+        if (repeat || (s === this.symbol && Date.now() - (q.fastTime ?? 0) < 4000)) continue
         this.applyPrice(s, p.usdPrice, requested)
       }
       this.update()
@@ -321,7 +355,7 @@ export class Market {
       time < (q.tickTime ?? -Infinity)
     )
       return false
-    let changed = q.price !== price
+    let changed = q.price !== price || fresh(q) === undefined
     q.price = price
     q.tickTime = time
     q.range = range
@@ -352,19 +386,20 @@ export class Market {
       Date.now() < this.retryAfter
     )
       return
-    this.reading = true
     const s = this.symbol
+    const request = new AbortController()
+    this.reading = request
     try {
-      const b = (await candles(s, '1_SECOND', 2)).at(-1)!
-      if (s !== this.symbol || !b) return
+      const b = (await candles(s, '1_SECOND', 2, Date.now(), 3000, request.signal)).at(-1)
+      if (this.reading !== request || !b) return
       const range = row(b)
       const age = Date.now() / 1000 - b.time
       if (!normalize([range], 1) || age < -1 || age > 8) return
       if (this.applyPrice(s, b.close, b.time * 1000, range)) this.update()
     } catch {
-      this.retryAfter = Date.now() + 15000
+      if (this.reading === request) this.retryAfter = Date.now() + 15000
     } finally {
-      this.reading = false
+      if (this.reading === request) this.reading = undefined
     }
   }
   start(watched: () => Ticker[]) {

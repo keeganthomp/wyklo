@@ -1,6 +1,6 @@
 import type { Tool } from './chart/drawings.ts'
 import { assets, isTicker, type Ticker } from './market/assets.ts'
-import { Market, windowStart } from './market/market.ts'
+import { Market, fresh, windowStart } from './market/market.ts'
 import { Chart } from './chart/chart.ts'
 import { chartOptions, chartStyles, defaults } from './chart/options.ts'
 import { icon } from './ui/icons.ts'
@@ -26,7 +26,8 @@ import { bindWatchlist, showChange } from './ui/watchlist.ts'
 
 const body = document.body
 const brand = $('home').textContent
-if (!/Mac|iPhone|iPad/.test(navigator.platform)) $('search').querySelector('kbd')!.textContent = 'Ctrl K'
+const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
+$('search').querySelector('kbd')!.textContent = modifier + ' K'
 function drawingTools(open: boolean) {
   if (open && chart.room && !chart.room.allowed) return toast('Ask the host for drawing access')
   $('tools').inert = !open
@@ -41,6 +42,14 @@ const settings = chartOptions(read('options', {}))
 let symbol = read<Ticker>('symbol', 'SOL', isTicker),
   frame = read<Frame>('frame', '15m', isFrame),
   range: Period | '' = ''
+const entry = new URL(location.href)
+const startFrame = entry.searchParams.get('frame')
+if (isFrame(startFrame) && !entry.hash.startsWith('#room=')) {
+  symbol = 'SOL'
+  frame = startFrame
+  entry.searchParams.delete('frame')
+  history.replaceState(history.state, '', entry)
+}
 let dirty = false
 let selectionStart: number | undefined
 let automatic: boolean | undefined
@@ -62,6 +71,10 @@ const chart: Chart = new Chart(settings, {
     selectionStart = undefined
   },
   tool: selectTool,
+  history(canUndo, canRedo) {
+    $('t-undo').disabled = !canUndo
+    $('t-redo').disabled = !canRedo
+  },
   custom: () => {
     if (range) {
       range = ''
@@ -113,8 +126,6 @@ function schedule() {
       const title = `${last} ${symbol} · ${brand}`
       if (document.title !== title) document.title = title
     }
-    if (watchPanel.open) watchlist.updateRows()
-    ticket.update()
     clock()
   })
 }
@@ -125,17 +136,23 @@ function clock() {
   if (document.hidden) return
   setText($('time'), new Date().toISOString().slice(11, 16) + ' UTC')
   const q = market.quotes[symbol],
-    ok = isFresh(market.current?.updated) && isFresh(q?.tickTime || q?.updated)
+    ok = isFresh(market.current?.updated) && fresh(q) !== undefined
   const feed = $('feed')
   const state = ok
     ? 'live'
     : market.bars.length
       ? 'snapshot'
-      : market.pending.has(market.key)
+      : market.pending.has(market.key) || market.snapshots.has(market.key)
         ? 'connecting'
         : 'offline'
   if (feed.dataset.state !== state) {
     feed.dataset.state = state
+    $('chartState').hidden = !!market.bars.length
+    $('reloadChart').hidden = state !== 'offline'
+    setText(
+      $('chartMessage'),
+      state === 'connecting' ? 'Loading chart…' : state === 'offline' ? 'Chart unavailable' : '',
+    )
     feed.setAttribute('aria-label', 'Market data · ' + state)
     setText(
       $('status'),
@@ -143,6 +160,8 @@ function clock() {
     )
   }
 
+  if (watchPanel.open) watchlist.updateRows()
+  if (dialog.open) watchlist.updateMatches()
   ticket.poll()
 }
 function select(s: Ticker, f = frame, count?: number, period: Period | '' = '', following = false) {
@@ -241,13 +260,12 @@ buttons(
   (v) => select(symbol, periods[v][0], periods[v][1], v),
   (v) => periods[v][0],
 )
-on('home', () => select('SOL', '15m'))
-for (const id of ['chartTab', 'return'])
-  on(id, () => {
-    range = ''
-    chart.reset()
-    paintControls()
-  })
+on('return', () => chart.goLatest())
+on('chartTab', () => {
+  range = ''
+  chart.reset()
+  paintControls()
+})
 on('type', () =>
   choice(
     'Chart style',
@@ -261,13 +279,15 @@ on('type', () =>
   ),
 )
 function indicators() {
+  const intraday = frames[frame] < 86400
   choice(
     'Indicators',
     keys(studies).map((k) => [
       k,
       studies[k][0],
-      k === 'vwap' && frames[frame] >= 86400 ? 'Available on intraday charts' : studies[k][2],
+      k === 'vwap' && !intraday ? 'Available on intraday charts' : studies[k][2],
       settings.enabled.includes(k),
+      k === 'vwap' && !intraday,
     ]),
     (k) => {
       settings.enabled = toggle(settings.enabled, k)
@@ -295,15 +315,25 @@ on('log', () => {
   chart.render()
 })
 function clearDrawings() {
+  if (chart.hidden) return toast('Show drawings before clearing them')
   if (!chart.drawings.length) return toast('No drawings on this chart')
-  confirmAction('Clear ' + symbol + ' drawings?', 'Keep drawings', 'Clear all', (confirmed) => {
-    if (confirmed) chart.remove(true)
+  const selectedSymbol = chart.sym,
+    room = chart.room
+  const title = room
+    ? 'Clear everyone’s ' + selectedSymbol + ' drawings?'
+    : 'Clear ' + selectedSymbol + ' drawings?'
+  confirmAction(title, 'Keep drawings', 'Clear all', (confirmed) => {
+    if (confirmed && chart.sym === selectedSymbol && chart.room === room) chart.remove(true)
     close()
   })
 }
 const modes = $('tools').querySelectorAll<HTMLButtonElement>('button[value]')
 selectTool(chart.tool)
-for (const button of modes) button.onclick = () => chart.setTool(button.value as Tool)
+for (const button of modes)
+  button.onclick = () => {
+    if (chart.hidden && button.value !== 'cross') toggleDrawings()
+    chart.setTool(button.value as Tool)
+  }
 function selectTool(key: Tool) {
   for (const button of modes) active(button, button.value === key)
 }
@@ -315,27 +345,43 @@ on('t-magnet', () => {
   chart.hover()
   toast(chart.snap ? 'Snap to prices on' : 'Snap to prices off')
 })
-on('t-eye', () => {
+function toggleDrawings() {
   chart.hidden = !chart.hidden
+  if (chart.hidden) chart.setTool('cross')
   html('t-eye', icon(chart.hidden ? 'hide' : 'eye'))
   chart.updateDrawings()
   chart.room?.redraw()
-})
-on('t-undo', () => chart.remove())
+}
+function editDrawing(redo: boolean) {
+  if (chart.hidden) return toast('Show drawings before editing them')
+  if (redo) chart.redo()
+  else chart.remove()
+}
+on('t-eye', toggleDrawings)
+on('t-undo', () => editDrawing(false))
+on('t-redo', () => editDrawing(true))
 on('t-trash', clearDrawings)
+function refreshMarket() {
+  market.load(symbol, frame, true)
+  if (frame !== '15m') market.load(symbol, '15m', true)
+  market.poll()
+  market.latest()
+  clock()
+}
+on('reloadChart', refreshMarket)
 on('feed', () => {
+  const utc = (ms: number) => new Date(ms).toLocaleString(undefined, { timeZone: 'UTC' }) + ' UTC'
   const q = market.quotes[symbol],
     t = q?.tickTime || q?.updated
   modal(
     'Market data',
     `<p>${assets[symbol].name}</p><p>Jupiter prices in USD. Chart times use UTC.</p>
-    <p>${t ? 'Last quote received ' + new Date(t).toLocaleString() : 'Using saved prices.'}</p>
-    <p>Latest chart candle begins ${market.bars.length ? new Date(market.bars.at(-1)![0] * 1000).toLocaleString() : '—'}.</p>
+    <p>${t ? 'Last quote received ' + utc(t) : market.bars.length ? 'Using saved prices.' : 'Waiting for a quote.'}</p>
+    <p>Latest chart candle begins ${market.bars.length ? utc(market.bars.at(-1)![0] * 1000) : '—'}.</p>
     <button id="retry" class="primary">Refresh data</button>`,
   )
   on('retry', () => {
-    market.load(symbol, frame, true)
-    market.poll()
+    refreshMarket()
     close()
   })
 })
@@ -384,7 +430,7 @@ on('help', () =>
   modal(
     'Keyboard shortcuts',
     [
-      ['Search markets', '⌘ K or /'],
+      ['Search markets', modifier + ' K or /'],
       ['Indicators', 'I'],
       ['Price alert', 'A'],
       ['Buy or sell', 'B / S'],
@@ -395,7 +441,8 @@ on('help', () =>
       ['Zoom', '+ / −'],
       ['Reset view', '0'],
       ['Free placement', 'Hold Alt / Option'],
-      ['Undo drawing', '⌘ Z'],
+      ['Undo drawing', modifier + ' Z'],
+      ['Redo private drawing', modifier + ' Shift Z'],
       ['Exit tool or focus', 'Esc'],
     ]
       .map(([a, b]) => '<div class="between">' + a + '<kbd>' + b + '</kbd></div>')
@@ -412,16 +459,17 @@ document.addEventListener('keydown', (e) => {
     return
   const k = e.key.toLowerCase()
   if (e.metaKey || e.ctrlKey) {
-    if (k === 'k') {
+    if (k === 'k' && !e.shiftKey) {
       e.preventDefault()
       watchlist.markets()
     }
-    if (k === 'z') {
+    if (k === 'z' || (e.ctrlKey && k === 'y')) {
       e.preventDefault()
-      chart.remove()
+      editDrawing(e.shiftKey || k === 'y')
     }
     return
   }
+  if (e.altKey || e.isComposing) return
   if (k === 'escape') {
     if (chart.tool !== 'cross') chart.setTool('cross')
     else if (!$('tools').inert) drawingTools(false)

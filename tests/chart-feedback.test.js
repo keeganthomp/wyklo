@@ -218,7 +218,7 @@ test('drawing writes coalesce after the frame and read back immediately', (t) =>
   assert.deepEqual(writes, [['wyklo:linesSOL', '[1,2]']])
 })
 
-test('partial crosshair clears match a fresh overlay at edges and indicator panels', () => {
+function renderedChart(bars = fixtureBars()) {
   const w = 780,
     h = 450
   const context = () => {
@@ -245,10 +245,171 @@ test('partial crosshair clears match a fresh overlay at edges and indicator pane
     values: Array.from({ length: 12 }, () => ({})),
     render() {},
   })
-  chart.setData('SOL', '15m', fixtureBars())
+  chart.setData('SOL', '15m', bars)
   chart.legendStudies = chart.activeStudies
   chart.keys = ['fast', 'slow', 'sma', 'vwap', 'bands', 'volume']
   chart.paint()
+  return { chart, context }
+}
+
+function historyChart(t) {
+  const flush = frames(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { chart } = renderedChart()
+  chart.o = null
+  chart.paintDrawings = chart.events.tool = () => {}
+  chart.events.history = (undo, redo) => {
+    chart.available = [undo, redo]
+  }
+  t.after(() => {
+    flush()
+    t.mock.timers.tick(1)
+  })
+  return chart
+}
+
+test('private undo and redo restore clear-all in one step and discard the abandoned branch', (t) => {
+  const chart = historyChart(t)
+  const a = { kind: 'horizontal', points: [[1, 40]] }
+  const b = {
+    kind: 'brush',
+    points: [
+      [1, 40],
+      [2, 60],
+    ],
+  }
+  chart.add(a)
+  chart.add(b)
+  chart.remove(true)
+  assert.deepEqual(chart.drawings, [])
+  assert.deepEqual(chart.available, [true, false])
+  chart.remove()
+  assert.deepEqual(chart.drawings, [a, b])
+  assert.equal(chart.drawings[1].points, b.points)
+  chart.remove()
+  assert.deepEqual(chart.drawings, [a])
+  chart.redo()
+  assert.deepEqual(chart.drawings, [a, b])
+  chart.redo()
+  assert.deepEqual(chart.drawings, [])
+  chart.remove()
+  chart.remove()
+  chart.add({ kind: 'horizontal', points: [[3, 45]] })
+  chart.redo()
+  assert.deepEqual(chart.available, [true, false])
+  assert.deepEqual(
+    chart.drawings.map((line) => line.kind),
+    ['horizontal', 'horizontal'],
+  )
+  assert.equal(read('linesSOL', []), chart.drawings)
+})
+
+test('undo cancels a draft without touching redo, and changing market drops redo', (t) => {
+  const chart = historyChart(t)
+  const line = { kind: 'horizontal', points: [[1, 40]] }
+  chart.drawings = [line]
+  chart.remove()
+  assert.deepEqual(chart.available, [false, true])
+  chart.setTool('trend')
+  chart.points = [[1, 20]]
+  chart.hover()
+  assert.deepEqual(chart.available, [true, false])
+  chart.redo()
+  assert.deepEqual(chart.drawings, [])
+  chart.remove()
+  assert.deepEqual(chart.points, [])
+  assert.deepEqual(chart.available, [false, true])
+  chart.redo()
+  assert.deepEqual(chart.drawings, [line])
+  chart.remove()
+  chart.setData('ETH', '15m', fixtureBars('ETH'))
+  chart.setData('SOL', '15m', fixtureBars())
+  chart.redo()
+  assert.deepEqual(chart.available, [false, false])
+  assert.deepEqual(chart.drawings, [])
+})
+
+test('same-market room transitions isolate history and reflect only the current author’s strokes', (t) => {
+  const chart = historyChart(t)
+  const line = { kind: 'horizontal', points: [[1, 40]] }
+  chart.add(line)
+  chart.remove()
+  const edit = t.mock.fn()
+  chart.setRoom({ me: 'host', owner: true, allowed: true, edit })
+  chart.drawings = [{ ...line, id: 'guest' }]
+  chart.updateDrawings()
+  assert.deepEqual(chart.available, [false, false])
+  chart.remove()
+  chart.drawings = [...chart.drawings, { ...line, id: 'host' }]
+  chart.updateDrawings()
+  assert.deepEqual(chart.available, [true, false])
+  chart.redo()
+  chart.remove()
+  assert.deepEqual(
+    edit.mock.calls.map((call) => call.arguments),
+    [['undo']],
+  )
+  chart.setRoom(null)
+  chart.updateDrawings()
+  chart.redo()
+  assert.deepEqual(chart.available, [false, false])
+  assert.deepEqual(chart.drawings, [])
+})
+
+test('new bars preserve a panned viewport through rollovers, history refreshes and a return to latest', () => {
+  const bars = fixtureBars()
+  const next = bars.pop()
+  const { chart } = renderedChart(bars)
+  Object.assign(chart, { count: 33, offset: 10.25, scale: 1.4, panY: 0.1 })
+  chart.paint()
+  const anchor = chart.timeAt(220)
+  chart.glide = { offset: 8 }
+  bars.push(next)
+  chart.setData('SOL', '15m', bars)
+  chart.paint()
+  assert.equal(chart.timeAt(220), anchor)
+  assert.equal(chart.glide.offset, 9)
+  const refreshed = bars.slice(1)
+  refreshed.push([next[0] + 1800, ...next.slice(1)])
+  chart.setData('SOL', '15m', refreshed)
+  chart.paint()
+  assert.equal(chart.timeAt(220), anchor)
+  assert.equal(chart.latest.hidden, false)
+  chart.goLatest()
+  chart.paint()
+  assert.equal(chart.glide, null)
+  assert.equal(chart.latest.hidden, true)
+  assert.deepEqual([chart.offset, chart.count, chart.scale, chart.panY], [0, 33, 1.4, 0.1])
+  chart.setData('SOL', '15m', bars)
+  assert.equal(chart.offset, 0)
+  chart.latest.hidden = false
+  chart.legend.replaceChildren = () => {}
+  chart.setData('ETH', '15m', [])
+  chart.paint()
+  assert.equal(chart.latest.hidden, true)
+})
+
+test('manual scale tracks the pointer one-for-one with volume and studies visible', () => {
+  const { chart } = renderedChart()
+  const el = { setPointerCapture() {} }
+  Object.assign(chart, { el, scale: 1.5, offset: 10, tool: 'cross' })
+  bindControls(chart)
+  const press = { target: el, pointerId: 1, pointerType: 'mouse', offsetX: 180, offsetY: 120 }
+  for (const log of [false, true]) {
+    chart.opts.log = log
+    chart.paint()
+    const price = chart.value(120)
+    el.onpointerdown(press)
+    el.onpointermove({ ...press, offsetY: 220 })
+    chart.paint()
+    assert.ok(Math.abs(chart.y(price) - 220) < 1e-8)
+    el.onpointerup(press)
+  }
+})
+
+test('partial crosshair clears match a fresh overlay at edges and indicator panels', () => {
+  const { chart, context } = renderedChart()
+  const { w, h } = chart
   const overlay = chart.o
   chart.tool = 'trend'
   chart.snap = true
@@ -302,6 +463,21 @@ test('magnet targets the visible body and wick prices, on linear and logarithmic
       assert.equal(hit.level, label)
       assert.deepEqual(hit.point, [1000, v])
     }
+  }
+})
+
+test('magnet ranks visible body edges against wicks by distance in both axes', (t) => {
+  const { chart } = priceChart(t, 'trend')
+  chart.bars[0] = [1000, 99, 100, 20, 21, 999]
+  for (const [price, wick, body] of [
+    [100, 'High', 'Open'],
+    [20, 'Low', 'Close'],
+  ]) {
+    assert.equal(snapTarget(chart, [20, chart.y(price)]).level, wick)
+    assert.equal(snapTarget(chart, [31, chart.y(price)]).level, body)
+    chart.touching = true
+    assert.equal(snapTarget(chart, [2, chart.y(price)]).level, body)
+    chart.touching = false
   }
 })
 

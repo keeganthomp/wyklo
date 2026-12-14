@@ -167,7 +167,6 @@ header {
   letter-spacing: -0.04em;
   line-height: 1;
 }
-.brand:hover,
 #pair:hover {
   background: transparent;
 }
@@ -417,6 +416,11 @@ dialog {
   color: #c1c1c4;
   border-radius: 10px;
 }
+#tools button:disabled,
+#content .lineitem:disabled {
+  opacity: 0.42;
+  pointer-events: none;
+}
 #tools button:hover {
   color: var(--ink);
   background: #ffffff12;
@@ -499,6 +503,32 @@ canvas {
 }
 #legend b {
   font-weight: 500;
+}
+#chartState {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  color: var(--gray);
+  cursor: default;
+  font-size: 14px;
+}
+#chartState button {
+  background: #ffffff12;
+  padding: 12px 20px;
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #chartState:has(button[hidden]) {
+    animation: loadHint 140ms 200ms both;
+  }
+}
+@keyframes loadHint {
+  from {
+    opacity: 0;
+  }
 }
 #return {
   position: absolute;

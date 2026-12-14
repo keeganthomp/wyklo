@@ -6,7 +6,7 @@ import { database } from './db.mjs'
 import { budget, sample, metrics, measureReceipt } from '../src/trading/execution.ts'
 import { positions, updateBasis } from '../src/trading/positions.ts'
 import { assets, usdc } from '../src/market/assets.ts'
-import { termsFor, createTrigger, cancelTrigger } from '../src/trading/triggers.ts'
+import { triggerTarget, termsFor, createTrigger, cancelTrigger } from '../src/trading/triggers.ts'
 
 // Random ephemeral key and inert messages with no instructions. No outbound requests.
 async function fixture() {
@@ -184,6 +184,24 @@ test('average cost and open P&L only apply to matching balances', () => {
   assert.equal(position('100000000').pnl, 100)
   assert.equal(position('110000000').cost, undefined)
 })
+test('price triggers use the exact displayed precision and reject invalid drafts before wallet access', async (t) => {
+  const order = { symbol: 'SOL', buy: true, dollars: 10, target: 49.123, mark: 50 }
+  assert.equal(triggerTarget(order, '49.123'), 49.123)
+  assert.equal(termsFor(order, 'wallet').triggerPriceUsd, 49.123)
+  assert.equal(triggerTarget({ ...order, symbol: 'BONK', target: 1e-9 }, '.000000001'), 1e-9)
+  assert.throws(() => triggerTarget(order, '49.123000000000001'), /decimal/)
+  assert.throws(() => triggerTarget({ ...order, dollars: 9.99 }), /\$10/)
+  assert.throws(() => triggerTarget({ ...order, target: 50 }), /below/)
+  assert.throws(() => triggerTarget({ ...order, buy: false }), /above/)
+  assert.throws(() => triggerTarget({ ...order, mark: NaN }), /fresh/)
+  const call = t.mock.method(globalThis, 'fetch', () => assert.fail('Invalid trigger reached the API'))
+  await assert.rejects(
+    createTrigger({ account: {} }, { ...order, target: 49.1234 }, () => true),
+    /decimal/,
+  )
+  assert.equal(call.mock.callCount(), 0)
+})
+
 test('Jupiter triggers validate direction, deposit receiver, mint, amount and withdrawal ID', async (t) => {
   const order = {
     buy: true,

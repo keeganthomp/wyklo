@@ -2,7 +2,7 @@ import type { Connection } from './wallet.ts'
 import { type Order, type ActiveTrigger, triggerSlippageBps, triggerLifetimeDays } from './contracts.ts'
 import { getBase58Decoder } from '@solana/codecs-strings'
 import { api } from './execution.ts'
-import { symbols, assets, usdc } from '../market/assets.ts'
+import { symbols, assets, baseUnits, usdc } from '../market/assets.ts'
 
 interface TriggerHistory {
   id: string
@@ -26,7 +26,7 @@ interface Vault {
 type Active = () => boolean
 const call = <T>(path: string, data?: object, token?: string) =>
   api<T>({ op: 'trigger', path, data }, token)
-export async function authorize(connection: Connection, active: Active) {
+async function authorize(connection: Connection, active: Active) {
   const { wallet, account } = connection
   const walletPubkey = account.address
   if (connection.auth && connection.auth.until > Date.now() + 30000) return connection.auth.token
@@ -45,6 +45,7 @@ export async function authorize(connection: Connection, active: Active) {
     throw Error('Unexpected verification message.')
   const message = new TextEncoder().encode(challenge)
   const [{ signature }] = await signer.signMessage({ account, message })
+  if (!active() || !wallet.accounts.includes(account)) throw Error('Wallet changed.')
   const result = await call<{ accessToken: string; expiresAt: string }>('auth/verify', {
     type,
     walletPubkey,
@@ -56,18 +57,31 @@ export async function authorize(connection: Connection, active: Active) {
   connection.auth = { token: result.accessToken, until: Date.parse(result.expiresAt) }
   return connection.auth.token
 }
-export function termsFor(order: Order, taker: string) {
-  const { inputMint, outputMint, amount, symbol, buy, target, dollars, mark } = order
-  if (dollars < 10) throw Error('Price triggers start at $10.')
+export const minTrigger = 10
+export function triggerTarget({ symbol, buy, target, dollars, mark }: Order, text?: string) {
+  if (!Number.isFinite(dollars) || dollars < minTrigger)
+    throw Error('Price triggers start at $' + minTrigger + '.')
+  if (target === undefined || target <= 0 || !Number.isFinite(target))
+    throw Error('Enter a positive target price.')
+  const digits = assets[symbol].digits
+  if (!Number.isSafeInteger(Math.round(target * 10 ** digits))) throw Error('Target price is too large.')
+  const displayed = target.toFixed(digits)
+  // The typed price, review and submitted trigger must agree, even for sub-cent assets.
   if (
-    target === undefined ||
-    !Number.isFinite(target) ||
-    target <= 0 ||
-    (buy ? target >= mark : target <= mark)
+    Number(displayed) !== target ||
+    (text !== undefined && baseUnits(text, digits) !== baseUnits(displayed, digits))
   )
+    throw Error('Use up to ' + digits + ' decimal places.')
+  if (!(mark > 0 && Number.isFinite(mark))) throw Error('Waiting for a fresh dollar price. Try again.')
+  if (buy ? target >= mark : target <= mark)
     throw Error(
       buy ? 'Choose a price below the current market.' : 'Choose a price above the current market.',
     )
+  return target
+}
+export function termsFor(order: Order, taker: string) {
+  const { inputMint, outputMint, amount, symbol, buy } = order
+  const target = triggerTarget(order)
   return {
     orderType: 'single',
     userPubkey: taker,

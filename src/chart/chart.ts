@@ -4,7 +4,7 @@ import { type Candle, type Frame, timeline, frames } from '../market/timeline.ts
 import { brushOutside, brushPreview, outside, type Drawing, type Tool, type Point } from './drawings.ts'
 import type { ChartRoom, Trade } from '../rooms/protocol.ts'
 import { type Study, type Series, type SeriesKey, createSeries, studies } from './indicators.ts'
-import { bindControls, snapTarget } from './controls.ts'
+import { bindControls, candleWidth, snapTarget } from './controls.ts'
 import { markers } from './markers.ts'
 import { read, saveLater } from '../shared/storage.ts'
 import { clamp, number, compact, price, percent } from '../shared/format.ts'
@@ -115,6 +115,7 @@ interface ChartEvents {
   custom(): void
   trades(): Trade[]
   paint?(): void
+  history?(canUndo: boolean, canRedo: boolean): void
 }
 export class Chart {
   readonly opts: ChartOptions
@@ -130,6 +131,8 @@ export class Chart {
   declare ink?: Context | null
   declare fills?: ReturnType<typeof markers> | null
   declare room?: ChartRoom | null
+  private past: Drawing[][] = []
+  private future: Drawing[][] = []
   declare drawings: Drawing[]
   declare painted?: { projection: unknown[]; lines: Drawing[] } | null
   declare projection: unknown[]
@@ -165,12 +168,14 @@ export class Chart {
   scale = 1
   panY = 0
   points: Point[] = []
+  private drafting = false
   declare w: number
   declare h: number
   declare W: number
   declare H: number
   declare dx: number
   declare bottom: number
+  declare priceHeight: number
   declare first: number
   declare last: number
   declare start: number
@@ -216,6 +221,11 @@ export class Chart {
     this.paint()
     if (this.glide) this.render()
   }
+  goLatest() {
+    this.stopMotion()
+    this.offset = 0
+    this.render()
+  }
   reset(count?: number) {
     this.stopMotion()
     this.count = count
@@ -230,9 +240,7 @@ export class Chart {
       this.enabled = null
       this.sym = s
       this.frame = f
-      this.drawings = this.room ? [] : read('lines' + s, [])
-      this.cursor = this.snapped = this.preview = null
-      this.points = []
+      this.resetDrawings()
     }
     const last = bars.at(-1)
     const enabled = this.opts.enabled
@@ -245,10 +253,21 @@ export class Chart {
       this.ticks.clear()
       this.readouts = []
       this.panelValues = []
+      if (bars.length) {
+        const axis = timeline(bars, frames[f])
+        // Pin a real candle when history rolls, grows or fills gaps while panned.
+        if (this.enabled && this.size && this.offset > 0) {
+          const back = Math.round(this.offset)
+          const anchor = this.axisTime.time(this.size - 1 - back)
+          const shift = bars.length - 1 - axis.index(anchor) - back
+          this.offset += shift
+          if (this.glide) this.glide.offset += shift
+        }
+        this.axisTime = axis
+      }
       this.bars = bars
       this.size = bars.length
       this.enabled = enabled
-      if (bars.length) this.axisTime = timeline(bars, frames[f])
       this.activeStudies =
         frames[f] >= 86400 && enabled.includes('vwap') ? enabled.filter((k) => k !== 'vwap') : enabled
       this.history = createSeries(bars, this.activeStudies)
@@ -291,6 +310,7 @@ export class Chart {
     c.fillStyle = '#0c0c0d'
     c.fillRect(0, 0, w, h)
     if (!bars.length) {
+      this.latest.hidden = true
       this.o.clearRect(0, 0, w, h)
       this.paintDrawings()
       this.room?.redraw(true)
@@ -359,6 +379,7 @@ export class Chart {
       last,
       start,
       visible: count,
+      priceHeight: bh,
       bottom,
     })
     const currentY = y(bars[n - 1][4])
@@ -392,7 +413,7 @@ export class Chart {
     c.beginPath()
     c.rect(0, 0, W, bottom)
     c.clip()
-    const bw = Math.max(1, Math.round(dx * 0.66))
+    const bw = candleWidth(dx)
     if (vol) {
       for (const color of [up, down]) {
         c.fillStyle = color + '61'
@@ -478,7 +499,7 @@ export class Chart {
       block(c, this.lastPrice, W, clamp(py, 12, bottom - 12), col, '#0b1515', axis - 2)
       c.restore()
     }
-    const atLatest = this.offset === 0 && this.scale === 1 && !this.panY
+    const atLatest = this.offset === 0
     if (this.latest.hidden !== atLatest) this.latest.hidden = atLatest
     this.panelHeight = panels.length ? ph : 0
     panels.forEach((k, j) => {
@@ -542,6 +563,7 @@ export class Chart {
     }))
   }
   hover() {
+    if (this.drafting !== !!this.points.length && this.events?.history) this.historyChanged()
     if (!this.bars.length || !this.o || !this.x || this.queued) return
     const { o, w, h, W, bars, sym, ind, points } = this
     const H = this.H
@@ -680,6 +702,7 @@ export class Chart {
   // Allocate only on the first drawing. Pending strokes and their server
   // acknowledgements share a uid, so confirming a stroke costs no canvas work.
   updateDrawings() {
+    this.historyChanged()
     if (this.inkFrame) return
     this.inkFrame = requestAnimationFrame(() => {
       this.inkFrame = 0
@@ -775,6 +798,32 @@ export class Chart {
         label(c, level, Math.min(x, a) + 4, py - 8, color)
       }
   }
+  setRoom(room: ChartRoom | null) {
+    this.room = room
+    this.resetDrawings()
+  }
+  private resetDrawings() {
+    this.past = []
+    this.future = []
+    this.drawings = this.room ? [] : read('lines' + this.sym, [])
+    this.cursor = this.snapped = this.preview = null
+    this.points = []
+    this.historyChanged()
+  }
+  private historyChanged() {
+    this.drafting = !!this.points.length
+    this.events?.history?.(this.canUndo, this.canRedo)
+  }
+  get canUndo() {
+    if (this.points.length) return true
+    const room = this.room
+    if (!room) return !!(this.drawings?.length || this.past?.length)
+    if (!room.allowed) return false
+    return 'me' in room && this.drawings.some((stroke) => 'id' in stroke && stroke.id === room.me)
+  }
+  get canRedo() {
+    return !this.room && !this.points.length && !!this.future?.length
+  }
   setTool(k: Tool) {
     this.stopMotion()
     const changed = this.tool !== k
@@ -794,12 +843,27 @@ export class Chart {
     this.setTool('cross')
   }
   remove(all = false) {
-    if (!all && this.points.length) return this.setTool('cross')
-    if (!this.drawings.length) return
+    if (this.points.length) {
+      this.setTool('cross')
+      if (!all) return
+    }
+    if (all ? !this.drawings.length : !this.canUndo) return
     if (this.room) return this.room.edit(all ? 'clear' : 'undo')
-    this.storeDrawings(all ? [] : this.drawings.slice(0, -1))
+    if (all) this.storeDrawings([])
+    else {
+      // Drawings loaded from disk predate this session's edit history.
+      this.storeDrawings(this.past.pop() ?? this.drawings.slice(0, -1), 'undo')
+    }
   }
-  private storeDrawings(lines: Drawing[]) {
+  redo() {
+    if (this.canRedo) this.storeDrawings(this.future.pop()!, 'redo')
+  }
+  private storeDrawings(lines: Drawing[], action: 'edit' | 'undo' | 'redo' = 'edit') {
+    // Completed drawings are immutable. Keep bounded lists of references, never copy point arrays.
+    if (action === 'edit') this.future.length = 0
+    const stack = action === 'undo' ? this.future : this.past
+    if (stack.length === 64) stack.shift()
+    stack.push(this.drawings)
     this.drawings = lines
     this.updateDrawings()
     saveLater('lines' + this.sym, lines)

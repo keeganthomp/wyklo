@@ -195,7 +195,7 @@ test('sharing only permits compact markers for yourself. Opt out survives late w
   assert.equal(await peer(), undefined)
 })
 
-test('undo targets the visible stroke across concurrent edits and cannot remove another guest’s drawing', async () => {
+test('undo targets the visible stroke across concurrent edits and cannot remove another author’s drawing', async () => {
   const { admin, guest, id } = await setup()
   await admin('access', { peer: id, allow: true })
   const a = add(),
@@ -208,4 +208,22 @@ test('undo targets the visible stroke across concurrent edits and cannot remove 
   assert.deepEqual(await undo(a.uid), [b.uid, c.uid])
   assert.deepEqual(await undo(a.uid), [b.uid, c.uid])
   assert.deepEqual(await undo(c.uid), [b.uid, c.uid])
+})
+
+test('host undo is personal, only explicit host clear removes guest drawings', async () => {
+  const { admin, guest, id } = await setup()
+  await admin('access', { peer: id, allow: true })
+  await admin('add', add())
+  const stroke = add()
+  await guest('add', stroke)
+  const market = { symbol: stroke.symbol }
+  const { board } = await admin('undo', market)
+  assert.deepEqual(
+    board.lines.map((line) => line.uid),
+    [stroke.uid],
+  )
+  await admin('undo', { ...market, uid: stroke.uid })
+  await assert.rejects(guest('clear', market), denied())
+  assert.deepEqual((await guest('sync')).board.lines, board.lines)
+  assert.deepEqual((await admin('clear', market)).board.lines, [])
 })

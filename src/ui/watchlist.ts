@@ -1,5 +1,5 @@
 import { assets, isTicker, symbols, type Ticker } from '../market/assets.ts'
-import { windowStart, type Market, type Quote } from '../market/market.ts'
+import { fresh, windowStart, type Market, type Quote } from '../market/market.ts'
 import type { Candle } from '../market/timeline.ts'
 import { price, percent } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
@@ -99,9 +99,10 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
       const [, graph, last, pct] = row.children as HTMLCollectionOf<HTMLSpanElement>
       const delta = change(q)
       const history = market.cache.get(s + '15m')
-      const version = String(history?.updated) + tone(delta)
-      if (history && graph.dataset.v !== version) {
-        graph.innerHTML = spark(s, q, history.bars)
+      const saved = fresh(q) === undefined
+      const version = saved ? 'saved' : String(history?.updated) + tone(delta)
+      if (graph.dataset.v !== version) {
+        graph.innerHTML = saved ? '<small>Saved</small>' : history ? spark(s, q, history.bars) : ''
         graph.dataset.v = version
       }
       setText(last, price(s, q.price))
@@ -120,6 +121,18 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
       updateRows()
     }
     updateStar()
+  }
+  function updateMatches() {
+    const list = $('matches')
+    if (!list || list.getAttribute('aria-multiselectable') === 'true') return
+    for (const row of list.querySelectorAll<HTMLButtonElement>('button[data-symbol]')) {
+      const s = row.dataset.symbol as Ticker
+      const q = market.quotes[s]
+      if (!q) continue
+      const [last, pct] = row.lastElementChild!.children
+      setText(last, (fresh(q) === undefined ? 'Saved · ' : '') + price(s, q.price))
+      showChange(pct, q)
+    }
   }
   function markets(edit = false) {
     modal(
@@ -143,13 +156,10 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
       html(
         'matches',
         rows(matchingMarkets(filter.value), (s) => {
-          const q = market.quotes[s]
           const selected = edit ? watch.includes(s) : s === market.symbol
           const right = edit
             ? icon('star')
-            : q
-              ? `<span style="text-align:right">${price(s, q.price)}<small class="${tone(change(q))}">${percent(change(q))}</small></span>`
-              : ''
+            : '<span style="text-align:right"><span>—</span><small>—</small></span>'
           return item(
             s,
             assets[s].name,
@@ -158,6 +168,7 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
           )
         }) || '<p role="status">No matching markets</p>',
       )
+      updateMatches()
       matches.scrollTop = 0
     }
     clear.onmousedown = (e) => e.preventDefault()
@@ -211,5 +222,11 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
   on('manage', () => markets(true))
   on('star', () => toggleWatch(market.symbol))
 
-  return { markets, updateStar, updateRows, visible: () => (watchPanel.open ? watch : []) }
+  return {
+    markets,
+    updateStar,
+    updateRows,
+    updateMatches,
+    visible: () => (watchPanel.open ? watch : []),
+  }
 }

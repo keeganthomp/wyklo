@@ -202,6 +202,8 @@ intervals.forEach((button) => {
     if (!isFrame(frame) || frame === market.frame) return
     press(intervals, button)
     market.frame = frame
+    for (const link of document.querySelectorAll<HTMLAnchorElement>('a.start, a.open'))
+      link.href = '/app?frame=' + frame
     status.textContent = 'Loading chart…'
     redraw()
     void refreshChart()

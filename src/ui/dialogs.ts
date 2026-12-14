@@ -56,16 +56,17 @@ export function item(label: string, caption: string | undefined, attributes: str
 }
 export function choice<K extends string>(
   title: string,
-  options: readonly (readonly [K, string, string?, boolean?])[],
+  options: readonly (readonly [K, string, string?, boolean?, boolean?])[],
   select: (key: K) => void,
   switches = false,
 ) {
   modal(
     title,
-    rows(options, ([k, label, hint, checked]) => {
-      const control = switches && checked !== undefined ? `role="switch" aria-checked="${checked}"` : ''
+    rows(options, ([k, label, hint, checked, disabled]) => {
+      const control =
+        switches && checked !== undefined ? `role="switch" aria-checked="${!disabled && checked}"` : ''
       const mark = control ? '<span class="toggle"></span>' : checked ? icon('check') : ''
-      return item(label, hint, `data-id="${k}" ${control}`, mark)
+      return item(label, hint, `data-id="${k}" ${control} ${disabled ? 'disabled' : ''}`, mark)
     }),
   )
   for (const b of $('content').querySelectorAll<HTMLButtonElement>('button[data-id]'))

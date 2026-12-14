@@ -17,9 +17,8 @@ import type {
   Update,
 } from './protocol.ts'
 import { $, on, html, setText, paperOnly } from '../ui/dom.ts'
-import { dialog, close, toast, choice, confirmAction, tradePanel } from '../ui/dialogs.ts'
+import { dialog, close, notify, choice, confirmAction, tradePanel } from '../ui/dialogs.ts'
 import { icon } from '../ui/icons.ts'
-import { read } from '../shared/storage.ts'
 import { roomTrades } from './room-trades.ts'
 import { links } from './links.ts'
 import { pointers, position, sample } from './pointers.ts'
@@ -287,7 +286,7 @@ export function attach(
       })
       .catch((e) => {
         if (!stopped) {
-          toast(e.message)
+          notify(e.message)
           if (op === 'view') select(board.symbol, board.frame)
           if (op === 'chat') {
             if (e.status === 429) {
@@ -321,7 +320,7 @@ export function attach(
     if (owner && (symbol !== chart.sym || frame !== chart.frame)) mutate('view', { symbol, frame })
   }
   function edit(op: 'add' | 'clear' | 'undo', line?: Drawing) {
-    if (!room.allowed) return toast('Ask the host for drawing access')
+    if (!room.allowed) return notify('Ask the host for drawing access')
     if (op === 'clear' && !owner) return
     const symbol = chart.sym
     if (line) {
@@ -337,8 +336,8 @@ export function attach(
       mutate(op, { line, symbol, uid })
     } else {
       // Target exactly what the user saw, even if another stroke arrives during undo.
-      const mine = visible.filter((l) => l.symbol === symbol && (owner || l.id === room.me))
-      const removed = (op === 'clear' ? mine : mine.slice(-1)).map((l) => l.uid)
+      const targets = visible.filter((l) => l.symbol === symbol && (op === 'clear' || l.id === room.me))
+      const removed = (op === 'clear' ? targets : targets.slice(-1)).map((l) => l.uid)
       if (!removed.length) return
       for (const uid of removed) removing.add(uid)
       lines()
@@ -431,8 +430,10 @@ export function attach(
       }
     } catch (e) {
       if (stopped) return
-      if (e instanceof Error && 'status' in e && (e.status === 410 || e.status === 403))
-        return finish(e.message)
+      if (e instanceof Error && 'status' in e) {
+        if (e.status === 410) return finish(e.message)
+        if (e.status === 403) return finish('Session expired. Select Share to rejoin.', true)
+      }
       errors++
     } finally {
       busy = false
@@ -443,7 +444,7 @@ export function attach(
       }
     }
   }
-  function finish(msg: string) {
+  function finish(msg: string, canRejoin = false) {
     if (stopped) return
     stopped = true
     lifecycle.abort()
@@ -454,9 +455,11 @@ export function attach(
     clearTimeout(timer)
     direct.close()
     overlay.close()
-    sessionStorage.removeItem('room:' + key)
-    history.replaceState(null, '', '/app')
-    chart.room = null
+    if (!canRejoin) {
+      sessionStorage.removeItem('room:' + key)
+      history.replaceState(null, '', '/app')
+    }
+    chart.setRoom(null)
     if (room.trades.length) chart.refreshTrades()
     tools(false)
     $('draw').textContent = 'Draw'
@@ -471,14 +474,13 @@ export function attach(
     entry.setAttribute('aria-label', 'Share')
     entry.setAttribute('aria-haspopup', 'dialog')
     panel.remove()
-    chart.drawings = read('lines' + chart.sym, [])
     chart.updateDrawings()
     const restore = () => {
       if (!chart.room) select(previousView.symbol, previousView.frame)
     }
     if (tradePanel.open) tradePanel.addEventListener('close', restore, { once: true })
     else restore()
-    toast(msg)
+    notify(msg)
   }
   async function leave() {
     try {
@@ -487,7 +489,7 @@ export function attach(
     } catch (e) {
       if (!owner || (e instanceof Error && 'status' in e && e.status === 410))
         finish('You left the room')
-      else toast('Could not end room. Try again.')
+      else notify('Could not end room. Try again.')
     }
   }
   const escape = (e: KeyboardEvent) => {
@@ -612,8 +614,7 @@ export function attach(
   entry.setAttribute('aria-controls', panel.id)
   chart.hidden = false
   html('t-eye', icon('eye'))
-  chart.room = room
-  chart.drawings = []
+  chart.setRoom(room)
   roster(room.people)
   apply(start)
   toggle(true)

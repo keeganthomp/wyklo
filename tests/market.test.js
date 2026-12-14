@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Market, stats, normalize, windowStart } from '../src/market/market.ts'
-import { assets } from '../src/market/assets.ts'
+import { Market, fresh, stats, normalize, windowStart } from '../src/market/market.ts'
+import { assets, usdc } from '../src/market/assets.ts'
 
 const row = (time) => [time, 10, 12, 9, 11, 200]
 const quote = (time) => ({ time, open: 10, high: 12, low: 9, close: 11, volume: 200 })
 const midnight = 1800057600
 function setup(t, seconds, payload) {
-  t.mock.method(Date, 'now', () => seconds * 1000)
+  t.mock.timers.enable({ apis: ['Date'], now: seconds * 1000 })
   const fetch = t.mock.method(globalThis, 'fetch', async (url) => Response.json(payload(url)))
   globalThis.document = { hidden: false }
   t.after(() => delete globalThis.document)
@@ -110,21 +110,150 @@ test('one-minute VWAP retrieves missing history once and keeps it on refresh', a
   assert.equal(fetch.mock.callCount(), 5)
 })
 
+test('only advancing blocks renew each mark, including cash, across history refreshes', async (t) => {
+  const sol = { usdPrice: 25, priceChange24h: 25 }
+  const cash = { usdPrice: 1 }
+  const { market, tick } = setup(t, midnight, (url) =>
+    url.includes('price/v3') ? { [assets.SOL.mint]: sol, [usdc]: cash } : { candles: [quote(midnight)] },
+  )
+  const marks = () => [fresh(market.quotes.SOL), fresh(market.cash)]
+  for (const block of [undefined, null, -1, 0, 1.1, '5', Number.MAX_SAFE_INTEGER + 1]) {
+    sol.blockId = cash.blockId = block
+    await market.poll()
+    assert.deepEqual(marks(), [undefined, undefined])
+  }
+  sol.blockId = cash.blockId = 5
+  await market.poll()
+  assert.deepEqual(marks(), [25, 1])
+  t.mock.timers.tick(5000)
+  sol.usdPrice = 75
+  cash.usdPrice = 2
+  await market.poll()
+  assert.deepEqual(marks(), [25, 1])
+  assert.equal(market.quotes.SOL.open, 20)
+  t.mock.timers.tick(10000)
+  await market.poll()
+  assert.deepEqual(marks(), [undefined, undefined])
+  await market.load('SOL', '15m')
+  await market.poll()
+  assert.deepEqual(marks(), [undefined, undefined])
+  assert.equal(market.quotes.SOL.open, 10)
+  assert.equal(tick.mock.callCount(), 1)
+  sol.blockId = 4
+  cash.blockId = 6
+  await market.poll()
+  assert.deepEqual(marks(), [undefined, 2])
+  sol.blockId = 6
+  cash.blockId = 5
+  cash.usdPrice = 3
+  await market.poll()
+  assert.deepEqual(marks(), [75, 2])
+})
+
+test('a live second candle cannot keep a saved or expired 24h reference alive', async (t) => {
+  const sol = { usdPrice: 25, blockId: 100, priceChange24h: 25 }
+  const { market } = setup(t, midnight, (url) =>
+    url.includes('price/v3') ? { [assets.SOL.mint]: sol } : { candles: [quote(midnight)] },
+  )
+  market.quotes.SOL.open = 5
+  market.applyPrice('SOL', 12, Date.now(), row(midnight))
+  await market.load('SOL', '15m')
+  assert.equal(market.quotes.SOL.open, 10)
+  await market.poll()
+  await market.load('SOL', '15m', true)
+  assert.equal(market.quotes.SOL.open, 20)
+  t.mock.timers.tick(16000)
+  market.applyPrice('SOL', 14, Date.now(), row(midnight + 16))
+  await market.poll()
+  await market.load('SOL', '15m', true)
+  assert.equal(market.quotes.SOL.open, 10)
+  assert.equal(fresh(market.quotes.SOL), 14)
+})
+
+test('switching symbols supersedes a slow read without delaying or cancelling the next one', async (t) => {
+  const { market, fetch } = setup(t, midnight, () => ({ candles: [quote(midnight)] }))
+  market.load = () => {}
+  market.quotes.BTC = { ...market.quotes.SOL }
+  const old = Promise.withResolvers(),
+    next = Promise.withResolvers()
+  fetch.mock.mockImplementationOnce(() => old.promise)
+  fetch.mock.mockImplementationOnce(() => next.promise, 1)
+  const previous = market.latest()
+  const signal = fetch.mock.calls[0].arguments[1].signal
+  market.select('BTC', '15m')
+  assert.equal(signal.aborted, true)
+  assert.ok(fetch.mock.calls[1].arguments[0].includes(assets.BTC.mint))
+  old.reject(new Error('offline'))
+  await previous
+  market.select('BTC', '1m')
+  await market.latest()
+  assert.equal(fetch.mock.callCount(), 2)
+  next.resolve(Response.json({ candles: [{ ...quote(midnight), close: 15 }] }))
+  await new Promise(setImmediate)
+  assert.equal(market.quotes.BTC.price, 15)
+  await market.latest()
+  assert.equal(fetch.mock.callCount(), 3)
+})
+
+test('a failed active history notifies after pending clears, including a later failed snapshot', async (t) => {
+  const { market, fetch, update } = setup(t, midnight, () => ({ candles: [] }))
+  const snapshot = Promise.withResolvers()
+  market.cache.clear()
+  fetch.mock.mockImplementationOnce(() => snapshot.promise)
+  const states = []
+  update.mock.mockImplementation(() =>
+    states.push([market.pending.has(market.key), market.snapshots.has(market.key)]),
+  )
+  await market.load('SOL', '1m')
+  assert.deepEqual(states, [[false, true]])
+  snapshot.reject(new Error('offline'))
+  await new Promise(setImmediate)
+  assert.deepEqual(states.at(-1), [false, false])
+})
+
 test('a clean install gets quotes before history without inventing daily statistics', async (t) => {
   const info = { usdPrice: 25, blockId: 500, priceChange24h: 25 }
-  const { market } = setup(t, midnight, (url) =>
+  const { market, fetch } = setup(t, midnight, (url) =>
     url.includes('charts/')
       ? { candles: [quote(midnight)] }
-      : { [assets.BTC.mint]: info, [assets.ETH.mint]: { usdPrice: 9 } },
+      : {
+          [assets.BTC.mint]: info,
+          [assets.ETH.mint]: { usdPrice: 9, blockId: 510 },
+          [assets.JUP.mint]: { usdPrice: 4 },
+        },
   )
+  globalThis.__SNAPSHOTS__ = false
+  t.after(() => delete globalThis.__SNAPSHOTS__)
   await market.poll()
+  assert.equal(market.quotes.JUP, undefined)
   assert.equal(market.quotes.BTC.price, 25)
   assert.equal(market.quotes.BTC.open, 20)
   assert.equal(market.quotes.BTC.tickTime, midnight * 1000)
   assert.ok(Number.isNaN(market.quotes.BTC.volume))
   assert.ok(Number.isNaN(market.quotes.ETH.open))
   await market.load('ETH', '15m')
+  assert.equal(fetch.mock.callCount(), 2)
   assert.equal(market.quotes.ETH.open, 10)
   assert.equal(market.quotes.ETH.price, 9)
   assert.equal(market.quotes.ETH.volume, 200)
+})
+
+test('without snapshots, a failed first load clears loading and the retry can populate the chart', async (t) => {
+  globalThis.__SNAPSHOTS__ = false
+  t.after(() => delete globalThis.__SNAPSHOTS__)
+  const { market, fetch, update } = setup(t, midnight, () => ({ candles: [quote(midnight)] }))
+  market.cache.clear()
+  market.quotes = {}
+  fetch.mock.mockImplementationOnce(async () => {
+    throw new Error('offline')
+  })
+  await market.load('SOL', '1m')
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(update.mock.callCount(), 1)
+  assert.equal(market.pending.size, 0)
+  assert.equal(market.snapshots.size, 0)
+  assert.deepEqual(market.bars, [])
+  await market.load('SOL', '1m')
+  assert.deepEqual(market.bars, [row(midnight)])
+  assert.equal(fetch.mock.callCount(), 2)
 })

@@ -34,6 +34,7 @@ export function renderIcons(html: string) {
     ruler: 'M2 16 16 2l6 6L8 22zM6 12l3 3m1-7 2 2m2-6 3 3',
     magnet: 'M4 4v10a8 8 0 0 0 16 0V4h-5v10a3 3 0 0 1-6 0V4zM4 9h5m6 0h5',
     trash: 'M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15m-9 4v7m4-7v7',
+    redo: 'M15 5 21 11l-6 6m6-6H10q-7 0-7 8',
     undo: 'M9 5 3 11l6 6m-6-6h11q7 0 7 8',
     backspace:
       'M9 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-1.5-.7L2 12l5.5-6.3A2 2 0 0 1 9 5z M12 9l6 6m0-6-6 6',

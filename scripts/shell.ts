@@ -10,13 +10,15 @@ export function renderShell(html: string) {
     magnet: 'Snap to candle prices · Hold Alt or Option for free placement',
     eye: 'Show or hide drawings',
     undo: 'Undo drawing',
+    redo: 'Redo drawing',
     trash: 'Clear drawings',
   }
   const toolbar = Object.entries(tools)
     .map(([key, title]) => {
       const divider = ['trend', 'magnet', 'undo'].includes(key) ? '<div class="divider"></div>' : ''
       const mode = Object.hasOwn(drawingModes, key) ? `value="${key}"` : ''
-      return `${divider}<button id="t-${key}" ${mode} title="${title}" aria-label="${title}"><i data-i="${key}"></i></button>`
+      const disabled = key === 'undo' || key === 'redo' ? 'disabled' : ''
+      return `${divider}<button id="t-${key}" ${disabled} ${mode} title="${title}" aria-label="${title}"><i data-i="${key}"></i></button>`
     })
     .join('')
   const keypad =

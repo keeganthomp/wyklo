@@ -9,7 +9,15 @@ type InputId =
   | 'nickname'
   | 'target'
   | 'shareURL'
-type ButtonId = 'submit' | 'share' | 'saveImage' | 'imageAction' | 'roomImage' | 'proceedsAlert'
+type ButtonId =
+  | 't-undo'
+  | 't-redo'
+  | 'submit'
+  | 'share'
+  | 'saveImage'
+  | 'imageAction'
+  | 'roomImage'
+  | 'proceedsAlert'
 type ElementFor<K> = K extends InputId
   ? HTMLInputElement
   : K extends ButtonId

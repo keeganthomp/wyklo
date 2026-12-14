@@ -15,10 +15,10 @@
   </head>
   <body>
     <header>
-      <button id="home" class="brand">Wyklo</button>
+      <span id="home" class="brand">Wyklo</span>
       <nav>
-        <button class="active" id="chartTab">Chart</button><button id="markets">Watchlist</button
-        ><button id="portfolio">Portfolio</button>
+        <button class="active" id="chartTab" title="Reset chart view · 0">Chart</button
+        ><button id="markets">Watchlist</button><button id="portfolio">Portfolio</button>
       </nav>
       <div class="spacer"></div>
       <button id="search" aria-label="Search markets">
@@ -88,6 +88,10 @@
             <div id="legend"></div>
             <div id="fillGuide" aria-hidden="true" hidden><span></span></div>
             <button id="return" hidden>Latest</button>
+            <div id="chartState">
+              <span id="chartMessage" role="status">Loading chart…</span>
+              <button id="reloadChart" hidden>Try again</button>
+            </div>
           </div>
         </div>
         <div id="rangebar">
