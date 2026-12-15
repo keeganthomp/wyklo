@@ -75,7 +75,7 @@ const chart: Chart = new Chart(settings, {
   },
   paint: () => {
     ticket.paint()
-    if (chart.pinned) levels.position()
+    if (chart.pinned || chart.selection?.anchor) levels.position()
     const auto = chart.scale === 1 && !chart.panY
     if (auto !== automatic) {
       automatic = auto
@@ -88,6 +88,7 @@ const chart: Chart = new Chart(settings, {
   },
   tool: selectTool,
   level: (value) => levels.show(value),
+  unavailable: (f) => toast('That time isn’t available on ' + f + '. Showing the nearest history.'),
   history(canUndo, canRedo) {
     $('t-undo').disabled = !canUndo
     $('t-redo').disabled = !canRedo
@@ -163,13 +164,23 @@ function clock() {
       : market.pending.has(market.key) || market.snapshots.has(market.key)
         ? 'connecting'
         : 'offline'
-  if (feed.dataset.state !== state) {
+  const backdrop = !market.bars.length && chart.backdrop
+  if (feed.dataset.state !== state || backdrop || $('chartState').classList.contains('switching')) {
     feed.dataset.state = state
     $('chartState').hidden = !!market.bars.length
+    $('chartState').classList.toggle('switching', !!backdrop)
     $('reloadChart').hidden = state !== 'offline'
     setText(
       $('chartMessage'),
-      state === 'connecting' ? 'Loading chart…' : state === 'offline' ? 'Chart unavailable' : '',
+      backdrop
+        ? (state === 'connecting' ? 'Loading ' + frame + '…' : frame + ' unavailable') +
+            ' · Showing ' +
+            backdrop
+        : state === 'connecting'
+          ? 'Loading chart…'
+          : state === 'offline'
+            ? 'Chart unavailable'
+            : '',
     )
     feed.setAttribute('aria-label', 'Market data · ' + state)
     setText(
@@ -183,8 +194,12 @@ function clock() {
   ticket.poll()
 }
 function select(s: Ticker, f = frame, count?: number, period: Period | '' = '', following = false) {
-  if (!following && !period && s === chart.sym && f === chart.frame && chart.bars.length)
+  if (!following && !period && s === chart.sym && f === chart.frame) {
+    // Repeating the current choice may retry an offline read. Leave the
+    // original viewport intact while its history is on the way.
+    if (!chart.bars.length && !market.pending.has(market.key)) refreshMarket()
     return void dismiss(watchPanel)
+  }
   if (chart.room && !following) {
     if (!chart.room.owner) {
       dismiss(watchPanel)
@@ -207,7 +222,8 @@ function select(s: Ticker, f = frame, count?: number, period: Period | '' = '', 
     $('price').textContent = '—'
     for (const id of ['change', 'high', 'low', 'volume']) setText($(id), '')
   }
-  chart.reset(count)
+  if (!switched && !following && !period && chart.frame && chart.frame !== f) chart.changeInterval()
+  else chart.reset(count)
   chart.setTool('cross')
   market.select(s, f)
   chart.room?.lines()
@@ -235,6 +251,13 @@ function paintControls() {
     }
   }, 200)
 }
+function anticipateFrame(button: HTMLButtonElement, target: Frame) {
+  button.onpointerenter = button.onfocus = () => market.warm(symbol, target)
+  button.onpointerdown = (event) => {
+    if (event.button === 0 && event.isPrimary) market.warm(symbol, target, true)
+  }
+  button.onpointerleave = button.onblur = button.onpointercancel = () => market.cancelWarm()
+}
 function buttons<K extends Frame | Period>(
   id: string,
   entries: K[],
@@ -246,8 +269,7 @@ function buttons<K extends Frame | Period>(
     const b = controls[i]
     b.title = id === 'ranges' ? (v === 'All' ? 'All available history' : 'Show ' + v) : v + ' candles'
     b.onclick = () => fn(v)
-    const anticipate = () => market.warm(symbol, interval(v))
-    b.onpointerenter = b.onfocus = anticipate
+    anticipateFrame(b, interval(v))
   })
 }
 const intervalNames = {
@@ -262,7 +284,6 @@ const intervalNames = {
 const changeInterval = (v: Frame) => select(symbol, v)
 buttons('intervals', frameKeys, changeInterval, (v) => v)
 on('interval', () => {
-  if (!navigator.connection?.saveData) for (const f of frameKeys) market.warm(symbol, f)
   choice(
     'Interval',
     frameKeys.map((k) => [k, intervalNames[k], '', k === frame]),
@@ -271,6 +292,8 @@ on('interval', () => {
       close()
     },
   )
+  for (const button of dialog.querySelectorAll<HTMLButtonElement>('button[data-id]'))
+    if (isFrame(button.dataset.id)) anticipateFrame(button, button.dataset.id)
 })
 buttons(
   'ranges',
@@ -460,6 +483,10 @@ on('help', () =>
       ['Time intervals', '1 – 7'],
       ['Zoom', '+ / −'],
       ['Reset view', '0'],
+      ['Pin price', 'Click or hold on touch'],
+      ['Inspect candles', 'Focus chart, then ← / →'],
+      ['Adjust pinned price', '↑ / ↓ (Shift ×10)'],
+      ['Read candle', 'Enter'],
       ['Adjust a drawing', 'Drag an endpoint'],
       ['Alert or prepare order', 'Select a level'],
       ['Free placement', 'Hold Alt / Option'],

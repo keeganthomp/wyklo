@@ -431,18 +431,19 @@ dialog {
 }
 #levelActions {
   position: absolute;
-  left: calc(50% + var(--rail) / 2);
+  left: calc(50% + (var(--rail) + var(--rail-inset)) / 2);
   bottom: 42px;
   transform: translateX(-50%);
   z-index: 2;
   display: flex;
   align-items: center;
   max-width: calc(100% - var(--rail) - 2 * var(--rail-inset));
-  padding: 3px 4px 3px 13px;
-  background: #1e1e21;
-  border: 1px solid #fff2;
-  border-radius: 14px;
-  box-shadow: 0 4px 16px #0005;
+  gap: 3px;
+  padding: 3px 3px 3px 12px;
+  background: #1c1c1e;
+  border: 1px solid #ffffff20;
+  border-radius: 16px;
+  box-shadow: 0 5px 22px #0006;
 }
 #tools[inert] ~ #levelActions {
   left: 50%;
@@ -453,37 +454,14 @@ dialog {
   bottom: auto;
 }
 #levelActions strong {
+  color: #bcf4df;
   font-weight: 550;
   white-space: nowrap;
   font-size: 13px;
   margin-right: 6px;
 }
 #levelActions button {
-  height: 38px;
   gap: 5px;
-  padding: 0 9px;
-}
-#levelActions .i {
-  width: 16px;
-  height: 16px;
-}
-@media (max-width: 390px) {
-  #levelActions button {
-    padding: 0 6px;
-  }
-  #levelAlert .i {
-    display: none;
-  }
-}
-#levelActions.pinned {
-  gap: 3px;
-  padding: 3px 3px 3px 12px;
-  background: #1c1c1e;
-  border-color: #ffffff20;
-  border-radius: 16px;
-  box-shadow: 0 5px 22px #0006;
-}
-#levelActions.pinned button {
   height: 42px;
   min-width: 42px;
   padding: 0 9px;
@@ -491,7 +469,7 @@ dialog {
   font-size: 14px;
   font-weight: 560;
 }
-#levelActions.pinned #levelClose {
+#levelActions #levelClose {
   padding: 0;
 }
 #levelBuy {
@@ -502,34 +480,33 @@ dialog {
   background: #eb79811f;
   color: #ff9da3;
 }
-#levelActions.pinned #levelAlert .i {
-  display: block;
+#levelActions .i {
   width: 18px;
   height: 18px;
 }
 @media (max-width: 430px) {
-  #levelActions.pinned #levelAlert span {
+  #levelActions #levelAlert span {
     display: none;
   }
-  #levelActions.pinned button {
+  #levelActions button {
     padding-inline: 6px;
   }
 }
 @media (max-width: 359px) {
-  #tools:not([inert]) ~ #levelActions.pinned {
+  #tools:not([inert]) ~ #levelActions {
     gap: 0;
     padding-inline: 5px 1px;
   }
-  #tools:not([inert]) ~ #levelActions.pinned strong {
+  #tools:not([inert]) ~ #levelActions strong {
     margin-right: 2px;
     font-size: 11px;
   }
 }
 @media (max-height: 480px) {
-  #levelActions.pinned {
-    bottom: 24px;
+  #levelActions {
+    bottom: clamp(0px, (100% - 120px) / 2, 31px);
   }
-  #levelActions.pinned.high {
+  #levelActions.high {
     top: 0;
     bottom: auto;
   }
@@ -543,6 +520,18 @@ dialog {
   user-select: none;
   touch-action: none;
   cursor: crosshair;
+}
+#plot:focus-visible {
+  outline: 2px solid #bcf4df;
+  outline-offset: -2px;
+}
+#chartReadout {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 canvas {
   width: 100%;
@@ -626,9 +615,20 @@ canvas {
   color: var(--ink);
 }
 @media (prefers-reduced-motion: no-preference) {
-  #chartState:has(button[hidden]) {
+  #chartState:not(.switching):has(button[hidden]) {
     animation: loadHint 140ms 200ms both;
   }
+}
+#chartState.switching {
+  background: #0c0c0d85;
+  color: var(--ink);
+  cursor: progress;
+}
+#chartState.switching #chartMessage {
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #19191af2;
+  font-size: 13px;
 }
 @keyframes loadHint {
   from {
@@ -643,6 +643,12 @@ canvas {
   background: #212123;
   padding: 6px 10px;
   font-size: 12px;
+}
+/* Leave the tray clear and keep Latest in the corner between the axes. */
+#plot:has(+ #levelActions:not([hidden])) #return {
+  right: 1px;
+  bottom: 2px;
+  padding-inline: 6px;
 }
 #rangebar {
   padding: 0 calc(var(--pad) - 8px);

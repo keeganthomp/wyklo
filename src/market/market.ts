@@ -21,6 +21,11 @@ interface History {
   updated: number
   extending?: boolean
 }
+interface HistoryRequest {
+  controller: AbortController
+  done: Promise<void>
+  kind: 'active' | 'watch' | 'warm'
+}
 interface SourceCandle {
   time: number
   open: number
@@ -96,6 +101,7 @@ export async function candles(
   to = Date.now(),
   timeout?: number,
   signal?: AbortSignal,
+  priority: RequestPriority = 'auto',
 ) {
   const params = new URLSearchParams({
     interval,
@@ -104,7 +110,7 @@ export async function candles(
   })
   const data = await json<{ candles: SourceCandle[] }>(
     `https://datapi.jup.ag/v2/charts/${assets[symbol].mint}?${params}`,
-    'auto',
+    priority,
     timeout,
     signal,
   )
@@ -168,6 +174,8 @@ const validPrice = (p: Price) =>
   Number.isFinite(p?.usdPrice) && p.usdPrice > 0 && Number.isSafeInteger(p.blockId) && p.blockId > 0
 export const validUntil = (q?: Tick) => (q?.tickTime ?? NaN) + lifetime
 export const fresh = (q?: Tick) => (q && Date.now() < validUntil(q) ? q.price : undefined)
+const snapshotsEnabled = () => typeof __SNAPSHOTS__ === 'undefined' || __SNAPSHOTS__
+const backgroundAllowed = () => !globalThis.document?.hidden && !navigator.connection?.saveData
 
 export class Market {
   cache = new Map<string, History>()
@@ -182,7 +190,10 @@ export class Market {
   private readonly tick: (s: Ticker, price: number) => void
   quotes: Partial<Record<Ticker, Quote>> =
     typeof __OVERVIEW_JSON__ === 'undefined' ? {} : JSON.parse(__OVERVIEW_JSON__)
-  pending = new Set<string>()
+  pending = new Map<string, HistoryRequest>()
+  private warmTimer?: ReturnType<typeof setTimeout>
+  private warmStarts: number[] = []
+  private watchQueue: Ticker[] = []
   constructor(update: Market['update'], tick: Market['tick']) {
     this.update = update
     this.tick = tick
@@ -198,6 +209,9 @@ export class Market {
     this.symbol = symbol
     this.frame = frame
     this.key = symbol + frame
+    this.cancelWarm()
+    this.watchQueue = []
+    this.abortUnused()
     this.load(symbol, frame)
     if (frame !== '15m') this.load(symbol, '15m')
     if (switched) {
@@ -207,9 +221,51 @@ export class Market {
     }
     this.update()
   }
+  // Keep the new chart and its daily summary, including any speculative read
+  // the user just chose. Remove obsolete entries before a rapid switch back.
+  private abortUnused(kind?: 'warm' | 'watch') {
+    for (const [key, request] of this.pending) {
+      if (kind ? request.kind !== kind : key === this.key || key === this.symbol + '15m') continue
+      this.pending.delete(key)
+      request.controller.abort()
+    }
+  }
+  cancelWarm() {
+    clearTimeout(this.warmTimer)
+  }
+  async warm(symbol: Ticker, frame: Frame, immediate = false) {
+    this.cancelWarm()
+    const key = symbol + frame
+    const needed = () =>
+      key !== this.key && !this.cache.has(key) && !this.pending.has(key) && backgroundAllowed()
+    if (!needed()) return
+    if (snapshotsEnabled()) return this.snapshot(symbol, frame)
+    // A pointer crossing the toolbar is not a request for every interval.
+    // Speculation is limited to one in flight and four starts per 15 seconds.
+    const start = () => {
+      if (!needed()) return
+      const now = Date.now()
+      this.warmStarts = this.warmStarts.filter((t) => now - t < lifetime)
+      if (this.warmStarts.length >= 4) return
+      this.warmStarts.push(now)
+      this.abortUnused('warm')
+      return this.load(symbol, frame, false, 'warm')
+    }
+    if (immediate) await start()
+    else this.warmTimer = setTimeout(start, 90)
+  }
+  // The watchlist needs 15m sparklines only. Let foreground reads go first.
+  watch(symbolsToShow: Ticker[]) {
+    this.watchQueue = backgroundAllowed() ? symbolsToShow.filter((s) => s !== this.symbol) : []
+    if (!this.watchQueue.length) this.abortUnused('watch')
+    this.drainWatch()
+  }
+  private drainWatch() {
+    while (this.watchQueue.length && this.pending.size < 2 && backgroundAllowed())
+      this.load(this.watchQueue.shift()!, '15m', false, 'watch')
+  }
   snapshots = new Set<string>()
-  async warm(symbol: Ticker, frame: Frame) {
-    if (typeof __SNAPSHOTS__ !== 'undefined' && !__SNAPSHOTS__) return
+  private async snapshot(symbol: Ticker, frame: Frame) {
     const key = symbol + frame
     if (this.cache.has(key) || this.snapshots.has(key)) return
     this.snapshots.add(key)
@@ -229,14 +285,42 @@ export class Market {
       if (key === this.key && !this.pending.has(key) && !this.current) this.update()
     }
   }
-  async load(symbol: Ticker, frame: Frame, refresh = false) {
+  load(symbol: Ticker, frame: Frame, refresh = false, kind: HistoryRequest['kind'] = 'active') {
     const key = symbol + frame,
       existing = this.cache.get(key)
-    if (this.pending.has(key) || (!refresh && existing && Date.now() - existing.updated < 15000)) return
-    this.pending.add(key)
-    if (!existing) this.warm(symbol, frame)
+    const current = this.pending.get(key)
+    if (current) {
+      if (kind === 'active' || current.kind === 'warm') current.kind = kind
+      return current.done
+    }
+    if (!refresh && existing?.updated && Date.now() - existing.updated < lifetime)
+      return Promise.resolve()
+    const controller = new AbortController()
+    const done = this.history(symbol, frame, existing, controller.signal)
+    this.pending.set(key, { controller, done, kind })
+    return done
+  }
+  private async history(
+    symbol: Ticker,
+    frame: Frame,
+    existing: History | undefined,
+    signal: AbortSignal,
+  ) {
+    const key = symbol + frame
+    if (!existing && snapshotsEnabled()) this.snapshot(symbol, frame)
     try {
-      const data = await candles(symbol, intervalName(frame), 400)
+      const requested = Date.now()
+      const priority = key === this.key ? 'high' : 'low'
+      const data = await candles(
+        symbol,
+        intervalName(frame),
+        400,
+        requested,
+        undefined,
+        signal,
+        priority,
+      )
+      if (signal.aborted) return
       const bars = data.map(row)
       const step = frames[frame]
       if (!normalize(bars, step)) return
@@ -246,7 +330,9 @@ export class Market {
       if (age < -1 || age >= step + Math.min(120, step)) return
       const old = this.quotes[symbol],
         hasNewerTick =
-          old?.tickTime !== undefined && old.tickTime > updated - 5000 && old.tickTime >= last[0] * 1000
+          old?.tickTime !== undefined &&
+          (old.tickTime >= requested || old.tickTime > updated - 5000) &&
+          old.tickTime >= last[0] * 1000
       if (hasNewerTick) updateBar(bars, step, old.price, old.tickTime! / 1000, old.range)
       if (existing?.updated && existing.bars.at(-1)![0] > bars.at(-1)![0]) return
       this.cache.set(key, { bars: merge(existing, bars, step), updated })
@@ -270,8 +356,11 @@ export class Market {
     } catch {
       /* Keep the labeled snapshot or the last successful response. */
     } finally {
-      this.pending.delete(key)
-      if (key === this.key || frame === '15m') this.update()
+      if (!signal.aborted) {
+        this.pending.delete(key)
+        if (key === this.key || frame === '15m') this.update()
+        this.drainWatch()
+      }
     }
   }
   // Only one-minute VWAP can need more than the normal 400 candles for today.
@@ -407,14 +496,18 @@ export class Market {
       if (document.hidden) return
       this.load(this.symbol, this.frame, true)
       if (this.frame !== '15m') this.load(this.symbol, '15m')
-      for (const s of watched()) if (s !== this.symbol) this.load(s, '15m')
+      this.watch(watched())
     }
     this.poll()
     setInterval(() => this.latest(), 1000)
     setInterval(() => this.poll(), 5000)
     setInterval(refresh, 30000)
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) {
+      if (document.hidden) {
+        this.cancelWarm()
+        this.abortUnused('warm')
+        this.watch([])
+      } else {
         this.poll()
         this.latest()
         refresh()

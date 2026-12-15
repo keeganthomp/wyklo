@@ -390,6 +390,122 @@ test('new bars preserve a panned viewport through rollovers, history refreshes a
   assert.equal(chart.latest.hidden, true)
 })
 
+// Align the end of each interval's history, like a switch on a live feed.
+function switchFrame(chart, frame, step) {
+  const bars = fixtureBars()
+  const last = bars.at(-1)[0]
+  chart.changeInterval()
+  chart.setTool('cross')
+  chart.setData(
+    'SOL',
+    frame,
+    step ? bars.map((bar, i) => [last - (bars.length - 1 - i) * step, ...bar.slice(1)]) : [],
+  )
+  // The canvas fixture reuses its prebuilt legend nodes across empty states.
+  chart.legendStudies = chart.activeStudies
+  chart.paint()
+}
+
+test('intervals preserve historical time and zoom while the latest view keeps following', () => {
+  const { chart } = renderedChart()
+  Object.assign(chart, { tool: 'cross', count: 36, offset: 64.25, scale: 1.4, panY: 0.12 })
+  chart.paint()
+  const time = chart.timeAt(chart.W / 2)
+  switchFrame(chart, '5m', 300)
+  assert.ok(Math.abs(chart.tx(time) - chart.W / 2) < 0.01)
+  assert.deepEqual([chart.count, chart.scale, chart.panY], [36, 1.4, 0.12])
+  switchFrame(chart, '15m', 900)
+  assert.ok(Math.abs(chart.offset - 64.25) < 0.01)
+  chart.goLatest()
+  chart.paint()
+  switchFrame(chart, '1h', 3600)
+  assert.equal(chart.offset, 0)
+  assert.equal(chart.latest.hidden, true)
+  assert.equal(chart.count, 36)
+})
+
+test('a pin survives slow switching and a coarser round trip at the same price', () => {
+  const { chart } = renderedChart()
+  chart.tool = 'cross'
+  chart.offset = 111
+  chart.paint()
+  chart.pin([420, 95])
+  const [time, value] = chart.pinned
+  const x = chart.tx(time)
+  chart.legend.replaceChildren = () => {}
+  switchFrame(chart, '5m')
+  assert.equal(chart.backdrop, '15m')
+  assert.equal(chart.pinned, null)
+  assert.equal(chart.bars.length, 0)
+  switchFrame(chart, '1h', 3600)
+  assert.equal(chart.backdrop, undefined)
+  assert.equal(chart.pinned[1], value)
+  assert.ok(chart.pinned[0] <= time && chart.pinned[0] + 3600 > time)
+  assert.ok(Math.abs(chart.tx(chart.pinned[0]) - x) < 0.01)
+  switchFrame(chart, '15m', 900)
+  assert.deepEqual(chart.pinned, [time, value])
+  assert.ok(Math.abs(chart.tx(time) - x) < 0.01)
+})
+
+test('a new hourly candle does not replace a more precise timestamp on the return trip', () => {
+  const { chart } = renderedChart()
+  chart.tool = 'cross'
+  chart.offset = 131
+  chart.count = 36
+  chart.paint()
+  const pin = [chart.bars.at(-150)[0], 60]
+  chart.pinPrice(...pin)
+  switchFrame(chart, '1h', 3600)
+  assert.notEqual(chart.pinned[0], pin[0])
+  assert.ok(chart.offset > 0)
+  const last = chart.bars.at(-1)
+  chart.setData('SOL', '1h', [...chart.bars.slice(1), [last[0] + 3600, ...last.slice(1)]])
+  chart.paint()
+  switchFrame(chart, '15m', 900)
+  assert.deepEqual(chart.pinned, pin)
+})
+
+test('a cached market cannot take input against the prior market’s axes', () => {
+  const { chart } = renderedChart()
+  const el = { setPointerCapture() {} }
+  Object.assign(chart, { el, tool: 'cross', pinned: null })
+  bindControls(chart)
+  chart.reset()
+  chart.setData('ETH', '15m', fixtureBars('ETH', '15m'))
+  const click = { target: el, offsetX: 240, offsetY: 100, pointerType: 'mouse', pointerId: 1 }
+  el.onpointerdown(click)
+  el.onpointerup(click)
+  el.onkeydown({ target: el, key: 'Enter' })
+  assert.equal(chart.pinned, null)
+  chart.paint()
+  el.onpointerdown(click)
+  el.onpointerup(click)
+  assert.equal(chart.pinned[1], chart.value(100))
+})
+
+test('unavailable history shows the nearest edge, with no false pin or carryover to another market', () => {
+  const { chart } = renderedChart()
+  const notices = []
+  chart.events.unavailable = (f) => notices.push(f)
+  chart.tool = 'cross'
+  chart.offset = 120
+  chart.paint()
+  chart.pin([280, 130])
+  const pin = chart.pinned
+  switchFrame(chart, '1m', 60)
+  assert.deepEqual(notices, ['1m'])
+  assert.equal(chart.first, 0)
+  assert.equal(chart.pinned, null)
+  switchFrame(chart, '15m', 900)
+  assert.deepEqual(chart.pinned, pin)
+  chart.reset()
+  chart.setData('ETH', '1h', fixtureBars('ETH', '1h'))
+  chart.paint()
+  assert.equal(chart.pinned, null)
+  assert.equal(chart.offset, 0)
+  assert.equal(chart.backdrop, undefined)
+})
+
 test('manual scale tracks the pointer one-for-one with volume and studies visible', () => {
   const { chart } = renderedChart()
   const el = { setPointerCapture() {} }
@@ -850,13 +966,11 @@ test('pins never come from interrupted gestures, a paused pan, another pane, or 
   assert.equal(chart.events.level.mock.callCount(), 0)
 })
 
-test('only bare touch holds create pins, never mouse drags, pens, or drawing handles', (t) => {
+test('a bare touch hold pins a price, but pens and drawing handles do not', (t) => {
   const { chart, el, pointer } = editableChart(t, 'touch')
-  for (const pointerType of ['mouse', 'pen']) {
-    el.onpointerdown(pointer(200, 44, { pointerType }))
-    el.onpointerup(pointer(200, 44, { pointerType, timeStamp: 500 }))
-    assert.ok(!chart.pinned)
-  }
+  el.onpointerdown(pointer(200, 44, { pointerType: 'pen' }))
+  el.onpointerup(pointer(200, 44, { pointerType: 'pen', timeStamp: 500 }))
+  assert.ok(!chart.pinned)
   el.onpointerdown(pointer(70, 70))
   el.onpointerup(pointer(70, 70, { timeStamp: 500 }))
   assert.ok(!chart.pinned)
@@ -868,6 +982,116 @@ test('only bare touch holds create pins, never mouse drags, pens, or drawing han
   chart.setTool('trend')
   assert.equal(chart.pinned, null)
   assert.equal(chart.cross, null)
+})
+
+test('mouse click pins the visible level without panning, and double-click still resets', (t) => {
+  const { chart, el, pointer } = editableChart(t)
+  const press = pointer(260, 87)
+  const x = 261,
+    y = 88
+  const candle = chart.bars[Math.floor(chart.start + x / chart.dx)]
+  el.onpointerdown(press)
+  el.onpointermove(pointer(x, y))
+  el.onpointerup(pointer(x, y))
+  assert.deepEqual(chart.pinned, [candle[0], chart.value(y)])
+  assert.equal(chart.offset, 0)
+  assert.equal(chart.cursor, null)
+  assert.equal(chart.events.level.mock.callCount(), 1)
+  el.onpointermove(pointer(100, 72))
+  el.onpointerleave()
+  assert.deepEqual(chart.pinned, [candle[0], chart.value(y)])
+  chart.events.custom = t.mock.fn()
+  el.ondblclick(press)
+  assert.equal(chart.pinned, null)
+  assert.equal(chart.events.custom.mock.callCount(), 1)
+})
+
+test('mouse drags, axis interaction, cancellation and stale clicks cannot create a pin', (t) => {
+  const { chart, el, pointer } = editableChart(t)
+  const press = pointer(260, 87)
+  el.onpointerdown(press)
+  el.onpointermove(pointer(330, 85))
+  el.onpointermove(press)
+  el.onpointerup(press)
+  el.onpointerdown(press)
+  el.onpointerup(pointer(290, 100))
+  for (const start of [
+    pointer(chart.W, 87),
+    pointer(260, chart.bottom),
+    pointer(260, 87, { ctrlKey: true }),
+    pointer(260, 87, { button: 2 }),
+  ]) {
+    el.onpointerdown(start)
+    el.onpointerup(start)
+  }
+  el.onpointerdown(press)
+  el.onpointercancel(press)
+  el.onpointerup(press)
+  el.onpointerdown(press)
+  chart.reset()
+  el.onpointerup(press)
+  assert.ok(!chart.pinned)
+  assert.equal(chart.events.level.mock.callCount(), 0)
+})
+
+test('focused chart keys inspect observed candles, nudge displayed ticks and announce on demand', (t) => {
+  const { chart, el, pointer } = editableChart(t)
+  const readout = {}
+  el.ownerDocument = { getElementById: (id) => id === 'chartReadout' && readout }
+  chart.ink = null
+  chart.events.custom = t.mock.fn()
+  const inspect = (key, extra = {}) => {
+    const preventDefault = t.mock.fn()
+    el.onkeydown({ key, target: el, preventDefault, ...extra })
+    return preventDefault.mock.callCount()
+  }
+  chart.drawings = []
+  const bars = fixtureBars('BONK')
+  chart.setData('BONK', '15m', bars)
+  chart.paint()
+  const previous = bars.at(-2)
+  assert.equal(inspect('ArrowLeft'), 1)
+  assert.deepEqual(chart.pinned, [previous[0], previous[4]])
+  assert.match(readout.textContent, /BONK.*UTC/)
+  assert.doesNotMatch(readout.textContent, /Open/)
+  const displayed = Number(previous[4].toFixed(9))
+  inspect('ArrowUp')
+  assert.equal(chart.pinned[1].toFixed(9), (displayed + 1e-9).toFixed(9))
+  inspect('ArrowDown', { shiftKey: true })
+  assert.equal(chart.pinned[1].toFixed(9), (displayed - 9e-9).toFixed(9))
+  inspect('Enter')
+  assert.match(readout.textContent, /Open .*High .*Low .*Close /)
+  const narration = readout.textContent
+  bars.at(-1)[4] += 1e-9
+  chart.setData('BONK', '15m', bars)
+  chart.paint()
+  assert.equal(readout.textContent, narration)
+  const gap = bars.findIndex((b, i) => i > 0 && b[0] - bars[i - 1][0] > 900)
+  chart.pinPrice(bars[gap][0], bars[gap][4])
+  inspect('ArrowLeft')
+  assert.deepEqual(chart.pinned, [bars[gap - 1][0], bars[gap - 1][4]])
+  chart.paint()
+  assert.ok(chart.cross[0] >= 0 && chart.cross[0] < chart.W)
+  inspect('ArrowRight')
+  assert.deepEqual(chart.pinned, [bars[gap][0], bars[gap][4]])
+  chart.pinPrice(bars[0][0] - 900, displayed)
+  inspect('Enter')
+  assert.match(readout.textContent, /no longer available/)
+  inspect('ArrowRight')
+  assert.deepEqual(chart.pinned, [bars[0][0], bars[0][4]])
+  inspect('ArrowUp')
+  const adjusted = chart.pinned
+  inspect('ArrowLeft')
+  assert.equal(chart.pinned, adjusted)
+  for (const extra of [{ target: chart.latest }, { ctrlKey: true }, { isComposing: true }]) {
+    assert.equal(inspect('ArrowLeft', extra), 0)
+  }
+  el.onpointerdown(pointer(150, 50))
+  assert.equal(inspect('ArrowLeft'), 0)
+  el.onpointercancel(pointer(150, 50))
+  chart.setTool('trend')
+  assert.equal(inspect('ArrowRight'), 0)
+  assert.ok(!chart.pinned)
 })
 
 test('a pinned price stays visible when history rolls or auto-scaling moves it beyond the pane', (t) => {

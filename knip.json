@@ -5,10 +5,11 @@
     "worker/index.ts!",
     "server/index.ts!",
     "scripts/bench.mjs",
+    "scripts/bench-browser.mjs",
     "scripts/bench-gestures.mjs",
     "scripts/bench-routing.ts",
     "tests/*.test.js",
-    "tests/{render,switch}.js"
+    "tests/{browser,pan,render,switch}.js"
   ],
   "project": [
     "src/**/*.{ts,js}!",

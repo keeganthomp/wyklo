@@ -237,8 +237,14 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       chart.pinned = [1000, 0.000012345]
       levels.show(chart.pinned[1])
       const pending = get('levelAlert').onclick()
+      chart.el = { focus: () => (document.activeElement = chart.el) }
+      document.activeElement = get('levelClose')
+      get('levelActions').contains = (el) => el === get('levelClose')
+      get('chartReadout').textContent = 'Previous candle'
       get('levelClose').onclick()
       await pending
+      assert.equal(document.activeElement, chart.el)
+      assert.equal(get('chartReadout').textContent, '')
       assert.equal(get('levelActions').hidden, true)
       assert.equal(!!get('dialog').open, false)
       assert.equal(saved.size, 0)
@@ -278,9 +284,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
         const pin = (chart.pinned = [3000 + i, Number(text)])
         levels.show(pin[1])
         assert.equal(get('levelPrice').textContent, '$' + text)
-        assert.equal(get('levelBuy').hidden, false)
-        assert.equal(get('levelSell').hidden, false)
-        assert.equal(get('levelOrder').hidden, true)
+        assert.equal(get('levelActions').hidden, false)
         if (i % 3 === 2) {
           await get('levelAlert').onclick()
           assert.equal(get('target').value, text)
@@ -314,6 +318,59 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(saved.size, 0)
       assert.equal(network.mock.callCount(), 0)
       market.quotes.BONK = { price: 0.00001234 }
+    },
+  )
+
+  await t.test(
+    'drawing handles, shortcuts and tray actions share a single exact draft price',
+    async () => {
+      const level = 0.000012345
+      chart.selection = {
+        line: {
+          kind: 'rect',
+          points: [
+            [10, 0.000022222],
+            [20, level],
+          ],
+        },
+        anchor: { x: 0, y: 1 },
+        moving: false,
+      }
+      const pending = get('levelAlert').onclick()
+      chart.selection = { ...chart.selection }
+      await pending
+      assert.ok(!get('dialog').open, 'a replacement selection cancels the pending alert')
+      for (const button of ['alerts', 'levelAlert']) {
+        await get(button).onclick()
+        assert.equal(get('dialog').dataset.sheet, 'alert')
+        assert.equal(get('target').value, '0.000012345')
+        get('dialog').close()
+      }
+      for (const button of ['buyNow', 'sellNow', 'levelBuy', 'levelSell']) {
+        get(button).onclick()
+        assert.ok(get('tradePanel').open)
+        assert.equal(get('amount').value, '')
+        assert.equal(get('limit').value, '0.000012345')
+        const buy = /buy/i.test(button)
+        assert.equal(get(buy ? 'side-0' : 'side-1').getAttribute('aria-pressed'), 'true')
+        get('mode-1').onclick()
+        assert.equal(get('kind').getAttribute('aria-label'), 'Price trigger order type')
+        assert.equal(get('limit').value, '0.000012345')
+        get('mode-0').onclick()
+        get('tradePanel').close()
+        assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')
+        assert.equal(get('limit').value, '')
+      }
+      chart.selection.moving = true
+      get('levelBuy').onclick()
+      assert.ok(!get('tradePanel').open)
+      chart.selection.moving = false
+      chart.selection.anchor = null
+      get('levelSell').onclick()
+      assert.ok(!get('tradePanel').open)
+      chart.selection = undefined
+      assert.equal(saved.size, 0)
+      assert.equal(network.mock.callCount(), 0)
     },
   )
 

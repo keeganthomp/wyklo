@@ -1,11 +1,13 @@
 import { hitAnchor, hitStroke } from './anchors.ts'
 import type { Chart, Pixel } from './chart.ts'
-import type { Candle } from '../market/timeline.ts'
+import { candleIndex, type Candle } from '../market/timeline.ts'
+import { assets } from '../market/assets.ts'
 import type { Point } from './drawings.ts'
-import { clamp } from '../shared/format.ts'
+import { clamp, levelInput, price } from '../shared/format.ts'
 
 const levels = ['', 'Open', 'High', 'Low', 'Close']
 const holdMs = 175
+const clickRadius = 2
 export const candleWidth = (dx: number) => Math.max(1, Math.round(dx * 0.66))
 
 // Compare both axes in pixels. A body edge can be nearer than a wick at the exact pointer price.
@@ -63,12 +65,81 @@ export function snapTarget(chart: Chart, [x, y]: Pixel) {
   return { point: [b[0], value] as Point, level: levels[index], x: center, y: chart.y(value) }
 }
 
+// Keyboard users can inspect actual observations across gaps. Announce only
+// deliberate steps or requests, never a stream of background price ticks.
+function inspectKey(chart: Chart, e: KeyboardEvent) {
+  const { key } = e
+  if (
+    e.target !== chart.el ||
+    e.altKey ||
+    e.metaKey ||
+    e.ctrlKey ||
+    e.isComposing ||
+    chart.tool !== 'cross' ||
+    chart.awaitingProjection ||
+    !chart.bars.length ||
+    !chart.x ||
+    !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter'].includes(key)
+  )
+    return
+  e.preventDefault()
+  const { bars, pinned, sym, cursor } = chart
+  let i = pinned
+    ? candleIndex(bars, pinned[0])
+    : cursor && cursor[0] >= 0 && cursor[0] < chart.W
+      ? clamp(Math.floor(chart.start + cursor[0] / chart.dx), chart.first, chart.last)
+      : chart.last
+  const readout = chart.el.ownerDocument.getElementById('chartReadout')!
+  const step = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0
+  if (pinned && bars[i]?.[0] !== pinned[0] && !step) {
+    readout.textContent = 'This candle is no longer available.'
+    return
+  }
+  i = clamp(i + step, 0, bars.length - 1)
+  const bar = bars[i]
+  // Hitting the first or last candle must not reset an adjusted target.
+  let value = pinned && pinned[0] === bar[0] ? pinned[1] : bar[4]
+  if (key === 'ArrowUp' || key === 'ArrowDown') {
+    const unit = 10 ** assets[sym].digits
+    const ticks = Math.round(Number(levelInput(sym, value)) * unit)
+    const delta = (key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1)
+    value = Math.max(1, ticks + delta) / unit
+  }
+  if (!levelInput(sym, value)) return
+  chart.stopMotion()
+  chart.deselect()
+  chart.cursor = null
+  // Keep the cursor visible at either edge without disturbing manual zoom.
+  const x = chart.x(i)
+  if (x < 0 || x >= chart.W) {
+    const target = x < 0 ? chart.dx : chart.W - chart.dx
+    const max = bars.length - chart.visible
+    chart.offset = clamp(max - i - 0.5 + target / chart.dx, 0, max)
+    chart.events.custom()
+    chart.render()
+  }
+  if (!pinned || pinned[0] !== bar[0] || pinned[1] !== value) chart.pinPrice(bar[0], value)
+  chart.hover()
+  const time = new Date(bar[0] * 1000).toISOString().slice(0, 16).replace('T', ' ')
+  const detail =
+    key === 'Enter'
+      ? levels
+          .slice(1)
+          .map((label, j) => label + ' ' + price(sym, bar[j + 1]))
+          .join(', ')
+      : ''
+  readout.textContent = `${sym} ${time} UTC, ${price(sym, value)}. ${detail}`
+}
+
 export function bindControls(chart: Chart) {
   const el = chart.el
   const touches = new Map<number, Pixel>()
   let dragState: ReturnType<typeof beginDrag> | null = null
   let hoverFrame = 0
   let drawingClick = false
+  el.onkeydown = (e) => {
+    if (!touches.size) inspectKey(chart, e)
+  }
   function refresh() {
     if (hoverFrame) cancelAnimationFrame(hoverFrame)
     hoverFrame = 0
@@ -86,6 +157,7 @@ export function bindControls(chart: Chart) {
     selection: chart.selection,
     // A finger left over from a pinch can pan but cannot start a hold.
     inspectAt: Infinity,
+    click: false,
     view: chart.viewRevision,
     moving: false,
     finishing: chart.points.length > 0,
@@ -124,7 +196,7 @@ export function bindControls(chart: Chart) {
   el.ownerDocument?.addEventListener('keyup', modifier)
   el.onwheel = (e) => {
     e.preventDefault()
-    if (!chart.dx || !chart.bars.length) return
+    if (!chart.dx || !chart.bars.length || chart.awaitingProjection) return
     if (chart.selection?.moving) return
     chart.stopMotion()
     if (chart.selection) chart.deselect()
@@ -144,7 +216,7 @@ export function bindControls(chart: Chart) {
     chart.events.custom()
   }
   el.onpointerdown = (e) => {
-    if (!chart.bars.length || !chart.x) return
+    if (!chart.bars.length || !chart.x || chart.awaitingProjection) return
     if (e.target === chart.latest || touches.size >= 2 || e.button > 0) return
     chart.stopMotion()
     const p = pos(e)
@@ -166,15 +238,10 @@ export function bindControls(chart: Chart) {
       }
     }
     dragState = beginDrag(p, e.timeStamp, e.pointerType === 'touch' && chart.tool === 'cross')
-    if (
-      dragState.touch &&
-      !drawingClick &&
-      p[0] >= 0 &&
-      p[0] < chart.W &&
-      p[1] >= 0 &&
-      p[1] < chart.bottom
-    )
-      dragState.inspectAt = e.timeStamp + holdMs
+    if (!drawingClick && p[0] >= 0 && p[0] < chart.W && p[1] >= 0 && p[1] < chart.bottom) {
+      if (dragState.touch) dragState.inspectAt = e.timeStamp + holdMs
+      else dragState.click = e.pointerType === 'mouse' && !e.ctrlKey && !e.metaKey && !e.altKey
+    }
     // Preview immediately, but wait for release to commit in case a second finger starts a pinch.
     if (chart.tool !== 'cross') {
       const pt = point(p)
@@ -184,7 +251,7 @@ export function bindControls(chart: Chart) {
     refresh()
   }
   el.onpointermove = (e) => {
-    if (!chart.bars.length || !chart.x) return
+    if (!chart.bars.length || !chart.x || chart.awaitingProjection) return
     const prev = touches.get(e.pointerId)
     if (!prev && (touches.size || e.pointerType === 'touch')) return
     const p = pos(e)
@@ -202,6 +269,11 @@ export function bindControls(chart: Chart) {
     const drag = dragState
     if (!drag && (e.pointerType === 'touch' || chart.pinned)) return
     if (drag && drag.view !== chart.viewRevision) return
+    if (drag?.click) {
+      // Returning to the original pixel after panning is still a drag.
+      if (Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) <= clickRadius) return
+      drag.click = false
+    }
     if (drag?.selection) {
       const selected = drag.selection
       if (chart.selection !== selected) return
@@ -288,10 +360,12 @@ export function bindControls(chart: Chart) {
     }
     // Compare timestamps on release too. A stationary hold has no move events
     // and needs no timer per touch. A pan never turns into a hold on a pause.
-    if (drag && !drag.moving && e.timeStamp >= drag.inspectAt) {
+    if (drag && !drag.moving && (drag.click || e.timeStamp >= drag.inspectAt)) {
+      const p = pos(e)
       dragState = null
+      if (drag.click && Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) > clickRadius) return
       chart.cursor = null
-      chart.pin(pos(e))
+      chart.pin(p)
       refresh()
       return
     }

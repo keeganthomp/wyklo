@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { Market, fresh } from '../src/market/market.ts'
+
+const time = 1800057600
+const candle = (close) => ({ time, open: 10, high: 12, low: 9, close, volume: 200 })
+
+function setup(t) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: time * 1000 })
+  globalThis.__SNAPSHOTS__ = false
+  globalThis.document = { hidden: false }
+  const connection = { saveData: false }
+  Object.defineProperty(navigator, 'connection', { value: connection, configurable: true })
+  t.after(() => {
+    delete globalThis.__SNAPSHOTS__
+    delete globalThis.document
+    delete navigator.connection
+  })
+  const requests = []
+  // Intentionally allow even an aborted fetch to resolve after its replacement.
+  t.mock.method(globalThis, 'fetch', (url, { signal, priority }) => {
+    const { promise, resolve } = Promise.withResolvers()
+    const interval = new URL(url).searchParams.get('interval')
+    const send = (close) => resolve(Response.json({ candles: [candle(close)] }))
+    requests.push({ signal, priority, interval, send })
+    return promise
+  })
+  const update = t.mock.fn()
+  const tick = t.mock.fn()
+  const market = new Market(update, tick)
+  t.mock.method(market, 'latest', () => {})
+  market.cache.set('SOL15m', { bars: [[time, 10, 12, 9, 11, 200]], updated: Date.now() })
+  market.select('SOL', '15m')
+  return { market, requests, update, tick, connection }
+}
+
+test('toolbar dwell warms only the final intent and selection reuses its in-flight history', async (t) => {
+  const { market, requests, update } = setup(t)
+  market.warm('SOL', '1m')
+  t.mock.timers.tick(89)
+  market.cancelWarm()
+  t.mock.timers.tick(100)
+  market.warm('SOL', '5m')
+  t.mock.timers.tick(70)
+  market.warm('SOL', '1h')
+  t.mock.timers.tick(89)
+  assert.equal(requests.length, 0)
+  t.mock.timers.tick(1)
+  assert.equal(requests[0].interval, '1_HOUR')
+  assert.equal(requests[0].priority, 'low')
+  market.select('SOL', '1h')
+  assert.equal(update.mock.callCount(), 2)
+  const loading = market.load('SOL', '1h')
+  assert.equal(loading, market.load('SOL', '1h', true))
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].signal.aborted, false)
+  requests[0].send(12)
+  await loading
+  assert.equal(market.bars[0][4], 12)
+  assert.equal(update.mock.callCount(), 3)
+  assert.equal(market.pending.size, 0)
+  market.select('SOL', '15m')
+  market.warm('SOL', '1h', true)
+  market.select('SOL', '1h')
+  assert.equal(requests.length, 1)
+})
+
+test('rapid switches cannot clear newer pending work or paint an obsolete response', async (t) => {
+  const { market, requests, update } = setup(t)
+  market.select('SOL', '5m')
+  const obsolete = market.load('SOL', '5m')
+  market.select('SOL', '1m')
+  market.select('SOL', '5m')
+  const selected = market.load('SOL', '5m')
+  assert.equal(requests.length, 3)
+  assert.deepEqual(
+    requests.map((r) => r.signal.aborted),
+    [true, true, false],
+  )
+  requests[0].send(99)
+  requests[1].send(100)
+  await obsolete
+  assert.equal(update.mock.callCount(), 4)
+  assert.equal(market.current, undefined)
+  assert.equal(market.load('SOL', '5m'), selected)
+  requests[2].send(11)
+  await selected
+  assert.equal(market.bars[0][4], 11)
+  assert.equal(market.cache.has('SOL1m'), false)
+  assert.equal(market.pending.size, 0)
+})
+
+test('pointerdown speculation is bounded, skips hidden tabs and never delays an explicit selection', async (t) => {
+  const { market, requests, connection } = setup(t)
+  market.warm('SOL', '1m')
+  connection.saveData = true
+  t.mock.timers.tick(100)
+  market.watch(['BTC', 'ETH'])
+  market.warm('BTC', '1m', true)
+  connection.saveData = false
+  document.hidden = true
+  market.warm('ETH', '1m', true)
+  market.watch(['BTC'])
+  document.hidden = false
+  assert.equal(requests.length, 0)
+  for (const f of ['1m', '1m', '5m', '1h', '4h', '1W']) market.warm('SOL', f, true)
+  assert.equal(requests.length, 4)
+  assert.deepEqual(
+    requests.map((r) => r.signal.aborted),
+    [true, true, true, false],
+  )
+  assert.equal(market.pending.size, 1)
+  market.select('SOL', '1W')
+  assert.equal(requests[3].signal.aborted, true)
+  assert.equal(requests[4].priority, 'high')
+  requests[4].send(11)
+  await market.load('SOL', '1W')
+  t.mock.timers.tick(15000)
+  market.warm('SOL', '5m', true)
+  assert.equal(requests.length, 6)
+})
+
+test('watchlist limits sparkline work and promotes only the chosen market on close', async (t) => {
+  const { market, requests } = setup(t)
+  market.watch(['SOL', 'BTC', 'ETH', 'JUP', 'RAY'])
+  assert.equal(requests.length, 2)
+  requests[0].send(12)
+  await new Promise(setImmediate)
+  assert.equal(requests.length, 3)
+  assert.ok(requests.every((r) => r.interval === '15_MINUTE' && r.priority === 'low'))
+  market.warm('ETH', '15m', true)
+  market.select('ETH', '15m')
+  market.watch([])
+  assert.equal(requests[1].signal.aborted, false)
+  assert.equal(requests[2].signal.aborted, true)
+  requests[1].send(8)
+  await market.load('ETH', '15m')
+  assert.equal(market.bars[0][4], 8)
+  assert.equal(requests.length, 3)
+  assert.equal(market.pending.size, 0)
+})
+
+test('closing the watchlist cancels queued and in-flight rows, leaving the visible chart alone', async (t) => {
+  const { market, requests } = setup(t)
+  market.select('SOL', '1h')
+  market.watch(['SOL', 'BTC', 'ETH'])
+  assert.equal(requests.length, 2)
+  market.watch([])
+  assert.equal(requests[0].signal.aborted, false)
+  assert.equal(requests[1].signal.aborted, true)
+  requests[1].send(20)
+  requests[0].send(13)
+  await market.load('SOL', '1h')
+  assert.equal(requests.length, 2)
+  assert.equal(market.bars[0][4], 13)
+  assert.equal(market.quotes.BTC, undefined)
+  assert.equal(market.pending.size, 0)
+})
+
+test('a bad speculative response never blocks a foreground retry, including in data saver', async (t) => {
+  const { market, requests, connection } = setup(t)
+  const warming = market.warm('SOL', '5m', true)
+  requests[0].send(-10)
+  await warming
+  assert.equal(market.cache.has('SOL5m'), false)
+  connection.saveData = true
+  market.select('SOL', '5m')
+  assert.equal(requests.length, 2)
+  requests[1].send(11)
+  await market.load('SOL', '5m')
+  assert.equal(market.bars[0][4], 11)
+})
+
+test('warm history never generates a tick, refreshes a mark or replaces a newer price', async (t) => {
+  const { market, requests, tick } = setup(t)
+  const warming = market.warm('ETH', '15m', true)
+  t.mock.timers.tick(100)
+  const tickTime = Date.now()
+  market.quotes.ETH = { price: 13, tickTime, slot: 100 }
+  t.mock.timers.tick(6000)
+  requests[0].send(9)
+  await warming
+  market.select('ETH', '15m')
+  assert.equal(requests.length, 1)
+  assert.equal(market.bars[0][4], 13)
+  assert.equal(market.quotes.ETH.tickTime, tickTime)
+  assert.equal(fresh(market.quotes.ETH), 13)
+  t.mock.timers.tick(9000)
+  assert.equal(fresh(market.quotes.ETH), undefined)
+  assert.equal(tick.mock.callCount(), 0)
+})

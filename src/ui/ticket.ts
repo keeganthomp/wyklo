@@ -16,6 +16,7 @@ import {
 } from '../trading/paper.ts'
 import { holdingRows, paperHoldings, updateHoldings } from './holdings.ts'
 import { orderKeypad } from './keypad.ts'
+import { selectedLevel } from './levels.ts'
 import {
   dialog,
   tradePanel,
@@ -52,7 +53,7 @@ export function bindTicket(chart: Chart, market: Market) {
       : live?.history() || []
   }
   const selectField = orderKeypad(tradePanel, $('keypad'), $('amount'), $('limit'))
-  let beforePin: { limit: boolean; target: string; paper: boolean } | undefined
+  let beforeLevel: { limit: boolean; target: string; paper: boolean } | undefined
   function chartLevel(level: number) {
     const text = chart.sym === market.symbol && levelInput(market.symbol, level)
     if (text) return text
@@ -64,7 +65,7 @@ export function bindTicket(chart: Chart, market: Market) {
     const text = chartLevel(level)
     if (!text) return
     restoreTicket()
-    if (chart.pinned) beforePin = { limit, target: $('limit').value, paper }
+    if (level === selectedLevel(chart)) beforeLevel = { limit, target: $('limit').value, paper }
     live?.stopQuick()
     orderType('limit', text)
     openOrder(isBuy)
@@ -81,7 +82,8 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   function openSide(isBuy: boolean) {
     if (tradePanel.open || dialog.open || watchPanel.open) return
-    if (chart.pinned) return orderAt(chart.pinned[1], isBuy)
+    const level = selectedLevel(chart)
+    if (level !== undefined) return orderAt(level, isBuy)
     restoreTicket()
     openOrder(isBuy)
   }
@@ -155,11 +157,11 @@ export function bindTicket(chart: Chart, market: Market) {
     )
   }
   // The native close event can run after the next tap. Restore just once,
-  // before a new draft can inherit a pin from a dismissed ticket.
+  // before a new draft can inherit a level from a dismissed ticket.
   function restoreTicket() {
-    if (!beforePin) return
-    const previous = beforePin
-    beforePin = undefined
+    if (!beforeLevel) return
+    const previous = beforeLevel
+    beforeLevel = undefined
     fraction = 0
     $('amount').value = ''
     if (previous.limit && previous.paper === paper) orderType('limit', previous.target)
@@ -447,8 +449,9 @@ export function bindTicket(chart: Chart, market: Market) {
     // Clear the draft before any live quote can start.
     $('limit').value = ''
     resetAmount()
-    if (limit && beforePin && chart.pinned) {
-      orderType('limit', chartLevel(chart.pinned[1]))
+    const level = selectedLevel(chart)
+    if (limit && beforeLevel && level !== undefined) {
+      orderType('limit', chartLevel(level))
       selectField($('amount'))
     } else if (limit) orderType('market')
     if (!paper) loadTrading().then(resumeQuote)
@@ -551,15 +554,22 @@ export function bindTicket(chart: Chart, market: Market) {
   if (read('alerts', []).length) loadAlerts()
   async function alertAt(level?: number) {
     const s = market.symbol
-    const pin = level === undefined ? undefined : chart.pinned
+    const source = level === undefined ? undefined : (chart.pinned ?? chart.selection)
     const target = level === undefined ? undefined : chartLevel(level)
     if (target === '') return
     const panel = await loadAlerts()
-    if (pin && chart.pinned !== pin) return
+    if (source && (source !== (chart.pinned ?? chart.selection) || selectedLevel(chart) !== level))
+      return
     if (s === market.symbol && !dialog.open && !tradePanel.open && !watchPanel.open)
-      panel?.open(s, market, undefined, target ? Number(target) : undefined, pin ? 'alert' : undefined)
+      panel?.open(
+        s,
+        market,
+        undefined,
+        target ? Number(target) : undefined,
+        source ? 'alert' : undefined,
+      )
   }
-  on('alerts', () => alertAt(chart.pinned?.[1]))
+  on('alerts', () => alertAt(selectedLevel(chart)))
   on('proceedsAlert', async () => {
     const panel = await loadAlerts()
     if (!panel || !pricing?.current(preview) || preview.order.buy) return
@@ -568,7 +578,7 @@ export function bindTicket(chart: Chart, market: Market) {
   })
 
   function switchMarket(s: Ticker) {
-    beforePin = undefined
+    beforeLevel = undefined
     discardReview?.()
     clearQuote()
     fraction = 0

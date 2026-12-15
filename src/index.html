@@ -83,8 +83,20 @@
         </div>
         <div class="view">
           <aside id="tools" inert aria-label="Drawing tools"><!-- drawing tools --></aside>
-          <div id="plot">
-            <canvas id="base" aria-label="Price and volume chart"></canvas><canvas id="overlay"></canvas>
+          <div
+            id="plot"
+            role="group"
+            aria-label="Price and volume chart"
+            aria-describedby="chartKeys"
+            tabindex="0"
+          >
+            <span id="chartKeys" hidden
+              >Left and right inspect candles. Up and down adjust the price. Press Enter for candle
+              details, B to prepare a buy, S to prepare a sale, A for an alert, or Escape to clear.</span
+            >
+            <span id="chartReadout" role="status" aria-atomic="true"></span>
+            <canvas id="base" aria-hidden="true"></canvas
+            ><canvas id="overlay" aria-hidden="true"></canvas>
             <div id="legend"></div>
             <div id="fillGuide" aria-hidden="true" hidden><span></span></div>
             <button id="return" hidden>Latest</button>
@@ -95,12 +107,31 @@
           </div>
           <div id="levelActions" role="group" aria-label="Selected price" hidden>
             <strong id="levelPrice"></strong>
-            <button id="levelBuy" aria-haspopup="dialog" hidden>Buy</button>
-            <button id="levelSell" aria-haspopup="dialog" hidden>Sell</button>
-            <button id="levelAlert" title="Set price alert" aria-label="Alert" aria-haspopup="dialog">
+            <button
+              id="levelBuy"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="B"
+              title="Prepare buy order (B)"
+            >
+              Buy
+            </button>
+            <button
+              id="levelSell"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="S"
+              title="Prepare sell order (S)"
+            >
+              Sell
+            </button>
+            <button
+              id="levelAlert"
+              title="Set price alert (A)"
+              aria-label="Alert"
+              aria-keyshortcuts="A"
+              aria-haspopup="dialog"
+            >
               <i data-i="bell"></i><span>Alert</span>
             </button>
-            <button id="levelOrder" aria-haspopup="dialog">Order</button>
             <button id="levelClose" class="icon" aria-label="Deselect drawing">
               <i data-i="x"></i>
             </button>

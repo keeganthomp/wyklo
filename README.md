@@ -129,6 +129,8 @@ The room module loads on demand. WebRTC data channels carry cursor previews and 
 
 ## Performance checks
 
+After `npm run build`, run `node scripts/bench-browser.mjs` and open the loopback address it prints. The benchmark serves a synthetic market on a separate origin. It measures cold, hovered and cached interval switches and checks that a repeated click during loading preserves the pinned price. To compare a previous build, pass its compiled Worker file and a different port. See `docs/chart-benchmark.md` for the paired results and the optional side-by-side pan replay.
+
 Run `node --expose-gc scripts/bench-gestures.mjs 5000` to replay mobile inspection, live ticks and sheet drags. The benchmark compares 400 and 40,000 candles, checks frame coalescing and pointer cleanup, and reports handler and native canvas command times plus post-GC heap changes. Browser layout, GPU presentation and physical touch latency require device testing.
 
 Run `node scripts/bench.mjs` to measure all indicators on 400 synthetic SOL candles. Pass a previous checkout's `src` path to alternate the two implementations in one process. Results are medians across 21 warmed batches. The test suite independently recalculates each market and interval, including any locally saved series, with direct window sums and separate smoothing passes. It checks missing values explicitly and uses a tolerance of 1e-11 times the price scale, or 1e-9 RSI points. Order-sizing tests verify the integer rounding bounds in both directions for every supported market.
@@ -143,8 +145,10 @@ Draw a line with two taps or one drag. The magnet starts on and remembers your c
 
 In crosshair mode, tap a drawing to see its handles or drag an endpoint directly. Adjust a horizontal line anywhere along its length. Move any corner of a rectangle or measurement. Freehand strokes have no handles. Release to save one edit, or cancel with Escape, a pinch or a release outside the price pane. Undo restores the previous position.
 
-On touchscreens, hold inside the price pane, drag to a price, then lift to pin the crosshair. The pin stays at that candle and price as quotes change. Tap **Buy**, **Sell** or **Alert** to open a draft at the displayed price. Tap the chart or **×** to unpin. The pin stays local in shared charts.
+Click in the price pane to pin a price. On touchscreens, hold, drag to a price, then lift. To clear the pin, press Escape, tap the chart on touch, or use **×**. Pins stay local in shared charts.
+
+With the chart focused, press Left or Right to step between candles, Up or Down to adjust the price by one tick, or Shift plus Up or Down for ten ticks. Enter reads the time, selected price and candle details. Switch intervals to keep inspecting the same time at the current zoom. When the requested time is missing, the chart shows the nearest history and hides the pin. **Latest** resumes following new candles.
 
 Drag a mobile sheet down by its handle or header. A quick downward flick or a longer pull dismisses it. Short, slow pulls return it to its open position. The body scrolls independently.
 
-Select a horizontal line or endpoint to open **Alert** or **Order** at the displayed price. Alerts wait for a fresh market price. The order action opens a blank amount in the current mode, with a Paper limit or Live price trigger. It turns off Quick trade and never submits an order.
+Select a pinned price, horizontal line or endpoint to open **Buy** (B), **Sell** (S) or **Alert** (A) at the displayed price. Alerts wait for a fresh market price. Price-based order drafts start with a blank amount in the current mode, with a Paper limit or Live price trigger. They turn off Quick trade and never submit an order.

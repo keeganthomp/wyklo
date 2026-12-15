@@ -1,0 +1,114 @@
+// Loaded only by scripts/bench-browser.mjs, before the compiled app module.
+import { fixtureBars } from './fixtures.js'
+import { frames, frameKeys } from '../src/market/timeline.ts'
+import { intervalName } from '../src/market/market.ts'
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const frame = () => new Promise(requestAnimationFrame)
+const delay = 180
+let reads = 0
+window.fetch = async (input, options) => {
+  const interval = new URL(input, location.href).searchParams.get('interval')
+  const key = frameKeys.find((k) => intervalName(k) === interval)
+  if (!key) return Response.json({ candles: [] })
+  reads++
+  const bars = fixtureBars('SOL', key)
+  await sleep(delay)
+  options?.signal?.throwIfAborted()
+  const step = frames[key]
+  const end = Math.floor(Date.now() / 1000 / step) * step
+  return Response.json({
+    candles: bars.map(([, open, high, low, close, volume], i) => ({
+      time: end - step * (bars.length - 1 - i),
+      open,
+      high,
+      low,
+      close,
+      volume,
+    })),
+  })
+}
+const button = (key) =>
+  [...document.querySelectorAll('#intervals button')].find((el) => el.textContent === key)
+async function painted() {
+  const start = performance.now()
+  while (!performance.getEntriesByName('market-paint').length) {
+    if (performance.now() - start > 4000) throw Error('Chart paint timed out')
+    await frame()
+  }
+}
+async function measure(key) {
+  performance.clearMeasures('market-paint')
+  const start = performance.now()
+  button(key).click()
+  await painted()
+  const submit = performance.getEntriesByName('market-paint')[0].duration
+  // Sample the next animation callback after canvas submission. This includes
+  // a rendering opportunity, but is not a measurement of physical display time.
+  await frame()
+  if (!button(key).matches('[aria-pressed=true]') || !document.querySelector('#chartState').hidden)
+    throw Error('Incorrect chart state for ' + key)
+  return { submit, next: performance.now() - start }
+}
+function summary(samples, key) {
+  const a = samples.map((s) => s[key]).sort((x, y) => x - y)
+  return 'median ' + a[49].toFixed(1) + ' ms, p95 ' + a[94].toFixed(1) + ' ms'
+}
+// Consistency check after the timed samples. Older builds have no keyboard pin.
+async function checkRepeatSelection() {
+  const plot = document.querySelector('#plot')
+  if (!plot.hasAttribute('tabindex')) return
+  plot.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
+  const level = document.querySelector('#levelPrice')
+  const tray = document.querySelector('#levelActions')
+  const price = level.textContent
+  if (!price || tray.hidden) throw Error('Could not pin a price')
+  performance.clearMeasures('market-paint')
+  const start = reads
+  button('4h').click()
+  button('4h').click()
+  await frame()
+  const status = document.querySelector('#chartState')
+  if (status.hidden || !status.textContent.includes('15m') || !tray.hidden)
+    throw Error('Missing previous interval or interactive stale price while loading')
+  await painted()
+  if (reads !== start + 1 || tray.hidden || level.textContent !== price)
+    throw Error('Repeated interval selection lost the pin or duplicated a request')
+}
+async function run() {
+  await document.fonts.ready
+  await painted()
+  const cold = await measure('5m')
+  button('1h').dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }))
+  await sleep(350)
+  const intent = await measure('1h')
+  const before = reads
+  const samples = []
+  for (let i = 0; i < 100; i++) samples.push(await measure(i % 2 ? '15m' : '5m'))
+  if (reads !== before) throw Error('Extra history requests during cached test')
+  await checkRepeatSelection()
+  return [
+    innerWidth + ' × ' + innerHeight + ' · DPR ' + devicePixelRatio + ' · 400 synthetic SOL bars',
+    'Simulated ' +
+      delay +
+      ' ms response · cold ' +
+      cold.next.toFixed(1) +
+      ' ms · after 350 ms hover ' +
+      intent.next.toFixed(1) +
+      ' ms',
+    '100 cached switches · selection to canvas: ' + summary(samples, 'submit'),
+    'Click to next frame after submission: ' + summary(samples, 'next'),
+  ].join('\n')
+}
+addEventListener('load', async () => {
+  const result = document.createElement('output')
+  result.style.cssText =
+    'position:fixed;inset:auto 0 0;background:black;color:white;padding:16px;white-space:pre-wrap;line-height:1.6;z-index:20'
+  result.textContent = 'Synthetic benchmark running…'
+  document.body.append(result)
+  try {
+    result.textContent = await run()
+  } catch (error) {
+    result.textContent = 'Benchmark failed: ' + error.message
+  }
+})

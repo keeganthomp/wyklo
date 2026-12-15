@@ -65,16 +65,26 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
     star.title = watched ? 'Remove from watchlist' : 'Add to watchlist'
   }
   function watchlist() {
-    for (const s of watch) {
-      market.load(s, '15m')
-      if (market.frame !== '15m' && !navigator.connection?.saveData) market.warm(s, market.frame)
-    }
     if (!$('rows').childElementCount) rebuildRows()
     updateRows()
     showPanel(watchPanel, 'watchlist')
+    if (watch.length) market.watch(watch)
   }
+  watchPanel.addEventListener('close', () => {
+    if (!watchPanel.open && watch.length) market.watch([])
+  })
   on('markets', watchlist)
   on('mobileWatch', watchlist)
+  function anticipate(button: HTMLElement, s: Ticker) {
+    button.onpointerenter = (e) => {
+      if (e.pointerType !== 'touch') market.warm(s, market.frame)
+    }
+    button.onfocus = () => market.warm(s, market.frame)
+    button.onpointerdown = (e) => {
+      if (e.isPrimary && e.button === 0) market.warm(s, market.frame, true)
+    }
+    button.onpointerleave = button.onblur = button.onpointercancel = () => market.cancelWarm()
+  }
   function rebuildRows() {
     html(
       'rows',
@@ -86,7 +96,7 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
     )
     if (!watch.length) on('empty', () => markets(true))
     watch.forEach((s) => {
-      $('watch' + s).onpointerenter = () => market.warm(s, market.frame)
+      anticipate($('watch' + s), s)
       on('watch' + s, () => select(s))
     })
   }
@@ -116,7 +126,7 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
     save('watch', watch)
     html('rows', '')
     if (watchPanel.open) {
-      if (watch.includes(s)) market.load(s, '15m')
+      market.watch(watch)
       rebuildRows()
       updateRows()
     }
@@ -153,9 +163,10 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
       index = -1
       filter.removeAttribute('aria-activedescendant')
       clear.hidden = !filter.value
+      const results = matchingMarkets(filter.value)
       html(
         'matches',
-        rows(matchingMarkets(filter.value), (s) => {
+        rows(results, (s) => {
           const selected = edit ? watch.includes(s) : s === market.symbol
           const right = edit
             ? icon('star')
@@ -168,6 +179,11 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
           )
         }) || '<p role="status">No matching markets</p>',
       )
+      if (!edit) {
+        market.cancelWarm()
+        for (const s of results) anticipate($('match' + s), s)
+        if (results.length === 1) market.warm(results[0], market.frame)
+      }
       updateMatches()
       matches.scrollTop = 0
     }
@@ -195,6 +211,7 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
     }
     show()
     filter.oninput = show
+    filter.onblur = () => market.cancelWarm()
     function navigate(e: KeyboardEvent) {
       if (e.isComposing) return
       if (e.key === 'Escape' && filter.value) {
@@ -211,6 +228,7 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
       index =
         e.key === 'ArrowDown' ? (index + 1) % results.length : (index <= 0 ? results.length : index) - 1
       const selected = results[index]
+      if (!edit && isTicker(selected.dataset.symbol)) market.warm(selected.dataset.symbol, market.frame)
       selected.classList.add('active')
       filter.setAttribute('aria-activedescendant', selected.id)
       selected.scrollIntoView({ block: 'nearest' })

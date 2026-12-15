@@ -24,7 +24,7 @@ Reviewed the hosted v28 build and GitHub `cd7dd56`. The fastest route to a bette
 ## What to build next
 
 1. **Show exactly what the host means.** Rooms share symbol and interval today. The same drawing can be off-screen for a guest. Add an optional “Go to host” action using UTC time bounds, with local pan to detach. Share only view bounds. A phone and desktop should find the same candle in one tap without disturbing a ticket or revealing private overlays.
-2. **Make touch and keyboard equally precise.** The canvas label does not expose a time series to a screen reader. Add focusable candle navigation and one on-demand spoken OHLC summary, keeping streaming prices silent. Test with VoiceOver and a hardware keyboard. On a real iPhone test the room name, chat, decimal keypad and rotating with the keyboard open. No lost input, jumps, clipped actions or accidental dismissal.
+2. **Check touch and keyboard precision on hardware.** The chart now exposes focusable candle navigation and an on-demand OHLC summary. Verify the spoken output with VoiceOver, including silence during background price updates. On a real iPhone test the room name, chat, decimal keypad and rotating with the keyboard open. Check for lost input, jumps, clipped actions and accidental dismissal.
 3. **Keep the portfolio current.** [Paper holdings](../src/ui/ticket.ts) are valued when the dialog opens. Update just the marked values and totals on fresh ticks, with a saved or unknown label when any component is stale. Preserve expanded details, scroll and the identity of cancel buttons. Test a cold start with no snapshot and two holdings arriving out of order.
 
 ## Verification and performance
@@ -47,4 +47,4 @@ Use the same device, market, visible bars, indicators and network for both produ
 | Point out a candle in a room                            | One tap to find it. Target p95 remote cursor delay below 150 ms at 40 ms network round-trip time. Report relayed results separately.      |
 | Drop connection during approval or submission           | Zero duplicate submissions of one intent. Every attempt ends with a receipt, an explicit pre-send failure or a recoverable pending state. |
 
-These are targets. An end-to-end comparison against TradingView, real-device mobile timings, multi-region load tests and funded execution measurements are still open.
+See `docs/chart-benchmark.md` for the matched pan replay, public TradingView toolbar comparison and interval timings. End-to-end human task times, real-device mobile timings, multi-region load tests and funded execution measurements are still open.

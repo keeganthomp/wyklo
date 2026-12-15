@@ -1,7 +1,8 @@
 import { eachAnchor, fibLevels, moveAnchor, type Anchor } from './anchors.ts'
 import type { ChartOptions } from './options.ts'
 import type { Ticker } from '../market/assets.ts'
-import { type Candle, type Frame, timeline, frames } from '../market/timeline.ts'
+import { type Candle, type Frame, candleIndex, timeline, frames } from '../market/timeline.ts'
+import { autoRange } from './autoscale.ts'
 import {
   brushOutside,
   brushPreview,
@@ -24,7 +25,8 @@ const up = '#54c59c',
   down = '#eb7981',
   grid = '#171718',
   muted = '#86868b',
-  mint = '#e7e7e8'
+  mint = '#e7e7e8',
+  selectedPrice = '#bcf4df'
 const overlays: SeriesKey[] = ['fast', 'slow', 'upper', 'lower', 'sma', 'vwap']
 const dates = new Map<number, string>()
 const spacingFor = (width: number, count: number) => width / (count + Math.max(3, count * 0.047))
@@ -35,7 +37,7 @@ function handle(c: Context, x: number, y: number, snapped: boolean) {
   c.arc(x, y, snapped ? 4.5 : 3, 0, Math.PI * 2)
   c.fillStyle = '#101012'
   c.fill()
-  c.strokeStyle = mint
+  c.strokeStyle = snapped ? selectedPrice : mint
   c.lineWidth = snapped ? 2 : 1.25
   c.stroke()
 }
@@ -121,6 +123,7 @@ const legendOrder: Study[] = ['fast', 'slow', 'sma', 'vwap', 'bands', 'volume']
 
 interface ChartEvents {
   level?(value?: number): void
+  unavailable?(frame: Frame): void
   tool(k: Tool): void
   text(done: (value: string) => void): void
   custom(): void
@@ -167,6 +170,13 @@ export class Chart {
   declare tradeInfo?: HTMLElement
   declare cursor?: Pixel | null
   pinned: Point | null = null
+  // Remember the original timestamp across coarser intervals and edge clamps.
+  // Only reuse it while the user has left that restored view alone.
+  private inspection?: { time: number; fraction: number; value?: number }
+  private restored?: { offset: number; count: number; pin: Point | null }
+  private switching = false
+  awaitingProjection = false
+  backdrop?: Frame
   viewRevision = 0
   declare preview?: Point | null
   declare glide?: { start: number; offset: number; velocity: number } | null
@@ -227,6 +237,7 @@ export class Chart {
     this.axisText = null
     this.w = w
     this.h = h
+    this.backdrop = undefined
     this.c = canvas($('base'), w, h)
     this.o = canvas($('overlay'), w, h)
     // ResizeObserver runs after animation callbacks. Don't present a blank backing store.
@@ -236,12 +247,15 @@ export class Chart {
     if (this.glide) this.render()
   }
   goLatest() {
+    this.inspection = undefined
     this.unpin(false)
     this.stopMotion()
     this.offset = 0
     this.render()
   }
   reset(count?: number) {
+    this.switching = false
+    this.backdrop = this.inspection = this.restored = undefined
     this.unpin(false)
     this.stopMotion()
     this.deselect()
@@ -252,9 +266,38 @@ export class Chart {
     this.points = []
     this.render()
   }
+  changeInterval() {
+    // A second click before the first response/paint must keep the initial view.
+    if (this.switching) return
+    this.stopMotion()
+    this.switching = true
+    const previous = this.restored
+    if (this.bars.length && this.W && this.timeAt && !this.awaitingProjection) {
+      this.backdrop = this.frame
+      if (
+        !previous ||
+        previous.offset !== this.offset ||
+        previous.count !== this.visible ||
+        previous.pin !== this.pinned
+      ) {
+        const pin = this.pinned
+        this.inspection =
+          pin || this.offset > 0
+            ? {
+                time: pin?.[0] ?? this.timeAt(this.W / 2),
+                fraction: pin ? clamp(this.tx(pin[0]) / this.W, 0, 1) : 0.5,
+                value: pin?.[1],
+              }
+            : undefined
+      }
+    }
+    this.restored = undefined
+    this.offset = 0
+  }
   setData(s: Ticker, f: Frame, bars: Candle[]) {
     if (!bars.length && this.bars?.length) this.unpin(false)
     if (s !== this.sym || f !== this.frame) {
+      this.awaitingProjection = true
       this.enabled = null
       this.sym = s
       this.frame = f
@@ -278,6 +321,9 @@ export class Chart {
           const back = Math.round(this.offset)
           const anchor = this.axisTime.time(this.size - 1 - back)
           const shift = bars.length - 1 - axis.index(anchor) - back
+          // A rollover isn't a user pan. Keep a finer inspection timestamp
+          // even if new bars arrive while viewing a coarser interval.
+          if (this.restored?.offset === this.offset) this.restored.offset += shift
           this.offset += shift
           if (this.glide) this.glide.offset += shift
         }
@@ -325,8 +371,12 @@ export class Chart {
     // Axes and indicator panels can move on base redraws.
     this.cross = null
     if (!c || !w || !h) return
-    c.fillStyle = '#0c0c0d'
-    c.fillRect(0, 0, w, h)
+    // Keep only the previous interval's base image under the labeled loading
+    // scrim. No old data, overlays or drawings remain interactive.
+    if (bars.length || !this.backdrop) {
+      c.fillStyle = '#0c0c0d'
+      c.fillRect(0, 0, w, h)
+    }
     if (!bars.length) {
       this.latest.hidden = true
       this.o.clearRect(0, 0, w, h)
@@ -351,6 +401,18 @@ export class Chart {
       bottom = H - panels.length * ph
     const count = clamp(this.count || Math.round(clamp(W / 10.3, small ? 42 : 72, 136)), 12, n)
     const dx = spacingFor(W, count)
+    const anchor = this.switching && this.inspection
+    let restorePin: Point | undefined
+    if (anchor) {
+      const i = candleIndex(bars, anchor.time)
+      const found = i >= 0 && anchor.time < bars[i][0] + frames[frame]
+      const target = found && anchor.value !== undefined ? i : this.axisTime.index(anchor.time)
+      this.offset = n - count - target + (anchor.fraction * W) / dx - 0.5
+      if (found && anchor.value !== undefined) restorePin = [bars[i][0], anchor.value]
+      if (!found) this.events.unavailable?.(frame)
+    }
+    this.backdrop = undefined
+    this.switching = false
     this.offset = clamp(this.offset, 0, n - count)
     const start = n - count - this.offset,
       first = Math.max(0, Math.floor(start)),
@@ -358,27 +420,14 @@ export class Chart {
     const x = (i: number) => (i - start + 0.5) * dx
     const trans = opts.log ? Math.log : (v: number) => v,
       inverse = opts.log ? Math.exp : (v: number) => v
-    let lo = Infinity,
-      hi = -Infinity,
-      maxV = 1
-    for (let i = first; i <= last; i++) {
-      const b = bars[i]
-      if (b[3] < lo) lo = b[3]
-      if (b[2] > hi) hi = b[2]
-      if (b[5] > maxV) maxV = b[5]
-    }
-    for (const values of this.bounds) {
-      for (let i = first; i <= last; i++) {
-        const v = values[i]
-        if (v < lo && (!opts.log || v > 0)) lo = v
-        if (v > hi) hi = v
-      }
-    }
-    const span = (trans(hi) - trans(lo) || (opts.log ? 0.001 : hi * 0.001)) / this.scale,
-      mid = (trans(hi) + trans(lo)) / 2 + span * this.panY
     const vol = this.volume && h >= 155 ? bottom * 0.13 : 0
     const top = Math.min(bottom * 0.21, small ? 59 : 74),
       bh = Math.max(5, bottom - vol - top - 22)
+    const reach = Math.min(bh, W) / (4 * dx)
+    const fit = autoRange(bars, this.bounds, opts.log, start, start + W / dx, reach)
+    const span = fit.span / this.scale,
+      mid = fit.mid + span * this.panY,
+      maxV = fit.maxV
     const y = (p: number) => top + bh * (0.5 - (trans(p) - mid) / span)
     const value = (py: number) => inverse(mid + span * (0.5 - (py - top) / bh))
     const { time, index, sparse } = this.axisTime
@@ -400,6 +449,9 @@ export class Chart {
       priceHeight: bh,
       bottom,
     })
+    this.awaitingProjection = false
+    if (restorePin) this.pinPrice(...restorePin)
+    if (anchor) this.restored = { offset: this.offset, count, pin: this.pinned }
     const currentY = y(bars[n - 1][4])
     const low = value(bottom),
       high = value(0)
@@ -589,7 +641,10 @@ export class Chart {
     const i = clamp(Math.floor(this.start + x / this.dx), this.first, this.last)
     // The next batch may have replaced bars before its paint. Use the time
     // projection the user saw rather than indexing into unpainted history.
-    this.pinned = [Math.round(this.timeAt(this.x(i))), value]
+    this.pinPrice(Math.round(this.timeAt(this.x(i))), value)
+  }
+  pinPrice(time: number, value: number) {
+    this.pinned = [time, value]
     this.events.level?.(value)
   }
   unpin(redraw = true) {
@@ -681,7 +736,7 @@ export class Chart {
           } else if (pin) {
             const prefix = inPrice ? '' : py < 0 ? '↑ ' : '↓ '
             const left = inPrice ? W : W - 16
-            block(o, prefix + value, left, y, mint, '#121214', w - left)
+            block(o, prefix + value, left, y, selectedPrice, '#121214', w - left)
           } else block(o, value, W, y, '#39393d', '#fff', w - W)
         }
         if (inTime)
