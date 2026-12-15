@@ -1,0 +1,12 @@
+[
+  {
+    "name": "expire-old-builds",
+    "action": { "type": "Delete" },
+    "condition": { "tagState": "any", "olderThan": "604800s", "packageNamePrefixes": ["wyklo"] }
+  },
+  {
+    "name": "retain-rollback-images",
+    "action": { "type": "Keep" },
+    "mostRecentVersions": { "packageNamePrefixes": ["wyklo"], "keepCount": 3 }
+  }
+]

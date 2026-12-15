@@ -1,8 +1,33 @@
 # Wyklo on Google Cloud
 
-Deploy one region per environment, with a dedicated project and database. Start privately in Paper. This directory defines infrastructure. It has no production identifiers, provider credentials, deployment workflow or migration of existing D1 data.
+Deploy one region per environment, with a dedicated project and database. Start privately in Paper. Choose one path per service. The Firestore release workflow and the Cloud SQL Terraform stack must never manage the same service. Neither migrates existing D1 data.
 
-## Cost and capacity
+## Private Paper with Firestore
+
+Use this path for shared charts without a continuously running SQL instance. The client still requests public market data directly. Keep the service private and give each tester explicit access. A room link alone cannot get through Cloud Run authentication. The runtime has no order database and rejects Live configuration.
+
+1. Create a project budget with actual and forecast alerts. Enable Cloud Run, Artifact Registry, Firestore, IAM, IAM Credentials and STS. Create a regional Docker repository named `releases` in `us-central1`. Apply `paper-cleanup.json` to that dedicated repository to retain the latest three images and expire older builds after seven days.
+2. Create a Standard Native mode `(default)` Firestore database in the same region. Enable deletion protection. Keep mobile and web client access denied. Disable unused single-field indexes and enable TTL on the timestamp `expiresAt` for **each** of `rooms`, `roomBoards`, `roomPeers` and `roomLimits`. Parent deletes do not cascade. The app enforces the 24-hour deadline even when TTL is delayed. End room removes the room, seats and board in one batch.
+3. Give a dedicated runtime account `roles/datastore.user` restricted to this database. Build the Dockerfile for Linux amd64, push a reviewed image to the `wyklo` package and deploy by digest to the `wyklo` service. Use the runtime account, managed credentials, request-based CPU, 1 vCPU, 512 MiB, port 8080, concurrency 32, 30-second request timeout, zero minimum and two maximum instances at service level. Set only `ROOM_STORE=firestore` and `LIVE_TRADING=false`. Keep the Invoker IAM check enabled. Grant no public invocations.
+4. Test with `WYKLO_ID_TOKEN` set privately to a short-lived identity token and run `node scripts/smoke-paper.mjs "$SERVICE_URL"` from the repo root. Use the exact HTTPS origin from `status.url`. Clear the token afterwards. The check rejects anonymous access, verifies the two HTML pages, scripts and Paper guard, and ends a temporary room after checking permissions, persistence and chat.
+
+Direct Cloud Run ignores forwarded IPs. Requests share a process limit before parsing and durable admission buckets across instances. The room enforces separate join and per-member chat, drawing and control limits. Excess requests return 429 with a retry delay. Keep access limited to trusted accounts. These controls cannot guarantee uptime or bound costs under a flood.
+
+Unchanged sync reads one header and up to twelve seat documents, skipping the board. Active cursor relays, retries, larger rooms and additional clients increase costs. Check actual usage, denied requests, CPU, database operations, image storage and egress. The instance target can be exceeded briefly. A budget sends alerts and cannot stop charges.
+
+### Keyless delivery
+
+Use a separate release service account. Grant Artifact Registry Writer on the release repository, Service Account User on the runtime account, and Cloud Run Invoker on this service. Grant a custom role on this service with `run.services.get`, `run.services.update`, `run.revisions.get`, `run.revisions.list` and `run.operations.get`. The release account needs no project administration, direct database grants or IAM policy writes.
+
+Create a dedicated Workload Identity pool using the GitHub Actions OIDC issuer. Map the subject and numeric repository ID. Require the exact numeric repository and owner IDs, event `push`, ref `refs/heads/main`, environment `production` and the repository's exact `.github/workflows/check.yml@refs/heads/main` workflow ref. Grant Workload Identity User on the release account only to the matching repository ID in this pool.
+
+Restrict the GitHub `production` environment to the `main` branch. Store `GCP_PROJECT`, `GCP_RELEASE_ACCOUNT`, `GCP_WORKLOAD_PROVIDER` (full resource name) and `GCP_SERVICE_URL` in its secrets. Set the repository variable `WYKLO_PAPER_CD` to `enabled` only after testing the initial private revision. Forks and pull requests skip release. CI runs the Firestore emulator on loopback with a disposable project. To reproduce locally, start that emulator and set `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765` for `npm run check`.
+
+After both checks pass, CD builds before cloud authentication, stages a digest with zero traffic, tests a room across both revisions, rechecks main, then shifts traffic and repeats the smoke test. On a failed promotion the script attempts to restore the previous revision. If a job is interrupted, inspect traffic manually. To restore a known good revision run `gcloud run services update-traffic wyklo --project="$PROJECT" --region=us-central1 --to-revisions="$PREVIOUS=100"`. Remove any leftover candidate tag and repeat the private smoke test. Rollback leaves Firestore data in place. Keep schema changes compatible with both revisions.
+
+## Cloud SQL with Terraform
+
+### Cost and capacity
 
 Estimates use 730 hours at US central list rates, before credits, taxes and variable charges. Check the [SQL](https://cloud.google.com/sql/pricing), [Cloud Run](https://cloud.google.com/run/pricing), [load balancer](https://cloud.google.com/load-balancing/pricing) and [Armor](https://cloud.google.com/armor/pricing) tables before approval.
 
@@ -46,7 +71,7 @@ psql -X -h 127.0.0.1 -p 5433 -U "$MIGRATION_USER" -d wyklo -v runtime="$DATABASE
 
 The migration identity must own the dedicated database and schemas or have equivalent authority. The script revokes default public database access and grants runtime access to specific columns. Preserve explicit access for other authorized operators. Run the script before sending traffic. Reapplying it is safe for an unchanged schema. Use reviewed, backward-compatible migrations for future schema changes. The runtime uses short-lived IAM authentication through the Cloud SQL connector. It cannot migrate tables.
 
-Verify authenticated `/healthz`, which checks HTTP availability only. Then exercise room creation, drawing access and concurrent joins through `/api/room` to verify database grants. `/api/trade` must reject requests in Paper. Test a backup restore in isolation. Daily backups and transaction logs are retained for seven backups and seven days respectively. Expired rooms are removed on later creation and old intent cleanup is sampled after settlement. Backups can retain records longer.
+Verify authenticated `/app` externally. Reserve `/healthz` for the container probe. Then exercise room creation, drawing access and concurrent joins through `/api/room` to verify database grants. `/api/trade` must reject requests in Paper. Test a backup restore in isolation. Daily backups and transaction logs are retained for seven backups and seven days respectively. Expired rooms are removed on later creation and old intent cleanup is sampled after settlement. Backups can retain records longer.
 
 ## Open public access in stages
 

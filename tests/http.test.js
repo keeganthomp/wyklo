@@ -150,3 +150,36 @@ test('the Node adapter ignores forwarded identities and accepts only the configu
   assert.equal(await (await post(edge + '/api/room', '{}', headers)).text(), '192.0.2.3')
   assert.equal((await post(edge + '/api/room', '{}', { 'x-wyklo-client-ip': 'invalid' })).status, 400)
 })
+
+test('the direct Firestore service is Paper only and shares admission behind Cloud Run', async (t) => {
+  const calls = []
+  const env = {
+    async rooms(body, client) {
+      calls.push([body.op, client])
+      return { ok: true }
+    },
+  }
+  const server = createAppServer(worker, env, { liveTrading: true })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const base = 'http://127.0.0.1:' + server.address().port
+  assert.equal(await (await fetch(base + '/app')).text(), paper)
+  assert.equal((await post(base + '/api/trade', '{}')).status, 403)
+  assert.equal((await worker.fetch(new Request(base + '/api/trade'), env, {})).status, 403)
+  const url = base + '/api/room'
+  const data = JSON.stringify({ op: 'create' })
+  assert.equal((await post(url, data, { origin: 'https://elsewhere.invalid' })).status, 403)
+  assert.equal((await post(url, '{"op":"invalid"}')).status, 400)
+  assert.equal(
+    (
+      await post(url, data, {
+        'cf-connecting-ip': '192.0.2.1',
+        'x-forwarded-for': '192.0.2.2',
+        'x-wyklo-client-ip': '192.0.2.3',
+      })
+    ).status,
+    200,
+  )
+  assert.deepEqual(calls, [['create', 'shared']])
+})

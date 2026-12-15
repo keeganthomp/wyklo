@@ -23,6 +23,7 @@ public/data/
 .npmrc
 
 # Cloud credentials, Terraform state and plans
+gha-creds-*.json
 .terraform/
 *.tfstate*
 *.tfvars

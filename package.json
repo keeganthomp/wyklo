@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@google-cloud/cloud-sql-connector": "1.13.1",
+    "@google-cloud/firestore": "9.4.1",
     "@solana/codecs-strings": "8.6.0",
     "@solana/transactions": "8.6.0",
     "@wallet-standard/app": "1.1.1",

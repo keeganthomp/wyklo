@@ -1,0 +1,309 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+const emulator = process.env.FIRESTORE_EMULATOR_HOST
+const uuid = () => crypto.randomUUID()
+const source = () => uuid().replaceAll('-', '')
+const market = { symbol: 'SOL', frame: '15m' }
+const trend = (price = 30) => ({
+  kind: 'trend',
+  points: [
+    [10, price],
+    [20, 40],
+  ],
+})
+const stroke = () => ({ symbol: 'SOL', line: trend(), uid: uuid() })
+const denied = (status) => (error) => error instanceof Response && error.status === status
+
+test('Firestore room storage', { skip: !emulator }, async (t) => {
+  // Never initialize a real database or use a project from the operator environment.
+  const port = /^(?:127\.0\.0\.1|localhost|\[::1\]):([1-9]\d{0,4})$/.exec(emulator)?.[1]
+  assert.ok(port && Number(port) <= 65535, 'Use a disposable loopback Firestore emulator')
+  const { Firestore, Timestamp } = await import('@google-cloud/firestore')
+  const { firestoreRooms } = await import('../server/firestore.ts')
+  const db = new Firestore({ projectId: 'demo-wyklo-test' })
+  const replica = new Firestore({ projectId: 'demo-wyklo-test' })
+  t.after(() => Promise.all([db.terminate(), replica.terminate()]))
+  const first = firestoreRooms(db)
+  const second = firestoreRooms(replica)
+  const create = (sender = source(), handler = first, secret = uuid()) =>
+    handler({ op: 'create', name: 'Host', secret, ...market }, sender)
+  async function setup() {
+    const key = uuid()
+    const { room, host: hostId } = await create(source(), first, key)
+    const client = (secret = uuid(), handler = second) => {
+      const sender = source()
+      return (op, data) => handler({ ...data, op, room, secret }, sender)
+    }
+    const guestKey = uuid()
+    const guest = client(guestKey)
+    const { id } = await guest('join', { name: 'Guest' })
+    return {
+      room,
+      hostId,
+      id,
+      host: client(key, first),
+      guest,
+      otherReplica: client(guestKey, first),
+      client,
+    }
+  }
+
+  await t.test('access follows the room session across instances and clears on leave', async () => {
+    const { host, guest, otherReplica, id, hostId, client, room } = await setup()
+    const other = client()
+    await assert.rejects(other('sync'), denied(403))
+    const joined = await other('join', { name: 'Host' })
+    assert.notEqual(joined.id, hostId)
+    assert.equal(joined.people.find((p) => p.id === joined.id).draw, 0)
+    assert.deepEqual(
+      joined.people.map((peer) => peer.name),
+      ['Host', 'Guest', 'Host'],
+    )
+    for (const op of ['access', 'end', 'view', 'add', 'clear', 'undo'])
+      await assert.rejects(guest(op, { ...stroke(), ...market, peer: id, allow: true }), denied(403))
+    await host('access', { peer: id, allow: true })
+    await otherReplica('add', stroke())
+    await guest('leave')
+    await assert.rejects(otherReplica('sync'), denied(403))
+    await guest('join', { name: 'Guest' })
+    await assert.rejects(guest('add', stroke()), denied(403))
+    await assert.rejects(host('leave'), denied(400))
+    await host('end')
+    await assert.rejects(guest('sync'), denied(410))
+    await assert.rejects(client()('join', { name: 'Late' }), denied(410))
+    // Deleting just a Firestore parent leaves its subcollections behind.
+    const header = db.collection('rooms').doc(room)
+    assert.equal((await header.get()).exists, false)
+    for (const name of ['roomBoards', 'roomPeers'])
+      assert.ok((await header.collection(name).limit(1).get()).empty)
+  })
+
+  await t.test('the same identity has independent permissions and history in two rooms', async () => {
+    const secret = uuid()
+    const a = await setup()
+    const b = await setup()
+    const left = a.client(secret, first)
+    const right = b.client(secret, second)
+    const { id } = await left('join', { name: 'Alice' })
+    await a.host('access', { peer: id, allow: true })
+    await left('add', stroke())
+    await left('chat', { text: 'Room A only' })
+    await assert.rejects(right('sync'), denied(403))
+    const joined = await right('join', { name: 'Bob' })
+    assert.deepEqual(joined.board, { ...market, lines: [], messages: [] })
+    await assert.rejects(right('add', stroke()), denied(403))
+    await right('leave')
+    const resumed = await a.client(secret, second)('sync')
+    assert.equal(resumed.board.messages[0].name, 'Alice')
+    assert.equal(resumed.board.lines[0].id, id)
+    assert.equal(resumed.people.find((p) => p.id === id).draw, 1)
+  })
+
+  await t.test('an unchanged poll leaves the board and presence documents untouched', async (clock) => {
+    const { room, guest, id } = await setup()
+    const header = db.collection('rooms').doc(room)
+    const peer = header.collection('roomPeers').doc(id)
+    const board = header.collection('roomBoards').doc('current')
+    const snapshots = () => db.getAll(header, board, peer)
+    const initial = await snapshots()
+    const joined = initial[2].get('seen')
+    clock.mock.method(Date, 'now', () => joined + 500)
+    const idle = await guest('sync', { revision: 1, delta: true })
+    assert.ok(!idle.board && !idle.delta)
+    const after = await snapshots()
+    for (const [i, doc] of after.entries()) assert.ok(doc.updateTime.isEqual(initial[i].updateTime))
+  })
+
+  await t.test('concurrent joins cannot claim the same final seat or evict a stale host', async () => {
+    const { client, host, guest, room, hostId, id } = await setup()
+    for (let i = 0; i < 9; i++) await client()('join', { name: 'Seat ' + i })
+    const race = await Promise.allSettled(
+      [first, second].map((handler) => client(uuid(), handler)('join', { name: 'Last' })),
+    )
+    assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1)
+    assert.equal(race.find((r) => r.status === 'rejected').reason.status, 403)
+    assert.equal((await guest('join', { name: 'Guest' })).people.length, 12)
+    const peer = (key) => db.doc('rooms/' + room + '/roomPeers/' + key)
+    const stale = { seen: Date.now() - 31000 }
+    await peer(hostId).update(stale)
+    await assert.rejects(client()('join', { name: 'No seat' }), denied(403))
+    await peer(id).update(stale)
+    await client()('join', { name: 'Reuse' })
+    await assert.rejects(guest('sync'), denied(403))
+    assert.equal((await host('sync')).people.length, 12)
+  })
+
+  await t.test(
+    'concurrent appends merge, one-step sync sends a delta and skipped revisions recover',
+    async () => {
+      const { host, guest, id, otherReplica } = await setup()
+      await host('access', { peer: id, allow: true })
+      const drawing = stroke()
+      const query = { delta: true, revision: 1 }
+      await Promise.all([guest('add', drawing), otherReplica('add', drawing)])
+      const single = await host('sync', query)
+      assert.equal(single.revision, 2)
+      assert.equal(single.delta.item.uid, drawing.uid)
+      assert.equal(single.board, undefined)
+      const current = await guest('sync', { revision: 2 })
+      assert.ok(!current.board && !current.delta)
+      await Promise.all([guest('chat', { text: 'Hello' }), host('add', stroke())])
+      const full = await guest('sync', { ...query, revision: 2 })
+      assert.equal(full.revision, 4)
+      assert.equal(full.board.messages[0].text, 'Hello')
+      assert.equal(full.board.lines.length, 2)
+      await host('undo', { symbol: 'SOL', uid: drawing.uid })
+      assert.equal((await guest('sync')).board.lines.length, 2)
+      await host('view', { symbol: 'BTC', frame: '1h' })
+      await assert.rejects(guest('add', stroke()), denied(409))
+      assert.equal((await host('clear', { symbol: 'BTC' })).board.lines.length, 2)
+      await host('view', market)
+      assert.deepEqual((await host('clear', market)).board.lines, [])
+    },
+  )
+
+  await t.test('one replacement wins, stale or revoked edits cannot change a stroke', async () => {
+    const { host, guest, id, otherReplica } = await setup()
+    await host('access', { peer: id, allow: true })
+    const line = stroke()
+    await guest('add', line)
+    const drafts = [41, 42].map((price) => ({ ...line, line: trend(price), rev: 0 }))
+    await assert.rejects(host('replace', drafts[0]), denied(409))
+    await assert.rejects(guest('replace', { ...drafts[0], rev: -1 }), denied(400))
+    const results = await Promise.allSettled([
+      guest('replace', drafts[0]),
+      otherReplica('replace', drafts[1]),
+    ])
+    const winner = results.findIndex((result) => result.status === 'fulfilled')
+    assert.notEqual(winner, -1)
+    assert.equal(results[1 - winner].reason.status, 409)
+    const retry = await guest('replace', drafts[winner])
+    assert.equal(retry.revision, 3)
+    assert.deepEqual(retry.board.lines, [
+      { ...drafts[winner].line, rev: 1, uid: line.uid, id, symbol: line.symbol },
+    ])
+    await assert.rejects(guest('undo', drafts[0]), denied(409))
+    await host('access', { peer: id, allow: false })
+    await assert.rejects(guest('replace', { ...drafts[0], rev: 1 }), denied(403))
+    assert.deepEqual((await host('sync')).board, retry.board)
+  })
+
+  await t.test(
+    'chat limits persist across replicas and rejoins without blocking other members',
+    async (clock) => {
+      const { host, guest, otherReplica } = await setup()
+      let now = Date.now()
+      clock.mock.method(Date, 'now', () => now)
+      const send = (actor) => actor('chat', { uid: uuid(), text: 'Hello' })
+      for (let i = 0; i < 4; i++) await send(guest)
+      await otherReplica('join', { name: 'Guest' })
+      const throttled = (e) => denied(429)(e) && e.headers.get('retry-after') === '1'
+      await assert.rejects(send(otherReplica), throttled)
+      await send(host)
+      now += 1000
+      await send(otherReplica)
+      await assert.rejects(send(guest), throttled)
+      assert.equal((await host('sync')).board.messages.length, 6)
+    },
+  )
+
+  await t.test('chat retries are scoped to author and history window', async () => {
+    const { host, guest, otherReplica, id, hostId, room } = await setup()
+    const message = { text: 'hello', uid: uuid(), retryFrom: 1 }
+    await Promise.all([guest('chat', message), otherReplica('chat', message)])
+    await host('chat', message)
+    const saved = await host('sync')
+    assert.equal(saved.revision, 3)
+    assert.deepEqual(
+      saved.board.messages.map((item) => item.id),
+      [id, hostId],
+    )
+    await assert.rejects(guest('chat', { ...message, text: 'changed' }), denied(409))
+    // Reset only the sender's quota between bursts. Mocking the global clock
+    // would also shift gRPC deadlines while advancing through the chat history.
+    const sender = db.doc('rooms/' + room + '/roomPeers/' + hostId)
+    for (let i = 0; i < 80; i++) {
+      if (i % 4 === 0) await sender.update({ chatAt: 0 })
+      await host('chat', { text: 'later ' + i })
+    }
+    await assert.rejects(guest('chat', message), denied(412))
+    const latest = await host('sync')
+    assert.equal(latest.revision, 83)
+    assert.equal(latest.board.messages.length, 80)
+    assert.ok(latest.board.messages.every((item) => item.uid !== message.uid))
+  })
+
+  await t.test(
+    'relay protects signaling, strips private fields and respects marker opt-out',
+    async () => {
+      const { host, id, guest, client, otherReplica } = await setup()
+      const observer = client()
+      await observer('join', { name: 'Viewer' })
+      const peer = async (who, data) => (await who('sync', data)).people.find((p) => p.id === id)
+      await guest('offer', { sdp: 'offer' })
+      assert.equal((await peer(host)).offer, 'offer')
+      assert.equal((await peer(observer)).offer, null)
+      await host('answer', { peer: id, offer: 'old', sdp: 'wrong' })
+      assert.equal((await peer(guest)).answer, null)
+      await host('answer', { peer: id, offer: 'offer', sdp: 'answer' })
+      assert.equal((await peer(guest)).answer, 'answer')
+      assert.equal((await peer(observer)).answer, null)
+      const cursor = { p: [1, 80], symbol: 'SOL' }
+      await guest('sync', { cursor: { ...cursor, line: trend(), extra: 'private' } })
+      assert.deepEqual(JSON.parse((await peer(host)).cursor), cursor)
+      await host('access', { peer: id, allow: true })
+      await guest('sync', { cursor: { ...cursor, line: trend() } })
+      assert.deepEqual(JSON.parse((await peer(host)).cursor).line, trend())
+      await host('access', { peer: id, allow: false })
+      assert.equal((await peer(host)).cursor, null)
+      const trades = [[Math.floor(Date.now() / 60000), 'SOL', true, true]]
+      const tradeRev = Date.now()
+      await assert.rejects(guest('sync', { trades: [[...trades[0], 200]], tradeRev }), denied(400))
+      await guest('sync', { trades, tradeRev })
+      assert.deepEqual(JSON.parse((await peer(host)).trades), trades)
+      assert.equal((await peer(host, { tradeVersions: { [id]: tradeRev } })).trades, null)
+      await guest('sync', { trades: [], tradeRev: tradeRev + 1 })
+      await guest('sync', { trades, tradeRev })
+      assert.equal((await peer(host)).trades, null)
+      // Race the older and newer publication on different application instances.
+      await Promise.all([
+        guest('sync', { trades, tradeRev: tradeRev + 2 }),
+        otherReplica('sync', { trades: [], tradeRev: tradeRev + 3 }),
+      ])
+      assert.equal((await peer(host)).trades, null)
+    },
+  )
+
+  await t.test('expiry blocks all access before asynchronous database cleanup', async () => {
+    const { room, id, host, guest, client } = await setup()
+    const header = db.collection('rooms').doc(room)
+    const expiry = (await header.get()).get('expiresAt')
+    assert.ok(Math.abs(expiry.toMillis() - Date.now() - 86400000) < 30000)
+    for (const path of ['roomBoards/current', 'roomPeers/' + id]) {
+      const child = await db.doc(header.path + '/' + path).get()
+      assert.ok(child.get('expiresAt').isEqual(expiry))
+    }
+    await header.update({ expiresAt: Timestamp.fromMillis(Date.now() - 1) })
+    await assert.rejects(guest('sync'), denied(410))
+    await assert.rejects(host('add', stroke()), denied(410))
+    await assert.rejects(client()('join', { name: 'Late' }), denied(410))
+  })
+
+  await t.test(
+    'both replicas enforce the same admission quota and validate untrusted input',
+    async () => {
+      const sender = source()
+      for (let i = 0; i < 4; i++) await create(sender, first)
+      await assert.rejects(
+        create(sender, second),
+        (e) => denied(429)(e) && Number(e.headers.get('retry-after')) >= 1,
+      )
+      await assert.rejects(create(source(), first, 'bad'), denied(400))
+      const { host } = await setup()
+      await assert.rejects(host('add', { ...stroke(), line: trend(Infinity) }), denied(400))
+      await assert.rejects(host('sync', { tradeVersions: { 'bad/path': 1 } }), denied(400))
+      await assert.rejects(host('access', { peer: '../bad', allow: true }), denied(400))
+    },
+  )
+})

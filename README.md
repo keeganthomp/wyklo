@@ -14,7 +14,7 @@ npm run dev
 
 The local preview serves the built Worker at [127.0.0.1:4173](http://127.0.0.1:4173) with an in-memory SQLite database. Rebuild and restart after edits. It defaults to Paper with the live endpoint blocked. Explicitly enabling `LIVE_TRADING=true` targets mainnet. Use inert fixtures for tests. The Worker target needs the `DB` binding and the ordered migrations in `drizzle`. See [SECURITY.md](SECURITY.md) for configuration and release checks.
 
-For Google Cloud, see the [Cloud Run deployment guide](infra/gcp/README.md). Run `npm run build:cloud` to produce the Node service. It shares the client and request handlers with the Worker. It uses a private Cloud SQL database with IAM authentication. Public HTTPS and Live are separate opt-ins.
+For Google Cloud, see the [Cloud Run deployment guide](infra/gcp/README.md). Run `npm run build:cloud` to produce the Node service. It shares the client and request handlers with the Worker. The low-cost Paper deployment uses Firestore for shared rooms and disables real orders. The separate PostgreSQL deployment uses private Cloud SQL with IAM authentication.
 
 The default build needs no provider credentials, hosting account or data downloads. It fetches live market data in the browser. The tests use synthetic candles and inert orders. For a source archive without Git history, use `npm test` and `npm run build` instead of the full history check.
 
@@ -40,7 +40,7 @@ The default build needs no provider credentials, hosting account or data downloa
 - [Market](src/market) owns price history, intervals and asset metadata. [Chart](src/chart) owns canvas painting, indicators, drawing controls and fill markers.
 - [Trading](src/trading) separates the paper ledger, exact-unit conversions, quote preparation, wallet signing and order recovery. [Rooms](src/rooms) owns synchronization, cursors and opt-in trade sharing.
 - [Worker](worker) serves the bundle and handles room and trading requests. [Shared](src/shared) holds formatting and local storage helpers.
-- [Server](server) adapts the Worker to Node HTTP and PostgreSQL. [Infrastructure](infra/gcp) defines Cloud Run, database access, budgets and optional public HTTPS in Terraform.
+- [Server](server) adapts the Worker to Node HTTP, Firestore and PostgreSQL. [Infrastructure](infra/gcp) covers keyless Paper releases and the separate Cloud SQL Terraform stack.
 
 To add a market, verify its Solana mint and decimal precision, update [assets.ts](src/market/assets.ts), then run `npm run check`.
 
@@ -117,7 +117,7 @@ The room module loads on demand. WebRTC data channels carry cursor previews and 
 - Each participant can send four messages immediately and recovers one message per second. Drawing, undo and clear share a separate allowance of 18 edits with roughly six restored per second. Changing tabs or reconnecting with the same active session does not reset these limits.
 - Verified source addresses are hashed with the UTC day for admission counters. A source can create four rooms initially and regains one every 30 seconds. It can attempt 16 joins initially and regains one every three seconds. A separate room budget admits 20 join attempts initially, then one per second across sources. Missing source headers use a shared allowance. Expired counters are cleaned in bounded batches.
 - Per-process throttles protect parsing and storage. Shared SQL counters enforce admissions and edits across replicas. HTTP 429 responses include a retry delay. The client does not replay a rejected edit. In large rooms, the host batches ordinary cursor motion for up to 8 ms. Drawing samples bypass that delay. Direct previews expire and never grant editing rights.
-- Apply the new migration before serving traffic. Keep public Cloud Run behind the configured load balancer. Only that deployment enables `TRUST_EDGE`. Monitor rejected requests, database latency and capacity. Rate limits reduce abuse but cannot distinguish a coordinated botnet from real guests.
+- Keep the direct Firestore service behind Google authentication. It ignores client IP headers and shares admission limits across guests. For public PostgreSQL, apply migrations before serving traffic and use the configured load balancer. Only that deployment enables `TRUST_EDGE`. Monitor rejected requests, database latency and capacity. Rate limits reduce abuse but cannot distinguish a coordinated botnet from real guests.
 
 ## Calculation conventions
 

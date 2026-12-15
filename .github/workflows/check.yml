@@ -10,12 +10,13 @@ permissions:
 
 concurrency:
   group: quality-${{ github.ref }}
-  cancel-in-progress: true
+  # Never interrupt a main-branch promotion or its rollback.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:17-alpine
@@ -39,7 +40,18 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run check
+      - name: Check with PostgreSQL and disposable Firestore
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8765
+        run: |
+          jar="$RUNNER_TEMP/firestore.jar"
+          curl -fsSL --retry 3 https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.7.jar -o "$jar"
+          echo "20d51a69362c96343095722025a7856400ae8c05ea40ce9e76adef87212eeb7a  $jar" | sha256sum -c -
+          java -jar "$jar" --host 127.0.0.1 --port 8765 --project_id demo-wyklo-test > "$RUNNER_TEMP/firestore.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 "http://$FIRESTORE_EMULATOR_HOST/" -o /dev/null
+          npm run check
       - run: npm audit --omit=dev --audit-level=high
       - name: Check the non-root runtime
         run: |
@@ -65,3 +77,45 @@ jobs:
       - run: terraform init -backend=false -input=false -lockfile=readonly
       - run: terraform validate
       - run: terraform test
+
+  release:
+    needs: [check, infrastructure]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      !github.event.repository.fork && vars.WYKLO_PAPER_CD == 'enabled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build an isolated release image before cloud authentication
+        run: |
+          docker build --platform linux/amd64 --provenance=false -t wyklo:release .
+          test "$(docker inspect -f '{{.Config.User}}' wyklo:release)" = node
+          docker run --rm --network=none wyklo:release node --check start.mjs
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_PROVIDER }}
+          service_account: ${{ secrets.GCP_RELEASE_ACCOUNT }}
+          project_id: ${{ secrets.GCP_PROJECT }}
+          token_format: id_token
+          id_token_audience: ${{ secrets.GCP_SERVICE_URL }}
+          id_token_include_email: true
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Verify the candidate before shifting traffic
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ secrets.GCP_PROJECT }}
+          SERVICE_URL: ${{ secrets.GCP_SERVICE_URL }}
+          WYKLO_ID_TOKEN: ${{ steps.auth.outputs.id_token }}
+        run: bash scripts/release-paper.sh

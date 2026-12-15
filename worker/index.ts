@@ -1,4 +1,4 @@
-import type { Env, Lifetime } from './env.ts'
+import type { RuntimeEnv, Lifetime } from './env.ts'
 import { trade } from './trading.ts'
 import { roomGate, source } from './room-gate.ts'
 import { roomRequest } from './rooms.ts'
@@ -34,9 +34,10 @@ async function input(request: Request) {
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: Lifetime) {
+  async fetch(request: Request, env: RuntimeEnv, ctx: Lifetime) {
     const url = new URL(request.url)
     const trading = url.pathname === '/api/trade'
+    if (trading && 'rooms' in env) return new Response(null, { status: 403 })
     if (trading || url.pathname === '/api/room') {
       const site = request.headers.get('sec-fetch-site')
       const origin = request.headers.get('origin')
@@ -52,9 +53,11 @@ export default {
         const key = trading ? '' : source(request)
         const data = await input(request)
         return Response.json(
-          trading
-            ? await trade(env, data, request.headers.get('authorization'), ctx)
-            : await roomRequest(env.DB, data, await roomGate(key, data)),
+          'rooms' in env
+            ? await env.rooms(data, await roomGate(key, data))
+            : trading
+              ? await trade(env, data, request.headers.get('authorization'), ctx)
+              : await roomRequest(env.DB, data, await roomGate(key, data)),
           {
             headers: { 'cache-control': 'no-store' },
           },

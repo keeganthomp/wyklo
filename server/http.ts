@@ -3,10 +3,10 @@ import { isIP } from 'node:net'
 import { Readable } from 'node:stream'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
-import type { Env, Lifetime } from '../worker/env.ts'
+import type { RuntimeEnv, Lifetime } from '../worker/env.ts'
 
 interface App {
-  fetch(request: Request, env: Env, ctx: Lifetime): Promise<Response>
+  fetch(request: Request, env: RuntimeEnv, ctx: Lifetime): Promise<Response>
 }
 
 const compress = promisify(gzip)
@@ -28,7 +28,7 @@ const security = {
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 }
 
-function requestFrom(req: IncomingMessage, trustedEdge: boolean) {
+function requestFrom(req: IncomingMessage, trustedEdge: boolean, shared: boolean) {
   const { host } = req.headers
   if (!host || !/^[a-z0-9.[\]:-]+$/i.test(host) || !req.url?.startsWith('/')) throw Error()
   const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)
@@ -41,7 +41,7 @@ function requestFrom(req: IncomingMessage, trustedEdge: boolean) {
     const value = req.headers[key]
     if (typeof value === 'string') headers.set(key, value)
   }
-  if (url.pathname === '/api/room') {
+  if (url.pathname === '/api/room' && !shared) {
     // Only the public deployment's load balancer sets this header. Never parse forwarded chains.
     const ip = trustedEdge ? req.headers['x-wyklo-client-ip'] : req.socket.remoteAddress
     if (typeof ip === 'string' && isIP(ip)) headers.set('cf-connecting-ip', ip)
@@ -67,9 +67,13 @@ function acceptsGzip(value = '') {
 
 export function createAppServer(
   worker: App,
-  env: Env,
-  { liveTrading = false, trustedEdge = false } = {},
+  env: RuntimeEnv,
+  { liveTrading: requested = false, trustedEdge = false } = {},
 ) {
+  const liveTrading = requested && !('rooms' in env)
+  // Direct Cloud Run has no trusted client-IP header. Apply the shared
+  // admission pool rather than keying quotas by a proxy or a supplied header.
+  const shared = 'rooms' in env && !trustedEdge
   // Only successful, immutable-in-process static paths can populate this cache.
   const compressed = new Map<string, { origin: string; body: Buffer }>()
   return createServer({ headersTimeout: 10000, requestTimeout: 15000 }, async (req, res) => {
@@ -81,7 +85,7 @@ export function createAppServer(
     }
     let parsed
     try {
-      parsed = requestFrom(req, trustedEdge)
+      parsed = requestFrom(req, trustedEdge, shared)
     } catch {
       return stop(400)
     }
