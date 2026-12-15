@@ -74,6 +74,13 @@ export function createAppServer(
   // Direct Cloud Run has no trusted client-IP header. Apply the shared
   // admission pool rather than keying quotas by a proxy or a supplied header.
   const shared = 'rooms' in env && !trustedEdge
+  const locked = 'rooms' in env
+  const meta =
+    '<meta name="wyklo-paper-only" content="true">' +
+    (locked ? '<meta name="wyklo-locked-rooms" content="true">' : '')
+  // Limit work before reading a body or compressing a response. Separate API
+  // and static budgets keep a room spike from also blocking the chart bundle.
+  const available = { api: 0, assets: 0 }
   // Only successful, immutable-in-process static paths can populate this cache.
   const compressed = new Map<string, { origin: string; body: Buffer }>()
   return createServer({ headersTimeout: 10000, requestTimeout: 15000 }, async (req, res) => {
@@ -98,6 +105,17 @@ export function createAppServer(
       return
     }
     if (!liveTrading && path === '/api/trade') return stop(403)
+    if (locked) {
+      const room = path === '/api/room'
+      if (room && request.headers.get('origin') !== new URL(request.url).origin) return stop(403)
+      const pool = room ? 'api' : 'assets'
+      const now = Date.now()
+      if (available[pool] >= now + 1000) {
+        res.setHeader('retry-after', '1')
+        return stop(429)
+      }
+      available[pool] = Math.max(available[pool], now) + (room ? 6 : 3)
+    }
 
     // Request-based Cloud Run can suspend CPU as soon as the response ends.
     const tasks: Promise<unknown>[] = []
@@ -127,9 +145,7 @@ export function createAppServer(
       if (!body) {
         if (!liveTrading && (path === '/app' || path === '/app.html' || path.startsWith('/room/'))) {
           const page = await response.text()
-          body = Buffer.from(
-            page.replace('<head>', '<head><meta name="wyklo-paper-only" content="true">'),
-          )
+          body = Buffer.from(page.replace('<head>', '<head>' + meta))
         } else body = Buffer.from(await response.arrayBuffer())
         if (zipped && body.length >= 1024) {
           body = await compress(body)

@@ -1,9 +1,14 @@
 // node scripts/smoke-paper.mjs SERVICE_ORIGIN [SECOND_REVISION_ORIGIN]
-// Keep the optional Cloud Run identity token in WYKLO_ID_TOKEN, never argv.
+// Use WYKLO_SMOKE_HOST and optionally WYKLO_ID_TOKEN. Never pass credentials in argv.
 import assert from 'node:assert/strict'
 
 const token = process.env.WYKLO_ID_TOKEN
+const hostCode = process.env.WYKLO_SMOKE_HOST
+const credential = /^[A-Za-z0-9_-]{43}$/
 const uuid = () => crypto.randomUUID()
+const market = { symbol: 'SOL', frame: '15m' }
+const create = () => ({ op: 'create', secret: uuid(), name: 'Host', ...market })
+const alter = (text) => (text[0] === 'A' ? 'B' : 'A') + text.slice(1)
 class Failure extends Error {}
 
 function target(raw) {
@@ -17,9 +22,9 @@ function target(raw) {
   return { origin: url.origin, service: url.hostname.replace(/^[a-z0-9-]+---/, '') }
 }
 
-async function request(origin, path, status = 200, data) {
+async function request(origin, path, status = 200, data, anonymous = false) {
   const label = data?.op ? 'Room ' + data.op : path.endsWith('.js') ? 'Script' : path
-  const headers = token ? { Authorization: 'Bearer ' + token } : {}
+  const headers = token && !anonymous ? { Authorization: 'Bearer ' + token } : {}
   if (data) Object.assign(headers, { 'Content-Type': 'application/json', Origin: origin })
   const response = await fetch(origin + path, {
     headers,
@@ -30,28 +35,23 @@ async function request(origin, path, status = 200, data) {
   }).catch(() => {
     throw new Failure(label + ' request failed')
   })
-  if (response.status !== status)
+  if (![status].flat().includes(response.status))
     throw new Failure(label + ' expected HTTP ' + status + ', got ' + response.status)
   return response
 }
 
 async function checkSite(origin) {
+  const guarded = [
+    ['/api/trade', {}],
+    ['/api/room', create()],
+    ['/api/room', { op: 'join', room: uuid(), secret: uuid(), name: 'Guest' }],
+  ]
+  // Before publication Cloud Run itself rejects anonymous calls. Also check the
+  // application guard behind IAM so an open room API cannot pass staging.
   if (token) {
-    for (const path of ['/app', '/api/room', '/api/trade']) {
-      const anonymous = await fetch(origin + path, {
-        redirect: 'manual',
-        signal: AbortSignal.timeout(15000),
-        ...(path === '/app'
-          ? {}
-          : {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', Origin: origin },
-              body: '{}',
-            }),
-      })
-      await anonymous.body?.cancel()
-      if (anonymous.status !== 403) throw new Failure('Anonymous access check failed for ' + path)
-    }
+    await (await request(origin, '/app', [200, 403], undefined, true)).body?.cancel()
+    for (const [path, body] of guarded)
+      await (await request(origin, path, 403, body, true)).body?.cancel()
   }
   for (const path of ['/', '/app']) {
     const response = await request(origin, path)
@@ -63,6 +63,7 @@ async function checkSite(origin) {
     if (path === '/') assert.ok(html.includes('href="/app"'))
     else {
       assert.ok(html.includes('<meta name="wyklo-paper-only" content="true">'))
+      assert.ok(html.includes('<meta name="wyklo-locked-rooms" content="true">'))
       assert.ok(html.includes('id="workspace"') && html.includes('id="share"'))
     }
     // Never forward the token to an arbitrary URL from the response.
@@ -72,7 +73,7 @@ async function checkSite(origin) {
     assert.match(js.headers.get('content-type'), /javascript/)
     assert.ok((await js.text()).length > 0)
   }
-  await (await request(origin, '/api/trade', 403, {})).body?.cancel()
+  for (const [path, body] of guarded) await (await request(origin, path, 403, body)).body?.cancel()
 }
 
 async function roomCall(origin, data, status = 200) {
@@ -84,22 +85,35 @@ async function roomCall(origin, data, status = 200) {
 }
 
 async function checkRooms(first, second) {
-  const secret = uuid()
-  const market = { symbol: 'SOL', frame: '15m' }
-  const created = await roomCall(first, { op: 'create', secret, name: 'Host', ...market })
+  const creation = create()
+  const created = await roomCall(first, { ...creation, hostCode })
   const { room, host } = created
-  assert.match(room, /^[a-f0-9-]{36}$/)
   const client =
-    (origin, key) =>
+    (origin, secret, seatToken) =>
     (op, data = {}, status) =>
-      roomCall(origin, { ...data, op, secret: key, room }, status)
-  const admin = client(first, secret)
-  const guest = client(second, uuid())
+      roomCall(origin, { ...data, op, secret, room, seatToken }, status)
+  const admin = client(first, creation.secret, created.seatToken)
+  let guest
   try {
+    assert.match(room, /^[a-f0-9-]{36}\.\d{13}\.[A-Za-z0-9_-]{43}$/)
+    assert.match(created.seatToken, credential)
+    const [id, expiry, signature] = room.split('.')
+    assert.ok(Math.abs(Number(expiry) - Date.now() - 86400000) < 60000)
+    assert.notEqual(created.seatToken, signature)
+    assert.ok(!JSON.stringify(created).includes(hostCode))
     assert.equal(created.id, host)
     assert.equal(created.revision, 1)
     assert.deepEqual(created.board, { ...market, lines: [], messages: [] })
-    const joined = await guest('join', { name: 'Guest' })
+    const join = { op: 'join', name: 'Guest', secret: uuid(), room }
+    await roomCall(second, { ...join, room: id }, 403)
+    await roomCall(second, { ...join, room: [id, expiry, alter(signature)].join('.') }, 403)
+    await roomCall(second, { ...create(), hostCode: signature }, 403)
+    const joined = await roomCall(second, join)
+    assert.match(joined.seatToken, credential)
+    assert.notEqual(joined.seatToken, created.seatToken)
+    assert.notEqual(joined.seatToken, signature)
+    assert.ok(!JSON.stringify(joined).includes(created.seatToken))
+    guest = client(second, join.secret, joined.seatToken)
     const peer = joined.id
     assert.equal(joined.host, host)
     assert.notEqual(peer, host)
@@ -107,7 +121,9 @@ async function checkRooms(first, second) {
     const stroke = { symbol: 'SOL', uid: uuid(), line: { kind: 'horizontal', points: [[10, 20]] } }
     await guest('add', stroke, 403)
     await guest('access', { peer, allow: true, id: host }, 403)
-    await client(second, uuid())('sync', { id: host }, 403)
+    await client(second, join.secret)('sync', {}, 403)
+    await client(second, join.secret, alter(joined.seatToken))('sync', {}, 403)
+    await client(second, creation.secret, joined.seatToken)('sync', { id: host }, 403)
     await admin('access', { peer, allow: true })
     await guest('add', stroke)
     const message = { uid: uuid(), text: 'Release check' }
@@ -129,6 +145,7 @@ async function checkRooms(first, second) {
 
 let phase = 'configuration'
 try {
+  assert.match(hostCode, credential)
   assert.ok(process.argv.length === 3 || process.argv.length === 4)
   const first = target(process.argv[2])
   const second = process.argv[3] === undefined ? first : target(process.argv[3])

@@ -118,4 +118,5 @@ jobs:
           PROJECT: ${{ secrets.GCP_PROJECT }}
           SERVICE_URL: ${{ secrets.GCP_SERVICE_URL }}
           WYKLO_ID_TOKEN: ${{ steps.auth.outputs.id_token }}
+          WYKLO_SMOKE_HOST: ${{ secrets.WYKLO_SMOKE_HOST }}
         run: bash scripts/release-paper.sh

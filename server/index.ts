@@ -2,6 +2,8 @@ import { AuthTypes, Connector, IpAddressTypes } from '@google-cloud/cloud-sql-co
 import { Pool } from 'pg'
 import { Firestore } from '@google-cloud/firestore'
 import { firestoreRooms } from './firestore.ts'
+import { lockedRooms } from './room-access.ts'
+import { roomGate } from '../worker/room-gate.ts'
 import worker from '../worker/index.ts'
 import { createAppServer } from './http.ts'
 import { postgres } from './postgres.ts'
@@ -24,7 +26,13 @@ async function start() {
     )
       throw Error()
     const db = new Firestore(emulator ? { projectId: 'demo-wyklo' } : {})
-    const server = createAppServer(worker, { rooms: firestoreRooms(db) })
+    const store = firestoreRooms(db)
+    const rooms = lockedRooms(
+      async (body, client) => store(body, await roomGate(client, body)),
+      process.env.ROOM_SIGNING_KEY ?? '',
+      process.env.ROOM_HOST_HASHES?.split(':') ?? [],
+    )
+    const server = createAppServer(worker, { rooms })
     server.listen(Number(PORT || 8080), emulator ? '127.0.0.1' : '0.0.0.0')
     process.once('SIGTERM', () => server.close(() => void db.terminate()))
     return

@@ -13,7 +13,10 @@ function roomPage(t, invite, sessions) {
       isConnected: true,
       dataset: {},
       classList: { add() {}, remove() {}, toggle() {} },
-      querySelector: (selector) => get(selector === 'input' ? 'nickname' : 'button/' + id),
+      querySelector: (selector) => {
+        if (selector === 'input[type=password]') return get('hostCode')
+        return get(selector === 'input' ? 'nickname' : 'button/' + id)
+      },
       showModal() {
         this.open = true
         nodes.delete('button/enterRoom')
@@ -23,6 +26,8 @@ function roomPage(t, invite, sessions) {
         this.dispatchEvent(new Event('close'))
       },
       blur() {},
+      focus() {},
+      select() {},
       getAnimations: () => [],
       setAttribute() {},
       removeAttribute() {},
@@ -121,6 +126,103 @@ test('retries keep the same room identity and only expired links clear it', asyn
   await submit()
   assert.equal(get('dialog').open, false)
   assert.equal(get('toast').textContent, 'Room ended')
+  assert.equal(location.hash, '')
+})
+
+for (const host of [true, false]) {
+  test(
+    'locked rooms isolate invite, host code and seat token for a ' + (host ? 'host' : 'guest'),
+    async (t) => {
+      const room = crypto.randomUUID() + '.' + (Date.now() + 86400000) + '.' + 'x'.repeat(43)
+      const invite = '#room=' + room
+      const hostCode = 'h'.repeat(41) + '-_'
+      const seatToken = 's'.repeat(43)
+      const sessions = new Map()
+      const { get, location } = roomPage(t, host ? '' : invite, sessions)
+      document.querySelector = (selector) => (selector.includes('wyklo-locked-rooms') ? {} : null)
+      const requests = []
+      const board = { symbol: 'SOL', frame: '15m', lines: [], messages: [] }
+      const id = host ? 'A' : 'B'
+      const people = [{ id, draw: Number(host), name: 'Tester' }]
+      t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+        assert.equal(url, '/api/room')
+        const data = JSON.parse(body)
+        requests.push(data)
+        if (data.op === 'sync') return Response.json({ revision: 1, people })
+        return Response.json({
+          id,
+          host: 'A',
+          revision: 1,
+          board,
+          people,
+          seatToken,
+          ...(host ? { room } : {}),
+        })
+      })
+      const { open } = await import('../src/ui/share.ts')
+      const chart = {
+        sym: 'SOL',
+        frame: '15m',
+        el: get('plot'),
+        setRoom(value) {
+          this.room = value
+        },
+        updateDrawings() {},
+      }
+      const submit = () => get('enterRoom').onsubmit({ preventDefault() {} })
+      await open({ chart, select() {}, tools() {} })
+      const form = get('content').innerHTML
+      if (host) {
+        assert.match(form, /type="password".*aria-label="Host code"/)
+        assert.match(form, /Save chart image/)
+        get('hostCode').value = 'invalid'
+        await submit()
+        assert.equal(requests.length, 0)
+        assert.match(get('joinError').textContent, /host code/)
+        get('hostCode').value = '  ' + hostCode + '  '
+      } else assert.doesNotMatch(form, /type="password"/)
+      await submit()
+      assert.equal(chart.room.owner, host)
+      assert.equal(location.hash, invite)
+      if (host) {
+        assert.equal(get('hostCode').value, '')
+        assert.equal(get('shareURL').value, location.href)
+      }
+      t.mock.timers.tick(0)
+      await setImmediate()
+      const [start, sync] = requests
+      assert.equal(start.op, host ? 'create' : 'join')
+      assert.equal(start.room, host ? undefined : room)
+      assert.equal(start.hostCode, host ? hostCode : undefined)
+      assert.equal(start.seatToken, undefined)
+      assert.equal(sync.op, 'sync')
+      assert.equal(sync.room, room)
+      assert.equal(sync.hostCode, undefined)
+      assert.equal(sync.seatToken, seatToken)
+      assert.deepEqual([...sessions], [['room:' + room, start.secret]])
+    },
+  )
+}
+
+test('locked rooms reject unsigned links and clear expired signed invites', async (t) => {
+  const uuid = crypto.randomUUID()
+  const { get, location } = roomPage(t, '#room=' + uuid, new Map())
+  document.querySelector = (selector) => (selector.includes('wyklo-locked-rooms') ? {} : null)
+  const expired = t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response('Invite expired', { status: 410 }),
+  )
+  const { open } = await import('../src/ui/share.ts')
+  await open({ chart: {} })
+  assert.equal(expired.mock.callCount(), 0)
+  assert.equal(location.hash, '')
+  assert.match(get('toast').textContent, /Invalid room link/)
+  location.hash = '#room=' + uuid + '.' + (Date.now() - 5000) + '.' + 'e'.repeat(43)
+  await open({ chart: {} })
+  await get('enterRoom').onsubmit({ preventDefault() {} })
+  assert.equal(expired.mock.callCount(), 1)
+  assert.equal(get('toast').textContent, 'Invite expired')
   assert.equal(location.hash, '')
 })
 

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { createHash, randomBytes } from 'node:crypto'
 import { test } from 'node:test'
 import { createAppServer } from '../server/http.ts'
+import { lockedRooms } from '../server/room-access.ts'
+import { roomGate } from '../worker/room-gate.ts'
 import { database } from './db.mjs'
 
 const html = '<!doctype html><html><head></head><body>' + 'x'.repeat(2048) + '</body></html>'
@@ -151,29 +154,42 @@ test('the Node adapter ignores forwarded identities and accepts only the configu
   assert.equal((await post(edge + '/api/room', '{}', { 'x-wyklo-client-ip': 'invalid' })).status, 400)
 })
 
-test('the direct Firestore service is Paper only and shares admission behind Cloud Run', async (t) => {
+test('public charts reject unauthorized room and trade calls before storage', async (t) => {
   const calls = []
+  const hostCode = randomBytes(32).toString('base64url')
+  const digest = createHash('sha256').update(hostCode).digest('base64url')
   const env = {
-    async rooms(body, client) {
-      calls.push([body.op, client])
-      return { ok: true }
-    },
+    rooms: lockedRooms(
+      async (body, client) => {
+        calls.push([body.op, await roomGate(client, body)])
+        return { room: crypto.randomUUID() }
+      },
+      randomBytes(32).toString('base64url'),
+      [digest],
+    ),
   }
   const server = createAppServer(worker, env, { liveTrading: true })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => server.close())
   const base = 'http://127.0.0.1:' + server.address().port
-  assert.equal(await (await fetch(base + '/app')).text(), paper)
+  const page = await (await fetch(base + '/app')).text()
+  assert.equal(page, paper.replace('</head>', '<meta name="wyklo-locked-rooms" content="true"></head>'))
+  assert.ok(!page.includes(hostCode) && !page.includes(digest))
   assert.equal((await post(base + '/api/trade', '{}')).status, 403)
   assert.equal((await worker.fetch(new Request(base + '/api/trade'), env, {})).status, 403)
   const url = base + '/api/room'
-  const data = JSON.stringify({ op: 'create' })
+  const create = { op: 'create', secret: crypto.randomUUID() }
+  const data = JSON.stringify({ ...create, hostCode })
+  assert.equal((await post(url, data)).status, 403)
   assert.equal((await post(url, data, { origin: 'https://elsewhere.invalid' })).status, 403)
-  assert.equal((await post(url, '{"op":"invalid"}')).status, 400)
+  assert.equal((await post(url, JSON.stringify(create), { origin: base })).status, 403)
+  assert.equal((await post(url, '{"op":"invalid"}', { origin: base })).status, 403)
+  assert.equal(calls.length, 0)
   assert.equal(
     (
       await post(url, data, {
+        origin: base,
         'cf-connecting-ip': '192.0.2.1',
         'x-forwarded-for': '192.0.2.2',
         'x-wyklo-client-ip': '192.0.2.3',
@@ -181,5 +197,21 @@ test('the direct Firestore service is Paper only and shares admission behind Clo
     ).status,
     200,
   )
-  assert.deepEqual(calls, [['create', 'shared']])
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0][0], 'create')
+  assert.match(calls[0][1], /^[a-f0-9]{32}$/)
+
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const responses = await Promise.all(
+    Array.from({ length: 200 }, () => post(url, JSON.stringify(create), { origin: base })),
+  )
+  assert.ok(
+    responses.every(
+      (r) => r.status === 403 || (r.status === 429 && r.headers.get('retry-after') === '1'),
+    ),
+  )
+  assert.ok(responses.some((r) => r.status === 429))
+  assert.equal(calls.length, 1)
+  assert.equal((await fetch(base + '/app')).status, 200)
 })

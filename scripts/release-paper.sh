@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Update one pre-provisioned Paper service. Public access and IAM stay outside CD.
 set -euo pipefail
-: "${PROJECT:?}" "${SERVICE_URL:?}" "${GH_TOKEN:?}" "${WYKLO_ID_TOKEN:?}"
+: "${PROJECT:?}" "${SERVICE_URL:?}" "${GH_TOKEN:?}" "${WYKLO_ID_TOKEN:?}" "${WYKLO_SMOKE_HOST:?}"
 region=us-central1
 registry="$region-docker.pkg.dev"
 image="$registry/$PROJECT/releases/wyklo"
@@ -23,6 +23,9 @@ snapshot() {
   service describe --format=json | jq -ce --arg url "$SERVICE_URL" '
     select(.status.url == $url and .metadata.annotations["run.googleapis.com/maxScale"] == "2")
     | select(.spec.template.spec.containers | length == 1)
+    | select(.spec.template.spec.containers[0].env |
+        any(.name == "ROOM_SIGNING_KEY" and .valueFrom.secretKeyRef.name != null) and
+        any(.name == "ROOM_HOST_HASHES" and (.value | length) > 0))
     | select(.spec.template.spec.containers[0].env | from_entries |
         .ROOM_STORE == "firestore" and .LIVE_TRADING == "false")
     | .status.traffic'

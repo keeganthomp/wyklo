@@ -16,6 +16,8 @@ function snapshot(revisionName, tagged = false) {
   const env = [
     { name: 'ROOM_STORE', value: 'firestore' },
     { name: 'LIVE_TRADING', value: 'false' },
+    { name: 'ROOM_SIGNING_KEY', valueFrom: { secretKeyRef: { name: 'example' } } },
+    { name: 'ROOM_HOST_HASHES', value: 'example' },
   ]
   const traffic = [{ revisionName, percent: 100 }]
   if (tagged) traffic.push({ revisionName: next, tag: 'candidate', url: candidate })
@@ -83,6 +85,7 @@ function run(t, fault = '') {
       PROJECT: 'demo-test',
       SERVICE_URL: origin,
       WYKLO_ID_TOKEN: 'fake',
+      WYKLO_SMOKE_HOST: 'fake',
       GH_TOKEN: 'fake',
       GITHUB_REPOSITORY: 'example/demo',
       GITHUB_SHA: 'a'.repeat(40),

@@ -98,6 +98,7 @@ export interface Joined extends Update {
   id: string
   host: string
   room?: string
+  seatToken?: string
   board: Board
 }
 export interface Sync {

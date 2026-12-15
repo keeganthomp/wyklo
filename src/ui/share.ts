@@ -6,7 +6,8 @@ import { dialog, modal, close, notify } from './dialogs.ts'
 import { icon } from './icons.ts'
 import { read, save } from '../shared/storage.ts'
 
-const invite = () => location.hash.match(/^#room=([a-f0-9-]{36})$/)?.[1]
+const signedLink = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.\d{13}\.[\w-]{43}$/
+const codeFormat = /^[\w-]{43}$/
 
 async function post<T>(data: object): Promise<T> {
   const res = await fetch('/api/room', {
@@ -34,7 +35,14 @@ async function post<T>(data: object): Promise<T> {
 
 export async function open(context: RoomContext) {
   const { chart } = context
+  const locked = !!document.querySelector('meta[name="wyklo-locked-rooms"][content="true"]')
+  const invite = () => (location.hash.startsWith('#room=') ? location.hash.slice(6) : undefined)
   const room = invite()
+  if (room !== undefined && !(locked ? signedLink : /^[a-f0-9-]{36}$/).test(room)) {
+    history.replaceState(null, '', '/app')
+    return notify('Invalid room link. Ask the host for a new invite.')
+  }
+  const needsCode = locked && !room
   const saved = read('nickname', '')
   // A retry must reuse the same seat, especially for the host.
   const returning = room && sessionStorage.getItem('room:' + room)
@@ -43,12 +51,18 @@ export async function open(context: RoomContext) {
   const saveImage = (event: MouseEvent) => saveChart(chart, event.currentTarget as HTMLButtonElement)
   // Load the room chunk while guests read the prompt or type a name.
   const loadRoom = () => import('../rooms/rooms.ts')
-  async function enter(name: string, form?: HTMLFormElement) {
-    const data = room ? { op: 'join', room } : { op: 'create', symbol: chart.sym, frame: chart.frame }
+  async function enter(name: string, form?: HTMLFormElement, hostCode?: string) {
+    const data = room
+      ? { op: 'join', room }
+      : { op: 'create', symbol: chart.sym, frame: chart.frame, hostCode }
     const [start, { attach }] = await Promise.all([post<Joined>({ ...data, name, secret }), loadRoom()])
     const key = room || start.room
-    if (!key) throw Error('Invalid room link.')
-    const request: RequestRoom = (op, params = {}) => post<Update>({ ...params, room: key, secret, op })
+    const seatToken = start.seatToken
+    if (!key || (locked && (!signedLink.test(key) || !seatToken || !codeFormat.test(seatToken))))
+      throw Error('Invalid room credentials.')
+    // Keep the seat token in memory. Only the guest invitation goes in the link.
+    const request: RequestRoom = (op, params = {}) =>
+      post<Update>({ ...params, room: key, secret, seatToken, op })
     if (room !== invite() || (form && (!form.isConnected || dialog.inert))) {
       if (form && !returning) request(room ? 'leave' : 'end').catch(() => {})
       return
@@ -86,14 +100,17 @@ export async function open(context: RoomContext) {
       ? ['Join chart room', 'Follow the chart and chat. The host can let you draw.', 'Join room']
       : [
           'Share chart',
-          'Anyone with the link can join this live room and chat. You choose who can draw.',
+          locked
+            ? 'Use your host code to create a room. Guests need only the invite link. You choose who can draw.'
+            : 'Anyone with the link can join this live room and chat. You choose who can draw.',
           icon('link') + 'Create &amp; copy link',
         ]
   modal(
     title,
     `${description ? `<p>${description}</p>` : ''}
     <form id="enterRoom">
-      <label class="field" ${returning ? 'hidden' : ''}><input id="nickname" autocomplete="nickname" autocorrect="off" enterkeyhint="go" placeholder="Your name (optional)" aria-label="Your name" maxlength="24"></label>
+      <label class="field" ${returning ? 'hidden' : ''}><input id="nickname" autocomplete="nickname" autocorrect="off" enterkeyhint="${needsCode ? 'next' : 'go'}" placeholder="Your name (optional)" aria-label="Your name" maxlength="24"></label>
+      ${needsCode ? '<label class="field"><input type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Host code" aria-label="Host code" aria-describedby="joinError" enterkeyhint="go" required></label>' : ''}
       <p id="joinError" role="alert" hidden></p>
       <button class="primary">${action}</button>
     </form>
@@ -108,22 +125,36 @@ export async function open(context: RoomContext) {
   error.hidden = !reconnectError
   error.textContent = reconnectError
   const form = $('enterRoom')
+  const code = needsCode ? form.querySelector<HTMLInputElement>('input[type=password]')! : null
   const button = form.querySelector('button')!
   button.onpointerdown = (e) => e.preventDefault()
   form.onsubmit = async (event) => {
     event.preventDefault()
     if (button.disabled) return
+    const hostCode = code?.value.trim()
+    if (needsCode && (!hostCode || !codeFormat.test(hostCode))) {
+      error.hidden = false
+      error.textContent = 'Enter your 43-character host code.'
+      code?.focus()
+      return
+    }
+    if (code) {
+      code.value = ''
+      code.readOnly = true
+    }
+    error.hidden = true
     button.disabled = true
     button.textContent = room ? 'Joining…' : 'Creating…'
     input.readOnly = true
     if (!room) $('saveImage').disabled = true
     try {
       const name = input.value.trim() || (room ? 'Guest ' + crypto.randomUUID().slice(-4) : 'Host')
-      await enter(name, form)
+      await enter(name, form, hostCode)
     } catch (e) {
       if (!form.isConnected || dialog.inert || room !== invite()) return
       if (expired(e)) return close()
       input.readOnly = button.disabled = false
+      if (code) code.readOnly = false
       if (!room) $('saveImage').disabled = false
       error.hidden = false
       error.textContent = failure(e)

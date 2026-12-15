@@ -54,7 +54,7 @@ export default {
         const data = await input(request)
         return Response.json(
           'rooms' in env
-            ? await env.rooms(data, await roomGate(key, data))
+            ? await env.rooms(data, key)
             : trading
               ? await trade(env, data, request.headers.get('authorization'), ctx)
               : await roomRequest(env.DB, data, await roomGate(key, data)),
