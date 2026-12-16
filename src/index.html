@@ -16,16 +16,14 @@
   <body>
     <header>
       <span id="home" class="brand">Wyklo</span>
-      <nav>
-        <button class="active" id="chartTab" title="Reset chart view · 0">Chart</button
-        ><button id="markets">Watchlist</button><button id="portfolio">Portfolio</button>
+      <nav aria-label="Workspace">
+        <button id="chartTab" title="Reset chart view · 0">Chart</button>
+        <button id="markets" aria-haspopup="dialog" aria-controls="watchPanel">Watchlist</button>
+        <button id="portfolio" aria-haspopup="dialog" aria-controls="dialog">Portfolio</button>
       </nav>
       <div class="spacer"></div>
-      <button id="search" aria-label="Search markets">
+      <button id="search" aria-label="Search markets" aria-haspopup="dialog" title="Search markets">
         <i data-i="search"></i><span>Search markets</span><kbd>⌘ K</kbd>
-      </button>
-      <button id="share" aria-label="Share" aria-haspopup="dialog">
-        <i data-i="share"></i><span>Share</span><i data-i="people"></i><b id="roomCount"></b>
       </button>
       <button class="icon" id="alerts" title="Price alerts" aria-label="Price alerts">
         <i data-i="bell"></i>
@@ -33,20 +31,27 @@
       <button class="icon" id="settings" title="Settings" aria-label="Settings">
         <i data-i="settings"></i>
       </button>
-      <button
-        id="feed"
-        title="Market data"
-        aria-label="Market data · Connecting"
-        data-state="connecting"
-      >
-        <span class="dot"></span><span id="status">Sync</span>
+      <button id="share" aria-label="Share" aria-haspopup="dialog">
+        <i data-i="share"></i><span class="share">Share</span><span class="roomLabel">Chat</span>
+        <i data-i="people"></i><b id="roomCount"></b>
       </button>
     </header>
     <main>
       <section id="workspace" aria-label="Chart workspace">
         <div class="summary">
           <div id="instrument">
-            <button id="pair" aria-label="Select market"></button>
+            <div class="row">
+              <button id="pair" aria-label="Select market"></button>
+              <button
+                id="feed"
+                title="Market data"
+                aria-label="Market data · Connecting"
+                aria-haspopup="dialog"
+                data-state="connecting"
+              >
+                <span class="dot"></span><span id="status">Sync</span>
+              </button>
+            </div>
             <div id="quote"><b id="price">—</b><span id="change" title="24-hour change"></span></div>
           </div>
           <div id="stats">

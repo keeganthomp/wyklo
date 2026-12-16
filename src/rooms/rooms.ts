@@ -84,17 +84,18 @@ export function attach(
   panel.setAttribute('aria-label', 'Chart room')
   panel.innerHTML = `
       <div class="roomHead"><div><h2>Chart room</h2><small id="roomStatus">Connecting…</small></div>
-        <button class="icon" id="hideRoom" aria-label="Hide room">${icon('x')}</button></div>
+        <button id="newMessages" aria-controls="messages" hidden>New messages ${icon('down')}</button>
+        <button class="icon" id="hideRoom" aria-label="Hide room" title="Hide room">${icon('x')}</button></div>
       <div class="roomLinks">
         <button id="copyLink">${icon('link')}<span>Copy link</span></button>
         <button id="roomImage" aria-label="Save chart image">${icon('download')}Save image</button>
       </div>
       <input id="shareURL" readonly aria-label="Room link" hidden>
       <div id="roster"></div>
-      <div id="messages" role="log" aria-label="Room chat"><small>Start the conversation</small></div>
-      <form id="compose"><input id="message" autocomplete="off" aria-label="Message" placeholder="Message the room" maxlength="500">
-      <button aria-label="Send message" disabled>${icon('send')}</button></form>
-      <div class="between roomActions"><button id="sharing">Share my trades</button><button id="leaveRoom">${owner ? 'End room' : 'Leave room'}</button></div>`
+      <div id="messages" role="log" aria-label="Room chat" tabindex="0"><small>Start the conversation</small></div>
+      <form id="compose"><input id="message" autocomplete="off" aria-label="Message" placeholder="Message the room" maxlength="500" enterkeyhint="send" dir="auto">
+      <button aria-label="Send message" title="Send message" disabled>${icon('send')}</button></form>
+      <div class="between roomActions"><button id="sharing" aria-haspopup="dialog">Share my trades</button><button id="leaveRoom">${owner ? 'End room' : 'Leave room'}</button></div>`
   document.body.append(panel)
   let revision = 0,
     board: Board,
@@ -127,9 +128,10 @@ export function attach(
       panel.inert = !show
     })
     entry.setAttribute('aria-expanded', String(show))
+    entry.title = show ? 'Hide room chat' : 'Show room chat'
     if (show) {
       entry.classList.remove('unread')
-      $('messages').scrollTop = $('messages').scrollHeight
+      if (following) box.scrollTop = box.scrollHeight
     }
   }
   function updateStatus() {
@@ -138,7 +140,7 @@ export function attach(
       setText(badge, String(n))
       entry.setAttribute(
         'aria-label',
-        'Share · ' + n + (n === 1 ? ' person' : ' people') + ' in chart room',
+        'Chat · ' + n + (n === 1 ? ' person' : ' people') + ' in chart room',
       )
     }
     const status = $('roomStatus')
@@ -204,13 +206,44 @@ export function attach(
     uncertainAt?: number
   }
   const box = $('messages'),
+    jump = $('newMessages'),
     outbox = new Map<string, Draft>()
+  const nearEnd = () => box.scrollHeight - box.scrollTop - box.clientHeight < 48
+  // A keyboard, rotation or roster resize can change the visible history
+  // without adding a message. Follow the bottom only if we were already there.
+  let following = true
+  box.addEventListener(
+    'scroll',
+    () => {
+      following = nearEnd()
+      if (following && !jump.hidden) jump.hidden = true
+    },
+    { passive: true, signal },
+  )
+  jump.onclick = () => {
+    box.focus({ preventScroll: true })
+    box.scrollTo({
+      top: box.scrollHeight,
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    })
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    const resize = new ResizeObserver(() => {
+      if (following) box.scrollTop = box.scrollHeight
+    })
+    resize.observe(box)
+    signal.addEventListener('abort', () => resize.disconnect(), { once: true })
+  }
   function bubble(m: Pick<Message, 'id' | 'text'> & { name?: string }) {
     const node = document.createElement('p')
     const label = document.createElement('small')
+    const body = document.createElement('span')
+    if (m.id === room.me) node.classList.add('mine')
     label.textContent =
       m.id === room.me ? 'You' : m.name + (m.id === start.host && m.name !== 'Host' ? ' · Host' : '')
-    node.append(label, m.text)
+    body.dir = 'auto'
+    body.textContent = m.text
+    node.append(label, body)
     return node
   }
   function chat(messages: Message[], old?: Message[]) {
@@ -218,26 +251,38 @@ export function attach(
     const previous = old?.at(-1)
     const isPrevious = (m: Message) => previous && m.uid === previous.uid && m.id === previous.id
     if (!last || isPrevious(last)) return
-    const bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 48
+    const top = box.scrollTop
+    const bottom = nearEnd()
     if (panel.inert && last.id !== room.me) entry.classList.add('unread')
-    // Reuse existing bubbles, including local messages awaiting confirmation.
-    const lastIndex = previous ? messages.findIndex(isPrevious) : -1
-    if (lastIndex < 0) box.replaceChildren()
-    else for (let i = lastIndex + 1; i < (old?.length ?? 0); i++) box.firstChild?.remove()
-    for (let i = lastIndex + 1; i < messages.length; i++) {
+    // The window is append-only. Preserve a reader's place as older rows roll off.
+    const retained = previous ? messages.findIndex(isPrevious) + 1 : 0
+    const count = old?.length ?? 0
+    const dropped = count - retained
+    // Anchor the last survivor because the first may regain a grouped sender label.
+    const anchor = !bottom && dropped && retained ? box.children[count - 1] : null
+    const before = anchor?.getBoundingClientRect().top ?? 0
+    if (!previous) box.querySelector(':scope > small')?.remove()
+    for (let i = 0; i < dropped; i++) box.firstElementChild?.remove()
+    for (let i = retained; i < messages.length; i++) {
       const m = messages[i],
         draft = m.id === room.me ? outbox.get(m.uid) : undefined
       if (draft) {
-        draft.node.classList.remove('sending')
+        draft.node.classList.remove('sending', 'failed')
         draft.node.firstElementChild!.textContent = 'You'
         draft.retry?.remove()
         outbox.delete(m.uid)
       }
-      box.append(draft?.node ?? bubble(m))
+      // Insert ahead of queued sends. Acknowledging a send in order needs no DOM move.
+      const node = draft?.node ?? bubble(m)
+      if (!bottom && m.id !== room.me) jump.hidden = false
+      if (!draft && old && !panel.inert && bottom) node.classList.add('fresh')
+      if (m.id !== room.me && messages[i - 1]?.id === m.id) node.classList.add('continued')
+      const current = box.children[i]
+      if (node !== current) box.insertBefore(node, current ?? null)
     }
-    for (const { node } of outbox.values()) box.append(node)
     updateSend()
-    if (bottom || last.id === room.me) box.scrollTop = box.scrollHeight
+    if (bottom) box.scrollTop = box.scrollHeight
+    else if (dropped) box.scrollTop = anchor ? top + anchor.getBoundingClientRect().top - before : 0
   }
   function lines() {
     if (!board) return
@@ -550,6 +595,7 @@ export function attach(
     entry.removeAttribute('aria-expanded')
     entry.removeAttribute('aria-controls')
     entry.setAttribute('aria-label', 'Share')
+    entry.removeAttribute('title')
     entry.setAttribute('aria-haspopup', 'dialog')
     // Detach the session immediately, but let the outgoing panel finish sliding.
     const exits = panel.getAnimations()
@@ -614,6 +660,7 @@ export function attach(
       true,
     )
     const note = document.createElement('p')
+    note.className = 'tradeNote'
     note.textContent =
       'Choose which new buys and sells to show in this room. Amounts and wallet addresses stay private.'
     $('content').prepend(note)
@@ -678,9 +725,10 @@ export function attach(
     for (const { retry } of outbox.values()) if (retry) retry.disabled = blocked
   }
   function failed(uid: string, text: string, draft: Draft, expired: boolean) {
-    const bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 48
+    const bottom = nearEnd()
     const { node } = draft
     node.classList.remove('sending')
+    node.classList.add('failed')
     node.firstElementChild!.textContent = expired
       ? 'You · Too old to verify delivery'
       : draft.uncertainAt === undefined
@@ -698,6 +746,7 @@ export function attach(
         retry.remove()
         draft.retry = undefined
         node.firstElementChild!.textContent = 'You'
+        node.classList.remove('failed')
         node.classList.add('sending')
         updateSend()
         mutate('chat', { text, uid, retryFrom: draft.uncertainAt })
@@ -717,10 +766,13 @@ export function attach(
     const uid = uuid(),
       node = bubble({ id: room.me, text })
     node.classList.add('sending')
+    node.classList.add('fresh')
     outbox.set(uid, { node })
     updateSend()
     box.querySelector(':scope > small')?.remove()
     box.append(node)
+    following = true
+    jump.hidden = true
     box.scrollTop = box.scrollHeight
     mutate('chat', { text, uid })
   }

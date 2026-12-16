@@ -226,27 +226,41 @@ test('locked rooms reject unsigned links and clear expired signed invites', asyn
   assert.equal(location.hash, '')
 })
 
-test('queued chat failures keep separate retries, recover a dropped reply and preserve a new draft', async (t) => {
-  const { get } = roomPage(t, '', new Map())
+function chatRows(get) {
   const box = get('messages')
   const rows = []
-  box.append = (node) => {
+  box.children = rows
+  Object.defineProperty(box, 'firstElementChild', { get: () => rows[0] })
+  box.append = (node) => box.insertBefore(node, null)
+  box.insertBefore = (node, next) => {
     node.remove()
-    rows.push(node)
+    rows.splice(next ? rows.indexOf(next) : rows.length, 0, node)
     node.remove = () => {
       const index = rows.indexOf(node)
       if (index >= 0) rows.splice(index, 1)
     }
   }
-  box.replaceChildren = () => (rows.length = 0)
   const create = document.createElement
   document.createElement = (tag) => {
-    if (!['p', 'button', 'small'].includes(tag)) return create(tag)
+    if (!['p', 'button', 'small', 'span'].includes(tag)) return create(tag)
     const node = get(crypto.randomUUID())
-    node.append = (child, text) => {
-      if (text) {
+    if (tag === 'p') {
+      const classes = new Set()
+      node.classList = {
+        add: (...names) => names.forEach((name) => classes.add(name)),
+        remove: (...names) => names.forEach((name) => classes.delete(name)),
+        contains: (name) => classes.has(name),
+      }
+      node.height = 40
+      node.getBoundingClientRect = () => ({ top: node.offsetTop - box.scrollTop })
+      Object.defineProperty(node, 'offsetTop', {
+        get: () => rows.slice(0, rows.indexOf(node)).reduce((y, row) => y + row.height, 0),
+      })
+    }
+    node.append = (child, body) => {
+      if (body) {
         node.firstElementChild = child
-        node.text = text
+        node.text = body.textContent
       } else {
         node.retry = child
         child.remove = () => delete node.retry
@@ -254,7 +268,86 @@ test('queued chat failures keep separate retries, recover a dropped reply and pr
     }
     return node
   }
+  return rows
+}
 
+test('chat preserves the visible history on rollover and confirms a send in place', async (t) => {
+  const { get } = roomPage(t, '', new Map())
+  const rows = chatRows(get)
+  const box = get('messages')
+  const insert = t.mock.method(box, 'insertBefore')
+  const jump = get('newMessages')
+  box.scrollTo = ({ top }) => {
+    box.scrollTop = top
+    box.dispatchEvent(new Event('scroll'))
+  }
+  box.clientHeight = 300
+  box.scrollHeight = 3300
+  const input = get('message')
+  input.value = ''
+  const { attach } = await import('../src/rooms/rooms.ts')
+  const chart = { sym: 'SOL', frame: '15m', el: get('plot'), setRoom() {}, updateDrawings() {} }
+  const guest = (uid) => ({ uid: String(uid), id: 'guest', name: 'Guest', text: String(uid) })
+  const messages = Array.from({ length: 80 }, (_, i) => guest(i))
+  messages[3].id = 'different guest with the same name'
+  const board = { symbol: chart.sym, frame: chart.frame, lines: [], messages }
+  const people = [{ id: 'me', draw: 1, name: 'Host' }]
+  const start = { host: 'me', id: 'me', board, people, revision: 1 }
+  const request = async (op, data) => ({
+    revision: data.revision + 1,
+    people,
+    delta: { op: 'chat', item: op === 'chat' ? { ...data, id: 'me' } : guest(79 + data.revision) },
+  })
+  attach({ chart, select() {}, tools() {} }, { start, key: 'key', secret: 'seat', request })
+  const has = (i, name) => rows.at(i).classList.contains(name)
+  assert.ok(rows.every((row) => !row.classList.contains('fresh')))
+  assert.ok(!has(0, 'continued') && has(1, 'continued'))
+  assert.ok(!has(3, 'continued') && !has(4, 'continued'))
+  rows[0].height = 78
+  // The first survivor gains a sender label as its predecessor falls off.
+  Object.defineProperty(rows[1], 'height', { get: () => (rows[0]?.text === '1' ? 75 : 55) })
+  const reading = rows[20]
+  box.scrollTop = reading.offsetTop + 12
+  t.mock.timers.tick(0)
+  await setImmediate()
+  assert.equal(rows.length, 80)
+  assert.equal(rows.at(-1).text, '80')
+  assert.ok(!has(-1, 'mine') && has(-1, 'continued') && !has(-1, 'fresh'))
+  assert.equal(box.scrollTop, reading.offsetTop + 12)
+  assert.equal(jump.hidden, false)
+  jump.onclick()
+  assert.equal(jump.hidden, true)
+  assert.equal(box.scrollTop, box.scrollHeight)
+
+  input.value = 'Local draft'
+  input.oninput()
+  get('compose').onsubmit({ preventDefault() {} })
+  assert.equal(box.scrollTop, box.scrollHeight)
+  const draft = rows.at(-1)
+  assert.ok(has(-1, 'mine') && has(-1, 'fresh') && has(-1, 'sending'))
+  assert.ok(!has(-1, 'continued'))
+  const added = t.mock.method(draft.classList, 'add')
+  const inserts = insert.mock.callCount()
+  box.scrollTop = reading.offsetTop + 12
+  await setImmediate()
+  assert.equal(rows.length, 80)
+  assert.equal(box.scrollTop, reading.offsetTop + 12)
+  assert.equal(rows.at(-1), draft)
+  assert.equal(insert.mock.callCount(), inserts)
+  assert.ok(has(-1, 'mine') && has(-1, 'fresh') && !has(-1, 'sending'))
+  assert.ok(!added.mock.calls.some((call) => call.arguments.includes('fresh')))
+
+  box.scrollTop = box.scrollHeight - box.clientHeight - 12
+  t.mock.timers.tick(30)
+  await setImmediate()
+  assert.equal(rows.at(-1).text, '82')
+  assert.ok(!has(-1, 'mine') && !has(-1, 'continued') && has(-1, 'fresh'))
+  assert.equal(box.scrollTop, box.scrollHeight)
+})
+
+test('queued chat failures keep separate retries, recover a dropped reply and preserve a new draft', async (t) => {
+  const { get } = roomPage(t, '', new Map())
+  const rows = chatRows(get)
   const { attach } = await import('../src/rooms/rooms.ts')
   const board = { symbol: 'SOL', frame: '15m', lines: [], messages: [] }
   const people = [{ id: 'me', draw: 1, name: 'Host' }]
@@ -298,6 +391,7 @@ test('queued chat failures keep separate retries, recover a dropped reply and pr
   assert.deepEqual(labels(), texts)
   assert.equal(calls.length, 2)
   assert.ok(rows.every((row) => row.retry.disabled))
+  assert.ok(rows.every((row) => row.classList.contains('failed') && row.classList.contains('mine')))
   t.mock.timers.tick(1000)
   await setImmediate()
   assert.ok(rows.every((row) => !row.retry.disabled))
@@ -316,6 +410,9 @@ test('queued chat failures keep separate retries, recover a dropped reply and pr
   assert.equal(calls[3].uid, calls[1].uid)
   assert.equal(calls.length, 6)
   assert.deepEqual(labels(), ['one', 'same uid', 'two', 'three', 'four'])
+  assert.ok(rows.every((row, i) => row.classList.contains('mine') === (i !== 1)))
+  assert.ok(rows.every((row) => !row.classList.contains('continued')))
+  assert.ok(rows.every((row) => !row.classList.contains('failed')))
   assert.ok(rows.every((row) => !row.retry))
   assert.equal(input.value, 'new draft')
   assert.equal(send.disabled, false)
