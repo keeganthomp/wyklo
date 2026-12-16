@@ -18,6 +18,9 @@
   --glide: cubic-bezier(0.22, 0.85, 0.25, 1);
   --slide-in: 235ms var(--glide);
   --slide-out: 160ms cubic-bezier(0.32, 0, 0.75, 0.36);
+  --dock-in: 245ms cubic-bezier(0.22, 0.76, 0.25, 1);
+  --dock-out: 210ms cubic-bezier(0.32, 0.12, 0.24, 1);
+  --dock-motion: var(--dock-out);
   --pad: 36px;
   font:
     14px Inter,
@@ -63,6 +66,7 @@ button {
     color 0.14s,
     background-color 0.14s,
     filter 0.14s,
+    opacity var(--button-fade, 0s),
     transform 0.14s cubic-bezier(0.2, 0.75, 0.3, 1);
   touch-action: manipulation;
 }
@@ -237,6 +241,11 @@ main {
   padding: 10px var(--pad) 0;
   gap: clamp(16px, 2vw, 38px);
 }
+.orderActions {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
 #instrument {
   display: flex;
   flex-direction: column;
@@ -321,7 +330,7 @@ main {
 }
 /* Press immediately. Ease only the release, leaving click and scroll semantics intact. */
 :is(.toolbar, #rangebar, #tools) button:is(:active, [aria-pressed='true']) {
-  transition-duration: 0s;
+  transition: opacity var(--button-fade, 0s);
 }
 :is(.toolbar, #rangebar, #tools) button:active {
   background-color: #ffffff20;
@@ -2351,12 +2360,6 @@ dialog[open][inert]::backdrop {
     transform var(--slide-out),
     opacity 0.14s;
 }
-@starting-style {
-  #roomPanel {
-    opacity: 0;
-    transform: translateX(60px);
-  }
-}
 .roomHead,
 #roster > div,
 #compose {
@@ -2512,11 +2515,6 @@ dialog[open][inert]::backdrop {
   #roomPanel[inert] {
     transform: translateY(calc(100% + var(--foot) + 20px));
   }
-  @starting-style {
-    #roomPanel {
-      transform: translateY(65px);
-    }
-  }
 }
 @media (max-width: 375px) {
   header {
@@ -2552,31 +2550,99 @@ dialog[open][inert]::backdrop {
   }
 }
 
-@media (min-width: 1100px) {
-  .chatting #workspace {
-    margin-right: calc(338px + var(--pad));
+/* Reserve the final canvas width once. The rows keep their full width so the
+   moving controls and the old chart edge are never clipped mid-transition. */
+@media (width > 800px) {
+  .toolbar,
+  #rangebar {
+    --button-fade: var(--dock-motion);
   }
-  .chatting.focus #roomPanel {
+  #workspace {
+    --room-space: 0px;
+    --dock-space: var(--room-space);
+  }
+  #plot {
+    margin-right: var(--dock-space);
+  }
+  .orderActions,
+  .rangeActions,
+  #expand,
+  #levelActions {
+    translate: calc(-1 * var(--dock-space)) 0;
+    transition:
+      translate var(--dock-motion),
+      opacity var(--dock-motion);
+  }
+  #levelActions {
+    translate: calc(-0.5 * var(--dock-space)) 0;
+  }
+  header,
+  .toolbar,
+  #rangebar,
+  #time,
+  #return {
+    transition: opacity var(--dock-motion);
+  }
+  #stats {
+    clip-path: inset(0);
+    transition:
+      opacity var(--dock-motion),
+      clip-path var(--dock-motion);
+  }
+  #tools {
+    transition:
+      transform var(--rail-in),
+      opacity var(--dock-motion);
+  }
+}
+@media (min-width: 1100px) {
+  .chatting {
+    --dock-motion: var(--dock-in);
+  }
+  .chatting #workspace {
+    --room-space: calc(338px + var(--pad));
+  }
+  .focus #roomPanel {
     top: 16px;
   }
   #roomPanel {
     height: auto;
     bottom: 22px;
     max-height: none;
+    transition:
+      transform var(--dock-in),
+      opacity var(--dock-motion);
+  }
+  #roomPanel[inert] {
+    transform: translateX(calc(100% + var(--pad)));
+    transition:
+      transform var(--dock-out),
+      opacity var(--dock-out);
   }
 }
 @media (min-width: 1100px) and (max-width: 1410px) {
   .chatting #stats {
-    display: none;
+    clip-path: inset(0 100% 0 0);
+    opacity: 0;
+    pointer-events: none;
   }
-  .chatting .toolbar {
-    gap: 2px;
+}
+/* Tighten the space between quotes as the buttons approach, without reflow. */
+@media (1410px < width < 1550px) {
+  #stats > div {
+    transition: translate var(--dock-motion);
   }
-  .chatting .toolbar button {
-    padding-inline: 6px;
+  .chatting #stats {
+    --shift: calc((100vw - 1550px) / 4);
   }
-  .chatting #intervals {
-    margin-right: 4px;
+  .chatting #stats > div:first-child {
+    translate: var(--shift);
+  }
+  .chatting #stats > div:nth-child(2) {
+    translate: calc(2 * var(--shift));
+  }
+  .chatting #stats > div:last-child {
+    translate: calc(3 * var(--shift));
   }
 }
 @media (min-width: 801px) and (max-width: 1099px) {
@@ -2714,6 +2780,8 @@ dialog[open][inert]::backdrop {
     backdrop-filter: none;
   }
   #tradePanel {
+    --in: var(--dock-in);
+    --out: var(--dock-out);
     background-color: rgb(28 28 30 / 88%);
   }
   #tradePanel.touch {
@@ -2721,27 +2789,30 @@ dialog[open][inert]::backdrop {
     overscroll-behavior: contain;
     -webkit-tap-highlight-color: transparent;
   }
-  body:has(> #tradePanel[open]) {
-    :is(#roomPanel, #tools, #return, #levelActions) {
-      visibility: hidden;
-    }
+  body:has(> #tradePanel[open]:not([inert])) {
+    --dock-motion: var(--dock-in);
     #workspace {
-      margin-right: calc(412px + var(--pad));
+      --dock-space: calc(412px + var(--pad));
+    }
+    & :is(#roomPanel, #tools, #return, #levelActions, .orderActions) {
+      opacity: 0;
+    }
+    .orderActions {
+      /* Keep the retreating buttons clear of the quote and statistics. */
+      translate: calc(-1 * var(--room-space) - 32px) 0;
     }
     & :is(.toolbar, #rangebar, header) {
       opacity: 0.38;
     }
-    & :is(#actions, #star) {
-      display: none;
-    }
     @media (max-width: 1200px) {
-      & :is(#stats, #intervals, #time, #help, #expand, #ranges button:nth-child(n + 5)) {
-        display: none;
-      }
-      #interval {
-        display: inline-flex;
+      & :is(#stats, #type, #indicators, #draw, #time, #help, #expand, #ranges button:nth-child(n + 5)) {
+        opacity: 0;
       }
     }
+  }
+  /* A ticket over an open room returns to the narrower chat layout. */
+  body:has(> #tradePanel[open][inert]) {
+    --dock-motion: var(--dock-out);
   }
 }
 @media (max-width: 800px) {

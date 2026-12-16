@@ -1,6 +1,7 @@
 import { $, on, html, rows } from './dom.ts'
 import { icon } from './icons.ts'
 import { sheetDrag } from './sheet.ts'
+import { changeDock } from './dock.ts'
 
 export const mobileSheetQuery = '(max-width: 800px), (max-height: 540px) and (pointer: coarse)'
 const swipe = sheetDrag(mobileSheetQuery, dismiss)
@@ -45,7 +46,8 @@ export function showPanel(panel: HTMLDialogElement, sheet?: 'watchlist' | 'trade
   if (sheet) panel.dataset.sheet = sheet
   else delete panel.dataset.sheet
   if (panel.open) return
-  panel.showModal()
+  if (panel === tradePanel) changeDock(panel, () => panel.showModal())
+  else panel.showModal()
   panel.scrollTop = 0
   if (panel === dialog) $('close').blur()
 }
@@ -60,7 +62,8 @@ export function modal(title: string, contents: string, sheet?: ContentSheet) {
 export async function dismiss(panel: HTMLDialogElement) {
   if (!panel.open || panel.inert) return
   swipe.cancel(panel)
-  panel.inert = true
+  if (panel === tradePanel) changeDock(panel, () => (panel.inert = true))
+  else panel.inert = true
   const motion = panel.getAnimations()
   if (motion.length) {
     const exit = { sheet: panel.dataset.sheet, view: panel.dataset.view }

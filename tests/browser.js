@@ -2,6 +2,7 @@
 import { fixtureBars } from './fixtures.js'
 import { frames, frameKeys } from '../src/market/timeline.ts'
 import { intervalName } from '../src/market/market.ts'
+import { checkDock } from './dock.js'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const frame = () => new Promise(requestAnimationFrame)
@@ -78,6 +79,7 @@ async function checkRepeatSelection() {
 async function run() {
   await document.fonts.ready
   await painted()
+  if (new URLSearchParams(location.search).has('dock')) return checkDock()
   const cold = await measure('5m')
   button('1h').dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }))
   await sleep(350)

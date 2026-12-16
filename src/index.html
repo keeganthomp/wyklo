@@ -55,11 +55,13 @@
             <div><small>24h Volume</small><span id="volume"></span></div>
           </div>
           <div class="spacer"></div>
-          <button class="icon" id="star" title="Toggle watchlist" aria-label="Toggle watchlist">
-            <i data-i="star"></i>
-          </button>
-          <div id="actions">
-            <button class="primary" id="buyNow">Buy</button><button id="sellNow">Sell</button>
+          <div class="orderActions">
+            <button class="icon" id="star" title="Toggle watchlist" aria-label="Toggle watchlist">
+              <i data-i="star"></i>
+            </button>
+            <div id="actions">
+              <button class="primary" id="buyNow">Buy</button><button id="sellNow">Sell</button>
+            </div>
           </div>
         </div>
         <div class="toolbar">
@@ -140,10 +142,12 @@
         <div id="rangebar">
           <div class="row" id="ranges"><!-- ranges --></div>
           <div class="spacer"></div>
-          <button id="help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
-            <i data-i="keyboard"></i></button
-          ><time id="time"></time> <button id="log">Log</button
-          ><button id="auto" class="active" aria-pressed="true">Auto</button>
+          <div class="row rangeActions">
+            <button id="help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
+              <i data-i="keyboard"></i></button
+            ><time id="time"></time> <button id="log">Log</button
+            ><button id="auto" class="active" aria-pressed="true">Auto</button>
+          </div>
         </div>
       </section>
     </main>

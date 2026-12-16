@@ -17,6 +17,7 @@ import type {
   Update,
 } from './protocol.ts'
 import { $, on, html, setText, paperOnly } from '../ui/dom.ts'
+import { changeDock } from '../ui/dock.ts'
 import { dialog, close, notify, choice, confirmAction, tradePanel } from '../ui/dialogs.ts'
 import { icon } from '../ui/icons.ts'
 import { roomTrades } from './room-trades.ts'
@@ -76,7 +77,10 @@ export function attach(
   }
   sessionStorage.setItem('room:' + key, secret)
   const panel = document.createElement('aside')
+  // A new session can start before the previous panel has finished leaving.
+  $('roomPanel')?.remove()
   panel.id = 'roomPanel'
+  panel.inert = true
   panel.setAttribute('aria-label', 'Chart room')
   panel.innerHTML = `
       <div class="roomHead"><div><h2>Chart room</h2><small id="roomStatus">Connecting…</small></div>
@@ -118,19 +122,10 @@ export function attach(
   const overlay = pointers(chart, room)
   const direct = links(start.host, start.id, request, overlay.receive, () => wake(8))
   function toggle(show = panel.inert) {
-    const plot = chart.el
-    const before = plot.clientWidth
-    document.body.classList.toggle('chatting', show)
-    panel.inert = !show
-    // Resize the backing canvases once, then ease only the composited surface.
-    const after = plot.clientWidth
-    if (after && before !== after && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      chart.resize()
-      plot.animate([{ transform: 'scaleX(' + before / after + ')' }, { transform: 'none' }], {
-        duration: show ? 210 : 155,
-        easing: 'cubic-bezier(.22,.85,.25,1)',
-      })
-    }
+    changeDock(panel, () => {
+      document.body.classList.toggle('chatting', show)
+      panel.inert = !show
+    })
     entry.setAttribute('aria-expanded', String(show))
     if (show) {
       entry.classList.remove('unread')
@@ -533,7 +528,7 @@ export function attach(
     lifecycle.abort()
     clearTimeout(copiedTimer)
     clearTimeout(cooldown)
-    document.body.classList.remove('chatting')
+    if (!panel.inert) toggle(false)
     clearTimeout(sendTimer)
     clearTimeout(timer)
     direct.close()
@@ -556,7 +551,10 @@ export function attach(
     entry.removeAttribute('aria-controls')
     entry.setAttribute('aria-label', 'Share')
     entry.setAttribute('aria-haspopup', 'dialog')
-    panel.remove()
+    // Detach the session immediately, but let the outgoing panel finish sliding.
+    const exits = panel.getAnimations()
+    if (exits.length) Promise.allSettled(exits.map((a) => a.finished)).then(() => panel.remove())
+    else panel.remove()
     chart.updateDrawings()
     const restore = () => {
       if (!chart.room) select(previousView.symbol, previousView.frame)
