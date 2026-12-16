@@ -106,6 +106,37 @@ function page(t) {
   return { get, saved, viewport }
 }
 
+test('the price bar switches edges once per crossing and respects reduced motion', async (t) => {
+  const { get, viewport } = page(t)
+  const { bindLevels } = await import('../src/ui/levels.ts')
+  const bar = get('levelActions')
+  bar.animate = t.mock.fn()
+  const toggle = t.mock.method(bar.classList, 'toggle')
+  let y = 370
+  const chart = { sym: 'SOL', h: 410, pinned: [1000, 55.123], y: () => y }
+  const levels = bindLevels(chart, {})
+  viewport.matches = false
+  bar.offsetWidth = 0
+  levels.show(chart.pinned[1])
+  assert.equal(bar.animate.mock.callCount(), 0)
+  assert.equal(bar.inert, false)
+  bar.offsetWidth = 253
+  for (y of [375, 230, 30, 35, 220]) levels.position()
+  assert.equal(bar.animate.mock.callCount(), 1)
+  viewport.matches = true
+  y = 380
+  levels.position()
+  assert.equal(bar.animate.mock.callCount(), 1)
+  assert.deepEqual(
+    toggle.mock.calls.map((c) => c.arguments[1]),
+    [true, false, true],
+  )
+  chart.pinned = null
+  levels.show()
+  assert.equal(bar.inert, true)
+  assert.equal(bar.hidden, true)
+})
+
 test('ticket prices, chart levels and alerts across modes, without trading', async (t) => {
   const { get, saved, viewport } = page(t)
   const network = t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected request'))
@@ -285,6 +316,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
         levels.show(pin[1])
         assert.equal(get('levelPrice').textContent, '$' + text)
         assert.equal(get('levelActions').hidden, false)
+        assert.equal(get('levelActions').inert, false)
         if (i % 3 === 2) {
           await get('levelAlert').onclick()
           assert.equal(get('target').value, text)
@@ -310,6 +342,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
         get('levelClose').onclick()
         get('levelBuy').onclick()
         assert.equal(get('levelActions').hidden, true)
+        assert.equal(get('levelActions').inert, true)
         assert.equal(get('tradePanel').open, false)
         assert.equal(get('dialog').open, false)
       }

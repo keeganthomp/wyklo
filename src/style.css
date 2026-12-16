@@ -439,85 +439,144 @@ dialog {
   background: #ffffff1c;
 }
 #levelActions {
+  --tray-top: 40px;
+  --tray-bottom: 42px;
+  --lift: 6px;
+  --reveal: 165ms var(--glide);
+  --target: 30px;
   position: absolute;
-  left: calc(50% + (var(--rail) + var(--rail-inset)) / 2);
-  bottom: 42px;
+  left: 50%;
+  bottom: var(--tray-bottom);
+  translate: calc(-0.5 * var(--dock-space, 0px)) 0;
   transform: translateX(-50%);
   z-index: 2;
   display: flex;
   align-items: center;
-  max-width: calc(100% - var(--rail) - 2 * var(--rail-inset));
-  gap: 3px;
-  padding: 3px 3px 3px 12px;
-  background: #1c1c1e;
-  border: 1px solid #ffffff20;
-  border-radius: 16px;
-  box-shadow: 0 5px 22px #0006;
+  gap: 4px;
+  padding: 4px 4px 4px 12px;
+  background: rgb(28 28 31 / 94%);
+  border-radius: 13px;
+  box-shadow:
+    inset 0 0 0 1px #ffffff19,
+    0 2px 4px #0003,
+    0 6px 20px #0005;
+  transition:
+    translate var(--dock-motion),
+    transform var(--reveal),
+    opacity var(--reveal),
+    display var(--reveal) allow-discrete;
 }
-#tools[inert] ~ #levelActions {
-  left: 50%;
-  max-width: calc(100% - 8px);
+#levelActions[hidden] {
+  --reveal: 115ms ease-in;
+  opacity: 0;
+  transform: translate(-50%, var(--lift)) scale(0.975);
+  pointer-events: none;
+}
+/* A second click clears the old pin on press and commits the new one on release. */
+#plot:active + #levelActions[hidden] {
+  --reveal: 115ms ease-in 165ms;
+}
+@starting-style {
+  #levelActions {
+    opacity: 0;
+    transform: translate(-50%, var(--lift)) scale(0.975);
+  }
 }
 #levelActions.high {
-  top: 40px;
+  --lift: -6px;
+  top: var(--tray-top);
   bottom: auto;
 }
 #levelActions strong {
-  color: #bcf4df;
-  font-weight: 550;
+  color: #f1f1f3;
+  font-weight: 560;
   white-space: nowrap;
   font-size: 13px;
-  margin-right: 6px;
+  min-width: 7ch;
+  text-align: center;
+  margin-right: 7px;
 }
 #levelActions button {
-  gap: 5px;
-  height: 42px;
-  min-width: 42px;
-  padding: 0 9px;
-  border-radius: 11px;
-  font-size: 14px;
-  font-weight: 560;
+  width: var(--target);
+  height: var(--target);
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 590;
+  outline-offset: 0;
 }
-#levelActions #levelClose {
-  padding: 0;
+#levelActions button:active {
+  transform: scale(0.95);
+  transition-duration: 45ms;
+}
+#levelActions :is(#levelBuy, #levelSell) {
+  width: 48px;
+  background: var(--tint);
+}
+#levelActions :is(#levelBuy, #levelSell):hover {
+  background: color-mix(in srgb, currentColor 13%, var(--tint));
 }
 #levelBuy {
-  background: #54c59c1f;
-  color: #77deb7;
+  --tint: #54c59c26;
+  color: #79e1ba;
 }
 #levelSell {
-  background: #eb79811f;
+  --tint: #eb798126;
   color: #ff9da3;
 }
-#levelActions .i {
-  width: 18px;
-  height: 18px;
+#levelAlert {
+  color: #d6d6da;
+  margin-left: 2px;
 }
-@media (max-width: 430px) {
-  #levelActions #levelAlert span {
-    display: none;
+#levelActions #levelClose {
+  margin-left: -4px;
+}
+#levelActions .i {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+}
+@media (pointer: coarse), (max-width: 800px) {
+  #levelActions {
+    --target: 42px;
+    gap: 3px;
+    padding: 3px 3px 3px 10px;
+    border-radius: 15px;
   }
   #levelActions button {
-    padding-inline: 6px;
+    border-radius: 12px;
+    font-size: 14px;
+  }
+  #levelActions #levelClose {
+    margin-left: -3px;
+  }
+  #levelActions .i {
+    width: 18px;
+    height: 18px;
   }
 }
-@media (max-width: 359px) {
+@media (max-width: 660px) {
+  #tools:not([inert]) ~ #levelActions {
+    translate: calc((var(--rail) + var(--rail-inset)) / 2) 0;
+  }
+}
+@media (max-width: 379px) {
   #tools:not([inert]) ~ #levelActions {
     gap: 0;
     padding-inline: 5px 1px;
   }
+  #tools:not([inert]) ~ #levelActions button {
+    width: 42px;
+    margin: 0;
+  }
   #tools:not([inert]) ~ #levelActions strong {
-    margin-right: 2px;
+    margin-right: 5px;
     font-size: 11px;
   }
 }
 @media (max-height: 480px) {
   #levelActions {
-    bottom: clamp(0px, (100% - 120px) / 2, 31px);
-  }
-  #levelActions.high {
-    top: 0;
-    bottom: auto;
+    --tray-bottom: clamp(0px, (100% - 120px) / 2, 31px);
+    --tray-top: 0px;
   }
 }
 #plot {
@@ -650,14 +709,18 @@ canvas {
   right: 95px;
   color: var(--ink);
   background: #212123;
-  padding: 6px 10px;
+  padding: 6px;
   font-size: 12px;
+  transition:
+    opacity var(--dock-motion),
+    translate 155ms var(--glide);
 }
 /* Leave the tray clear and keep Latest in the corner between the axes. */
 #plot:has(+ #levelActions:not([hidden])) #return {
-  right: 1px;
-  bottom: 2px;
-  padding-inline: 6px;
+  translate: 94px 44px;
+}
+#plot:active #return {
+  transition-delay: 0s, 165ms;
 }
 #rangebar {
   padding: 0 calc(var(--pad) - 8px);
@@ -2566,21 +2629,16 @@ dialog[open][inert]::backdrop {
   }
   .orderActions,
   .rangeActions,
-  #expand,
-  #levelActions {
+  #expand {
     translate: calc(-1 * var(--dock-space)) 0;
     transition:
       translate var(--dock-motion),
       opacity var(--dock-motion);
   }
-  #levelActions {
-    translate: calc(-0.5 * var(--dock-space)) 0;
-  }
   header,
   .toolbar,
   #rangebar,
-  #time,
-  #return {
+  #time {
     transition: opacity var(--dock-motion);
   }
   #stats {
@@ -2783,6 +2841,9 @@ dialog[open][inert]::backdrop {
     --in: var(--dock-in);
     --out: var(--dock-out);
     background-color: rgb(28 28 30 / 88%);
+  }
+  body:has(> #tradePanel[open]) #levelActions:not([hidden]) {
+    --reveal: var(--dock-motion);
   }
   #tradePanel.touch {
     max-height: calc(100dvh - max(8px, env(safe-area-inset-top)));
