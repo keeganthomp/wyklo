@@ -17,7 +17,8 @@ export async function checkDock() {
   const gaps = []
   const full = right('plot')
   const actions = right('sellNow')
-  const group = el('star').parentElement
+  const group = el('actions').parentElement
+  const stats = el('stats')
   const edge = right('auto')
   const compact = innerWidth < 1100
   const repeats = new URLSearchParams(location.search).has('stress') ? 20 : 1
@@ -27,12 +28,16 @@ export async function checkDock() {
     const sample = () => {
       const plot = right('plot')
       const panel = el(ticket ? 'tradePanel' : 'roomPanel')
+      // The stats clip from the right in sync with their fade as chat opens.
+      const { left, width } = stats.getBoundingClientRect()
+      const clipEdge = left + width * Number(getComputedStyle(stats).opacity)
+      const lastStat = right('volume') || right('low')
       samples.push({
         plot,
         bar: right('auto') - edge,
         buttons: right('sellNow') - actions,
         opacity: Number(getComputedStyle(group).opacity),
-        clearance: el('star').getBoundingClientRect().left - right('volume'),
+        clearance: group.getBoundingClientRect().left - Math.min(clipEdge, lastStat),
         width: el('base').width,
         // Both panels leave through the right edge before removal.
         panel: panel?.clientWidth ? panel.getBoundingClientRect().left : innerWidth,
@@ -72,7 +77,7 @@ export async function checkDock() {
     )
     const result = `${name} · ${Math.round(distance)}px · ${frames.length} moving frames · ${drift.toFixed(2)}px drift · ${sizes} canvas sizes`
     const resize = ticket ? !mobile : !compact
-    const overlap = innerWidth > 1410 && !ticket && samples.some((s) => s.clearance < 0)
+    const overlap = !ticket && samples.some((s) => s.clearance < 0)
     const bad =
       overlap || drift > 1.5 || sizes > 2 || resize !== !!distance || (moving && !frames.length)
     results.push((bad ? 'FAIL ' : '') + result)

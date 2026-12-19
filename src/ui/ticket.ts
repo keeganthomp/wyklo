@@ -35,6 +35,16 @@ import { $, on, active, rows, setText, dropdown, paperOnly } from './dom.ts'
 
 export function bindTicket(chart: Chart, market: Market) {
   const mobile = matchMedia(mobileSheetQuery)
+  const wide = matchMedia('(min-width: 1200px) and (min-height: 481px)')
+  function positionOrders() {
+    const button = $('openOrders')
+    const focused = document.activeElement === button
+    if (wide.matches) $('actions').before(button)
+    else $('status').after(button)
+    if (focused) button.focus({ preventScroll: true })
+  }
+  positionOrders()
+  wide.addEventListener('change', positionOrders)
   const quote = (s: Ticker) => market.quotes[s]
   let account = read('account', newAccount()),
     buy = true,

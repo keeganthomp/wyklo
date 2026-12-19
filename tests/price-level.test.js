@@ -52,6 +52,8 @@ function page(t) {
           dataset: {},
           value: '',
           classList: { toggle() {}, add() {}, remove() {} },
+          before: t.mock.fn(),
+          after: t.mock.fn(),
           firstChild: { nodeType: 3 },
           parentElement: { classList: { toggle() {} } },
           getAttribute: (name) => attributes.get(name),
@@ -92,10 +94,11 @@ function page(t) {
     },
   })
   const viewport = { matches: true, addEventListener() {} }
+  const wide = Object.assign(new EventTarget(), { matches: false })
   const globals = {
     document: Object.assign(new EventTarget(), { getElementById: get, querySelector: () => null }),
     window: new EventTarget(),
-    matchMedia: () => viewport,
+    matchMedia: (query) => (query.includes('1200px') ? wide : viewport),
     Node: { TEXT_NODE: 3 },
   }
   Object.assign(globalThis, globals)
@@ -103,7 +106,7 @@ function page(t) {
     for (const k of Object.keys(globals)) delete globalThis[k]
     delete globalThis.localStorage
   })
-  return { get, saved, viewport }
+  return { get, saved, viewport, wide }
 }
 
 test('the price bar switches edges once per crossing and respects reduced motion', async (t) => {
@@ -138,7 +141,7 @@ test('the price bar switches edges once per crossing and respects reduced motion
 })
 
 test('ticket prices, chart levels and alerts across modes, without trading', async (t) => {
-  const { get, saved, viewport } = page(t)
+  const { get, saved, viewport, wide } = page(t)
   const network = t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected request'))
   const { bindTicket } = await import('../src/ui/ticket.ts')
   const chart = { sym: 'BONK', opts: {}, bars: [] }
@@ -520,10 +523,19 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(get('dialog').dataset.sheet, 'orders')
     }
     counts(0)
+    const button = get('openOrders')
+    assert.equal(get('status').after.mock.calls.at(-1).arguments[0], button)
     sellAt(0.00002)
+    counts(1)
+    wide.matches = true
+    wide.dispatchEvent(new Event('change'))
+    assert.equal(get('actions').before.mock.calls.at(-1).arguments[0], button)
     counts(1)
     sellAt(0.00003)
     counts(2)
+    wide.matches = false
+    wide.dispatchEvent(new Event('change'))
+    assert.equal(get('status').after.mock.callCount(), 2)
     open('openOrders')
     const cancelFirst = get('cancel0').onclick
     tick(0.000021)

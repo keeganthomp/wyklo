@@ -41,7 +41,6 @@
         <div class="summary">
           <div id="instrument">
             <div class="row">
-              <button id="pair" aria-label="Select market"></button>
               <button
                 id="feed"
                 title="Market data"
@@ -49,8 +48,13 @@
                 aria-haspopup="dialog"
                 data-state="connecting"
               >
-                <span class="dot"></span><span id="status">Sync</span>
+                <span class="dot"></span>
               </button>
+              <button id="pair" aria-label="Select market"></button>
+              <button class="icon" id="star" title="Toggle watchlist" aria-label="Toggle watchlist">
+                <i data-i="star"></i>
+              </button>
+              <label for="feed" id="status">Sync</label>
               <button id="openOrders" aria-haspopup="dialog" aria-controls="dialog" hidden></button>
             </div>
             <div id="quote"><b id="price"></b><span id="change" title="24-hour change"></span></div>
@@ -62,9 +66,6 @@
           </div>
           <div class="spacer"></div>
           <div class="orderActions">
-            <button class="icon" id="star" title="Toggle watchlist" aria-label="Toggle watchlist">
-              <i data-i="star"></i>
-            </button>
             <div id="actions">
               <button class="primary" id="buyNow">Buy</button><button id="sellNow">Sell</button>
             </div>

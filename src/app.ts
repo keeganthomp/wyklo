@@ -186,11 +186,10 @@ function clock() {
             ? 'Chart unavailable'
             : '',
     )
-    feed.setAttribute('aria-label', 'Market data · ' + state)
-    setText(
-      $('status'),
-      { live: 'Live', snapshot: 'Saved', connecting: 'Sync', offline: 'Offline' }[state],
-    )
+    const label = { live: 'Live', snapshot: 'Saved', connecting: 'Sync', offline: 'Offline' }[state]
+    feed.title = label + ' · Market data'
+    feed.setAttribute('aria-label', 'Market data · ' + label)
+    setText($('status'), label)
   }
 
   if (watchPanel.open) watchlist.updateRows()

@@ -1393,19 +1393,25 @@ dialog[data-view='chart'] #content button {
   color: var(--ink);
 }
 #feed {
-  font-size: 11.5px;
-  color: #a6a6ad;
-  gap: 6px;
+  width: 26px;
+  margin-left: -10px;
   flex: none;
-  height: 30px;
-  padding: 0 8px;
-  margin-left: 4px;
+  height: 32px;
 }
 #feed .dot {
   width: 6px;
   height: 6px;
 }
-#feed:hover {
+#feed[data-state='live'] ~ #status {
+  display: none;
+}
+#status {
+  color: #b0b0b5;
+  cursor: pointer;
+  padding: 8px 5px;
+  font-size: 12px;
+}
+#status:hover {
   color: var(--ink);
 }
 #help {
@@ -1431,29 +1437,44 @@ dialog[data-view='chart'] #content button {
   align-self: flex-start;
   gap: 6px;
 }
+#orders:hover {
+  color: white;
+}
 #openOrders {
-  --button-fade: 140ms ease-out;
-  padding-inline: 8px;
+  position: relative;
+  padding-inline: 10px;
   margin-left: 4px;
   height: 32px;
+  border-radius: 999px;
+  background: transparent;
   font-size: 12px;
-  color: #bcdfd3;
+  color: #f6d66b;
   outline-offset: -2px;
-  @starting-style {
-    opacity: 0;
-  }
 }
-#openOrders::after {
+.orderActions #openOrders {
+  margin-left: 0;
+  min-width: 108px;
+}
+/* Pulse the inset ring and tint, keeping the label and tap area steady. */
+#openOrders::before {
   content: '';
-  width: 5px;
-  height: 5px;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: translateY(-1px) rotate(45deg);
+  position: absolute;
+  inset: 0;
+  margin-block: auto;
+  height: 20px;
+  border: 1px solid;
+  border-radius: inherit;
+  background: #f6d66b26;
+  opacity: 0.62;
+  pointer-events: none;
 }
-#orders:hover,
-#openOrders:hover {
-  color: white;
+#openOrders:not(:hover, :focus-visible)::before {
+  animation: orderPulse 3.2s ease-in-out infinite;
+}
+@keyframes orderPulse {
+  50% {
+    opacity: 0.34;
+  }
 }
 #liveHint {
   font-size: 13px;
@@ -1627,10 +1648,11 @@ dialog[open][inert]::backdrop {
   background: #ddd;
 }
 #star {
-  margin-right: -8px;
+  height: 32px;
+  margin-left: 3px;
 }
 #star .star {
-  width: 17px;
+  width: 15px;
 }
 
 #orderPrice {
@@ -1785,7 +1807,6 @@ dialog[open][inert]::backdrop {
   }
   #feed,
   #openOrders {
-    font-size: 12px;
     height: 34px;
   }
   #interval {
@@ -1870,9 +1891,8 @@ dialog[open][inert]::backdrop {
     min-height: 34px;
   }
   #star {
-    width: 40px;
-    height: 40px;
-    margin-right: -10px;
+    width: 36px;
+    height: 34px;
   }
   #quote {
     gap: 12px;
@@ -1985,12 +2005,6 @@ dialog[open][inert]::backdrop {
   }
 }
 @media (max-height: 480px) and (max-width: 800px) {
-  #feed {
-    padding: 0 4px;
-    margin: 0;
-    gap: 4px;
-    height: 32px;
-  }
   #price {
     font-size: 19px;
   }
@@ -2814,10 +2828,6 @@ dialog[open][inert]::backdrop {
   header {
     padding-inline: 14px;
   }
-  #feed {
-    margin-left: 0;
-    gap: 5px;
-  }
   #share {
     min-width: 34px;
   }
@@ -2902,6 +2912,14 @@ dialog[open][inert]::backdrop {
 }
 @media (min-width: 1100px) and (max-width: 1410px) {
   .chatting #stats {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+/* In a docked room the order shortcut takes priority over the daily stats. */
+@media (1410px < width < 1660px) {
+  .chatting .summary:has(.orderActions #openOrders:not([hidden])) #stats {
     clip-path: inset(0 100% 0 0);
     opacity: 0;
     pointer-events: none;
