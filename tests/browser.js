@@ -91,6 +91,11 @@ async function run() {
       !document.querySelector('#chartState').hidden
     )
       throw Error('Expected saved chart before history. Prime with ?frame=15m first.')
+    if (
+      !document.querySelector('#feed .clock').getClientRects().length ||
+      document.querySelector('#status').getClientRects().length
+    )
+      throw Error('Cached prices should show a clock by the ticker without a label by the star')
     return 'Saved chart to canvas: ' + paint.duration.toFixed(1) + ' ms · one history refresh'
   }
   if (params.has('dock')) return checkDock()

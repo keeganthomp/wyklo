@@ -78,10 +78,10 @@ export function anticipate(
 
 export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
   let watch = read('watch', symbols.slice(0, 5)).filter(isTicker)
-  function updateStar() {
+  function updateStar(animate = false) {
     const star = $('star'),
       watched = watch.includes(market.symbol)
-    star.classList.toggle('on', watched)
+    star.classList.toggle('toggled', animate)
     star.setAttribute('aria-pressed', String(watched))
     star.title = watched ? 'Remove from watchlist' : 'Add to watchlist'
   }
@@ -141,7 +141,7 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
       rebuildRows()
       updateRows()
     }
-    updateStar()
+    updateStar(s === market.symbol)
   }
   function updateMatches() {
     const list = $('matches')

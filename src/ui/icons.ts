@@ -24,6 +24,7 @@ export function renderIcons(html: string) {
   const ring = 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0'
   // Icons used only in the initial HTML are removed from the browser bundle.
   const fixed = {
+    clock: ring + 'M12 6.5V12l3.5 2',
     cross: 'M12 2v6m0 8v6M2 12h6m8 0h6m-10 0h.01',
     trend: 'M6 17 18 6M7 18.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M21 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
     horizontal: 'M2 12h8m4 0h8m-8 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
