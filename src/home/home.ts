@@ -2,7 +2,7 @@ import { fresh, validUntil } from '../market/market.ts'
 import { frames, isFrame, type Candle } from '../market/timeline.ts'
 import { number, percent, price } from '../shared/format.ts'
 import { SolPreview } from './preview.ts'
-import { terrain } from './terrain.ts'
+import { terrain, terrainMesh } from './terrain.ts'
 // Older invites predate the dedicated workspace route.
 function followInvite() {
   if (location.hash.startsWith('#room=')) location.replace('/app' + location.hash)
@@ -47,10 +47,33 @@ function surface(id: string, paint: Paint) {
   return redraw
 }
 
-surface('#terrain', (ctx, w, h) => {
-  if (location.hash.startsWith('#room=')) return
-  terrain(ctx, w, h)
-})
+if (!location.hash.startsWith('#room=')) {
+  // The CSS mask is fully transparent below 82% at every screen size.
+  surface('#terrain', (ctx, w, h) => terrain(ctx, w, h, h * 0.82))
+  // First paint and navigation never wait for animation code or a GPU context.
+  window.addEventListener('load', () => {
+    const motion = matchMedia('(prefers-reduced-motion: no-preference)')
+    if (!motion.matches || navigator.connection?.saveData) return
+    const start = async () => {
+      if (!motion.matches) return
+      if (document.hidden) {
+        document.addEventListener('visibilitychange', start, { once: true })
+        return
+      }
+      try {
+        const { mountains } = await import('./mountains.ts')
+        mountains(document.querySelector('#terrain')!, terrainMesh, motion)
+      } catch {
+        // The original canvas remains usable offline and without GPU support.
+      }
+    }
+    // Let the headline finish its entrance before scheduling any background work.
+    setTimeout(() => {
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(start)
+      else void start()
+    }, 650)
+  })
+}
 
 const market = new SolPreview()
 const headline = document.querySelector('.bar b')!

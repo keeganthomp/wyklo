@@ -43,13 +43,13 @@ if (snapshots) {
     }
   }
 }
-// Keep the homepage in one script without the workspace's market cache or snapshots.
-const client = (entryPoints: string[], splitting: boolean) =>
+// Build each entry independently so the homepage doesn't import the workspace cache.
+const client = (entryPoints: string[]) =>
   build({
     entryPoints,
     bundle: true,
     minify: true,
-    splitting,
+    splitting: true,
     entryNames: '[name]-[hash]',
     metafile: true,
     outdir: 'dist',
@@ -64,8 +64,8 @@ const client = (entryPoints: string[], splitting: boolean) =>
     },
   })
 const [app, home] = await Promise.all([
-  client(['src/app.ts', 'src/style.css'], true),
-  client(['src/home/home.ts', 'src/home/home.css'], false),
+  client(['src/app.ts', 'src/style.css']),
+  client(['src/home/home.ts', 'src/home/home.css']),
 ])
 for (const file of [...app.outputFiles, ...home.outputFiles]) include(basename(file.path), file.text)
 // Start the shared imports alongside the entry script. Rooms stay lazy.
