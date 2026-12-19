@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
-import { Timestamp, type Firestore, type Transaction, type WriteBatch } from '@google-cloud/firestore'
+import type { Firestore, Timestamp, Transaction, WriteBatch } from '@google-cloud/firestore'
 import { isTicker } from '../src/market/assets.ts'
 import { isFrame } from '../src/market/timeline.ts'
 import {
@@ -32,7 +32,7 @@ interface Seat {
   answer: string | null
   trades: string | null
   tradeRev: number
-  expiresAt: Timestamp
+  expiresAt: Timestamp | Date
   chatAt?: number
   editAt?: number
   controlAt?: number
@@ -85,7 +85,7 @@ function consume(now: number, available: number = 0, burst: number, spacing: num
     })
   return Math.max(available, now) + spacing
 }
-function seat(name: string, expiresAt: Timestamp, seen: number, old?: Seat): Seat {
+function seat(name: string, expiresAt: Timestamp | Date, seen: number, old?: Seat): Seat {
   return {
     chatAt: old?.chatAt ?? 0,
     editAt: old?.editAt ?? 0,
@@ -271,7 +271,7 @@ export function firestoreRooms(db: Firestore) {
         atomic(db, async (tx, batch) => {
           const prior = await tx.get(bucket)
           const next = consume(Date.now(), prior.get('available'), burst, spacing)
-          const value = { available: next, expiresAt: Timestamp.fromMillis(next + 60000) }
+          const value = { available: next, expiresAt: new Date(next + 60000) }
           if (prior.exists) batch.update(bucket, value, { lastUpdateTime: prior.updateTime })
           else batch.create(bucket, value)
         }),
@@ -283,7 +283,8 @@ export function firestoreRooms(db: Firestore) {
       const name = text(body.name, 24)
       await admit(shared ? 24 : 4, shared ? 1000 : 30000)
       const now = Date.now()
-      const expiresAt = Timestamp.fromMillis(now + day)
+      // The SDK serializes Date to a Timestamp, also used for TTL on every child.
+      const expiresAt = new Date(now + day)
       const batch = db.batch()
       batch.create(ref, { host: id, revision: 1, members: [id], expiresAt })
       batch.create(ref.collection('roomBoards').doc('current'), {

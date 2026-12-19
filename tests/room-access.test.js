@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID as uuid } from 'node:crypto'
 import { test } from 'node:test'
-import { lockedRooms } from '../server/room-access.ts'
+import { lockedRooms, paperRooms } from '../server/room-access.ts'
 
 const code = () => randomBytes(32).toString('base64url')
 const hash = (value) => createHash('sha256').update(value).digest('base64url')
@@ -24,7 +24,7 @@ function setup() {
     lockedRooms(store, signingKey, [hash(fallbackCode), hash(hostCode)])
   const first = instance()
   const create = (secret = uuid()) => first({ op: 'create', hostCode, secret }, 'shared')
-  return { hostCode, fallbackCode, calls, first, instance, create }
+  return { key, hostCode, fallbackCode, calls, first, instance, create }
 }
 
 test('room signing fails closed on missing or malformed server configuration', () => {
@@ -34,6 +34,77 @@ test('room signing fails closed on missing or malformed server configuration', (
     assert.throws(() => lockedRooms(storage, code(), [code(), value]))
   }
   assert.throws(() => lockedRooms(storage, code(), []))
+  assert.throws(() => paperRooms('', [code()], storage))
+  assert.throws(() => paperRooms(code(), [], storage))
+})
+
+test('an unused Paper server shuts down without opening storage', async () => {
+  const { close } = paperRooms(code(), [code()], async () => assert.fail('unused storage'))
+  await close()
+})
+
+test('Paper rooms retry a failed open, share one client and never replay failed writes', async () => {
+  const hostCode = code()
+  let opens = 0,
+    calls = 0,
+    closes = 0
+  const { rooms, close } = paperRooms(code(), [hash(hostCode)], async () => {
+    if (++opens === 1) throw Error('connection failed')
+    return {
+      async store() {
+        if (++calls === 1) throw Error('write failed')
+        return { room: uuid() }
+      },
+      async close() {
+        closes++
+      },
+    }
+  })
+  const create = () => rooms({ op: 'create', secret: uuid(), hostCode }, 'shared')
+  await assert.rejects(create(), /connection failed/)
+  assert.equal(calls, 0)
+  await assert.rejects(create(), /write failed/)
+  assert.equal(calls, 1)
+  await create()
+  assert.equal(opens, 2)
+  assert.equal(calls, 2)
+  await close()
+  await assert.rejects(create())
+  assert.equal(calls, 2)
+  assert.equal(closes, 1)
+})
+
+test('simultaneous Paper admissions share a pending open and shutdown drains it', async () => {
+  const { key, hostCode, create } = setup()
+  const { room } = await create()
+  const started = Promise.withResolvers(),
+    connection = Promise.withResolvers()
+  let opens = 0,
+    calls = 0,
+    closes = 0
+  const { rooms, close } = paperRooms(key, [hash(hostCode)], () => {
+    opens++
+    started.resolve()
+    return connection.promise
+  })
+  const admissions = Promise.allSettled(
+    Array.from({ length: 3 }, () => rooms({ op: 'join', secret: uuid(), room }, 'shared')),
+  )
+  await started.promise
+  const closing = close()
+  connection.resolve({
+    async store() {
+      calls++
+    },
+    async close() {
+      closes++
+    },
+  })
+  await closing
+  assert.ok((await admissions).every((result) => result.status === 'rejected'))
+  assert.equal(opens, 1)
+  assert.equal(calls, 0)
+  assert.equal(closes, 1)
 })
 
 test('only approved codes create rooms and credentials stay outside storage', async () => {

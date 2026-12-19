@@ -1,6 +1,8 @@
 import { createHash, createHmac, createSecretKey, timingSafeEqual } from 'node:crypto'
+import { roomGate } from '../worker/room-gate.ts'
 
 type Input = Record<string, unknown>
+type Store = (body: Input, client: string) => Promise<unknown>
 const day = 86400000
 const uuid = (value: unknown): value is string =>
   typeof value === 'string' &&
@@ -51,11 +53,7 @@ function roomLimits() {
   }
 }
 
-export function lockedRooms(
-  rooms: (body: Input, client: string) => Promise<unknown>,
-  signingKey: string,
-  hostHashes: string[],
-) {
+export function lockedRooms(rooms: Store, signingKey: string, hostHashes: string[]) {
   if (!token(signingKey) || !Array.isArray(hostHashes) || !hostHashes.length || !hostHashes.every(token))
     throw Error('Missing or invalid room configuration.')
   const key = createSecretKey(Buffer.from(signingKey, 'base64url'))
@@ -104,5 +102,40 @@ export function lockedRooms(
     take(id, 180, 180)
     const result = await rooms({ ...data, room: id }, client)
     return op === 'join' ? { ...(result as Input), seatToken: proof } : result
+  }
+}
+
+// Validate the keys before listening, but share a single connection attempt only
+// after authentication and admission. A failed open may retry on a new request.
+export function paperRooms(
+  signingKey: string,
+  hostHashes: string[],
+  open: () => Promise<{ store: Store; close(): Promise<void> }>,
+) {
+  let pending: ReturnType<typeof open> | undefined
+  let stopped = false
+  const rooms = lockedRooms(
+    async (body, client) => {
+      const key = await roomGate(client, body)
+      if (stopped) throw Error()
+      pending ??= open().catch((error) => {
+        pending = undefined
+        throw error
+      })
+      const db = await pending
+      if (stopped) throw Error()
+      return db.store(body, key)
+    },
+    signingKey,
+    hostHashes,
+  )
+  return {
+    rooms,
+    async close() {
+      if (stopped) return
+      stopped = true
+      const db = await pending
+      await db?.close()
+    },
   }
 }

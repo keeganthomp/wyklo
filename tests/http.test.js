@@ -3,8 +3,7 @@ import { once } from 'node:events'
 import { createHash, randomBytes } from 'node:crypto'
 import { test } from 'node:test'
 import { createAppServer } from '../server/http.ts'
-import { lockedRooms } from '../server/room-access.ts'
-import { roomGate } from '../worker/room-gate.ts'
+import { paperRooms } from '../server/room-access.ts'
 import { database } from './db.mjs'
 
 const html = '<!doctype html><html><head></head><body>' + 'x'.repeat(2048) + '</body></html>'
@@ -156,18 +155,19 @@ test('the Node adapter ignores forwarded identities and accepts only the configu
 
 test('public charts reject unauthorized room and trade calls before storage', async (t) => {
   const calls = []
+  let opens = 0
   const hostCode = randomBytes(32).toString('base64url')
   const digest = createHash('sha256').update(hostCode).digest('base64url')
-  const env = {
-    rooms: lockedRooms(
-      async (body, client) => {
-        calls.push([body.op, await roomGate(client, body)])
+  const env = paperRooms(randomBytes(32).toString('base64url'), [digest], async () => {
+    opens++
+    return {
+      async store(body, client) {
+        calls.push([body.op, client])
         return { room: crypto.randomUUID() }
       },
-      randomBytes(32).toString('base64url'),
-      [digest],
-    ),
-  }
+      async close() {},
+    }
+  })
   const server = createAppServer(worker, env, { liveTrading: true })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -186,6 +186,7 @@ test('public charts reject unauthorized room and trade calls before storage', as
   assert.equal((await post(url, JSON.stringify(create), { origin: base })).status, 403)
   assert.equal((await post(url, '{"op":"invalid"}', { origin: base })).status, 403)
   assert.equal(calls.length, 0)
+  assert.equal(opens, 0)
   assert.equal(
     (
       await post(url, data, {
@@ -198,6 +199,7 @@ test('public charts reject unauthorized room and trade calls before storage', as
     200,
   )
   assert.equal(calls.length, 1)
+  assert.equal(opens, 1)
   assert.equal(calls[0][0], 'create')
   assert.match(calls[0][1], /^[a-f0-9]{32}$/)
 

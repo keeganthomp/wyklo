@@ -1,9 +1,5 @@
-import { AuthTypes, Connector, IpAddressTypes } from '@google-cloud/cloud-sql-connector'
-import { Pool } from 'pg'
-import { Firestore } from '@google-cloud/firestore'
 import { firestoreRooms } from './firestore.ts'
-import { lockedRooms } from './room-access.ts'
-import { roomGate } from '../worker/room-gate.ts'
+import { paperRooms } from './room-access.ts'
 import worker from '../worker/index.ts'
 import { createAppServer } from './http.ts'
 import { postgres } from './postgres.ts'
@@ -25,16 +21,20 @@ async function start() {
       (emulator && (process.env.K_SERVICE || !/^127\.0\.0\.1:\d+$/.test(emulator)))
     )
       throw Error()
-    const db = new Firestore(emulator ? { projectId: 'demo-wyklo' } : {})
-    const store = firestoreRooms(db)
-    const rooms = lockedRooms(
-      async (body, client) => store(body, await roomGate(client, body)),
+    const { rooms, close } = paperRooms(
       process.env.ROOM_SIGNING_KEY ?? '',
       process.env.ROOM_HOST_HASHES?.split(':') ?? [],
+      async () => {
+        const { Firestore } = await import('@google-cloud/firestore')
+        const db = new Firestore(emulator ? { projectId: 'demo-wyklo' } : {})
+        return { store: firestoreRooms(db), close: () => db.terminate() }
+      },
     )
     const server = createAppServer(worker, { rooms })
     server.listen(Number(PORT || 8080), emulator ? '127.0.0.1' : '0.0.0.0')
-    process.once('SIGTERM', () => server.close(() => void db.terminate()))
+    process.once('SIGTERM', () => {
+      server.close(() => void close().catch(() => console.error('Room storage shutdown failed.')))
+    })
     return
   }
   if (process.env.ROOM_STORE && process.env.ROOM_STORE !== 'postgres') throw Error()
@@ -45,6 +45,10 @@ async function start() {
   )
     throw Error()
 
+  const [{ AuthTypes, Connector, IpAddressTypes }, { Pool }] = await Promise.all([
+    import('@google-cloud/cloud-sql-connector'),
+    import('pg'),
+  ])
   const connector = new Connector()
   const pool = new Pool({
     ...(await connector.getOptions({
