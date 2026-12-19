@@ -21,8 +21,11 @@ import { clamp, number, compact, price, percent } from '../shared/format.ts'
 import { $, rows } from '../ui/dom.ts'
 
 type Context = CanvasRenderingContext2D
+type Inspection = { time: number; fraction: number; value?: number }
+type View = { count?: number; scale: number; panY: number; anchor?: Inspection }
 const up = '#54c59c',
   down = '#eb7981',
+  background = '#0c0c0d',
   grid = '#171718',
   muted = '#86868b',
   mint = '#e7e7e8',
@@ -86,6 +89,20 @@ function block(
   c.roundRect(x, y - 11, w, 22, 4)
   c.fill()
   label(c, text, x + w / 2, y + 0.5, ink, 'center')
+}
+// Only mask the axis on the overlay. The base (including exported images) always
+// keeps its original prices, and neither price line moves when the two cross.
+function clearLabelSpace(o: Context, left: number, width: number, y: number, labels: number[]) {
+  for (let i = 0; i < labels.length; i++) {
+    const half = i === 0 ? 12 : 8 // current price badge, then plain tick labels
+    const gap = Math.abs(y - labels[i]) - half - 12
+    if (gap < 8) {
+      o.fillStyle = background
+      o.globalAlpha = 1 - Math.max(0, gap) / 8
+      o.fillRect(left - 1, labels[i] - half, width + 1, half * 2)
+      o.globalAlpha = 1
+    }
+  }
 }
 function date(t: number, full = false, daily = false) {
   const key = t * 4 + (full ? 2 : daily ? 1 : 0)
@@ -165,14 +182,16 @@ export class Chart {
   declare readouts: (string[] | null)[]
   declare panelValues: (string[] | null)[]
   declare lastPrice: string
-  declare axisText: string | null
+  private axisLabels?: number[]
+  private axisChars = 0
   declare legendKey: number | null
   declare tradeInfo?: HTMLElement
   declare cursor?: Pixel | null
   pinned: Point | null = null
   // Remember the original timestamp across coarser intervals and edge clamps.
   // Only reuse it while the user has left that restored view alone.
-  private inspection?: { time: number; fraction: number; value?: number }
+  private inspection?: Inspection
+  private views?: Map<Ticker, View>
   private restored?: { offset: number; count: number; pin: Point | null }
   private switching = false
   awaitingProjection = false
@@ -225,7 +244,7 @@ export class Chart {
     this.events = events
     new ResizeObserver(() => this.resize()).observe(this.el)
     document.fonts.ready.then(() => {
-      this.axisText = null
+      this.axisChars = 0
       this.render()
     })
     bindControls(this)
@@ -234,7 +253,7 @@ export class Chart {
     const w = this.el.clientWidth,
       h = this.el.clientHeight
     if (!w || !h || (this.w === w && this.h === h)) return
-    this.axisText = null
+    this.axisChars = 0
     this.w = w
     this.h = h
     this.backdrop = undefined
@@ -266,30 +285,50 @@ export class Chart {
     this.points = []
     this.render()
   }
+  private viewAnchor(): Inspection | undefined {
+    const { restored, pinned, offset, W } = this
+    if (
+      restored &&
+      restored.offset === offset &&
+      restored.count === this.visible &&
+      restored.pin === pinned
+    )
+      return this.inspection
+    if (!pinned && !offset) return
+    return {
+      time: pinned?.[0] ?? this.timeAt(W / 2),
+      fraction: pinned ? clamp(this.tx(pinned[0]) / W, 0, 1) : 0.5,
+      value: pinned?.[1],
+    }
+  }
+  get restoringView() {
+    return this.switching && !!this.inspection
+  }
+  // One private camera per symbol, for this tab only. Reuse the interval
+  // projection so a rolling or sparse history can never move a pin to a new bar.
+  changeMarket(symbol: Ticker) {
+    const views = (this.views ??= new Map())
+    if (this.switching || (this.bars.length && this.W && !this.awaitingProjection)) {
+      const { count, scale, panY } = this
+      const anchor = this.switching ? this.inspection : this.viewAnchor()
+      views.set(this.sym, { count, scale, panY, anchor })
+    }
+    const view = views.get(symbol)
+    this.reset(view?.count)
+    if (!view) return
+    this.scale = view.scale
+    this.panY = view.panY
+    this.inspection = view.anchor
+    this.switching = !!view.anchor
+  }
   changeInterval() {
     // A second click before the first response/paint must keep the initial view.
     if (this.switching) return
     this.stopMotion()
     this.switching = true
-    const previous = this.restored
-    if (this.bars.length && this.W && this.timeAt && !this.awaitingProjection) {
+    if (this.bars.length && this.W && !this.awaitingProjection) {
       this.backdrop = this.frame
-      if (
-        !previous ||
-        previous.offset !== this.offset ||
-        previous.count !== this.visible ||
-        previous.pin !== this.pinned
-      ) {
-        const pin = this.pinned
-        this.inspection =
-          pin || this.offset > 0
-            ? {
-                time: pin?.[0] ?? this.timeAt(this.W / 2),
-                fraction: pin ? clamp(this.tx(pin[0]) / this.W, 0, 1) : 0.5,
-                value: pin?.[1],
-              }
-            : undefined
-      }
+      this.inspection = this.viewAnchor()
     }
     this.restored = undefined
     this.offset = 0
@@ -297,6 +336,7 @@ export class Chart {
   setData(s: Ticker, f: Frame, bars: Candle[]) {
     if (!bars.length && this.bars?.length) this.unpin(false)
     if (s !== this.sym || f !== this.frame) {
+      if (s !== this.sym) this.axisChars = 0
       this.awaitingProjection = true
       this.enabled = null
       this.sym = s
@@ -374,7 +414,7 @@ export class Chart {
     // Keep only the previous interval's base image under the labeled loading
     // scrim. No old data, overlays or drawings remain interactive.
     if (bars.length || !this.backdrop) {
-      c.fillStyle = '#0c0c0d'
+      c.fillStyle = background
       c.fillRect(0, 0, w, h)
     }
     if (!bars.length) {
@@ -389,9 +429,12 @@ export class Chart {
     }
     const n = bars.length,
       small = w < 570
-    if (this.axisText !== this.lastPrice) {
-      this.axisText = this.lastPrice
-      this.axis = Math.max(small ? 55 : 72, Math.ceil(c.measureText(this.lastPrice).width) + 16)
+    // Proportional digits would shift every candle as a quote changes. Reserve
+    // room for wide digits and only grow until a resize or market change.
+    if (this.axisChars < this.lastPrice.length) {
+      this.axisChars = this.lastPrice.length
+      const sample = this.lastPrice.replace(/\d/g, '0')
+      this.axis = Math.max(small ? 55 : 72, Math.ceil(c.measureText(sample).width) + 16)
     }
     const axis = this.axis
     const W = w - axis,
@@ -408,6 +451,8 @@ export class Chart {
       const found = i >= 0 && anchor.time < bars[i][0] + frames[frame]
       const target = found && anchor.value !== undefined ? i : this.axisTime.index(anchor.time)
       this.offset = n - count - target + (anchor.fraction * W) / dx - 0.5
+      // A fraction of a pixel of roundoff must not detach a live view.
+      if (Math.abs(this.offset) < 1e-8) this.offset = 0
       if (found && anchor.value !== undefined) restorePin = [bars[i][0], anchor.value]
       if (!found) this.events.unavailable?.(frame)
     }
@@ -453,6 +498,10 @@ export class Chart {
     if (restorePin) this.pinPrice(...restorePin)
     if (anchor) this.restored = { offset: this.offset, count, pin: this.pinned }
     const currentY = y(bars[n - 1][4])
+    const badge = currentY > 0 && currentY < bottom ? clamp(currentY, 12, bottom - 12) : undefined
+    const labels = (this.axisLabels ??= [])
+    labels.length = 1
+    labels[0] = badge ?? NaN
     const low = value(bottom),
       high = value(0)
     const step = stepFor((high - low) / Math.max(2, bottom / (small ? 60 : 68)))
@@ -461,7 +510,8 @@ export class Chart {
         const py = round(y(p))
         if (py < 10 || py > bottom - 8) continue
         if (opts.grid) line(c, 0, py, W, py, grid)
-        if (Math.abs(py - currentY) > 19) {
+        if (badge === undefined || Math.abs(py - badge) > 20) {
+          labels.push(py)
           if (this.ticks.size > 128) this.ticks.clear()
           if (!this.ticks.has(p)) this.ticks.set(p, price(sym, p))
           label(c, this.ticks.get(p)!, w - 9, py, muted, 'right')
@@ -562,11 +612,11 @@ export class Chart {
     const b = bars.at(-1)!,
       py = currentY,
       col = direction(b)
-    if (py > 0 && py < bottom) {
+    if (badge !== undefined) {
       line(c, 0, round(py), W, round(py), col + 'b0', 1, [4, 4])
       c.save()
       c.font = '600 ' + (small ? 11 : 12) + 'px Inter, sans-serif'
-      block(c, this.lastPrice, W, clamp(py, 12, bottom - 12), col, '#0b1515', axis - 2)
+      block(c, this.lastPrice, W, badge, col, '#0b1515', axis - 2)
       c.restore()
     }
     const atLatest = this.offset === 0
@@ -664,12 +714,13 @@ export class Chart {
     if (this.cross) {
       const [x, y] = this.cross
       o.clearRect(x - 8, y - 8, 16, 16)
-      if (this.snapped && this.snapped.x > W - 51)
-        o.clearRect(W - 45, clamp(y, 12, this.bottom - 12) - 35, w - W + 45, 70)
+      // The furthest mask reaches 32 + 12px from the inspected label. A snapped
+      // label may be offset another 22px to leave room for the drawing handle.
+      const extent = this.snapped ? 68 : 46
+      o.clearRect(W - 45, clamp(y, 12, this.bottom - 12) - extent, w - W + 45, extent * 2)
       o.clearRect(x - 2, 0, 4, h)
       o.clearRect(0, y - 2, w, 4)
       o.clearRect(clamp(x - 55, 0, W - 110) - 4, H - 1, 118, h - H + 1)
-      o.clearRect(W - 80, clamp(y, 12, this.bottom - 12) - 14, w - W + 80, 28)
       if (this.panelHeight)
         for (let base = this.bottom; base < H; base += this.panelHeight) o.clearRect(0, base, 260, 30)
       this.cross = null
@@ -701,7 +752,7 @@ export class Chart {
           const values = this.panelLabels(i)
           this.panels.forEach((k, j) => {
             const base = this.bottom + j * this.panelHeight
-            o.fillStyle = '#0c0c0d'
+            o.fillStyle = background
             o.fillRect(
               this.panelLeft - 3,
               base + 4,
@@ -719,20 +770,12 @@ export class Chart {
         if (pin && this.cross) handle(o, cx, cy, true)
         if (inPrice || pin) {
           const value = price(sym, pin?.[1] ?? hit?.point[1] ?? this.value(py))
-          const y = clamp(py, 12, this.bottom - 12)
+          let y = clamp(py, 12, this.bottom - 12)
+          if (hit && px > W - 51) y = clamp(y + (y < 40 ? 22 : -22), 12, this.bottom - 12)
+          if (this.axisLabels) clearLabelSpace(o, W, w - W, y, this.axisLabels)
           if (hit) {
             const width = w - W + 42
-            const byEdge = px > W - 51
-            const offset = y < 40 ? 22 : -22
-            block(
-              o,
-              hit.level + '  ' + value,
-              w - width,
-              byEdge ? y + offset : y,
-              mint,
-              '#121214',
-              width,
-            )
+            block(o, hit.level + '  ' + value, w - width, y, mint, '#121214', width)
           } else if (pin) {
             const prefix = inPrice ? '' : py < 0 ? '↑ ' : '↓ '
             const left = inPrice ? W : W - 16
@@ -984,6 +1027,8 @@ export class Chart {
   }
   setRoom(room: ChartRoom | null) {
     this.room = room
+    this.switching = false
+    this.inspection = this.restored = undefined
     this.resetDrawings()
   }
   private resetDrawings() {

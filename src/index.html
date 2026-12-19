@@ -51,8 +51,9 @@
               >
                 <span class="dot"></span><span id="status">Sync</span>
               </button>
+              <button id="openOrders" aria-haspopup="dialog" aria-controls="dialog" hidden></button>
             </div>
-            <div id="quote"><b id="price">—</b><span id="change" title="24-hour change"></span></div>
+            <div id="quote"><b id="price"></b><span id="change" title="24-hour change"></span></div>
           </div>
           <div id="stats">
             <div><small>24h High</small><span id="high"></span></div>
@@ -107,10 +108,11 @@
             <div id="legend"></div>
             <div id="fillGuide" aria-hidden="true" hidden><span></span></div>
             <button id="return" hidden>Latest</button>
-            <div id="chartState">
+            <div id="chartState" class="loading">
               <span id="chartMessage" role="status">Loading chart…</span>
               <button id="reloadChart" hidden>Try again</button>
             </div>
+            <span class="chart-loader" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
           </div>
           <div id="levelActions" role="group" aria-label="Selected price" hidden>
             <strong id="levelPrice"></strong>
@@ -194,7 +196,7 @@
               Market<i data-i="down"></i>
             </button>
           </div>
-          <button id="orders" hidden></button>
+          <button id="orders" aria-haspopup="dialog" aria-controls="dialog" hidden></button>
           <label id="limitLabel" hidden
             >Limit price<input
               id="limit"

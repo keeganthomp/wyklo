@@ -1,3 +1,4 @@
+@import '../shared/chart-loading.css';
 @font-face {
   font-family: Inter;
   src: url(inter.woff2) format('woff2');
@@ -252,12 +253,16 @@ button[aria-pressed='true']:not(.features button) {
   color: var(--muted);
   font-size: 0.78rem;
 }
-#chart-status:not([hidden]) {
+#chart-status:not([hidden]):not(.loading) {
   display: grid;
   height: 100%;
   place-items: center;
   font-size: 0.875rem;
   color: var(--muted);
+}
+#chart-status.loading {
+  position: absolute;
+  clip-path: inset(50%);
 }
 body:has(.full) {
   overflow: hidden;

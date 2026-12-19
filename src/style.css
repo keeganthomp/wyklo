@@ -1,3 +1,4 @@
+@import './shared/chart-loading.css';
 @font-face {
   font-family: Inter;
   src: url(inter.woff2) format('woff2');
@@ -339,6 +340,19 @@ main {
   display: block;
   min-height: 17px;
 }
+#price:empty::before,
+#stats span:empty::before {
+  content: '–';
+  color: var(--gray);
+}
+.summary:has(#feed[data-state='connecting']) :is(#price, #stats span):empty::before {
+  content: '';
+  display: inline-block;
+  width: 3.5em;
+  height: 0.66em;
+  background: #202022;
+  border-radius: 4px;
+}
 @media (min-width: 941px) and (min-height: 481px) {
   #instrument {
     min-width: clamp(247px, 22vw, 300px);
@@ -460,7 +474,7 @@ dialog {
   transform: translateX(calc(-100% - var(--rail-inset) - 24px));
   transition: transform var(--rail-out);
 }
-#tools:not([inert]) + #plot #legend {
+#tools:not([inert]) + #plot :is(#legend, #chartState.switching:has(button[hidden]) #chartMessage) {
   transform: translateX(calc(var(--rail) + var(--rail-inset)));
   transition: transform var(--rail-in);
 }
@@ -638,7 +652,8 @@ dialog {
   outline: 2px solid #bcf4df;
   outline-offset: -2px;
 }
-#chartReadout {
+#chartReadout,
+#chartState.loading #chartMessage {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -727,26 +742,24 @@ canvas {
   padding: 12px 20px;
   color: var(--ink);
 }
-@media (prefers-reduced-motion: no-preference) {
-  #chartState:not(.switching):has(button[hidden]) {
-    animation: loadHint 140ms 200ms both;
-  }
-}
 #chartState.switching {
-  background: #0c0c0d85;
+  background: #0c0c0d59;
   color: var(--ink);
   cursor: progress;
 }
-#chartState.switching #chartMessage {
-  padding: 8px 14px;
-  border-radius: 10px;
-  background: #19191af2;
-  font-size: 13px;
-}
-@keyframes loadHint {
-  from {
+#chartState.switching:has(button[hidden]) {
+  place-content: start;
+  padding: 12px 16px;
+  color: #bbbcc0;
+  font-size: 12px;
+  line-height: 21px;
+  transition: opacity 110ms ease-out;
+  @starting-style {
     opacity: 0;
   }
+}
+#chartState.switching:has(button:not([hidden])) {
+  background: #0c0c0dcc;
 }
 #return {
   position: absolute;
@@ -1304,6 +1317,12 @@ dialog[data-view='chart'] #content button {
   margin-top: 4px;
   font-size: 12px;
 }
+#content .between:has(.cancelOrder) > :first-child {
+  flex: 1;
+}
+#content .cancelOrder {
+  min-height: 38px;
+}
 #content h3 {
   margin: 2px 0 0;
   padding-top: 17px;
@@ -1412,7 +1431,28 @@ dialog[data-view='chart'] #content button {
   align-self: flex-start;
   gap: 6px;
 }
-#orders:hover {
+#openOrders {
+  --button-fade: 140ms ease-out;
+  padding-inline: 8px;
+  margin-left: 4px;
+  height: 32px;
+  font-size: 12px;
+  color: #bcdfd3;
+  outline-offset: -2px;
+  @starting-style {
+    opacity: 0;
+  }
+}
+#openOrders::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+#orders:hover,
+#openOrders:hover {
   color: white;
 }
 #liveHint {
@@ -1468,7 +1508,7 @@ dialog[data-view='chart'] #content button {
 }
 /* Mobile sheets share one surface and motion. Desktop panels enter from the side. */
 @media (width > 800px) and ((height > 540px) or (not (pointer: coarse))) {
-  :is(#tradePanel, #watchPanel, dialog[data-view='paper']) {
+  :is(#tradePanel, #watchPanel, dialog[data-view='paper'], dialog[data-sheet='orders']) {
     --away: translateX(calc(100% + var(--pad)));
     --in: var(--slide-in);
     --out: var(--slide-out);
@@ -1479,7 +1519,7 @@ dialog[data-view='chart'] #content button {
     margin: auto auto auto var(--pad);
     width: 432px;
   }
-  :is(#watchPanel, #dialog[data-sheet='portfolio'])::backdrop {
+  :is(#watchPanel, #dialog[data-sheet='portfolio'], #dialog[data-sheet='orders'])::backdrop {
     background: #05050761;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -1743,7 +1783,8 @@ dialog[open][inert]::backdrop {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: clamp(80px, 12dvh, 108px) 46px minmax(0, 1fr) 46px;
   }
-  #feed {
+  #feed,
+  #openOrders {
     font-size: 12px;
     height: 34px;
   }
@@ -1980,6 +2021,16 @@ dialog[open][inert]::backdrop {
   }
   #ticket {
     gap: 10px;
+  }
+}
+@media (max-height: 480px) and (max-width: 520px) {
+  #workspace {
+    grid-template-rows: 64px 36px minmax(0, 1fr) 30px;
+  }
+  #instrument {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
   }
 }
 @media (max-height: 480px) and (min-width: 700px) {

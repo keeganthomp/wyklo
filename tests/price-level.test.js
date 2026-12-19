@@ -202,6 +202,32 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     market.quotes.BONK = { price, tickTime: Date.now() }
     ticket.checkTick('BONK', price)
   }
+  await t.test('desktop and mobile portfolios reprice without replacing the open dialog', () => {
+    for (const mobile of [false, true]) {
+      viewport.matches = mobile
+      get(mobile ? 'mobilePortfolio' : 'portfolio').onclick()
+      assert.equal(get('portfolioLabel').textContent, 'Saved estimate')
+      assert.equal(get('holding0').textContent, 'Saved · $12.34')
+      const reset = get('reset').onclick
+      get('content').scrollTop = 80
+      document.activeElement = get('reset')
+      tick(0.0000125)
+      ticket.poll()
+      assert.equal(get('portfolioLabel').textContent, 'Estimated value')
+      assert.equal(get('holding0').textContent, '$12.50')
+      assert.equal(get('portfolioTotal').textContent, '$12.50')
+      market.quotes.BONK.tickTime -= 16000
+      ticket.poll()
+      assert.equal(get('portfolioLabel').textContent, 'Saved estimate')
+      assert.equal(get('reset').onclick, reset)
+      assert.equal(get('content').scrollTop, 80)
+      assert.equal(document.activeElement, get('reset'))
+      get('dialog').close()
+      document.activeElement = null
+      market.quotes.BONK = { price: 0.00001234 }
+    }
+    assert.equal(network.mock.callCount(), 0)
+  })
   await t.test(
     'mobile price follows ticks independently of pending and active estimates',
     async (sheet) => {
@@ -465,4 +491,73 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     above: false,
   })
   assert.equal(network.mock.callCount(), 0)
+
+  await t.test('Paper order shortcuts follow fills and cancel only the selected order', () => {
+    saved.delete(pending)
+    chart.unpin()
+    get('mode-0').onclick()
+    chart.sym = market.symbol = 'BONK'
+    ticket.switchMarket('BONK')
+    tick(0.000012)
+    const account = () => JSON.parse(saved.get('wyklo:account'))
+    function counts(n) {
+      for (const id of ['openOrders', 'orders']) {
+        assert.equal(get(id).hidden, !n)
+        if (n) assert.equal(get(id).textContent, n === 1 ? '1 open order' : n + ' open orders')
+      }
+    }
+    function sellAt(target) {
+      ticket.orderAt(target, false)
+      get('amount').value = '2'
+      get('amount').oninput()
+      get('submit').onclick()
+      assert.equal(get('tradePanel').open, false)
+    }
+    function open(id) {
+      get(id).onclick()
+      assert.equal(get('dialog').open, true)
+      assert.equal(get('title').textContent, 'Open orders')
+      assert.equal(get('dialog').dataset.sheet, 'orders')
+    }
+    counts(0)
+    sellAt(0.00002)
+    counts(1)
+    sellAt(0.00003)
+    counts(2)
+    open('openOrders')
+    const cancelFirst = get('cancel0').onclick
+    tick(0.000021)
+    counts(1)
+    assert.equal(get('dialog').dataset.sheet, 'orders')
+    // An old click must not cancel the order that moved up after a fill.
+    cancelFirst()
+    assert.deepEqual(
+      account().orders.map((o) => o.limit),
+      [0.00003],
+    )
+    assert.equal(get('dialog').open, true)
+    get('cancel0').onclick()
+    counts(0)
+    assert.equal(get('dialog').open, false)
+    assert.equal(account().orders.length, 0)
+
+    sellAt(0.00004)
+    get('mobileSell').onclick()
+    open('orders')
+    tick(0.000041)
+    counts(0)
+    assert.equal(get('dialog').open, false)
+    assert.deepEqual(
+      account().history.map((o) => o.limit),
+      [0.00004, 0.00002],
+    )
+    get('tradePanel').close()
+
+    sellAt(0.00005)
+    get('openOrders').hidden = true
+    get('openOrders').textContent = ''
+    bindTicket(chart, market)
+    counts(1)
+    assert.equal(network.mock.callCount(), 0)
+  })
 })

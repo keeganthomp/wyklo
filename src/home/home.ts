@@ -172,7 +172,10 @@ function render() {
 async function refreshChart() {
   if (await market.load()) {
     redraw()
-    if (!status.hidden) status.textContent = 'Chart unavailable'
+    if (!status.hidden) {
+      status.classList.remove('loading')
+      status.textContent = 'Chart unavailable'
+    }
   }
 }
 function refresh() {
@@ -204,6 +207,7 @@ intervals.forEach((button) => {
     market.frame = frame
     for (const link of document.querySelectorAll<HTMLAnchorElement>('a.start, a.open'))
       link.href = '/app?frame=' + frame
+    status.classList.add('loading')
     status.textContent = 'Loading chart…'
     redraw()
     void refreshChart()

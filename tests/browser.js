@@ -1,13 +1,15 @@
 // Loaded only by scripts/bench-browser.mjs, before the compiled app module.
 import { fixtureBars } from './fixtures.js'
 import { frames, frameKeys } from '../src/market/timeline.ts'
-import { intervalName } from '../src/market/market.ts'
+import { chartCache, intervalName, snapshotPath } from '../src/market/market.ts'
 import { checkDock } from './dock.js'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const frame = () => new Promise(requestAnimationFrame)
 const delay = 180
+const params = new URLSearchParams(location.search)
 let reads = 0
+const firstResponse = Promise.withResolvers()
 window.fetch = async (input, options) => {
   const interval = new URL(input, location.href).searchParams.get('interval')
   const key = frameKeys.find((k) => intervalName(k) === interval)
@@ -16,6 +18,7 @@ window.fetch = async (input, options) => {
   const bars = fixtureBars('SOL', key)
   await sleep(delay)
   options?.signal?.throwIfAborted()
+  firstResponse.resolve(performance.now())
   const step = frames[key]
   const end = Math.floor(Date.now() / 1000 / step) * step
   return Response.json({
@@ -79,7 +82,23 @@ async function checkRepeatSelection() {
 async function run() {
   await document.fonts.ready
   await painted()
-  if (new URLSearchParams(location.search).has('dock')) return checkDock()
+  if (params.has('restore')) {
+    const paint = performance.getEntriesByName('market-paint')[0]
+    if (
+      reads !== 1 ||
+      paint.startTime + paint.duration >= (await firstResponse.promise) ||
+      document.querySelector('#feed').dataset.state !== 'snapshot' ||
+      !document.querySelector('#chartState').hidden
+    )
+      throw Error('Expected saved chart before history. Prime with ?frame=15m first.')
+    return 'Saved chart to canvas: ' + paint.duration.toFixed(1) + ' ms · one history refresh'
+  }
+  if (params.has('dock')) return checkDock()
+  // Keep the cold click and interrupted switch cold on repeated benchmark runs.
+  if ('caches' in window) {
+    const cache = await caches.open(chartCache)
+    await Promise.all(['5m', '4h'].map((key) => cache.delete('/' + snapshotPath('SOL', key))))
+  }
   const cold = await measure('5m')
   button('1h').dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }))
   await sleep(350)

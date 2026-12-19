@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Market, fresh } from '../src/market/market.ts'
+import { Market, fresh, rememberBars, snapshotPath } from '../src/market/market.ts'
+import { SolPreview } from '../src/home/preview.ts'
 
 const time = 1800057600
 const candle = (close) => ({ time, open: 10, high: 12, low: 9, close, volume: 200 })
@@ -33,6 +34,117 @@ function setup(t) {
   market.select('SOL', '15m')
   return { market, requests, update, tick, connection }
 }
+
+function disk(t) {
+  const responses = new Map()
+  const cache = {
+    match: async (path) => responses.get(path)?.clone(),
+    put: async (path, response) => responses.set(path, response),
+  }
+  globalThis.caches = { open: async () => cache }
+  t.after(() => delete globalThis.caches)
+  return { cache, responses }
+}
+
+test('a preview or previous chart can paint while reloading without repricing anything', async (t) => {
+  const { market, requests, tick } = setup(t)
+  const { responses } = disk(t)
+  const preview = new SolPreview()
+  const home = preview.load()
+  requests[0].send(10)
+  await home
+  market.cache.clear()
+  market.select('SOL', '15m')
+  const pending = market.load('SOL', '15m')
+  await new Promise(setImmediate)
+  assert.equal(market.bars[0][4], 10)
+  assert.equal(market.current.updated, 0)
+  assert.deepEqual(market.quotes, {})
+  assert.equal(tick.mock.callCount(), 0)
+  assert.equal(requests.length, 2)
+  requests[1].send(12)
+  await pending
+  assert.equal(market.bars[0][4], 12)
+  assert.equal(market.current.updated, Date.now())
+  assert.equal(fresh(market.quotes.SOL), undefined)
+  assert.equal(tick.mock.callCount(), 0)
+  assert.equal(responses.size, 1)
+  assert.equal((await responses.values().next().value.json()).bars[0][4], 12)
+})
+
+test('selecting an in-flight warm request can still paint saved bars without a second fetch', async (t) => {
+  const { market, requests, tick } = setup(t)
+  disk(t)
+  await rememberBars('SOL', '5m', [[time, 10, 12, 9, 10, 200]])
+  const warming = market.warm('SOL', '5m', true)
+  market.select('SOL', '5m')
+  await new Promise(setImmediate)
+  assert.equal(requests.length, 1)
+  assert.equal(market.current.updated, 0)
+  assert.equal(market.bars[0][4], 10)
+  requests[0].send(12)
+  await warming
+  assert.equal(market.bars[0][4], 12)
+  assert.equal(tick.mock.callCount(), 0)
+})
+
+test('restoring a pinned view can wait for complete history', async (t) => {
+  const { market, requests } = setup(t)
+  disk(t)
+  await rememberBars('SOL', '5m', [[time, 10, 12, 9, 10, 200]])
+  market.select('SOL', '5m', false)
+  await new Promise(setImmediate)
+  assert.deepEqual(market.bars, [])
+  requests[0].send(12)
+  await market.load('SOL', '5m')
+  assert.equal(market.bars[0][4], 12)
+})
+
+test('a slow disk read cannot overwrite a network response, even on a rapid return', async (t) => {
+  const { market, requests, tick } = setup(t)
+  const { cache } = disk(t)
+  const slow = Promise.withResolvers()
+  cache.match = () => slow.promise
+  market.select('SOL', '5m')
+  requests[0].send(12)
+  await market.load('SOL', '5m')
+  market.select('SOL', '15m')
+  market.select('SOL', '5m')
+  slow.resolve(Response.json({ saved: Date.now(), bars: [[time, 1, 1, 1, 1, 0]] }))
+  await new Promise(setImmediate)
+  assert.equal(market.bars[0][4], 12)
+  assert.equal(tick.mock.callCount(), 0)
+})
+
+test('saved history is bounded, isolated by symbol and interval, expires and fails open to the feed', async (t) => {
+  const { market, requests } = setup(t)
+  const { responses } = disk(t)
+  const path = '/' + snapshotPath('BTC', '5m')
+  const bars = Array.from({ length: 800 }, (_, i) => [time - 300 * (799 - i), 1, 2, 1, 2, 0])
+  await rememberBars('BTC', '5m', bars)
+  assert.equal((await responses.get(path).clone().json()).bars.length, 400)
+  for (const data of [
+    { saved: Date.now() - 3600000, bars: bars.slice(-1) },
+    { saved: Date.now() + 1, bars: bars.slice(-1) },
+    { saved: Date.now(), bars: [[time, 1, 2, 1, -1, 0]] },
+    { saved: Date.now(), bars: bars.slice(0, 20) },
+    { saved: Date.now(), bars },
+    null,
+  ]) {
+    responses.set(path, Response.json(data))
+    market.select('BTC', '5m')
+    await new Promise(setImmediate)
+    assert.deepEqual(market.bars, [])
+    assert.equal(market.cache.has('BTC15m'), false)
+  }
+  globalThis.caches.open = async () => {
+    throw Error('storage blocked')
+  }
+  market.select('SOL', '1h')
+  requests.at(-1).send(11)
+  await market.load('SOL', '1h')
+  assert.equal(market.bars[0][4], 11)
+})
 
 test('toolbar dwell warms only the final intent and selection reuses its in-flight history', async (t) => {
   const { market, requests, update } = setup(t)

@@ -1,6 +1,6 @@
 import { assets, isTicker, symbols, type Ticker } from '../market/assets.ts'
 import { fresh, windowStart, type Market, type Quote } from '../market/market.ts'
-import type { Candle } from '../market/timeline.ts'
+import type { Candle, Frame } from '../market/timeline.ts'
 import { price, percent } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
 import { icon } from './icons.ts'
@@ -55,6 +55,27 @@ export function matchingMarkets(input: string) {
   return tickers.concat(names, partial)
 }
 
+export function anticipate(
+  button: HTMLElement,
+  market: Market,
+  target: { symbol: Ticker } | { frame: Frame },
+) {
+  const warm = (immediate = false) =>
+    market.warm(
+      'symbol' in target ? target.symbol : market.symbol,
+      'frame' in target ? target.frame : market.frame,
+      immediate,
+    )
+  button.onpointerenter = (e) => {
+    if (e.pointerType !== 'touch') void warm()
+  }
+  button.onfocus = () => warm()
+  button.onpointerdown = (e) => {
+    if (e.isPrimary && e.button === 0) void warm(true)
+  }
+  button.onpointerleave = button.onblur = button.onpointercancel = () => market.cancelWarm()
+}
+
 export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
   let watch = read('watch', symbols.slice(0, 5)).filter(isTicker)
   function updateStar() {
@@ -75,16 +96,6 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
   })
   on('markets', watchlist)
   on('mobileWatch', watchlist)
-  function anticipate(button: HTMLElement, s: Ticker) {
-    button.onpointerenter = (e) => {
-      if (e.pointerType !== 'touch') market.warm(s, market.frame)
-    }
-    button.onfocus = () => market.warm(s, market.frame)
-    button.onpointerdown = (e) => {
-      if (e.isPrimary && e.button === 0) market.warm(s, market.frame, true)
-    }
-    button.onpointerleave = button.onblur = button.onpointercancel = () => market.cancelWarm()
-  }
   function rebuildRows() {
     html(
       'rows',
@@ -96,7 +107,7 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
     )
     if (!watch.length) on('empty', () => markets(true))
     watch.forEach((s) => {
-      anticipate($('watch' + s), s)
+      anticipate($('watch' + s), market, { symbol: s })
       on('watch' + s, () => select(s))
     })
   }
@@ -181,7 +192,7 @@ export function bindWatchlist(market: Market, select: (s: Ticker) => void) {
       )
       if (!edit) {
         market.cancelWarm()
-        for (const s of results) anticipate($('match' + s), s)
+        for (const s of results) anticipate($('match' + s), market, { symbol: s })
         if (results.length === 1) market.warm(results[0], market.frame)
       }
       updateMatches()

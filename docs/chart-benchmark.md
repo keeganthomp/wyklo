@@ -41,6 +41,19 @@ Prefetch moves work into the hover period. A direct cold click still waits for h
 
 Run `npm run build`, then `node scripts/bench-browser.mjs`. To compare a saved version, run `node scripts/bench-browser.mjs /path/to/baseline.mjs 4181` with a copy of its built `dist/server/index.js`. Open each printed URL in the foreground. The app records `market-paint` when chart commands have been submitted. The harness also samples the next animation callback. Physical screen presentation can occur later.
 
+## Returning to a chart
+
+The December 18 Paper build can reuse up to 400 public candles per market and interval for an hour. The app displays them as **Saved** and requests current history in parallel. Cached candles never supply a quote for an order or alert.
+
+Run the browser harness above at `/app?frame=15m` to prime the cache, then open `/app?frame=15m&restore` on the same loopback origin. The replay checks for one history request, a visible saved chart and canvas submission before the simulated 180 ms reply. The timer starts at the app's market selection, excluding the initial page download and startup.
+
+| Local viewport at 1× | Saved chart to canvas, median of 5 reloads | 100 cached interval switches to canvas, p95 |
+| -------------------- | -----------------------------------------: | ------------------------------------------: |
+| 390 × 844            |                                    12.7 ms |                                     10.4 ms |
+| 1440 × 900           |                                    14.3 ms |                                     10.8 ms |
+
+Use `/app?frame=15m&dock&stress` on desktop to exercise interrupted panel transitions. The report includes frame gaps, peak position errors and canvas resizes. The phone viewport uses the same desktop browser. These tests measure browser timing and geometry, excluding physical display latency.
+
 ## How many actions does the public chart require?
 
 On the [public TradingView chart](https://www.tradingview.com/chart/) and Wyklo, switch between 15m and 5m on SOL/USD using the visible interval controls. Use one warm-up per product, alternate products and reverse the order between pairs. Time from the first automated action until the toolbar reports the target interval. The observed TradingView layout used an interval menu. Wyklo exposed both choices directly.

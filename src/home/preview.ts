@@ -1,5 +1,15 @@
 import { assets } from '../market/assets.ts'
-import { candles, fresh, intervalName, normalize, row, updateBar, usdPrices } from '../market/market.ts'
+import {
+  candles,
+  fresh,
+  intervalName,
+  normalize,
+  recentHistory,
+  rememberBars,
+  row,
+  updateBar,
+  usdPrices,
+} from '../market/market.ts'
 import { frames, type Candle, type Frame } from '../market/timeline.ts'
 
 const mint = assets.SOL.mint
@@ -29,11 +39,9 @@ export class SolPreview {
     this.pending.add(frame)
     try {
       const bars = (await candles('SOL', intervalName(frame), 200)).map(row)
-      const step = frames[frame]
-      if (normalize(bars, step)) {
-        const age = Date.now() / 1000 - bars.at(-1)![0]
-        if (age >= -1 && age < step + Math.min(120, step))
-          this.history.set(frame, { bars, updated: Date.now() })
+      if (recentHistory(bars, frames[frame])) {
+        this.history.set(frame, { bars, updated: Date.now() })
+        if (frame === this.frame) void rememberBars('SOL', frame, bars)
       }
     } catch {
       // Keep recent history during a brief outage.

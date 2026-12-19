@@ -40,6 +40,15 @@ export function bindTicket(chart: Chart, market: Market) {
     buy = true,
     limit = false,
     paper = true
+  function syncOrders() {
+    const count = account.orders.length
+    for (const id of ['openOrders', 'orders']) {
+      const button = $(id)
+      button.hidden = !paper || !count
+      if (count) setText(button, count + (count === 1 ? ' open order' : ' open orders'))
+    }
+  }
+  syncOrders()
   function fillsChanged() {
     if (chart.opts.trades) chart.refreshTrades()
   }
@@ -248,9 +257,6 @@ export function bindTicket(chart: Chart, market: Market) {
       setText($('receiveLabel'), 'Remaining')
       setText($('get'), money(Math.max(0, balance - dollars)))
     }
-    const count = account.orders.length
-    $('orders').hidden = !paper || !count
-    if (count) setText($('orders'), count + (count === 1 ? ' open order' : ' open orders'))
     return dollars
   }
   function preset(pct: number) {
@@ -355,6 +361,7 @@ export function bindTicket(chart: Chart, market: Market) {
   on('balance', () => preset(100))
   function record(message = '') {
     const saved = save('account', account)
+    syncOrders()
     ticket()
     if (!saved) message = (message ? message + ' · ' : '') + 'Changes only saved in this tab'
     if (message) notify(message)
@@ -439,6 +446,7 @@ export function bindTicket(chart: Chart, market: Market) {
   function setMode(isPaper: boolean) {
     if (paper === isPaper) return
     paper = isPaper
+    syncOrders()
     recovery = undefined
     fillsChanged()
     active(paperButton, paper)
@@ -467,6 +475,47 @@ export function bindTicket(chart: Chart, market: Market) {
     }
     paperPortfolio()
   }
+  const side = (o: PaperOrder) => (o.buy ? 'Buy ' : 'Sell ') + o.symbol
+  const describe = (o: PaperOrder) => `${side(o)}<small>${money(tradeValue(o))}</small>`
+  const summary = (left: string, right: string, action = '') =>
+    `<div class="between"><span>${left}</span><span style="text-align:right">${right}</span>${action}</div>`
+  function orderRows() {
+    return rows(account.orders, (o, i) => {
+      const target = price(o.symbol, o.limit)
+      return summary(
+        describe(o),
+        target + '<small>Limit price</small>',
+        `<button class="minor cancelOrder" id="cancel${i}" aria-label="Cancel ${side(o)} at ${target}">Cancel</button>`,
+      )
+    })
+  }
+  function refreshOrders() {
+    if (!dialog.open || dialog.inert) return
+    if (dialog.dataset.sheet === 'orders') {
+      if (account.orders.length) openOrders()
+      else close()
+    } else if (dialog.dataset.sheet === 'portfolio' && $('reset')) paperPortfolio()
+  }
+  function bindCancellations() {
+    account.orders.forEach((order, i) =>
+      on('cancel' + i, () => {
+        const index = account.orders.indexOf(order)
+        if (dialog.inert || index === -1) return
+        account.orders.splice(index, 1)
+        record('Paper order canceled')
+        refreshOrders()
+      }),
+    )
+  }
+  function openOrders() {
+    if (!paper || !account.orders.length) return
+    modal(
+      'Open orders',
+      orderRows() + '<p>Paper limits are checked while this tab is active.</p>',
+      'orders',
+    )
+    bindCancellations()
+  }
   function paperPortfolio() {
     orderDate ??= new Intl.DateTimeFormat('en-US', {
       month: 'short',
@@ -475,47 +524,30 @@ export function bindTicket(chart: Chart, market: Market) {
       minute: '2-digit',
     })
     const holdings = paperHoldings(account.funds, quote)
-    const describe = (o: PaperOrder) =>
-      `${o.buy ? 'Buy' : 'Sell'} ${o.symbol}<small>${money(tradeValue(o))}</small>`
-    const summary = (left: string, right: string, action = '') =>
-      `<div class="between"><span>${left}</span><span style="text-align:right">${right}</span>${action}</div>`
-    const section = <T>(title: string, data: T[], render: (o: T, i: number) => string) =>
-      data.length ? `<h3>${title}</h3>${rows(data, render)}` : ''
-    const orders = section('Open orders', account.orders, (o, i) =>
-      summary(
-        describe(o),
-        '@ ' + price(o.symbol, o.limit),
-        `<button class="minor" id="cancel${i}">Cancel</button>`,
-      ),
-    )
-    const pastOrders = section('Order history', account.history, (o) =>
+    const pastOrders = rows(account.history, (o) =>
       summary(describe(o), `@ ${price(o.symbol, o.mark)}<small>${orderDate.format(o.at)}</small>`),
     )
     modal(
       'Paper portfolio',
       `
-    <div class="between"><p>Estimated value</p>${paperOnly ? '' : '<button class="minor" id="openLive">View live balances</button>'}</div><div class="total"><h2 id="portfolioTotal">—</h2></div>
+    <div class="between"><p id="portfolioLabel"></p>${paperOnly ? '' : '<button class="minor" id="openLive">View live balances</button>'}</div>
+    <div class="total"><h2 id="portfolioTotal"></h2></div>
     ${holdingRows(holdings)}
-    ${orders}${pastOrders}
+    ${account.orders.length ? '<h3>Open orders</h3>' + orderRows() : ''}
+    ${pastOrders ? '<h3>Order history</h3>' + pastOrders : ''}
     <details><summary>How paper trading works</summary>
       <p>Market orders use the estimated fill when available, otherwise the displayed price, including saved prices. Simulated funds exclude network costs. Open limits reserve funds and are checked on fresh prices while this tab is active.</p>
       <button class="minor" id="reset">Reset paper account</button>
     </details>`,
       'portfolio',
     )
-    updateHoldings(holdings, mobile.matches)
+    updateHoldings(holdings)
     const switcher = $('openLive')
     if (switcher)
       switcher.onclick = async () => {
         if ((await loadTrading()) && switcher.isConnected && !dialog.inert) livePortfolio()
       }
-    account.orders.forEach((order, i) =>
-      on('cancel' + i, () => {
-        account.orders = account.orders.filter((row) => row !== order)
-        record()
-        paperPortfolio()
-      }),
-    )
+    bindCancellations()
     on('reset', () =>
       confirmAction(
         'Reset paper account?',
@@ -532,14 +564,15 @@ export function bindTicket(chart: Chart, market: Market) {
       ),
     )
   }
-  for (const id of ['orders', 'portfolio', 'mobilePortfolio']) on(id, portfolio)
+  for (const id of ['openOrders', 'orders']) on(id, openOrders)
+  for (const id of ['portfolio', 'mobilePortfolio']) on(id, portfolio)
   function checkTick(s: Ticker, p: number) {
     if (s === market.symbol && tradePanel.open && mobile.matches) updatePrice()
     const count = settle(account, s, p)
     if (count) {
       for (const trade of account.history.slice(0, count)) filled({ ...trade, paper: true })
       record(s + ' paper limit filled')
-      if (dialog.open && $('reset')) paperPortfolio()
+      refreshOrders()
     }
     alerts?.tick(s, p)
   }
@@ -593,8 +626,7 @@ export function bindTicket(chart: Chart, market: Market) {
     checkTick,
     switchMarket,
     poll() {
-      if (mobile.matches && dialog.open && !dialog.inert && dialog.dataset.sheet === 'portfolio')
-        updateHoldings()
+      if (dialog.open && !dialog.inert && dialog.dataset.sheet === 'portfolio') updateHoldings()
       alerts?.poll(market)
       if (!tradePanel.open) return
       if (paper && preview) updatePrice()

@@ -219,9 +219,7 @@ test('drawing writes coalesce after the frame and read back immediately', (t) =>
   assert.deepEqual(writes, [['wyklo:linesSOL', '[1,2]']])
 })
 
-function renderedChart(bars = fixtureBars()) {
-  const w = 780,
-    h = 450
+function renderedChart(bars = fixtureBars(), w = 780, h = 450) {
   const context = () => {
     const c = createCanvas(w, h).getContext('2d')
     c.font = '12px sans-serif'
@@ -465,6 +463,103 @@ test('a new hourly candle does not replace a more precise timestamp on the retur
   assert.deepEqual(chart.pinned, pin)
 })
 
+test('100 market round trips restore the exact candle, price, zoom and pan on each chart', () => {
+  const { chart } = renderedChart()
+  const sol = chart.bars
+  const eth = fixtureBars('ETH')
+  function visit(symbol, bars) {
+    chart.changeMarket(symbol)
+    chart.setData(symbol, '15m', bars)
+    assert.equal(chart.pinned, null)
+    chart.paint()
+  }
+  Object.assign(chart, { count: 42, offset: 83.25, scale: 1.4, panY: 0.12 })
+  chart.paint()
+  chart.pin([281, 103])
+  const pin = chart.pinned
+  const x = chart.tx(pin[0])
+  visit('ETH', eth)
+  assert.deepEqual([chart.offset, chart.scale, chart.panY, chart.pinned], [0, 1, 0, null])
+  Object.assign(chart, { count: 60, offset: 28.75 })
+  chart.paint()
+  const center = chart.timeAt(chart.W / 2)
+  const next = sol.at(-1)
+  sol.shift()
+  sol.push([next[0] + 900, ...next.slice(1)])
+  for (let i = 0; i < 100; i++) {
+    visit('SOL', sol)
+    assert.deepEqual(chart.pinned, pin)
+    assert.ok(Math.abs(chart.tx(pin[0]) - x) < 0.01)
+    assert.deepEqual([chart.count, chart.scale, chart.panY], [42, 1.4, 0.12])
+    visit('ETH', eth)
+    assert.equal(chart.pinned, null)
+    assert.equal(chart.count, 60)
+    assert.ok(Math.abs(chart.timeAt(chart.W / 2) - center) < 0.001)
+  }
+})
+
+test('switches before paint preserve the last real view and dropped history never pins a different bar', () => {
+  const { chart } = renderedChart()
+  const sol = chart.bars
+  chart.offset = 100
+  chart.paint()
+  chart.pin([232, 120])
+  const pin = chart.pinned
+  chart.changeMarket('ETH')
+  chart.setData('ETH', '15m', [])
+  chart.changeMarket('SOL')
+  chart.setData('SOL', '15m', sol)
+  chart.changeMarket('ETH')
+  chart.setData('ETH', '15m', fixtureBars('ETH'))
+  chart.paint()
+  chart.changeMarket('SOL')
+  chart.setData('SOL', '15m', sol)
+  chart.paint()
+  assert.deepEqual(chart.pinned, pin)
+  chart.changeMarket('ETH')
+  chart.setData('ETH', '15m', fixtureBars('ETH'))
+  chart.paint()
+  chart.changeMarket('SOL')
+  chart.setData('SOL', '15m', sol.slice(-90))
+  chart.paint()
+  assert.equal(chart.pinned, null)
+  chart.goLatest()
+  chart.paint()
+  assert.equal(chart.offset, 0)
+})
+
+test('leaving while an interval loads preserves a private pin without detaching from latest', () => {
+  const { chart } = renderedChart()
+  const sol = chart.bars
+  chart.pin([chart.x(chart.first + 3), 95])
+  const pin = chart.pinned
+  assert.ok(pin)
+  chart.changeInterval()
+  chart.setData('SOL', '5m', [])
+  chart.changeMarket('ETH')
+  chart.setData('ETH', '15m', fixtureBars('ETH'))
+  chart.paint()
+  chart.changeMarket('SOL')
+  assert.equal(chart.restoringView, true)
+  chart.setData('SOL', '15m', sol)
+  chart.paint()
+  assert.deepEqual(chart.pinned, pin)
+  assert.equal(chart.offset, 0)
+  assert.equal(chart.latest.hidden, true)
+  assert.equal(chart.restoringView, false)
+})
+
+test('joining a room during projection cancels a pending private pin', () => {
+  const { chart } = renderedChart()
+  chart.pin([232, 120])
+  chart.changeInterval()
+  assert.equal(chart.restoringView, true)
+  chart.setRoom({ redraw() {} })
+  assert.equal(chart.restoringView, false)
+  chart.paint()
+  assert.equal(chart.pinned, null)
+})
+
 test('a cached market cannot take input against the prior market’s axes', () => {
   const { chart } = renderedChart()
   const el = { setPointerCapture() {} }
@@ -545,6 +640,98 @@ test('partial crosshair clears match a fresh overlay at edges and indicator pane
     )
     chart.o = overlay
   }
+})
+
+test('narrow and wide price digits keep every candle stationary on the phone chart', (t) => {
+  const { chart } = renderedChart(undefined, 390)
+  const bars = fixtureBars('BTC')
+  // Simulate proportional figures even on machines with a tabular default font.
+  const measure = t.mock.method(chart.c, 'measureText', (s) => ({
+    width: s.length * 8 - (s.split('1').length - 1) * 4,
+  }))
+  const update = (mark) => {
+    bars.at(-1)[4] = mark
+    chart.setData('BTC', '15m', bars)
+    chart.paint()
+    return chart.x(chart.last)
+  }
+  const first = update(61111.11)
+  assert.ok(chart.axis >= chart.lastPrice.length * 8)
+  assert.equal(update(68888.88), first)
+  assert.equal(update(61001.01), first)
+  assert.equal(measure.mock.callCount(), 1)
+  chart.setData('SOL', '15m', fixtureBars())
+  chart.paint()
+  assert.ok(chart.x(chart.last) > first)
+})
+
+test('crossing the live price fades its badge before contact without shifting either line', (t) => {
+  for (const w of [390, 780]) {
+    const { chart } = renderedChart(undefined, w)
+    const last = chart.bars.at(-1)[4]
+    chart.tool = 'cross'
+    chart.panY = (110 - chart.y(last)) / chart.priceHeight
+    chart.paint()
+    const paint = t.mock.method(chart, 'paint')
+    const pixels = (c) => Buffer.from(c.getImageData(0, 0, w, chart.h).data)
+    const base = pixels(chart.c)
+    const axis = (y) => Array.from(chart.o.getImageData(chart.W + 2, y, 1, 1).data)
+    for (const delta of [36, 28, 20, 8, 0, -8, -20, -28, -36]) {
+      const y = 110 + delta
+      chart.cursor = [120, y]
+      chart.hover()
+      assert.equal(chart.cross[1], y + 0.5)
+      assert.deepEqual(axis(y), [57, 57, 61, 255])
+      if (Math.abs(delta) === 36) assert.equal(axis(110)[3], 0)
+      if (Math.abs(delta) === 28) assert.ok(Math.abs(axis(110)[3] - 128) <= 1)
+      if (Math.abs(delta) === 20) assert.deepEqual(axis(110), [12, 12, 13, 255])
+    }
+    chart.cursor = null
+    chart.hover()
+    assert.equal(paint.mock.callCount(), 0)
+    assert.ok(base.equals(pixels(chart.c)))
+    assert.ok(!pixels(chart.o).some(Boolean))
+  }
+})
+
+test('pinned prices mask the clamped badge at either edge and uncover it cleanly', () => {
+  const { chart } = renderedChart(undefined, 320)
+  const last = chart.bars.at(-1)[4]
+  chart.opts.log = true
+  chart.paint()
+  const pixel = (y) => Array.from(chart.o.getImageData(chart.W + 2, y, 1, 1).data)
+  for (const top of [true, false]) {
+    const edge = top ? 1 : chart.bottom - 1
+    const badge = top ? 12 : chart.bottom - 12
+    const y = badge + (top ? 17 : -17)
+    chart.panY += (edge - chart.y(last)) / chart.priceHeight
+    chart.paint()
+    chart.pin([125, y])
+    chart.hover()
+    assert.equal(chart.pinned[1], chart.value(y))
+    assert.deepEqual(pixel(y), [188, 244, 223, 255])
+    assert.deepEqual(pixel(badge), [12, 12, 13, 255])
+    chart.unpin()
+    assert.equal(pixel(badge)[3], 0)
+    assert.equal(pixel(y)[3], 0)
+  }
+})
+
+test('the cursor clears whole tick labels even when the live price is off screen', (t) => {
+  const { chart } = renderedChart()
+  const text = t.mock.method(chart.c, 'fillText')
+  chart.panY = 2
+  chart.paint()
+  assert.ok(chart.y(chart.bars.at(-1)[4]) > chart.bottom)
+  const tick = text.mock.calls.find(({ arguments: [, x, y] }) => x === chart.w - 9 && y > 40)
+  const y = tick.arguments[2]
+  chart.cursor = [100, y - 15]
+  chart.hover()
+  const alpha = () => chart.o.getImageData(chart.w - 15, y + 4, 1, 1).data[3]
+  assert.equal(alpha(), 255)
+  chart.cursor = [100, y - 36]
+  chart.hover()
+  assert.equal(alpha(), 0)
 })
 
 function priceChart(t, tool) {

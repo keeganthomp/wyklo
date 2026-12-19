@@ -39,17 +39,25 @@ export function holdingRows(holdings: Holding[]) {
   )
 }
 
-export function updateHoldings(snapshot?: Holding[], showSaved = true) {
+function valuation(value: number, saved?: boolean) {
+  return Number.isFinite(value) ? (saved ? 'Saved · ' : '') + money(value) : 'Unavailable'
+}
+
+export function updateHoldings(snapshot?: Holding[]) {
   const total = $('portfolioTotal')
   if (!total) return
   if (snapshot) snapshots.set(total, snapshot)
   const holdings = snapshots.get(total)
   if (!holdings) return
   let sum = 0
+  let hasSaved = false
   holdings.forEach(({ symbol, value, cost, saved }, i) => {
     sum += value
-    setText($('holding' + i), (showSaved && saved ? 'Saved · ' : '') + money(value))
+    if (saved) hasSaved = true
+    setText($('holding' + i), valuation(value, saved))
     if (symbol !== 'USD' && cost !== undefined) setText($('profit' + i), money(value - cost))
   })
-  setText(total, money(sum))
+  const label = $('portfolioLabel')
+  if (label) setText(label, hasSaved && Number.isFinite(sum) ? 'Saved estimate' : 'Estimated value')
+  setText(total, valuation(sum))
 }

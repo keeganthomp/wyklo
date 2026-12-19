@@ -177,6 +177,42 @@ export const fresh = (q?: Tick) => (q && Date.now() < validUntil(q) ? q.price : 
 const snapshotsEnabled = () => typeof __SNAPSHOTS__ === 'undefined' || __SNAPSHOTS__
 const backgroundAllowed = () => !globalThis.document?.hidden && !navigator.connection?.saveData
 
+// Only public candles go here. Keep one small response per supported market and
+// interval, outside the storage used by the paper ledger and private drawings.
+export const chartCache = 'wyklo-charts-v1'
+export function recentHistory(bars: Candle[], step: number, now = Date.now()) {
+  if (!normalize(bars, step)) return false
+  const age = now / 1000 - bars.at(-1)![0]
+  return age >= -1 && age < step + Math.min(120, step)
+}
+
+export async function rememberBars(symbol: Ticker, frame: Frame, bars: Candle[]) {
+  try {
+    const saved = Date.now()
+    const cache = await caches.open(chartCache)
+    await cache.put('/' + snapshotPath(symbol, frame), Response.json({ saved, bars: bars.slice(-400) }))
+  } catch {
+    // Private browsing and quota limits must not affect the feed.
+  }
+}
+
+async function savedBars(path: string, step: number) {
+  const cache = await caches.open(chartCache)
+  const response = await cache.match(path)
+  if (!response) return
+  const { saved, bars } = await response.json()
+  const age = Date.now() - saved
+  if (
+    !Number.isSafeInteger(saved) ||
+    age < 0 ||
+    age >= 3600000 ||
+    !Array.isArray(bars) ||
+    bars.length > 400
+  )
+    return
+  return recentHistory(bars, step, saved) ? bars : undefined
+}
+
 export class Market {
   cache = new Map<string, History>()
   symbol!: Ticker
@@ -204,7 +240,7 @@ export class Market {
   get current() {
     return this.cache.get(this.key)
   }
-  select(symbol: Ticker, frame: Frame) {
+  select(symbol: Ticker, frame: Frame, allowSaved = true) {
     const switched = this.symbol && this.symbol !== symbol
     this.symbol = symbol
     this.frame = frame
@@ -212,6 +248,8 @@ export class Market {
     this.cancelWarm()
     this.watchQueue = []
     this.abortUnused()
+    // Race the selected request, even when a hover already started it.
+    if (allowSaved && !snapshotsEnabled() && 'caches' in globalThis) this.snapshot(symbol, frame)
     this.load(symbol, frame)
     if (frame !== '15m') this.load(symbol, '15m')
     if (switched) {
@@ -270,11 +308,14 @@ export class Market {
     if (this.cache.has(key) || this.snapshots.has(key)) return
     this.snapshots.add(key)
     try {
-      const bars = await json<unknown>(
-        '/' + snapshotPath(symbol, frame),
-        key === this.key ? 'high' : 'low',
-      )
-      if (!this.cache.has(key) && normalize(bars, frames[frame])) {
+      const path = '/' + snapshotPath(symbol, frame)
+      const step = frames[frame]
+      let bars: Candle[] | undefined
+      if (snapshotsEnabled()) {
+        const data = await json<unknown>(path, key === this.key ? 'high' : 'low')
+        if (normalize(data, step)) bars = data
+      } else bars = await savedBars(path, step)
+      if (bars && !this.cache.has(key)) {
         this.cache.set(key, { bars, updated: 0 })
         if (key === this.key || frame === '15m') this.update()
       }
@@ -323,11 +364,9 @@ export class Market {
       if (signal.aborted) return
       const bars = data.map(row)
       const step = frames[frame]
-      if (!normalize(bars, step)) return
-      const updated = Date.now(),
-        last = bars.at(-1)!
-      const age = updated / 1000 - last[0]
-      if (age < -1 || age >= step + Math.min(120, step)) return
+      const updated = Date.now()
+      if (!recentHistory(bars, step, updated)) return
+      const last = bars.at(-1)!
       const old = this.quotes[symbol],
         hasNewerTick =
           old?.tickTime !== undefined &&
@@ -336,6 +375,7 @@ export class Market {
       if (hasNewerTick) updateBar(bars, step, old.price, old.tickTime! / 1000, old.range)
       if (existing?.updated && existing.bars.at(-1)![0] > bars.at(-1)![0]) return
       this.cache.set(key, { bars: merge(existing, bars, step), updated })
+      if (key === this.key && !snapshotsEnabled()) void rememberBars(symbol, frame, bars)
       if (frame === '15m') {
         // History must not reset the block watermark. A fast tick does not refresh the 24h change.
         const q: Quote = { ...stats(bars), updated, slot: old?.slot, changeTime: old?.changeTime }

@@ -14,6 +14,7 @@ async function until(ready) {
 
 export async function checkDock() {
   const results = []
+  const gaps = []
   const full = right('plot')
   const actions = right('sellNow')
   const group = el('star').parentElement
@@ -37,13 +38,15 @@ export async function checkDock() {
         panel: panel?.clientWidth ? panel.getBoundingClientRect().left : innerWidth,
       })
     }
-    await frame()
+    let previous = await frame()
     sample()
     change()
     sample()
     const start = performance.now()
     do {
-      await frame()
+      const now = await frame()
+      gaps.push(now - previous)
+      previous = now
       sample()
     } while (performance.now() - start < 350)
     const first = samples[0]
@@ -114,5 +117,21 @@ export async function checkDock() {
   await measure('Buy over chat', () => el(mobile ? 'mobileBuy' : 'buyNow').click(), true)
   await measure('Return to chat', close, true)
   await measure('Leave', () => el('leaveRoom').click())
-  return [innerWidth + 'px · ' + (reduced ? 'reduced motion' : 'panel motion'), ...results].join('\n')
+  gaps.sort((a, b) => a - b)
+  const median = gaps[Math.floor(gaps.length / 2)]
+  const p95 = gaps[Math.ceil(gaps.length * 0.95) - 1]
+  const cadence =
+    gaps.length +
+    ' frame gaps · median ' +
+    median.toFixed(1) +
+    ' ms · p95 ' +
+    p95.toFixed(1) +
+    ' ms · ' +
+    gaps.filter((ms) => ms > median * 2 + 1).length +
+    ' over two frames'
+  return [
+    innerWidth + 'px · ' + (reduced ? 'reduced motion' : 'panel motion'),
+    cadence,
+    ...results,
+  ].join('\n')
 }
