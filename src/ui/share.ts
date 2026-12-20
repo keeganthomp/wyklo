@@ -1,8 +1,9 @@
 import type { RoomContext } from '../rooms/rooms.ts'
 import type { Joined, RequestRoom, Update } from '../rooms/protocol.ts'
+import { describe, fragment, pinnedLocation } from '../chart/location.ts'
 import { saveChart } from './export.ts'
 import { $, on } from './dom.ts'
-import { dialog, modal, close, notify } from './dialogs.ts'
+import { dialog, item, modal, close, notify } from './dialogs.ts'
 import { icon } from './icons.ts'
 import { read, save } from '../shared/storage.ts'
 
@@ -33,11 +34,55 @@ async function post<T>(data: object): Promise<T> {
   return res.json()
 }
 
-export async function open(context: RoomContext) {
+export async function open(context: RoomContext, create = false) {
   const { chart } = context
   const locked = !!document.querySelector('meta[name="wyklo-locked-rooms"][content="true"]')
   const invite = () => (location.hash.startsWith('#room=') ? location.hash.slice(6) : undefined)
   const room = invite()
+  const saveImage = (event: MouseEvent) => {
+    if (chart.hidden || !chart.drawings.length)
+      return void saveChart(chart, event.currentTarget as HTMLButtonElement)
+    const current = chart.room
+    modal(
+      'Save chart image',
+      item('Chart only', 'PNG', 'id="cleanChart"', icon('download')) +
+        item('Include visible drawings', 'PNG', 'id="withDrawings"', icon('download')),
+    )
+    for (const id of ['cleanChart', 'withDrawings'])
+      on(id, (e) => {
+        if (current !== chart.room) return close()
+        return saveChart(chart, e.currentTarget as HTMLButtonElement, id === 'withDrawings')
+      })
+  }
+  if (room === undefined && !create) {
+    const target = pinnedLocation(chart) ?? { symbol: chart.sym, frame: chart.frame }
+    const url = location.origin + '/app' + fragment(target)
+    modal(
+      'Share chart',
+      item('Copy chart link', describe(target), 'id="copyChart"', icon('link')) +
+        '<div id="manualCopy" hidden><label class="field"><input id="chartURL" aria-label="Chart link" readonly></label></div>' +
+        item('Save chart image', 'PNG', 'id="saveImage"', icon('download')) +
+        item('Start room', 'Invite others to draw and chat', 'id="startRoom"', icon('share')),
+    )
+    on('copyChart', async () => {
+      const field = $('chartURL') as HTMLInputElement
+      try {
+        await navigator.clipboard.writeText(url)
+      } catch {
+        if (!field.isConnected || dialog.inert) return
+        $('manualCopy').hidden = false
+        field.value = url
+        field.select()
+        return
+      }
+      if (!field.isConnected || dialog.inert) return
+      close()
+      notify('Chart link copied')
+    })
+    on('saveImage', saveImage)
+    on('startRoom', () => open(context, true))
+    return
+  }
   if (room !== undefined && !(locked ? signedLink : /^[a-f0-9-]{36}$/).test(room)) {
     history.replaceState(null, '', '/app')
     return notify('Invalid room link. Ask the host for a new invite.')
@@ -48,7 +93,6 @@ export async function open(context: RoomContext) {
   const returning = room && sessionStorage.getItem('room:' + room)
   const secret = returning || crypto.randomUUID()
   let joined = false
-  const saveImage = (event: MouseEvent) => saveChart(chart, event.currentTarget as HTMLButtonElement)
   // Load the room chunk while guests read the prompt or type a name.
   const loadRoom = () => import('../rooms/rooms.ts')
   async function enter(name: string, form?: HTMLFormElement, hostCode?: string) {
@@ -99,7 +143,7 @@ export async function open(context: RoomContext) {
     : room
       ? ['Join chart room', 'Follow the chart and chat. The host can let you draw.', 'Join room']
       : [
-          'Share chart',
+          'Start room',
           locked
             ? 'Use your host code to create a room. Guests need only the invite link. You choose who can draw.'
             : 'Anyone with the link can join this live room and chat. You choose who can draw.',
@@ -114,11 +158,9 @@ export async function open(context: RoomContext) {
       <p id="joinError" role="alert" hidden></p>
       <button class="primary">${action}</button>
     </form>
-    <p class="roomNote">24-hour room · Direct connections may reveal your IP.</p>
-    ${room ? '' : `<button id="saveImage" aria-label="Save chart image">${icon('download')}Save chart image<small>PNG</small></button>`}`,
+    <p class="roomNote">24-hour room · Direct connections may reveal your IP.</p>`,
   )
   if (!navigator.connection?.saveData) loadRoom().catch(() => {})
-  if (!room) on('saveImage', saveImage)
   const input = $('nickname')
   input.value = saved
   const error = $('joinError')
@@ -146,7 +188,6 @@ export async function open(context: RoomContext) {
     button.disabled = true
     button.textContent = room ? 'Joining…' : 'Creating…'
     input.readOnly = true
-    if (!room) $('saveImage').disabled = true
     try {
       const name = input.value.trim() || (room ? 'Guest ' + crypto.randomUUID().slice(-4) : 'Host')
       await enter(name, form, hostCode)
@@ -155,7 +196,6 @@ export async function open(context: RoomContext) {
       if (expired(e)) return close()
       input.readOnly = button.disabled = false
       if (code) code.readOnly = false
-      if (!room) $('saveImage').disabled = false
       error.hidden = false
       error.textContent = failure(e)
       button.textContent = 'Try again'

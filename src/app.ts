@@ -19,6 +19,7 @@ import {
   modal,
   dismiss,
   close,
+  notify,
   toast,
 } from './ui/dialogs.ts'
 import { bindLevels } from './ui/levels.ts'
@@ -67,6 +68,7 @@ if (isFrame(startFrame) && !entry.hash.startsWith('#room=')) {
 }
 let dirty = false
 let selectionStart: number | undefined
+let revealShared: (() => boolean) | undefined
 let automatic: boolean | undefined
 const chart: Chart = new Chart(settings, {
   trades() {
@@ -94,6 +96,7 @@ const chart: Chart = new Chart(settings, {
     $('t-redo').disabled = !canRedo
   },
   custom: () => {
+    revealShared = undefined
     if (range) {
       range = ''
       paintControls()
@@ -127,6 +130,22 @@ function schedule() {
       range === 'All' ? bars.length : bars.length - windowStart(bars, periods[range][1] * frames[frame])
   }
   chart.setData(symbol, frame, bars)
+  if (revealShared && bars.length) {
+    if (
+      chart.room ||
+      chart.pinned ||
+      chart.selection ||
+      chart.offset ||
+      chart.tool !== 'cross' ||
+      tradePanel.open ||
+      revealShared()
+    )
+      revealShared = undefined
+    else if (!market.pending.has(market.key)) {
+      revealShared = undefined
+      toast('This candle is outside the available history.')
+    }
+  }
   if (frame === '1m' && settings.enabled.includes('vwap')) market.extendSession()
   if (dirty) return
   dirty = true
@@ -214,6 +233,7 @@ function select(s: Ticker, f = frame, count?: number, period: Period | '' = '', 
     }
     chart.room.view(s, f)
   }
+  if (!following || chart.room) revealShared = undefined
   range = period
   selectionStart = performance.now()
   const switched = s !== symbol
@@ -312,6 +332,8 @@ buttons(
 )
 on('return', () => chart.goLatest())
 on('chartTab', () => {
+  revealShared = undefined
+  chart.room?.detach?.()
   range = ''
   chart.reset()
   paintControls()
@@ -355,6 +377,8 @@ function focus() {
 }
 on('expand', focus)
 on('auto', () => {
+  chart.room?.detach?.()
+  chart.stopMotion()
   chart.scale = 1
   chart.panY = 0
   chart.render()
@@ -455,6 +479,8 @@ on('settings', () =>
     ],
     (k) => {
       if (k === 'default') {
+        revealShared = undefined
+        chart.room?.detach?.()
         Object.assign(settings, defaults)
         chart.reset()
         range = ''
@@ -544,7 +570,28 @@ document.addEventListener('keydown', (e) => {
     else $(commands[k]).click()
   }
 })
-select(symbol, frame)
+const chartLink = () => location.hash.startsWith('#chart=')
+async function openChartLink() {
+  const hash = location.hash
+  const links = await import('./chart/location.ts').catch(() => null)
+  if (chart.room || hash !== location.hash) return false
+  if (!links) return notify('Chart link unavailable. Reload to retry.')
+  const target = links.parseChart(hash.slice(7))
+  history.replaceState(history.state, '', '/app')
+  if (!target) return notify('Invalid chart link.')
+  if (
+    tradePanel.open ||
+    dialog.open ||
+    watchPanel.open ||
+    chart.points.length ||
+    chart.selection?.moving
+  )
+    return notify('Finish your current action before opening a chart link.')
+  revealShared = 'time' in target ? () => links.revealLocation(chart, target, false) : undefined
+  select(target.symbol, target.frame, undefined, '', true)
+  return true
+}
+if (!chartLink() || !(await openChartLink())) select(symbol, frame)
 market.start(watchlist.visible)
 setInterval(clock, 1000)
 
@@ -570,8 +617,9 @@ share.addEventListener('focus', warmShare, { once: true })
 function handleInvite() {
   if (chart.room) {
     history.replaceState(null, '', '#room=' + chart.room.key)
-    toast('Leave this room before joining another')
+    notify('Leave this room before opening another link.')
   } else if (location.hash.startsWith('#room=')) openShare()
+  else if (chartLink()) openChartLink()
 }
 window.addEventListener('hashchange', handleInvite)
-handleInvite()
+if (location.hash.startsWith('#room=')) handleInvite()

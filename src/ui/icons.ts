@@ -1,4 +1,6 @@
 const shapes = {
+  people:
+    'M15 20v-1.5a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5V20 M12 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M16 4.5a3.4 3.4 0 0 1 0 6.4 M17.5 14a5 5 0 0 1 4.5 5v1',
   send: 'M12 20V4M5 11l7-7 7 7',
   search: 'M17 17l4 4 M19 10.8a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
   down: 'm6 9 6 6 6-6',
@@ -24,6 +26,7 @@ export function renderIcons(html: string) {
   const ring = 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0'
   // Icons used only in the initial HTML are removed from the browser bundle.
   const fixed = {
+    chat: 'M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-5 3v-3a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM8 11h.01M12 11h.01M16 11h.01',
     clock: ring + 'M12 6.5V12l3.5 2',
     cross: 'M12 2v6m0 8v6M2 12h6m8 0h6m-10 0h.01',
     trend: 'M6 17 18 6M7 18.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M21 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
@@ -39,8 +42,6 @@ export function renderIcons(html: string) {
     undo: 'M9 5 3 11l6 6m-6-6h11q7 0 7 8',
     backspace:
       'M9 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-1.5-.7L2 12l5.5-6.3A2 2 0 0 1 9 5z M12 9l6 6m0-6-6 6',
-    people:
-      'M15 20v-1.5a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5V20 M12 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M16 4.5a3.4 3.4 0 0 1 0 6.4 M17.5 14a5 5 0 0 1 4.5 5v1',
     buy: ring + 'M8 12h8M12 8v8',
     sell: ring + 'M8 12h8',
     pie: 'M10 3A9.25 9.25 0 1 0 21 14H10z M14 2.5a9.25 9.25 0 0 1 7.5 7.5H14z',

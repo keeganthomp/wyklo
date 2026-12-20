@@ -3,6 +3,7 @@ import {
   type Board,
   type Peer,
   type Cursor,
+  isViewport,
   point,
   shape,
   sharedTradeLimit,
@@ -214,6 +215,8 @@ export async function roomRequest(db: Database, body: Input, client = 'shared') 
     const pos =
       point(cursor?.p) && isTicker(cursor.symbol) ? { p: cursor.p, symbol: cursor.symbol } : null
     const preview = pos && shape(cursor?.line, true)
+    const motion = preview ? { ...pos, line: preview } : pos
+    const viewport = isViewport(body.viewport) ? body.viewport : undefined
     const linked = body.linked ? 1 : 0
     const updates = []
     if (body.trades !== undefined) {
@@ -250,11 +253,16 @@ export async function roomRequest(db: Database, body: Input, client = 'shared') 
     }
     const results = await db.batch([
       sql(
-        `UPDATE peers SET seen=?,linked=?,cursor=CASE WHEN draw=1 THEN ? ELSE ? END
+        `UPDATE peers SET seen=CASE WHEN seen>=? THEN seen+1 ELSE ? END,linked=?,cursor=CASE
+          WHEN id=(SELECT host FROM rooms WHERE id=?) THEN ?
+          WHEN draw=1 THEN ? ELSE ? END
         WHERE room=? AND id=? AND (seen<? OR linked<>? OR ?=1)`,
         now,
+        now,
         linked,
-        preview ? JSON.stringify({ ...pos, line: preview }) : pos && JSON.stringify(pos),
+        room,
+        viewport ? JSON.stringify({ ...motion, viewport }) : motion && JSON.stringify(motion),
+        motion && JSON.stringify(motion),
         pos && JSON.stringify(pos),
         room,
         id,

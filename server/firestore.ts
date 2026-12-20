@@ -7,13 +7,15 @@ import {
   type Board,
   type Cursor,
   type Update,
+  isViewport,
   point,
   shape,
   sharedTradeLimit,
 } from '../src/rooms/protocol.ts'
 
 type Input = Record<string, unknown>
-type Delta = Update['delta']
+type Delta = NonNullable<Update['delta']>
+type Appends = Delta['op'][]
 interface Room {
   host: string
   revision: number
@@ -36,6 +38,16 @@ interface Seat {
   chatAt?: number
   editAt?: number
   controlAt?: number
+}
+
+interface SyncBatch {
+  callers: { id: string; revision: unknown }[]
+  snapshot: Promise<{
+    state: Room
+    seats: Map<string, Seat>
+    versionOf: (id: string) => Timestamp | undefined
+    latest?: { board: Board; appends: Appends }
+  }>
 }
 
 // Locking readers that all try to upgrade to writers can stall an entire room
@@ -123,17 +135,24 @@ function roster(state: Room, seats: Map<string, Seat>, id: string, body: Input, 
     }))
 }
 
-function presence(body: Input, self: Seat, now: number) {
+function presence(body: Input, self: Seat, now: number, owner: boolean) {
   const patch: Partial<Seat> = {}
   const linked = body.linked ? 1 : 0
-  if (self.seen < now - 6000 || self.linked !== linked || body.cursor !== undefined) {
+  const heartbeat = self.seen < now - 6000 || self.linked !== linked
+  if (heartbeat || body.cursor !== undefined) {
     const cursor = body.cursor as Partial<Cursor> | undefined
     const pos =
       point(cursor?.p) && isTicker(cursor.symbol) ? { p: cursor.p, symbol: cursor.symbol } : null
     const line = pos && self.draw && shape(cursor?.line, true)
-    patch.seen = now
-    patch.linked = linked
-    patch.cursor = pos && JSON.stringify(line ? { ...pos, line } : pos)
+    const viewport = owner && isViewport(body.viewport) ? body.viewport : undefined
+    const sample = pos || viewport ? JSON.stringify({ ...pos, line: line || undefined, viewport }) : null
+    // Refresh a held cursor well before its 3.2s visual expiry. Distinguish
+    // two different positions even when the server clock hasn't advanced.
+    if (heartbeat || sample !== self.cursor || (pos && now - self.seen >= 1000)) {
+      patch.seen = Math.max(now, self.seen + 1)
+      patch.linked = linked
+      patch.cursor = sample
+    }
   }
   const { trades, tradeRev } = body
   if (trades !== undefined) {
@@ -163,11 +182,25 @@ function presence(body: Input, self: Seat, now: number) {
   return patch
 }
 
-function changes(body: Input, revision: number, board: Board, delta: Delta) {
-  if (delta && body.delta && typeof body.revision === 'number' && body.revision === revision - 1)
-    return { revision, delta }
+// The last 16 appends are still in the board, including after the 80-message
+// window rolls. Store just their order. Any non-append edit resets this suffix.
+function changes(body: Input, revision: number, board: Board, appends: Appends) {
   if ((body.op === 'sync' || body.delta) && body.revision === revision) return { revision, board: null }
-  return { revision, board }
+  if (!body.delta || typeof body.revision !== 'number' || !Number.isSafeInteger(body.revision))
+    return { revision, board }
+  const gap = revision - body.revision
+  if (gap < 1 || gap > appends.length || (gap > 1 && body.replay !== true)) return { revision, board }
+
+  let message = board.messages.length
+  let line = board.lines.length
+  const deltas: Delta[] = []
+  for (let i = appends.length - 1; i >= appends.length - gap; i--)
+    deltas.push(
+      appends[i] === 'chat'
+        ? { op: 'chat', item: board.messages[--message] }
+        : { op: 'add', item: board.lines[--line] },
+    )
+  return gap === 1 ? { revision, delta: deltas[0] } : { revision, deltas: deltas.reverse() }
 }
 
 // Mutate a private copy of the transaction's board. False means a duplicate receipt.
@@ -179,7 +212,7 @@ function edit(
   actor: Seat,
   revision: number,
   now: number,
-): Delta | false {
+): Delta | false | undefined {
   const { op, uid, symbol } = body
   if (op === 'view') {
     Object.assign(board, view(body))
@@ -247,6 +280,7 @@ function edit(
 // preserves coordinate tuples, which Firestore cannot store as nested arrays.
 // Every document carries its own TTL. Expiry is enforced at read time too.
 export function firestoreRooms(db: Firestore) {
+  const polls = new Map<string, SyncBatch>()
   // Coalesce local contention without relying on instance affinity. Every
   // cross-instance race is still guarded by Firestore at commit.
   const queued = new Map<string, Promise<unknown>>()
@@ -315,7 +349,7 @@ export function firestoreRooms(db: Firestore) {
       const doc = await tx.get(ref)
       const state = doc.data() as Room | undefined
       check(state && state.expiresAt.toMillis() > Date.now(), expired, 410)
-      if (op !== 'join') check(state.members.includes(id), 'Join the room first.', 403)
+      if (op !== 'join' && op !== 'sync') check(state.members.includes(id), 'Join the room first.', 403)
       return { ...state, version: { lastUpdateTime: doc.updateTime } }
     }
     async function seatsFor(tx: Transaction, state: Room) {
@@ -327,47 +361,78 @@ export function firestoreRooms(db: Firestore) {
       }
       return { seats, versionOf: (peer: string) => docs.find((doc) => doc.id === peer)?.updateTime }
     }
-    async function contents(tx: Transaction) {
+    async function contents(tx: Transaction, revision: number) {
       const doc = await tx.get(current)
       const data = doc.data()
       check(data, expired, 410)
+      // A previous release may have written the board without advancing the
+      // replay window. Its last delta alone is still safe to serve.
+      const appends: Appends =
+        data.replay?.revision === revision
+          ? data.replay.ops
+          : data.delta
+            ? [JSON.parse(data.delta).op]
+            : []
       return {
         board: JSON.parse(data.board) as Board,
         version: { lastUpdateTime: doc.updateTime },
-        delta: data.delta ? (JSON.parse(data.delta) as Delta) : undefined,
+        appends,
       }
     }
 
     if (op === 'sync') {
-      // A read-only snapshot avoids locking every participant for every mouse
-      // move. Condition a necessary presence write on the seat's exact version.
-      // A concurrent revoke, leave, newer marker or room end forces revalidation.
-      for (let retry = 0; ; retry++) {
-        const result = await db.runTransaction(
+      const readSync = (callers: SyncBatch['callers']) =>
+        db.runTransaction(
           async (tx) => {
             const state = await header(tx)
-            const { seats, versionOf } = await seatsFor(tx, state)
-            const version = versionOf(id)
-            const self = seats.get(id)
-            check(self && version, 'Join the room first.', 403)
-            const now = Date.now()
-            const patch = presence(body, self, now)
-            Object.assign(self, patch)
-            const { revision, host } = state
-            const latest = body.revision === revision ? undefined : await contents(tx)
-            const update = latest
-              ? changes(body, revision, latest.board, latest.delta)
-              : { revision, board: null }
-            const snapshot = { id, host, ...update, people: roster(state, seats, id, body, now) }
-            return { patch, version, snapshot }
+            const admitted = callers.filter((c) => state.members.includes(c.id))
+            check(admitted.length, 'Join the room first.', 403)
+            const seats = await seatsFor(tx, state)
+            const latest = admitted.some((c) => c.revision !== state.revision)
+              ? await contents(tx, state.revision)
+              : undefined
+            return { state, ...seats, latest }
           },
           { readOnly: true },
         )
-        const { patch, version, snapshot } = result
-        if (!Object.keys(patch).length) return snapshot
+      // Group nearby polls *before* reading. A late request must never use a
+      // snapshot from before it arrived (e.g. after a revocation on another instance).
+      for (let retry = 0; ; retry++) {
+        let batch = polls.get(room)
+        if (!batch) {
+          const callers: SyncBatch['callers'] = []
+          const snapshot = wait(1).then(() => {
+            polls.delete(room)
+            return readSync(callers)
+          })
+          batch = { callers, snapshot }
+          polls.set(room, batch)
+        }
+        batch.callers.push({ id, revision: body.revision })
+        const { state, seats, versionOf, latest } = await batch.snapshot.catch((error) => {
+          // Each HTTP caller needs its own readable error body.
+          throw error instanceof Response ? error.clone() : error
+        })
+        const version = versionOf(id)
+        const self = seats.get(id)
+        check(self && version, 'Join the room first.', 403)
+        const { revision, host } = state
+        const now = Date.now()
+        check(state.expiresAt.toMillis() > now, expired, 410)
+        const patch = presence(body, self, now, host === id)
+        const changed = Object.keys(patch).length > 0
+        const mine = changed ? new Map(seats).set(id, { ...self, ...patch }) : seats
+        const update =
+          latest && body.revision !== revision
+            ? changes(body, revision, latest.board, latest.appends)
+            : { revision, board: null }
+        const response = { id, host, ...update, people: roster(state, mine, id, body, now) }
+        if (!changed) return response
+        // Presence writes are never shared. A concurrent role or seat change
+        // invalidates this version and forces a fresh read.
         try {
           await me.update(patch, { lastUpdateTime: version })
-          return snapshot
+          return response
         } catch (error) {
           const code = (error as { code?: number }).code
           if (code !== 9 && code !== 5) throw error
@@ -397,7 +462,7 @@ export function firestoreRooms(db: Firestore) {
             batch.update(ref, { joinAt }, state.version)
             return null
           }
-          const { board } = await contents(tx)
+          const { board } = await contents(tx, revision)
           const member = seat(name, expiresAt, now, seats.get(id))
           seats.set(id, member)
           const version = versionOf(id)
@@ -438,7 +503,7 @@ export function firestoreRooms(db: Firestore) {
           const { seats, versionOf } = await seatsFor(tx, state)
           const now = Date.now()
           const controlAt = consume(now, seats.get(id)!.controlAt, 24, 250)
-          const { board } = await contents(tx)
+          const { board } = await contents(tx, revision)
           batch.update(me, { controlAt }, { lastUpdateTime: versionOf(id) })
           const target = seats.get(peer)
           if (target) {
@@ -483,16 +548,22 @@ export function firestoreRooms(db: Firestore) {
             : op === 'view'
               ? { controlAt: consume(now, actor.controlAt, 24, 250) }
               : { editAt: consume(now, actor.editAt, 18, 167) }
-        const { board, delta, version: boardVersion } = await contents(tx)
+        const { board, appends, version: boardVersion } = await contents(tx, revision)
         const next = edit(board, body, id, actor, revision, now)
         batch.update(me, quota, version)
         const append = op === 'add' || op === 'chat'
-        if (next === false) return append ? changes(body, revision, board, delta) : { revision, board }
+        if (next === false) return append ? changes(body, revision, board, appends) : { revision, board }
         const data = JSON.stringify(board)
         check(data.length < 240000, full, 409)
-        batch.update(current, { board: data, delta: next ? JSON.stringify(next) : null }, boardVersion)
+        const ops = next ? appends.concat(next.op).slice(-16) : []
+        const replay = { revision: revision + 1, ops }
+        batch.update(
+          current,
+          { board: data, delta: next ? JSON.stringify(next) : null, replay },
+          boardVersion,
+        )
         batch.update(ref, { revision: revision + 1 }, state.version)
-        return append ? changes(body, revision + 1, board, next) : { revision: revision + 1, board }
+        return append ? changes(body, revision + 1, board, ops) : { revision: revision + 1, board }
       }),
     )
   }

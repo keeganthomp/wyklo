@@ -101,6 +101,25 @@ test('relay drops preview strokes for viewers and accepts coordinates only', asy
   const { people } = await admin('sync')
   assert.deepEqual(JSON.parse(people.find((p) => p.id === id).cursor), { p: [2, 7], symbol: 'SOL' })
 })
+test('only the host can relay valid viewport changes, even within one millisecond', async (t) => {
+  const { admin, guest, id, host } = await setup()
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const viewport = { symbol: 'SOL', frame: '15m', bounds: [1700000000, 1700000900] }
+  const cursor = { p: [1700000000, 80], symbol: 'SOL' }
+  const peer = (reply, key) => reply.people.find((p) => p.id === key)
+  await admin('access', { peer: id, allow: true })
+  await admin('sync', { viewport, cursor: null })
+  const first = await guest('sync', { viewport, cursor: { ...cursor, viewport, line: trend } })
+  assert.deepEqual(JSON.parse(peer(first, host).cursor), { viewport })
+  assert.deepEqual(JSON.parse(peer(first, id).cursor), { ...cursor, line: trend })
+  await admin('sync', { viewport, cursor })
+  const second = peer(await guest('sync'), host)
+  assert.ok(second.seen > peer(first, host).seen)
+  assert.deepEqual(JSON.parse(second.cursor), { ...cursor, viewport })
+  await admin('sync', { viewport: { ...viewport, private: true }, cursor })
+  assert.deepEqual(JSON.parse(peer(await guest('sync'), host).cursor), cursor)
+})
 test('leaving removes drawing access and stops further updates for that session', async () => {
   const { admin, guest, id } = await setup()
   await admin('access', { peer: id, allow: true })

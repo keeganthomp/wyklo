@@ -54,15 +54,23 @@ const guides = [
       'A Wyklo chart room lets people follow one market, chat and draw together in real time. Anyone with the invite link can join without an account.',
     sections: [
       [
+        'How do I share one candle?',
+        'Tap a candle, open Share and choose Copy chart link. The link includes the market, interval, candle time and pinned price. Skip the tap to share just the market and interval.',
+      ],
+      [
         'How do I invite someone?',
-        'Open a chart, choose Share and select Create &amp; copy link. Send the link to your guests. A room lasts up to 24 hours. The host can end it early.',
+        'Open Share, choose Start room and enter your host code if prompted. Select Create &amp; copy link and send the invitation to your guests. A room lasts up to 24 hours. The host can end it early.',
+      ],
+      [
+        'How do I see what the host sees?',
+        'Choose Follow host to match the visible time range. Pan or zoom to stop following. To point out a candle, tap it and choose Add price to chat. Others can tap the shared price to find that candle.',
       ],
       [
         'Who can draw?',
         'The host sets the market and interval. Guests can follow along and chat right away. The host can give individual guests drawing access and switch them back to view only.',
       ],
       [
-        'What does the link reveal?',
+        'What does the room invitation reveal?',
         'The preview shows the market and interval when the link was copied. It leaves out names, messages, drawings and trades. Treat the full link as an invitation, including when you paste it into a messaging app.',
       ],
       [

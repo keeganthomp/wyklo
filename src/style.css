@@ -591,6 +591,7 @@ dialog {
   --tint: #eb798126;
   color: #ff9da3;
 }
+#roomPin,
 #levelAlert {
   color: #d6d6da;
   margin-left: 2px;
@@ -628,7 +629,8 @@ dialog {
   }
 }
 @media (max-width: 379px) {
-  #tools:not([inert]) ~ #levelActions {
+  #tools:not([inert]) ~ #levelActions,
+  #levelActions:has(#roomPin:not([hidden])) {
     gap: 0;
     padding-inline: 5px 1px;
   }
@@ -2411,27 +2413,10 @@ dialog[open][inert]::backdrop {
   line-height: 1.45;
   text-align: center;
 }
-#content #saveImage {
-  height: 48px;
-  justify-content: flex-start;
-  gap: 12px;
-  margin: 0 -6px -6px;
-  padding: 0 8px;
-  position: relative;
+#dialog[data-view='share'] {
+  width: min(370px, calc(100vw - 32px));
 }
-#content #saveImage:before {
-  content: '';
-  position: absolute;
-  inset: -2px 6px auto;
-  height: 1px;
-  background: #ffffff12;
-}
-#content #saveImage small {
-  margin-left: auto;
-  font-size: 12px;
-}
-#enterRoom .i,
-#content #saveImage .i {
+#enterRoom .i {
   width: 17px;
 }
 #enterRoom :disabled {
@@ -2548,7 +2533,7 @@ dialog[open][inert]::backdrop {
   height: min(590px, 75dvh);
   display: flex;
   flex-direction: column;
-  padding: 18px 16px 9px;
+  padding: 12px 14px 14px;
   gap: 10px;
   border-radius: 18px;
   box-shadow:
@@ -2559,8 +2544,63 @@ dialog[open][inert]::backdrop {
     transform var(--slide-in),
     opacity 0.15s;
 }
-#roomPanel:has(#shareURL:not([hidden])) #roster {
-  max-height: 22%;
+#roomGrip,
+#resizeRoom,
+#roomLatest {
+  display: none;
+}
+#roomOptions {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 1 auto;
+  animation: message-in 150ms var(--glide);
+}
+@media (max-height: 580px) {
+  #roomOptions:not([hidden]) ~ * {
+    display: none;
+  }
+}
+#roomOptions .roomActions {
+  border-top: 1px solid #ffffff10;
+  padding-top: 6px;
+}
+.roomHead {
+  flex: none;
+}
+.roomHead #roomDetails {
+  margin-left: -5px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--ink);
+  padding: 6px;
+  gap: 6px;
+}
+#roomDetails .i {
+  width: 17px;
+}
+#roomDetails .down {
+  width: 14px;
+  color: var(--gray);
+}
+#roomDetails .down {
+  transition: transform 150ms var(--glide);
+}
+#roomDetails[aria-expanded='true'] .down {
+  transform: rotate(180deg);
+}
+#roomDetails[aria-expanded='true'] ~ #followHost {
+  display: none;
+}
+#followHost {
+  background: #ffffff0d;
+  border-radius: 16px;
+  min-height: 31px;
+}
+#followHost[aria-pressed='true'] {
+  color: #a0e6c9;
+  background: #54c59c17;
 }
 #roomPanel[inert] {
   opacity: 0;
@@ -2576,16 +2616,10 @@ dialog[open][inert]::backdrop {
   align-items: center;
   gap: 8px;
 }
-.roomHead > div,
 #compose input,
 #roster > div > span {
   flex: 1;
   min-width: 0;
-}
-.roomHead small {
-  display: block;
-  font-size: 12px;
-  margin-top: 3px;
 }
 .roomHead button,
 #roster button,
@@ -2617,24 +2651,44 @@ dialog[open][inert]::backdrop {
   margin-right: -6px;
 }
 #newMessages {
+  position: absolute;
+  bottom: 76px;
+  right: 22px;
+  padding: 8px 12px;
+  border-radius: 18px;
   gap: 4px;
-  background: #ffffff10;
+  background: #343439;
+  font-size: 12px;
+  box-shadow: 0 2px 12px #0005;
   color: var(--ink);
 }
 #newMessages:hover {
-  background: #ffffff1c;
+  background: #46464b;
 }
 #newMessages .i {
   width: 14px;
 }
 #roster {
-  max-height: 23%;
-  overflow: auto;
-  flex-shrink: 0;
-  scrollbar-width: thin;
+  --seat-height: 34px;
+  min-height: var(--seat-height);
+  max-height: calc(var(--seat-height) * 3);
+  scroll-snap-type: y proximity;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#roster::-webkit-scrollbar {
+  width: 4px;
+}
+#roster::-webkit-scrollbar-thumb {
+  background: #ffffff38;
+  border-radius: 2px;
+}
+#roster:has(> :nth-child(4)) {
+  padding-right: 8px;
 }
 #roster > div {
-  min-height: 30px;
+  scroll-snap-align: start;
+  min-height: var(--seat-height);
   font-size: 13px;
   justify-content: space-between;
 }
@@ -2711,6 +2765,51 @@ dialog[open][inert]::backdrop {
 #messages .mine span {
   background: #393a40;
   border-radius: 14px 5px 14px 14px;
+}
+#attachment {
+  align-self: flex-start;
+  color: #d4d5db;
+  background: #ffffff0e;
+  font-size: 13px;
+  padding: 7px 10px;
+  gap: 10px;
+  flex: none;
+}
+#attachment .i {
+  width: 14px;
+  height: 14px;
+}
+#roomPanel:has(#attachment:not([hidden])) #newMessages {
+  bottom: 112px;
+}
+#messages a {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  column-gap: 8px;
+  align-items: center;
+  text-decoration: none;
+  color: inherit;
+  font-size: 14px;
+  padding: 2px 0;
+  min-height: 40px;
+}
+#messages a:not(:last-child) {
+  margin-bottom: 4px;
+}
+#messages a .i {
+  grid-row: 1/3;
+  width: 16px;
+}
+#messages a strong {
+  font-weight: 570;
+}
+#messages a time {
+  font-size: 12px;
+  color: #b9bac3;
+}
+#messages a:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 #messages p + .continued,
 #messages .mine + .mine:not(.failed) {
@@ -2820,13 +2919,89 @@ dialog[open][inert]::backdrop {
   }
   #roomPanel {
     top: auto;
-    right: 12px;
-    gap: 10px;
-    padding: 16px 16px 10px;
-    bottom: calc(var(--foot) + 8px);
-    height: clamp(370px, 60dvh, 520px);
-    max-height: calc(100dvh - var(--foot) - 24px);
-    width: min(calc(100vw - 24px), 400px);
+    right: 10px;
+    gap: 6px;
+    padding: 16px 12px 10px;
+    bottom: calc(var(--foot) + 6px);
+    height: clamp(277px, 44dvh, 455px);
+    max-height: calc(100dvh - var(--foot) - 18px);
+    width: min(calc(100vw - 20px), 400px);
+    transition:
+      transform var(--slide-in),
+      opacity 150ms,
+      height var(--slide-in);
+  }
+  #roomPanel[data-size='full'] {
+    height: calc(100dvh - var(--foot) - 18px);
+  }
+  #roomPanel:not([data-size='full']):has(#roomOptions:not([hidden])) {
+    height: 296px;
+  }
+  #roomPanel:not([data-size='full']):has(#roomOptions:not([hidden]) #shareURL:not([hidden])) {
+    height: 344px;
+  }
+  #roomPanel:not([data-size='full']) #roomOptions:not([hidden]) ~ * {
+    display: none;
+  }
+  #roomPanel[data-size='peek']:not(.typing):has(#roomOptions[hidden]) {
+    height: 156px;
+    gap: 3px;
+  }
+  #roomPanel[data-size='peek']:not(.typing):has(#attachment[hidden]) #roomOptions[hidden] ~ #roomLatest {
+    display: block;
+    flex: 1;
+    min-height: 27px;
+    padding: 2px 5px 5px;
+    overflow: hidden;
+    text-align: left;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: #c9c9ce;
+    font-size: 14px;
+  }
+  #roomPanel[data-size='peek']:not(.typing) :is(#messages, #newMessages) {
+    display: none;
+  }
+  #roomGrip {
+    display: flex;
+    position: absolute;
+    top: 0;
+    left: 25%;
+    width: 50%;
+    height: 24px;
+    background: none;
+    touch-action: none;
+    cursor: ns-resize;
+  }
+  #roomGrip:before {
+    content: '';
+    width: 34px;
+    height: 4px;
+    border-radius: 4px;
+    background: #606066;
+  }
+  #resizeRoom {
+    display: flex;
+  }
+  #roomPanel:not([data-size='full']) #resizeRoom .reduce,
+  #roomPanel[data-size='full'] #resizeRoom .expand {
+    display: none;
+  }
+  .roomHead {
+    gap: 3px;
+  }
+  #roomPanel .roomHead #followHost {
+    min-height: 32px;
+  }
+  #roomPanel .roomHead .icon {
+    width: 34px;
+  }
+  #roomPanel .roomHead .icon .i {
+    width: 17px;
+  }
+  .chatting #levelActions {
+    top: var(--tray-top);
+    bottom: auto;
   }
   #roomPanel[inert] {
     transform: translateY(calc(100% + var(--foot) + 20px));
@@ -2848,8 +3023,9 @@ dialog[open][inert]::backdrop {
     padding-block: 10px;
     gap: 6px;
   }
-  #roster {
-    max-height: 24%;
+  #roomPanel[data-size='peek']:not(.typing):has(#roomOptions[hidden]) {
+    top: auto;
+    height: 146px;
   }
 }
 
@@ -2966,13 +3142,12 @@ dialog[open][inert]::backdrop {
   max-height: calc(var(--usable) - 8px);
   margin-block: auto;
 }
-#roomPanel.typing {
+#roomPanel.typing[data-size] {
   height: min(460px, var(--usable));
   gap: 10px;
   padding-block: 12px;
 }
-#roomPanel.typing :is(#roster, .roomActions, .roomLinks, #shareURL),
-#dialog.typing:has(#enterRoom) #saveImage {
+#roomPanel.typing #roomGrip {
   display: none;
 }
 #dialog:has(#enterRoom) {
@@ -2998,8 +3173,8 @@ dialog[open][inert]::backdrop {
   #roster button {
     min-height: 40px;
   }
-  #roster > div {
-    min-height: 40px;
+  #roster {
+    --seat-height: 40px;
   }
 }
 #orderTotal {

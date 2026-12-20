@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { links } from '../src/rooms/links.ts'
 
-function connect(t, me = 'host') {
+function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const channels = []
   class Connection {
@@ -13,9 +13,9 @@ function connect(t, me = 'host') {
     setRemoteDescription() {
       this.ondatachannel({ channel: this.createDataChannel() })
     }
-    createDataChannel() {
+    createDataChannel(_, options) {
       const channel = {
-        protocol: 'wyklo.motion.1',
+        protocol: options?.protocol ?? protocol,
         readyState: 'open',
         bufferedAmount: 0,
         sent: [],
@@ -31,9 +31,11 @@ function connect(t, me = 'host') {
     }
   }
   globalThis.window = globalThis
-  globalThis.document = { hidden: false }
+  globalThis.document = Object.assign(new EventTarget(), { hidden: false })
   globalThis.RTCPeerConnection = Connection
-  const received = []
+  const received = [],
+    views = []
+  const wake = t.mock.fn()
   const direct = links(
     'host',
     me,
@@ -42,7 +44,8 @@ function connect(t, me = 'host') {
       received.push([id, cursor])
       return cursor
     },
-    () => {},
+    wake,
+    (view) => views.push(view),
   )
   t.after(() => {
     direct.close()
@@ -50,11 +53,12 @@ function connect(t, me = 'host') {
     delete globalThis.document
     delete globalThis.RTCPeerConnection
   })
-  direct.sync([
+  const people = [
     { id: 'host' },
     ...Array.from({ length: 11 }, (_, i) => ({ id: String(i), offer: 'sdp' })),
-  ])
-  return { channels, received, direct }
+  ]
+  direct.sync(people)
+  return { channels, received, direct, people, views, wake }
 }
 const sample = (seq, from = 'spoof') => ({ from, seq, cursor: { symbol: 'SOL', p: [seq, 1] } })
 
@@ -132,4 +136,162 @@ test('one noisy peer cannot force repeated syncs or crowd out other guests', (t)
   assert.equal(received.length, 1)
   t.mock.timers.tick(200)
   assert.equal(quiet.sent.length, 2)
+})
+
+const view = { symbol: 'SOL', frame: '15m', bounds: [1_800_000_000, 1_800_090_000] }
+test('only the host can broadcast a viewport and only v2 peers receive it', (t) => {
+  const { channels, received, direct, people, views } = connect(t, 'host', 'wyklo.motion.2')
+  const [first, legacy, busy] = channels
+  legacy.protocol = 'wyklo.motion.1'
+  busy.bufferedAmount = 65536
+  first.push({ view, seq: 1 })
+  first.push({ bridge: true, seq: 2 })
+  assert.deepEqual([received, views], [[], []])
+  direct.view(view)
+  assert.deepEqual(first.sent, [{ view, seq: 1 }])
+  assert.deepEqual([legacy.sent, busy.sent], [[], []])
+  // Repair a dropped update on a subsequent sync without changing its sequence.
+  busy.bufferedAmount = 0
+  busy.onopen()
+  direct.sync(people)
+  assert.deepEqual(busy.sent, [{ view, seq: 1 }])
+  assert.equal(legacy.sent.length, 0)
+})
+
+test('stale, malformed or duplicate viewports never move the guest chart', (t) => {
+  const {
+    channels: [host],
+    views,
+    direct,
+  } = connect(t, '0')
+  direct.view(view)
+  assert.deepEqual(host.sent, [])
+  host.push({ view, seq: 2 })
+  host.push({ view, seq: 2 })
+  host.push({ view, seq: 1 })
+  host.push({ view: { ...view, bounds: [9, 3] }, seq: 4 })
+  host.push({ view: { ...view, frame: 'bogus' }, seq: 5 })
+  host.push({ view, seq: 1.5 })
+  const next = { ...view, symbol: 'ETH' }
+  host.push({ view: next, seq: 3 })
+  assert.deepEqual(views, [view, next])
+})
+
+test('viewport repair goes quiet when idle and resumes for late arrivals', (t) => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const { channels, direct, people } = connect(t, 'host', 'wyklo.motion.2')
+  direct.view(view)
+  for (let i = 0; i < 12; i++) {
+    now += 900
+    direct.sync(people)
+  }
+  assert.equal(channels[0].sent.length, 4)
+  channels[0].onopen()
+  direct.sync(people)
+  assert.deepEqual(channels[0].sent[4], { view, seq: 1 })
+})
+
+test('a v2 guest keeps HTTP fallback and sends only compatible messages to an old host', (t) => {
+  const {
+    channels: [host],
+    direct,
+    received,
+  } = connect(t, '0')
+  host.push(sample(1, 'host'))
+  direct.send({ from: '0', cursor: sample(2).cursor })
+  direct.view(view)
+  direct.relay('1', sample(3).cursor)
+  direct.send({ refresh: true })
+  assert.equal(received.length, 1)
+  assert.equal(direct.bridged(), false)
+  assert.deepEqual(host.sent, [{ from: '0', cursor: sample(2).cursor, seq: 1 }, { refresh: true }])
+})
+
+test('a mixed host forwards server-only motion to direct guests until hidden', (t) => {
+  const { channels, direct, people } = connect(t, 'host', 'wyklo.motion.2')
+  const [first, legacy, unlinked] = channels
+  legacy.protocol = 'wyklo.motion.1'
+  unlinked.readyState = 'closed'
+  first.onopen()
+  direct.sync(people)
+  const { cursor } = sample(3)
+  direct.relay('2', cursor)
+  direct.relay('1', cursor) // Already direct, do not echo the HTTP copy.
+  assert.deepEqual(first.sent, [
+    { bridge: true, seq: 1 },
+    { from: '2', cursor, seq: 2, relayed: true },
+  ])
+  document.hidden = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  direct.relay('2', null)
+  assert.equal(first.sent.length, 3)
+  assert.equal(first.sent[2].bridge, false)
+  assert.deepEqual([legacy.sent, unlinked.sent], [[], []])
+})
+
+test('a slow host hands relay polling back to guests until the connection recovers', (t) => {
+  const { channels, direct, people } = connect(t, 'host', 'wyklo.motion.2')
+  const [first, unlinked] = channels
+  unlinked.readyState = 'closed'
+  first.onopen()
+  direct.sync(people, 40)
+  direct.sync(people, 160)
+  direct.sync(people, 120)
+  direct.relay('1', sample(1).cursor)
+  direct.sync(people, 60)
+  assert.deepEqual(
+    first.sent.map((m) => m.bridge),
+    [true, false, true],
+  )
+})
+
+test('a slow guest ignores the longer route and still receives direct motion', (t) => {
+  const {
+    channels: [host],
+    direct,
+    people,
+    received,
+  } = connect(t, '0')
+  host.push({ bridge: true, seq: 1 })
+  host.push({ ...sample(2, '1'), relayed: true })
+  direct.sync(people, 160)
+  assert.equal(direct.bridged(), false)
+  host.push({ ...sample(3, '1'), relayed: true })
+  host.push(sample(4, 'host'))
+  direct.sync(people, 120)
+  assert.equal(direct.bridged(), false)
+  direct.sync(people, 60)
+  assert.ok(direct.bridged())
+  assert.deepEqual(
+    received.map(([id, c]) => [id, c.p[0]]),
+    [
+      ['1', 2],
+      ['host', 4],
+    ],
+  )
+})
+
+test('guests revert to the HTTP relay on a hidden, suspended or disconnected host', (t) => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const {
+    channels: [host],
+    direct,
+    wake,
+  } = connect(t, '0')
+  assert.equal(direct.bridged(), false)
+  host.push({ bridge: true, seq: 1 })
+  assert.ok(direct.bridged())
+  host.push({ bridge: false, seq: 2 })
+  host.push({ bridge: true, seq: 1 })
+  assert.equal(direct.bridged(), false)
+  assert.equal(wake.mock.callCount(), 1)
+  host.push({ bridge: true, seq: 3 })
+  now += 1601
+  assert.equal(direct.bridged(), false)
+  host.push({ bridge: true, seq: 4 })
+  assert.ok(direct.bridged())
+  host.readyState = 'closed'
+  assert.equal(direct.bridged(), false)
 })

@@ -173,8 +173,21 @@ for (const host of [true, false]) {
       await open({ chart, select() {}, tools() {} })
       const form = get('content').innerHTML
       if (host) {
-        assert.match(form, /type="password".*aria-label="Host code"/)
+        assert.doesNotMatch(form, /type="password"/)
+        assert.match(form, /Copy chart link/)
         assert.match(form, /Save chart image/)
+        assert.match(form, /Start room/)
+        assert.equal(requests.length, 0)
+        await get('copyChart').onclick()
+        assert.equal(get('chartURL').value, 'https://example.test/app#chart=SOL:15m')
+        location.search = '?seatToken=' + seatToken
+        chart.pinned = [1733263200, 96.9804]
+        await open({ chart, select() {}, tools() {} })
+        await get('copyChart').onclick()
+        assert.equal(get('chartURL').value, 'https://example.test/app#chart=SOL:15m:1733263200:96.980')
+        assert.equal(requests.length, 0)
+        await get('startRoom').onclick()
+        assert.match(get('content').innerHTML, /type="password".*aria-label="Host code"/)
         get('hostCode').value = 'invalid'
         await submit()
         assert.equal(requests.length, 0)
@@ -476,4 +489,135 @@ test('a rapid pair of room corrections and undos restore the first line without 
     [0, 1, 2, 3].map((rev) => ['replace', rev, lines[0].uid]),
   )
   assert.equal(current.rev, 4)
+})
+
+test('an overlapping poll replays only missing chat and drawing changes and follows only the host', async (t) => {
+  const { get } = roomPage(t, '', new Map())
+  const rows = chatRows(get)
+  const { attach } = await import('../src/rooms/rooms.ts')
+  const { tradePanel } = await import('../src/ui/dialogs.ts')
+  const market = { symbol: 'SOL', frame: '15m' }
+  const board = { ...market, lines: [], messages: [] }
+  const chart = {
+    sym: 'SOL',
+    frame: '15m',
+    el: get('plot'),
+    visible: 20,
+    points: [],
+    bars: Array(100),
+    axisTime: { index: (time) => time - 100 },
+    events: { custom() {} },
+    setRoom(room) {
+      this.room = room
+    },
+    updateDrawings() {},
+    stopMotion() {},
+    render() {},
+  }
+  const host = { id: 'host', name: 'Casey', draw: 1, seen: 1 }
+  const peer = { id: 'peer', name: 'Sam', draw: 1, seen: 1 }
+  const people = [host, peer, { id: 'me', name: 'Maya', draw: 0 }]
+  const start = { host: host.id, id: 'me', board, people, revision: 1 }
+  const pending = Promise.withResolvers()
+  let sent,
+    polls = 0
+  const request = async (op, data) => {
+    assert.ok(data.replay)
+    if (op === 'sync') return ++polls === 1 ? pending.promise : { revision: 4, people }
+    assert.equal(op, 'chat')
+    sent = { op, item: { uid: data.uid, text: data.text, id: 'me', name: 'Maya' } }
+    return { revision: 2, delta: sent }
+  }
+  attach({ chart, select() {}, tools() {} }, { start, key: 'key', secret: 'seat', request })
+  t.mock.timers.tick(0)
+  const input = get('message')
+  input.value = 'Which candle?'
+  input.oninput()
+  get('compose').onsubmit({ preventDefault() {} })
+  await setImmediate()
+  assert.equal(rows.length, 1)
+  const draft = rows[0]
+  const line = { uid: 'line', id: 'host', symbol: 'SOL', kind: 'horizontal', points: [[110, 1]] }
+  const viewport = (from, to) => JSON.stringify({ viewport: { ...market, bounds: [from, to] } })
+  host.cursor = viewport(120, 149)
+  peer.cursor = viewport(150, 189)
+  pending.resolve({
+    people,
+    revision: 4,
+    deltas: [
+      sent,
+      { op: 'add', item: line },
+      { op: 'chat', item: { ...host, uid: 'next', text: 'This one' } },
+    ],
+  })
+  await setImmediate()
+  assert.deepEqual(
+    rows.map((row) => row.text),
+    ['Which candle?', 'This one'],
+  )
+  assert.equal(rows[0], draft)
+  assert.deepEqual(chart.drawings, [line])
+  assert.equal(chart.count, undefined)
+  const button = get('followHost')
+  button.onclick()
+  assert.deepEqual([chart.count, chart.offset], [30, 50])
+  chart.room.detach()
+  host.cursor = viewport(155, 189)
+  host.seen++
+  t.mock.timers.tick(400)
+  await setImmediate()
+  assert.equal(chart.count, 30)
+  tradePanel.open = true
+  button.onclick()
+  assert.equal(chart.count, 30)
+  tradePanel.close()
+  assert.deepEqual([chart.count, chart.offset], [35, 10])
+  assert.equal(polls, 2)
+})
+
+test('attaching a price keeps the note editable, rejects malformed links and sends no invite', async (t) => {
+  const { get } = roomPage(t, '', new Map())
+  const rows = chatRows(get)
+  const { attach } = await import('../src/rooms/rooms.ts')
+  const { preview } = await import('../src/rooms/level.ts')
+  const chart = {
+    sym: 'SOL',
+    frame: '15m',
+    pinned: [1733263200, 96.9804],
+    el: get('plot'),
+    setRoom() {},
+    updateDrawings() {},
+  }
+  const people = [{ id: 'me', name: 'Casey', draw: 1 }]
+  const board = { symbol: chart.sym, frame: chart.frame, lines: [], messages: [] }
+  const start = { host: 'me', id: 'me', board, people, revision: 1 }
+  const posted = []
+  const request = async (op, data) => {
+    assert.equal(op, 'chat')
+    posted.push(data.text)
+    return { revision: 1 + posted.length, delta: { op, item: { ...data, id: 'me' } } }
+  }
+  attach({ chart, select() {}, tools() {} }, { start, key: 'private', secret: 'seat', request })
+  const input = get('message')
+  input.value = 'Watching this'
+  const pin = () => get('roomPin').dispatchEvent(new Event('click'))
+  pin()
+  const prefix = '#chart=SOL:15m:1733263200:96.980'
+  assert.equal(input.maxLength, 499 - prefix.length)
+  get('attachment').onclick()
+  assert.equal(input.maxLength, 500)
+  assert.equal(input.value, 'Watching this')
+  pin()
+  get('compose').onsubmit({ preventDefault() {} })
+  await setImmediate()
+  assert.deepEqual(posted, [prefix + '\nWatching this'])
+  assert.equal(get('roomLatest').textContent, 'You · SOL · 15m · $96.980 · Watching this')
+  assert.equal(rows.length, 1)
+  pin()
+  assert.equal(get('button/compose').disabled, false)
+  get('compose').onsubmit({ preventDefault() {} })
+  await setImmediate()
+  assert.equal(posted[1], prefix)
+  for (const bad of [prefix + '#room=private', '#chart=javascript:alert(1)', prefix + ':extra'])
+    assert.equal(preview(bad), bad)
 })

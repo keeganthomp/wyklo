@@ -108,11 +108,114 @@ test('Firestore room storage', { skip: !emulator }, async (t) => {
     const snapshots = () => db.getAll(header, board, peer)
     const initial = await snapshots()
     const joined = initial[2].get('seen')
-    clock.mock.method(Date, 'now', () => joined + 500)
+    let now = joined + 500
+    clock.mock.method(Date, 'now', () => now)
     const idle = await guest('sync', { revision: 1, delta: true })
     assert.ok(!idle.board && !idle.delta)
     const after = await snapshots()
     for (const [i, doc] of after.entries()) assert.ok(doc.updateTime.isEqual(initial[i].updateTime))
+    const cursor = { p: [10, 22], symbol: 'SOL' }
+    await guest('sync', { cursor })
+    const moved = await peer.get()
+    await guest('sync', { cursor })
+    assert.ok((await peer.get()).updateTime.isEqual(moved.updateTime))
+    cursor.p[0]++
+    await guest('sync', { cursor })
+    const changed = await peer.get()
+    assert.ok(changed.get('seen') > moved.get('seen'))
+    now += 1500
+    await guest('sync', { cursor })
+    assert.equal((await peer.get()).get('seen'), now)
+  })
+
+  await t.test(
+    'only the host can publish validated viewport bounds with or without a cursor',
+    async () => {
+      const { host, guest, id, hostId } = await setup()
+      const viewport = { ...market, bounds: [1700000000, 1700000900] }
+      const cursor = { symbol: 'SOL', p: [1700000000, 80] }
+      const sample = (reply, peer) => JSON.parse(reply.people.find((p) => p.id === peer).cursor)
+      await host('sync', { cursor: null, viewport })
+      const reply = await guest('sync', { cursor: { ...cursor, viewport }, viewport })
+      assert.deepEqual(sample(reply, id), cursor)
+      assert.deepEqual(sample(reply, hostId), { viewport })
+      await host('sync', { cursor, viewport })
+      assert.deepEqual(sample(await guest('sync'), hostId), { ...cursor, viewport })
+      await host('sync', { cursor, viewport: { ...viewport, private: true } })
+      assert.deepEqual(sample(await guest('sync'), hostId), cursor)
+    },
+  )
+
+  await t.test('concurrent polls read the header and each seat once per instance', async (scope) => {
+    const { host, otherReplica, client, id } = await setup()
+    const callers = [host, otherReplica]
+    const run = db.runTransaction.bind(db)
+    let reads = 0
+    // Count documents requested from the emulator, independent of SDK RPC batching.
+    scope.mock.method(db, 'runTransaction', (fn, options) =>
+      run(
+        (tx) =>
+          fn({
+            get(ref) {
+              reads++
+              return tx.get(ref)
+            },
+            getAll(...refs) {
+              reads += refs.length
+              return tx.getAll(...refs)
+            },
+          }),
+        options,
+      ),
+    )
+    for (const n of [2, 6, 12]) {
+      while (callers.length < n) {
+        const next = client(uuid(), first)
+        await next('join', { name: 'Viewer' })
+        callers.push(next)
+      }
+      reads = 0
+      const responses = await Promise.all(callers.map((c) => c('sync', { revision: 1 })))
+      assert.equal(reads, n + 1)
+      assert.equal(new Set(responses.map((r) => r.id)).size, n)
+      scope.diagnostic(`${n} simultaneous polls requested ${reads} documents`)
+    }
+    await otherReplica('offer', { sdp: 'private offer' })
+    await host('chat', { text: 'Latest' })
+    reads = 0
+    const [owner, viewer] = await Promise.all([
+      host('sync', { revision: 2 }),
+      callers[2]('sync', { revision: 1, delta: true }),
+      assert.rejects(client(uuid(), first)('sync'), denied(403)),
+    ])
+    assert.equal(reads, 14)
+    assert.equal(owner.board, null)
+    assert.equal(viewer.delta.item.text, 'Latest')
+    assert.equal(owner.people.find((p) => p.id === id).offer, 'private offer')
+    assert.equal(viewer.people.find((p) => p.id === id).offer, null)
+  })
+
+  await t.test('a revoked drawing preview cannot commit from a prior snapshot', async (scope) => {
+    const { host, guest, id } = await setup()
+    await host('access', { peer: id, allow: true })
+    const run = replica.runTransaction.bind(replica)
+    let firstRead = true
+    scope.mock.method(replica, 'runTransaction', async (...args) => {
+      const result = await run(...args)
+      if (firstRead) {
+        firstRead = false
+        await host('access', { peer: id, allow: false })
+        // A poll arriving during another request must take its own fresh snapshot.
+        const current = await guest('sync', { revision: 1 })
+        assert.equal(current.people.find((p) => p.id === id).draw, 0)
+      }
+      return result
+    })
+    const cursor = { symbol: 'SOL', p: [1, 2] }
+    const response = await guest('sync', { cursor: { ...cursor, line: trend() } })
+    const self = response.people.find((p) => p.id === id)
+    assert.equal(self.draw, 0)
+    assert.deepEqual(JSON.parse(self.cursor), cursor)
   })
 
   await t.test('concurrent joins cannot claim the same final seat or evict a stale host', async () => {
@@ -190,6 +293,42 @@ test('Firestore room storage', { skip: !emulator }, async (t) => {
   })
 
   await t.test(
+    'replay preserves chat and ink order across instances and resets on a board edit',
+    async () => {
+      const { host, guest, otherReplica, room } = await setup()
+      const query = { revision: 1, delta: true, replay: true }
+      const a = stroke(),
+        b = stroke(),
+        c = { text: 'Gap', uid: uuid() }
+      await host('add', a)
+      await guest('chat', c)
+      const appended = await host('add', { ...b, ...query })
+      assert.deepEqual(
+        appended.deltas.map((d) => d.item.uid),
+        [a.uid, c.uid, b.uid],
+      )
+      assert.equal(appended.board, undefined)
+      assert.deepEqual((await guest('sync', query)).deltas, appended.deltas)
+      assert.deepEqual((await otherReplica('chat', { ...query, ...c })).deltas, appended.deltas)
+      const legacy = await guest('sync', { ...query, replay: false })
+      assert.equal(legacy.board.lines.length, 2)
+      assert.equal(legacy.deltas, undefined)
+      // During a rolling deployment an older writer can leave stale replay metadata.
+      const board = db.doc(`rooms/${room}/roomBoards/current`)
+      await board.update({ 'replay.revision': 3 })
+      assert.deepEqual((await guest('sync', query)).board, legacy.board)
+      assert.equal((await guest('sync', { ...query, revision: 3 })).delta.item.uid, b.uid)
+      await host('undo', { uid: b.uid, symbol: 'SOL' })
+      await guest('chat', { text: 'After undo' })
+      const reset = await guest('sync', { ...query, revision: 4 })
+      assert.equal(reset.board.lines.length, 1)
+      assert.equal(reset.deltas, undefined)
+      const single = await guest('sync', { ...query, revision: 5 })
+      assert.equal(single.delta.item.text, 'After undo')
+    },
+  )
+
+  await t.test(
     'chat limits persist across replicas and rejoins without blocking other members',
     async (clock) => {
       const { host, guest, otherReplica } = await setup()
@@ -232,6 +371,14 @@ test('Firestore room storage', { skip: !emulator }, async (t) => {
     assert.equal(latest.revision, 83)
     assert.equal(latest.board.messages.length, 80)
     assert.ok(latest.board.messages.every((item) => item.uid !== message.uid))
+    const replay = { delta: true, replay: true, revision: latest.revision - 16 }
+    const recent = await guest('sync', replay)
+    assert.deepEqual(
+      recent.deltas.map((d) => d.item),
+      latest.board.messages.slice(-16),
+    )
+    const gap = await guest('sync', { ...replay, revision: replay.revision - 1 })
+    assert.deepEqual(gap.board, latest.board)
   })
 
   await t.test(

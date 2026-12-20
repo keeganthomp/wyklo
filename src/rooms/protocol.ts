@@ -1,7 +1,28 @@
 import { hasKey } from '../shared/keys.ts'
 import { drawingModes, type Point, type Drawing } from '../chart/drawings.ts'
-import type { Ticker } from '../market/assets.ts'
-import type { Frame } from '../market/timeline.ts'
+import { isTicker, type Ticker } from '../market/assets.ts'
+import { isFrame, type Frame } from '../market/timeline.ts'
+
+export interface Viewport {
+  symbol: Ticker
+  frame: Frame
+  bounds: [number, number]
+}
+
+export function isViewport(value: unknown): value is Viewport {
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== 3) return false
+  const { symbol, frame, bounds } = value as Partial<Viewport>
+  return (
+    isTicker(symbol) &&
+    isFrame(frame) &&
+    Array.isArray(bounds) &&
+    bounds.length === 2 &&
+    bounds.every(Number.isSafeInteger) &&
+    bounds[0] >= 0 &&
+    bounds[0] < bounds[1] &&
+    bounds[1] <= 1e11
+  )
+}
 
 export interface Trade {
   symbol: Ticker
@@ -19,6 +40,8 @@ export interface ChartRoom {
   edit(action: 'undo' | 'clear' | 'add' | 'replace', drawing?: Drawing): void
   toggle(show?: boolean): void
   move(): void
+  viewport?(): void
+  detach?(): void
   redraw(immediate?: boolean): void
   lines(): void
   view(symbol: Ticker, frame: Frame): void
@@ -93,6 +116,7 @@ export interface Update {
   people?: Peer[]
   board?: Board
   delta?: { op: 'chat'; item: Message } | { op: 'add'; item: Line }
+  deltas?: NonNullable<Update['delta']>[]
 }
 export interface Joined extends Update {
   id: string
@@ -104,6 +128,8 @@ export interface Joined extends Update {
 export interface Sync {
   revision: number
   delta: boolean
+  replay?: boolean
+  viewport?: Viewport
   linked: boolean
   answered: boolean
   cursor?: Cursor | null

@@ -1,4 +1,5 @@
-import type { RequestRoom, Peer, Cursor } from './protocol.ts'
+import { isViewport, type RequestRoom, type Peer, type Cursor, type Viewport } from './protocol.ts'
+import { canBridge } from './sync.ts'
 
 interface PeerLink {
   pc: RTCPeerConnection
@@ -8,10 +9,11 @@ interface PeerLink {
   sent?: boolean
   accepted?: boolean
   refresh?: number
+  bridgeUntil?: number
 }
 type Sample = { from: string; cursor: Cursor | null }
 type Packet = Sample & { seq: number }
-const protocol = 'wyklo.motion.1'
+const protocol = 'wyklo.motion.2'
 // One direct data channel per guest. Motion is expendable. The server owns edits and roles.
 export function links(
   host: string,
@@ -19,6 +21,7 @@ export function links(
   request: RequestRoom,
   receive: (id: string, cursor: Cursor | null) => Cursor | null | undefined,
   wake: () => void,
+  onView?: (view: Viewport) => void,
 ) {
   const peers = new Map<string, PeerLink>()
   const owner = host === me
@@ -26,16 +29,50 @@ export function links(
     p?.channel?.readyState === 'open'
   const pending = new Map<string, Packet>()
   let timer: number | undefined,
-    sequence = 0
-  function broadcast(data: string, except?: string) {
+    sequence = 0,
+    latestView = '',
+    viewRepairs = 0,
+    fast = true,
+    announceAt = 0
+  function broadcast(data: string, except?: string, modern = false) {
     for (const [id, p] of peers)
-      if (id !== except && open(p) && p.channel.bufferedAmount < 16384) {
+      if (
+        id !== except &&
+        open(p) &&
+        (!modern || p.channel.protocol === protocol) &&
+        p.channel.bufferedAmount < 16384
+      ) {
         try {
           p.channel.send(data)
         } catch {
           /* A closing channel must never interrupt a local edit. */
         }
       }
+  }
+  // A visible host can fan server-only cursors out to direct guests. Advertise
+  // only after a successful sync. Suspension, a lost channel or an old host
+  // leaves each guest's original HTTP relay working independently.
+  function announce(bridge: boolean) {
+    broadcast(JSON.stringify({ bridge, seq: ++sequence }), undefined, true)
+  }
+  function visibility() {
+    announceAt = 0
+    if (document.hidden) announce(false)
+  }
+  if (owner) document.addEventListener('visibilitychange', visibility)
+  function view(viewport: Viewport) {
+    if (!owner || !isViewport(viewport)) return
+    latestView = JSON.stringify({ view: viewport, seq: ++sequence })
+    viewRepairs = 3
+    broadcast(latestView, undefined, true)
+  }
+  function relay(from: string, cursor: Cursor | null) {
+    if (!owner || !fast || document.hidden || open(peers.get(from))) return
+    broadcast(JSON.stringify({ from, cursor, seq: ++sequence, relayed: true }), from, true)
+  }
+  function bridged() {
+    const p = peers.get(host)
+    return !owner && fast && open(p) && performance.now() < (p.bridgeUntil ?? 0)
   }
   // Relay a burst in one message per guest, retaining only the latest sample per author.
   // A drawing can already fill a packet: send it immediately, as with small rooms.
@@ -44,7 +81,9 @@ export function links(
     if (!pending.size) return
     if (
       pending.size === 1 ||
-      [...peers.values()].some((p) => open(p) && p.channel.protocol !== protocol)
+      [...peers.values()].some(
+        (p) => open(p) && p.channel.protocol !== protocol && p.channel.protocol !== 'wyklo.motion.1',
+      )
     ) {
       for (const sample of pending.values()) broadcast(JSON.stringify(sample), sample.from)
     } else {
@@ -85,7 +124,12 @@ export function links(
     peers.set(id, p)
     const attach = (channel: RTCDataChannel) => {
       p.channel = channel
-      channel.onopen = channel.onclose = wake
+      channel.onopen = () => {
+        announceAt = 0
+        if (latestView && channel.protocol === protocol) viewRepairs = 3
+        wake()
+      }
+      channel.onclose = wake
       // Unordered channels may deliver an older cursor after a newer one or a clear.
       const latest = new Map<string, number>()
       function accept(m: Packet) {
@@ -100,12 +144,19 @@ export function links(
       }
       let credit = 120,
         last = performance.now(),
+        viewSeq = 0,
+        bridgeSeq = 0,
         nextRefresh = 0
       function refresh() {
         p.refresh = undefined
         nextRefresh = performance.now() + 180
         wake()
         if (owner) send({ refresh: true }, id)
+      }
+      function requestRefresh(now: number) {
+        if (p.refresh !== undefined) return
+        if (now >= nextRefresh) refresh()
+        else p.refresh = setTimeout(refresh, nextRefresh - now)
       }
       channel.onmessage = ({ data }) => {
         if (peers.get(id) !== p || typeof data !== 'string' || data.length > 5000) return
@@ -118,18 +169,26 @@ export function links(
         credit--
         try {
           const m = JSON.parse(data)
-          if (m.refresh) {
-            if (p.refresh === undefined) {
-              if (now >= nextRefresh) refresh()
-              else p.refresh = setTimeout(refresh, nextRefresh - now)
+          if ('bridge' in m || 'view' in m) {
+            if (owner || channel.protocol !== protocol || !Number.isSafeInteger(m.seq)) return
+            if (typeof m.bridge === 'boolean' && m.seq > bridgeSeq) {
+              bridgeSeq = m.seq
+              if (!m.bridge && bridged()) requestRefresh(now)
+              p.bridgeUntil = m.bridge ? now + 1600 : 0
+            }
+            if (m.seq > viewSeq && isViewport(m.view)) {
+              viewSeq = m.seq
+              onView?.(m.view)
             }
             return
           }
+          if (m.refresh) return requestRefresh(now)
+          if (m.relayed && !bridged()) return
           if (Array.isArray(m)) {
             if (!owner && m.length <= 12)
               for (const [from, seq, symbol, point] of m)
                 accept({ from, seq, cursor: { symbol, p: point } })
-          } else accept(m)
+          } else if ('cursor' in m) accept(m)
         } catch {
           /* Drop malformed transient data. */
         }
@@ -153,12 +212,29 @@ export function links(
     await request(owner ? 'answer' : 'offer', { peer: id, offer, sdp: pc.localDescription!.sdp })
     p.sent = true
   }
-  function sync(people: Peer[]) {
+  function sync(people: Peer[], elapsed = 0) {
     if (!window.RTCPeerConnection) return
     for (const id of peers.keys()) if (!people.some((a) => a.id === id)) drop(id)
+    const healthy = canBridge(fast, elapsed)
+    if (owner && fast !== healthy) {
+      if (!healthy) announce(false)
+      announceAt = 0
+    }
+    fast = healthy
     if (owner) {
       for (const { id, offer } of people) {
         if (offer && peers.get(id)?.offer !== offer) connect(id, offer).catch(() => drop(id))
+      }
+      const now = performance.now()
+      if (!document.hidden && now >= announceAt) {
+        announceAt = now + 550
+        if (fast && people.some((p) => p.id !== me && !open(peers.get(p.id)))) announce(true)
+        // Repair a missed final viewport packet or a late join. Duplicate
+        // sequence numbers do not move a guest's chart a second time.
+        if (viewRepairs) {
+          viewRepairs--
+          broadcast(latestView, undefined, true)
+        }
       }
     } else if (people.some((a) => a.id === host)) {
       const p = peers.get(host),
@@ -175,9 +251,13 @@ export function links(
   return {
     send,
     sync,
+    view,
+    relay,
+    bridged,
     answered: () => !!peers.get(host)?.accepted,
     has: (id: string) => open(peers.get(owner ? id : host)),
     close() {
+      if (owner) document.removeEventListener('visibilitychange', visibility)
       clearTimeout(timer)
       for (const id of peers.keys()) drop(id)
     },

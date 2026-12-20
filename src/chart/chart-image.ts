@@ -1,8 +1,8 @@
 import type { Chart } from './chart.ts'
 
-// Only the market canvas and visible drawings belong in a shared image.
+// Drawings require an explicit choice, including inside a shared room.
 // Order previews, trade markers, chat and cursors are separate layers.
-export function chartImage(chart: Chart, brand: string) {
+export function chartImage(chart: Chart, brand: string, drawings = false) {
   const { c, sym, frame, w, bars } = chart
   if (!c || !bars.length || !w) throw Error('Wait for the chart to load.')
   const base = c.canvas
@@ -24,8 +24,10 @@ export function chartImage(chart: Chart, brand: string) {
     out.width - 32 * scale,
   )
   ctx.drawImage(base, 0, header)
-  chart.paintDrawings()
-  if (!chart.hidden && chart.ink) ctx.drawImage(chart.ink.canvas, 0, header)
+  if (drawings && !chart.hidden) {
+    chart.paintDrawings()
+    if (chart.ink) ctx.drawImage(chart.ink.canvas, 0, header)
+  }
   const name = [brand.toLowerCase(), sym, frame].join('-') + '.png'
   return new Promise<File>((resolve, reject) =>
     out.toBlob((blob) => {

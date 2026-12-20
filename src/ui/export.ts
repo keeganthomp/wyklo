@@ -126,11 +126,11 @@ function confirmImage(chart: Chart, file: File, image: HTMLImageElement) {
   }
 }
 
-export async function saveChart(chart: Chart, button: HTMLButtonElement) {
+export async function saveChart(chart: Chart, button: HTMLButtonElement, drawings = false) {
   if (button.disabled) return
   button.disabled = true
   try {
-    const file = await chartImage(chart, $('home').textContent)
+    const file = await chartImage(chart, $('home').textContent, drawings)
     const image = new Image()
     image.alt = ''
     image.src = download(file, button)

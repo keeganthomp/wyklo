@@ -3,18 +3,19 @@ import { sameStroke, type Drawing } from '../chart/drawings.ts'
 import type { Ticker } from '../market/assets.ts'
 import type { Frame } from '../market/timeline.ts'
 import type { Chart } from '../chart/chart.ts'
-import type {
-  RequestRoom,
-  Room,
-  Joined,
-  Peer,
-  Sync,
-  Message,
-  Line,
-  Board,
-  Mutation,
-  Cursor,
-  Update,
+import {
+  isViewport,
+  type RequestRoom,
+  type Room,
+  type Joined,
+  type Peer,
+  type Sync,
+  type Message,
+  type Line,
+  type Board,
+  type Mutation,
+  type Cursor,
+  type Update,
 } from './protocol.ts'
 import { $, on, html, setText, paperOnly } from '../ui/dom.ts'
 import { changeDock } from '../ui/dock.ts'
@@ -23,6 +24,11 @@ import { icon } from '../ui/icons.ts'
 import { roomTrades } from './room-trades.ts'
 import { links } from './links.ts'
 import { pointers, position, sample } from './pointers.ts'
+import { pinnedLocation, describe, fragment } from '../chart/location.ts'
+import { messageBody, preview } from './level.ts'
+import { roomView, blocked } from './follow.ts'
+import { syncDelay } from './sync.ts'
+import { roomSheet } from './sheet.ts'
 
 const uuid = () => crypto.randomUUID()
 interface Correction {
@@ -70,6 +76,8 @@ export function attach(
     owner,
     people: start.people || [{ id: start.id, draw: 1, name, seen: Date.now() }],
     toggle,
+    viewport: () => views.viewport(),
+    detach: () => views.detach(),
     edit,
     move,
     view,
@@ -83,19 +91,28 @@ export function attach(
   panel.inert = true
   panel.setAttribute('aria-label', 'Chart room')
   panel.innerHTML = `
-      <div class="roomHead"><div><h2>Chart room</h2><small id="roomStatus">Connecting…</small></div>
-        <button id="newMessages" aria-controls="messages" hidden>New messages ${icon('down')}</button>
+      <button id="roomGrip"></button>
+      <div class="roomHead">
+        <button id="roomDetails" aria-controls="roomOptions" aria-expanded="false" title="People and room settings">${icon('people')}<span id="roomStatus">Connecting…</span>${icon('down')}</button>
+        <div class="spacer"></div>
+        <button id="followHost" hidden aria-pressed="false">Follow host</button>
+        <button id="resizeRoom" class="icon">${icon('expand')}${icon('reduce')}</button>
         <button class="icon" id="hideRoom" aria-label="Hide room" title="Hide room">${icon('x')}</button></div>
+      <div id="roomOptions" hidden>
       <div class="roomLinks">
         <button id="copyLink">${icon('link')}<span>Copy link</span></button>
         <button id="roomImage" aria-label="Save chart image">${icon('download')}Save image</button>
       </div>
       <input id="shareURL" readonly aria-label="Room link" hidden>
-      <div id="roster"></div>
+      <div id="roster" role="region" aria-label="Participants" tabindex="0"></div>
+      <div class="between roomActions"><button id="sharing" aria-haspopup="dialog">Share my trades</button><button id="leaveRoom">${owner ? 'End room' : 'Leave room'}</button></div>
+      </div>
+      <button id="roomLatest">Start the conversation</button>
       <div id="messages" role="log" aria-label="Room chat" tabindex="0"><small>Start the conversation</small></div>
+      <button id="newMessages" aria-controls="messages" hidden>New messages ${icon('down')}</button>
+      <button id="attachment" hidden title="Remove price"><span></span>${icon('x')}</button>
       <form id="compose"><input id="message" autocomplete="off" aria-label="Message" placeholder="Message the room" maxlength="500" enterkeyhint="send" dir="auto">
-      <button aria-label="Send message" title="Send message" disabled>${icon('send')}</button></form>
-      <div class="between roomActions"><button id="sharing" aria-haspopup="dialog">Share my trades</button><button id="leaveRoom">${owner ? 'End room' : 'Leave room'}</button></div>`
+      <button aria-label="Send message" title="Send message" disabled>${icon('send')}</button></form>`
   document.body.append(panel)
   let revision = 0,
     board: Board,
@@ -117,12 +134,24 @@ export function attach(
     sendTimer: number | undefined,
     cursor: Cursor | null = null,
     dirty = false,
+    usingRelay = false,
     lastPulse = new Map<string, number>()
   const lifecycle = new AbortController()
   const { signal } = lifecycle
+  const sheet = roomSheet(panel, signal)
   const overlay = pointers(chart, room)
-  const direct = links(start.host, start.id, request, overlay.receive, () => wake(8))
+  const views = roomView(
+    chart,
+    owner,
+    (viewport) => {
+      direct.view(viewport)
+      publishMotion()
+    },
+    signal,
+  )
+  const direct = links(start.host, start.id, request, overlay.receive, () => wake(8), views.receive)
   function toggle(show = panel.inert) {
+    if (!show) sheet.close()
     changeDock(panel, () => {
       document.body.classList.toggle('chatting', show)
       panel.inert = !show
@@ -144,6 +173,7 @@ export function attach(
       )
     }
     const status = $('roomStatus')
+    views.status(!!person(start.host, room))
     const connection = room.people.some((p) => p.id !== room.me && direct.has(p.id))
       ? 'Direct connection'
       : 'Server connection'
@@ -174,6 +204,13 @@ export function attach(
       $('t-trash').hidden = !owner
     }
     const next = people.map((p) => p.id + p.draw).join()
+    // A channel can drop without a membership change. Seed the fallback
+    // with the current frame instead of waiting for the next heartbeat.
+    if (owner) {
+      const relay = room.people.some(relayed)
+      if (relay && !usingRelay && views.current()) publishMotion()
+      usingRelay = relay
+    }
     if (peopleKey === next) return
     peopleKey = next
     for (const id of lastPulse.keys()) if (!person(id, room)) lastPulse.delete(id)
@@ -237,12 +274,10 @@ export function attach(
   function bubble(m: Pick<Message, 'id' | 'text'> & { name?: string }) {
     const node = document.createElement('p')
     const label = document.createElement('small')
-    const body = document.createElement('span')
+    const body = messageBody(m.text, chart, sheet.peek)
     if (m.id === room.me) node.classList.add('mine')
     label.textContent =
       m.id === room.me ? 'You' : m.name + (m.id === start.host && m.name !== 'Host' ? ' · Host' : '')
-    body.dir = 'auto'
-    body.textContent = m.text
     node.append(label, body)
     return node
   }
@@ -251,6 +286,7 @@ export function attach(
     const previous = old?.at(-1)
     const isPrevious = (m: Message) => previous && m.uid === previous.uid && m.id === previous.id
     if (!last || isPrevious(last)) return
+    sheet.latest((last.id === room.me ? 'You' : last.name) + ' · ' + preview(last.text))
     const top = box.scrollTop
     const bottom = nearEnd()
     if (panel.inert && last.id !== room.me) entry.classList.add('unread')
@@ -299,16 +335,28 @@ export function attach(
     overlay.reconcile()
   }
   function apply(data: Update) {
-    if (data.revision <= revision || (!data.board && !data.delta)) return
+    if (data.revision <= revision) return
     const old = board
-    if (data.delta) {
-      if (data.revision !== revision + 1) return wake()
-      const { op, item } = data.delta
-      board =
-        op === 'chat'
-          ? { ...old, messages: [...old.messages, item].slice(-80) }
-          : { ...old, lines: [...old.lines, item] }
-    } else if (data.board) board = data.board
+    if (data.board) board = data.board
+    else {
+      const changes = data.deltas ?? (data.delta ? [data.delta] : [])
+      if (!changes.length) return
+      const missing = data.revision - revision
+      // A mutation can finish while a longer poll is in flight. Only apply
+      // the unseen suffix and render each affected pane once.
+      if (!old || missing > changes.length) return wake()
+      board = { ...old }
+      for (const change of changes.slice(-missing)) {
+        if (change.op === 'chat') {
+          if (board.messages === old.messages) board.messages = old.messages.slice()
+          board.messages.push(change.item)
+        } else {
+          if (board.lines === old.lines) board.lines = old.lines.slice()
+          board.lines.push(change.item)
+        }
+      }
+      if (board.messages.length > 80) board.messages = board.messages.slice(-80)
+    }
     revision = data.revision
     if (old?.symbol !== board.symbol || old?.frame !== board.frame)
       history.replaceState(null, '', roomPath(board.symbol, board.frame) + '#room=' + key)
@@ -317,7 +365,7 @@ export function attach(
     if (old?.lines !== board.lines) lines()
   }
   function follow(initial = false) {
-    if ((owner && !initial) || tradePanel.open || (dialog.open && !dialog.inert)) return false
+    if ((owner && !initial) || blocked()) return false
     if (chart.sym === board.symbol && chart.frame === board.frame) return false
     select(board.symbol, board.frame)
     return true
@@ -352,7 +400,7 @@ export function attach(
           if (cooldown !== undefined) return failed(params.uid!, params.text!, draft, false)
           sentAt = revision
         }
-        const data = await request(op, { ...params, revision, delta: true })
+        const data = await request(op, { ...params, revision, delta: true, replay: true })
         if (stopped) return
         apply(data)
         if (data.people) roster(data.people)
@@ -489,25 +537,32 @@ export function attach(
     lastSend = performance.now()
     cursor = next
     direct.send({ from: room.me, cursor })
-    if (room.people.some(relayed)) {
-      dirty = true
-      if (!errors && lastSend > activeUntil) wake()
-      activeUntil = lastSend + 1200
-    }
+    publishMotion()
+  }
+  function publishMotion() {
+    if (!room.people.some(relayed)) return
+    dirty = true
+    const now = performance.now()
+    if (!errors && now >= activeUntil) wake()
+    activeUntil = now + (direct.bridged() ? 120 : 1200)
   }
   function relayed(p: Peer) {
     return p.id !== room.me && (!direct.has(p.id) || (!owner && p.id !== start.host && !p.linked))
   }
   function nextSync(started: number) {
-    if (errors) return Math.min(8000, 700 * 2 ** errors)
-    if (urgent) return 0
-    if (document.hidden) return 3500
-    if (room.people.some(relayed)) {
-      // Include transit time in the active polling budget; never overlap requests.
-      const now = performance.now()
-      return now < activeUntil ? Math.max(16, 110 - (now - started)) : 380
-    }
-    return owner ? 900 : 1800
+    const now = performance.now()
+    return syncDelay({
+      errors,
+      urgent,
+      hidden: document.hidden,
+      owner,
+      relay: room.people.some(relayed),
+      linked: direct.bridged(),
+      active: now < activeUntil,
+      sending: dirty,
+      drawing: !!chart.points?.length,
+      elapsed: now - started,
+    })
   }
   function wake(delay = 0) {
     if (stopped) return
@@ -525,13 +580,15 @@ export function attach(
     const started = performance.now()
     due = Infinity
     busy = true
+    const payload: Sync = {
+      revision,
+      delta: true,
+      replay: true,
+      viewport: views.current(),
+      answered: direct.answered(),
+      linked: !owner && direct.has(start.host),
+    }
     try {
-      const payload: Sync = {
-        revision,
-        delta: true,
-        answered: direct.answered(),
-        linked: !owner && direct.has(start.host),
-      }
       if (dirty) {
         payload.cursor = cursor
         dirty = false
@@ -539,20 +596,29 @@ export function attach(
       markers.prepare(payload)
       const data = await request('sync', payload)
       if (stopped) return
-      errors = 0
       if (!data.people) throw Error('Invalid roster')
+      errors = 0
       roster(data.people, payload)
-      if (payload.trades) direct.send({ refresh: true })
+      if (payload.trades || (owner && data.revision > revision && room.people.some(relayed)))
+        direct.send({ refresh: true })
       apply(data)
-      direct.sync(data.people)
+      direct.sync(data.people, performance.now() - started)
       for (const p of data.people) {
-        if (!relayed(p) || lastPulse.get(p.id) === p.seen) continue
-        if (p.cursor) activeUntil = performance.now() + 1200
+        if (p.id === room.me || lastPulse.get(p.id) === p.seen) continue
+        // Remember superseded HTTP frames while direct, so a disconnect
+        // cannot replay the last heartbeat over a more recent pan.
         lastPulse.set(p.id, p.seen)
-        overlay.receive(p.id, p.cursor ? JSON.parse(p.cursor) : null)
+        if (!relayed(p) || direct.bridged()) continue
+        const motion = p.cursor ? JSON.parse(p.cursor) : null
+        const changed =
+          p.id === start.host && isViewport(motion?.viewport) && views.receive(motion.viewport)
+        if (motion?.p || changed) activeUntil = performance.now() + 1200
+        const accepted = overlay.receive(p.id, motion?.p ? motion : null)
+        if (owner && accepted !== undefined) direct.relay(p.id, accepted)
       }
     } catch (e) {
       if (stopped) return
+      if (payload.cursor !== undefined) dirty = true
       if (e instanceof Error && 'status' in e) {
         if (e.status === 410) return finish(e.message)
         if (e.status === 403) return finish('Session expired. Select Share to rejoin.', true)
@@ -622,7 +688,7 @@ export function attach(
   const escape = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && !document.querySelector('dialog[open]') && !panel.inert) {
       e.stopImmediatePropagation()
-      toggle(false)
+      if (!sheet.back()) toggle(false)
     }
   }
   document.addEventListener('keydown', escape, { capture: true, signal })
@@ -633,7 +699,14 @@ export function attach(
     },
     { signal },
   )
-  for (const modal of [dialog, tradePanel]) modal.addEventListener('close', () => follow(), { signal })
+  for (const modal of [dialog, tradePanel])
+    modal.addEventListener(
+      'close',
+      () => {
+        if (!follow()) views.viewport()
+      },
+      { signal },
+    )
   on('hideRoom', () => toggle(false))
   on('sharing', () => {
     const { sharing, muted } = markers
@@ -707,6 +780,8 @@ export function attach(
       copiedTimer = setTimeout(() => setText(label, 'Copy link'), 1800)
     } catch {
       if (stopped) return
+      if (panel.inert) toggle(true)
+      sheet.details(true)
       input.hidden = false
       input.value = url
       input.select()
@@ -717,12 +792,42 @@ export function attach(
   const input = $('message'),
     send = $('compose').querySelector('button')!
   let cooldown: number | undefined
+  let pin = ''
+  const attachment = $('attachment')
+  function clearPin() {
+    pin = ''
+    attachment.hidden = true
+    input.maxLength = 500
+    updateSend()
+  }
+  attachment.onclick = clearPin
+  $('roomPin').addEventListener(
+    'click',
+    () => {
+      const level = pinnedLocation(chart)
+      if (!level || stopped) return
+      const token = fragment(level)
+      const available = 500 - token.length - 1
+      if (panel.inert) toggle(true)
+      sheet.conversation()
+      if (input.value.length > available) return notify('Shorten your message to attach this price')
+      pin = token
+      input.maxLength = available
+      const label = describe(level)
+      setText(attachment.querySelector('span')!, label)
+      attachment.setAttribute('aria-label', 'Remove ' + label)
+      attachment.hidden = false
+      updateSend()
+      input.focus({ preventScroll: true })
+    },
+    { signal },
+  )
   function updateSend() {
     let pendingCount = 0
     for (const draft of outbox.values()) if (draft.retry === undefined) pendingCount++
-    const blocked = cooldown !== undefined || pendingCount >= 4
-    send.disabled = blocked || !input.value.trim()
-    for (const { retry } of outbox.values()) if (retry) retry.disabled = blocked
+    const limited = cooldown !== undefined || pendingCount >= 4
+    send.disabled = limited || (!pin && !input.value.trim())
+    for (const { retry } of outbox.values()) if (retry) retry.disabled = limited
   }
   function failed(uid: string, text: string, draft: Draft, expired: boolean) {
     const bottom = nearEnd()
@@ -734,12 +839,13 @@ export function attach(
       : draft.uncertainAt === undefined
         ? 'You · Not sent'
         : 'You · Delivery unconfirmed'
+    sheet.latest(node.firstElementChild!.textContent)
     if (expired) {
       draft.retry = null
     } else {
       const retry = (draft.retry = document.createElement('button'))
       retry.textContent = 'Retry'
-      retry.setAttribute('aria-label', 'Retry sending ' + text.slice(0, 50))
+      retry.setAttribute('aria-label', 'Retry sending ' + preview(text).slice(0, 50))
       retry.onpointerdown = (event) => event.preventDefault()
       retry.onclick = () => {
         if (retry.disabled || draft.retry !== retry || !outbox.has(uid)) return
@@ -760,11 +866,14 @@ export function attach(
   send.onpointerdown = (e) => e.preventDefault()
   $('compose').onsubmit = (e) => {
     e.preventDefault()
-    const text = input.value.trim()
+    const note = input.value.trim()
+    const text = pin && note ? pin + '\n' + note : pin || note
     if (!text || send.disabled) return
     input.value = ''
+    if (pin) clearPin()
     const uid = uuid(),
       node = bubble({ id: room.me, text })
+    sheet.latest('You · ' + preview(text))
     node.classList.add('sending')
     node.classList.add('fresh')
     outbox.set(uid, { node })
@@ -786,6 +895,7 @@ export function attach(
   apply(start)
   toggle(true)
   direct.sync(room.people)
+  views.viewport()
   wake()
   if (start.room) copyLink()
 }

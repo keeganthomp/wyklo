@@ -24,7 +24,14 @@ test('PNG uses the market and visible drawings only, at the chart’s pixel dens
     room: { trades: [{}] },
     paintDrawings: t.mock.fn(),
   }
-  const file = await chartImage(chart, 'Wyklo')
+  await chartImage(chart, 'Wyklo')
+  assert.equal(chart.paintDrawings.mock.callCount(), 0)
+  assert.deepEqual(
+    ctx.drawImage.mock.calls.map((call) => call.arguments[0]),
+    [base],
+  )
+  ctx.drawImage.mock.resetCalls()
+  const file = await chartImage(chart, 'Wyklo', true)
   assert.equal(file.name, 'wyklo-SOL-15m.png')
   assert.equal(file.type, 'image/png')
   assert.deepEqual([canvas.width, canvas.height], [800, 696])
@@ -38,7 +45,7 @@ test('PNG uses the market and visible drawings only, at the chart’s pixel dens
   assert.equal(ctx.fillText.mock.calls[0].arguments[0], 'Wyklo   ·   SOL/USD   ·   15m   ·   Jupiter')
   chart.hidden = true
   ctx.drawImage.mock.resetCalls()
-  await chartImage(chart, 'Wyklo')
+  await chartImage(chart, 'Wyklo', true)
   assert.deepEqual(
     ctx.drawImage.mock.calls.map((call) => call.arguments[0]),
     [base],

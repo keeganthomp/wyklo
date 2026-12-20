@@ -54,6 +54,7 @@ export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) 
       return
     }
     position()
+    $('roomPin').hidden = !chart.room || !chart.pinned
     $('levelClose').setAttribute('aria-label', chart.pinned ? 'Unpin price' : 'Deselect drawing')
     setText($('levelPrice'), price(chart.sym, value))
     actions.inert = false

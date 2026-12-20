@@ -188,6 +188,12 @@ export class Chart {
   declare tradeInfo?: HTMLElement
   declare cursor?: Pixel | null
   pinned: Point | null = null
+  declare motion?: {
+    count: number
+    offset: number
+    fromOffset: number
+    step(now: number): void
+  }
   // Remember the original timestamp across coarser intervals and edge clamps.
   // Only reuse it while the user has left that restored view alone.
   private inspection?: Inspection
@@ -263,9 +269,10 @@ export class Chart {
     if (this.queued) cancelAnimationFrame(this.queued)
     this.queued = 0
     this.paint()
-    if (this.glide) this.render()
+    if (this.glide || this.motion) this.render()
   }
   goLatest() {
+    this.room?.detach?.()
     this.inspection = undefined
     this.unpin(false)
     this.stopMotion()
@@ -357,7 +364,7 @@ export class Chart {
       if (bars.length) {
         const axis = timeline(bars, frames[f])
         // Pin a real candle when history rolls, grows or fills gaps while panned.
-        if (this.enabled && this.size && this.offset > 0) {
+        if (this.enabled && this.size && (this.offset > 0 || this.motion?.offset)) {
           const back = Math.round(this.offset)
           const anchor = this.axisTime.time(this.size - 1 - back)
           const shift = bars.length - 1 - axis.index(anchor) - back
@@ -366,6 +373,10 @@ export class Chart {
           if (this.restored?.offset === this.offset) this.restored.offset += shift
           this.offset += shift
           if (this.glide) this.glide.offset += shift
+          if (this.motion) {
+            this.motion.fromOffset += shift
+            if (this.motion.offset) this.motion.offset += shift
+          }
         }
         this.axisTime = axis
       }
@@ -402,8 +413,9 @@ export class Chart {
         if (elapsed > 360 || this.offset <= 0 || this.offset >= this.bars.length - this.visible)
           this.glide = null
       }
+      this.motion?.step(now)
       this.paint()
-      if (this.glide) this.render()
+      if (this.glide || this.motion) this.render()
     })
   }
   paint() {
@@ -450,7 +462,7 @@ export class Chart {
       const i = candleIndex(bars, anchor.time)
       const found = i >= 0 && anchor.time < bars[i][0] + frames[frame]
       const target = found && anchor.value !== undefined ? i : this.axisTime.index(anchor.time)
-      this.offset = n - count - target + (anchor.fraction * W) / dx - 0.5
+      this.offset = this.offsetAt(target, count, anchor.fraction, W)
       // A fraction of a pixel of roundoff must not detach a live view.
       if (Math.abs(this.offset) < 1e-8) this.offset = 0
       if (found && anchor.value !== undefined) restorePin = [bars[i][0], anchor.value]
@@ -671,6 +683,7 @@ export class Chart {
     this.fills?.paint()
     this.hover()
     if (this.events.paint) this.events.paint()
+    this.room?.viewport?.()
     if (!this.firstPaint) {
       this.firstPaint = true
       performance.mark('first-chart')
@@ -1026,6 +1039,7 @@ export class Chart {
       }
   }
   setRoom(room: ChartRoom | null) {
+    this.stopMotion()
     this.room = room
     this.switching = false
     this.inspection = this.restored = undefined
@@ -1110,9 +1124,19 @@ export class Chart {
   }
   stopMotion() {
     this.glide = null
+    this.motion = undefined
+  }
+  offsetAt(index: number, count: number, fraction = 0.5, width = this.W) {
+    return this.bars.length - count - index + (fraction * width) / spacingFor(width, count) - 0.5
+  }
+  centerOnNextPaint(time: number, value: number) {
+    this.switching = true
+    this.inspection = { time, fraction: 0.5, value }
+    this.render()
   }
   zoom(factor: number, anchor?: number, target = anchor) {
     if (!this.bars.length || !this.W) return
+    this.room?.detach?.()
     this.stopMotion()
     const old = Math.min(this.count ?? this.visible, this.bars.length)
     this.count = clamp(old * factor, 12, this.bars.length)

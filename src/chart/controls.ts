@@ -83,6 +83,7 @@ function inspectKey(chart: Chart, e: KeyboardEvent) {
   )
     return
   e.preventDefault()
+  chart.room?.detach?.()
   const { bars, pinned, sym, cursor } = chart
   let i = pinned
     ? candleIndex(bars, pinned[0])
@@ -198,6 +199,7 @@ export function bindControls(chart: Chart) {
     e.preventDefault()
     if (!chart.dx || !chart.bars.length || chart.awaitingProjection) return
     if (chart.selection?.moving) return
+    chart.room?.detach?.()
     chart.stopMotion()
     if (chart.selection) chart.deselect()
     if (chart.pinned) chart.unpin(false)
@@ -218,6 +220,7 @@ export function bindControls(chart: Chart) {
   el.onpointerdown = (e) => {
     if (!chart.bars.length || !chart.x || chart.awaitingProjection) return
     if (e.target === chart.latest || touches.size >= 2 || e.button > 0) return
+    chart.room?.detach?.()
     chart.stopMotion()
     const p = pos(e)
     drawingClick = chart.tool !== 'cross'
