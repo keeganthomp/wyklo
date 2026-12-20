@@ -50,16 +50,22 @@ function page(t) {
         id,
         Object.assign(new EventTarget(), {
           dataset: {},
+          style: { setProperty() {} },
+          hidden: id === 'limitLabel',
           value: '',
           classList: { toggle() {}, add() {}, remove() {} },
           before: t.mock.fn(),
+          prepend() {},
           after: t.mock.fn(),
           firstChild: { nodeType: 3 },
           parentElement: { classList: { toggle() {} } },
           getAttribute: (name) => attributes.get(name),
           setAttribute: (name, value) => attributes.set(name, value),
           querySelector() {},
-          querySelectorAll: () => (id === 'presets' ? [] : [get(id + '-0'), get(id + '-1')]),
+          querySelectorAll: () =>
+            id === 'presets'
+              ? [25, 50, 75, 100].map((n) => Object.assign(get('preset' + n), { textContent: n + '%' }))
+              : [get(id + '-0'), get(id + '-1')],
           getAnimations: () => [],
           showModal() {
             this.open = true
@@ -159,11 +165,11 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     difference: -1.01,
     fill: 0.00001234,
   }
-  pricing.display(chart, sale, false, false)
+  pricing.display(chart, sale, false)
   assert.equal(get('get').textContent, '$99.00')
   assert.equal(get('minimum').textContent, '$98.01')
   assert.match(get('difference').textContent, /After costs \$98.99/)
-  pricing.display(chart, { ...sale, expires: 0 }, false, false)
+  pricing.display(chart, { ...sale, expires: 0 }, false)
   assert.equal(get('get').textContent, '—')
   assert.equal(get('minimum').textContent, '—')
 
@@ -205,6 +211,10 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     market.quotes.BONK = { price, tickTime: Date.now() }
     ticket.checkTick('BONK', price)
   }
+  function enter(id, value) {
+    get(id).value = value
+    get(id).oninput()
+  }
   await t.test('desktop and mobile portfolios reprice without replacing the open dialog', () => {
     for (const mobile of [false, true]) {
       viewport.matches = mobile
@@ -245,7 +255,8 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       await sheet.waitFor(() => assert.ok(publish))
       tick(0.0000125)
       assert.equal(get('orderPrice').textContent, '$0.000012500 · BONK')
-      assert.equal(get('fillPrice').textContent, 'Pricing…')
+      assert.equal(get('fillLabel').textContent, 'Saved price')
+      assert.equal(get('fillPrice').textContent, '$0.000012340')
       const estimate = { ...sale, order: { mark: 0.0000124 } }
       publish(estimate)
       assert.equal(get('orderPrice').textContent, '$0.000012500 · BONK')
@@ -261,8 +272,8 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       get('side-0').onclick()
       get('mode-1').onclick()
       await sheet.waitFor(() => assert.equal(get('submit').disabled, false))
-      get('amount').value = '11.00'
-      get('amount').oninput()
+      assert.equal(get('unitEstimate').textContent, '')
+      enter('amount', '11.00')
       publish(estimate)
       tick(0.0000127)
       assert.equal(get('orderPrice').textContent, '$0.000012700 · BONK')
@@ -358,8 +369,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
           assert.equal(get('limit').value, text)
           assert.equal(get('amount').value, '')
           assert.equal(get('side-' + (buy ? 0 : 1)).getAttribute('aria-pressed'), 'true')
-          get('amount').value = '9.10'
-          get('amount').oninput()
+          enter('amount', '9.10')
           tick(0.0000125 + i * 1e-9)
           ticket.poll()
           get(buy ? 'levelSell' : 'levelBuy').onclick()
@@ -467,9 +477,24 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   ticket.orderAt(45321.005, true)
   assert.equal(get('mode-1').getAttribute('aria-pressed'), 'true')
   assert.equal(get('kind').getAttribute('aria-label'), 'Price trigger order type')
-  assert.equal(get('limit').value, '45321.01')
+  assert.equal(get('limit').value, '45,321.01')
   assert.equal(get('submit').textContent, 'Review price trigger')
   assert.equal(get('amount').value, '')
+  await t.test('grouping is display-only for a Live price trigger', async (sheet) => {
+    const { default: live } = await import('../src/trading/live.ts')
+    const review = sheet.mock.method(live, 'openReview', () => {})
+    market.quotes.BTC = { price: 47000, tickTime: Date.now() }
+    market.cash = { price: 1, tickTime: Date.now() }
+    enter('amount', '2345.67')
+    assert.equal(get('amount').value, '2,345.67')
+    get('submit').onclick()
+    assert.equal(review.mock.callCount(), 1)
+    const [draft] = review.mock.calls[0].arguments
+    assert.equal(draft.target, 45321.01)
+    assert.equal(draft.dollars, 2345.67)
+    assert.equal(draft.fast, false)
+    assert.equal(network.mock.callCount(), 0)
+  })
   assert.equal(saved.size, 1)
 
   get('tradePanel').close()
@@ -511,8 +536,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     }
     function sellAt(target) {
       ticket.orderAt(target, false)
-      get('amount').value = '2'
-      get('amount').oninput()
+      enter('amount', '2')
       get('submit').onclick()
       assert.equal(get('tradePanel').open, false)
     }
@@ -572,4 +596,166 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     counts(1)
     assert.equal(network.mock.callCount(), 0)
   })
+
+  // Keep the real ticket, ledger and order builder. Only replace the provider.
+  async function openSale(sheet, units, limits = []) {
+    const sol = { sym: 'SOL', opts: {}, bars: [] }
+    const feed = { symbol: 'SOL', quotes: {}, cash: { price: 1, tickTime: Date.now() } }
+    const orders = limits.map((limit) => ({ symbol: 'SOL', amount: limit, limit, buy: true }))
+    saved.set('wyklo:account', JSON.stringify({ funds: { USD: 200, SOL: units }, orders, history: [] }))
+    const paper = bindTicket(sol, feed)
+    const watches = []
+    sheet.mock.method(pricing, 'watchQuote', (build, publish) => {
+      const stop = sheet.mock.fn()
+      watches.push({ order: build(), publish, stop })
+      return stop
+    })
+    function mark(price) {
+      feed.quotes.SOL = { price, tickTime: Date.now() }
+      paper.checkTick('SOL', price)
+      paper.poll()
+    }
+    get('mobileSell').onclick()
+    await new Promise(setImmediate)
+    sheet.after(() => {
+      if (get('tradePanel').open) get('tradePanel').close()
+    })
+    return { paper, mark, watches }
+  }
+  await t.test(
+    'a waiting Paper sale requests one quote when a price arrives and after recovery',
+    async (sheet) => {
+      const { paper, mark, watches } = await openSale(sheet, 2)
+      enter('amount', '100')
+      assert.equal(get('submit').disabled, true)
+      assert.equal(watches.length, 0)
+      mark(50)
+      paper.poll()
+      assert.equal(get('submit').disabled, false)
+      assert.equal(watches.length, 1)
+      assert.equal(watches[0].order.amount, '2000000000')
+      enter('amount', '110')
+      assert.equal(watches[0].stop.mock.callCount(), 1)
+      assert.equal(get('submit').disabled, true)
+      mark(55)
+      paper.poll()
+      assert.equal(watches.length, 2)
+      assert.equal(watches[1].order.amount, '2000000000')
+    },
+  )
+
+  await t.test(
+    'a resting buy reprices a full Paper sale and discards pending and published quotes',
+    async (sheet) => {
+      const { mark, watches } = await openSale(sheet, 2, [49, 40])
+      mark(50)
+      get('preset100').onclick()
+      const pendingSale = watches.at(-1)
+      assert.equal(pendingSale.order.amount, '2000000000')
+      mark(49)
+      assert.equal(pendingSale.stop.mock.callCount(), 1)
+      const updated = watches.at(-1)
+      assert.equal(updated.order.amount, '3000000000')
+      pendingSale.publish({ ...sale, order: pendingSale.order, fill: 49, value: 98 })
+      assert.equal(get('amount').value, '147.00')
+      assert.equal(get('unitEstimate').textContent, '≈ 3 SOL')
+      assert.equal(get('get').textContent, '$147.00')
+      updated.publish({ ...sale, order: updated.order, fill: 48, value: 144 })
+      assert.equal(get('get').textContent, '$144.00')
+      mark(40)
+      assert.equal(updated.stop.mock.callCount(), 1)
+      assert.equal(watches.at(-1).order.amount, '4000000000')
+      assert.equal(get('amount').value, '160.00')
+      assert.equal(get('get').textContent, '$160.00')
+      assert.equal(get('proceedsAlert').hidden, true)
+      get('submit').onclick()
+      const account = JSON.parse(saved.get('wyklo:account'))
+      assert.equal(account.funds.SOL, 0)
+      assert.equal(account.history[0].receive, 160)
+    },
+  )
+
+  await t.test(
+    'grouped amounts and limits keep exact quote and reservation units across a double submit',
+    async (sheet) => {
+      const { mark, watches } = await openSale(sheet, 2)
+      mark(5000)
+      get('preset100').onclick()
+      assert.equal(get('amount').value, '10,000.00')
+      assert.equal(watches.at(-1).order.amount, '2000000000')
+      enter('amount', '1234.50')
+      assert.equal(get('amount').value, '1,234.50')
+      assert.equal(watches.at(-1).order.dollars, 1234.5)
+      assert.equal(watches.at(-1).order.amount, '246900000')
+      get('paperLimit').onclick()
+      enter('limit', '6789.012')
+      assert.equal(get('limit').value, '6,789.012')
+      assert.equal(get('submit').disabled, false)
+
+      // The panel is still open while its exit animation runs.
+      const exit = Promise.withResolvers()
+      sheet.mock.method(get('tradePanel'), 'getAnimations', () => [{ finished: exit.promise }])
+      get('submit').onclick()
+      assert.equal(get('tradePanel').inert, true)
+      get('submit').onclick()
+      exit.resolve()
+      await new Promise(setImmediate)
+      assert.equal(get('tradePanel').open, false)
+      const account = JSON.parse(saved.get('wyklo:account'))
+      assert.equal(account.history.length, 0)
+      assert.deepEqual(account.orders, [
+        { symbol: 'SOL', buy: false, amount: 1234.5 / 6789.012, limit: 6789.012 },
+      ])
+    },
+  )
+
+  await t.test('a manual limit survives only within the open Paper draft', async (sheet) => {
+    const { mark } = await openSale(sheet, 2)
+    mark(5000)
+    get('paperLimit').onclick()
+    enter('limit', '6123.450')
+    get('paperMarket').onclick()
+    mark(5100)
+    get('paperLimit').onclick()
+    assert.equal(get('limit').value, '6,123.450')
+    get('paperMarket').onclick()
+    get('tradePanel').close()
+    get('mobileSell').onclick()
+    get('paperLimit').onclick()
+    assert.equal(get('limit').value, '5,100.000')
+    get('tradePanel').close()
+    get('mobileBuy').onclick()
+    assert.equal(get('limitLabel').hidden, true)
+    assert.equal(get('limit').value, '')
+  })
+
+  await t.test(
+    'empty sales disable sizing and switching sides clears the amount and selected preset',
+    async (sheet) => {
+      const { mark } = await openSale(sheet, 0)
+      mark(40)
+      assert.equal(get('unitEstimate').textContent, 'No SOL to sell')
+      assert.equal(get('balance').disabled, true)
+      assert.ok(
+        get('presets')
+          .querySelectorAll('button')
+          .every((b) => b.disabled),
+      )
+      assert.equal(get('submit').disabled, true)
+      get('side-0').onclick()
+      get('paperLimit').onclick()
+      enter('amount', '100')
+      enter('limit', '50')
+      assert.equal(get('unitEstimate').textContent, '≈ 2.5 SOL at market')
+      enter('limit', '25')
+      assert.equal(get('unitEstimate').textContent, '≈ 4 SOL at limit')
+      get('preset50').onclick()
+      assert.equal(get('preset50').getAttribute('aria-pressed'), 'true')
+      get('side-1').onclick()
+      assert.equal(get('preset50').getAttribute('aria-pressed'), 'false')
+      assert.equal(get('amount').value, '')
+      assert.equal(get('submit').disabled, true)
+      assert.equal(network.mock.callCount(), 0)
+    },
+  )
 })

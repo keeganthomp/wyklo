@@ -2,7 +2,7 @@ import type { Connection } from './wallet.ts'
 import { type Order, type ActiveTrigger, triggerSlippageBps, triggerLifetimeDays } from './contracts.ts'
 import { getBase58Decoder } from '@solana/codecs-strings'
 import { api } from './execution.ts'
-import { symbols, assets, baseUnits, usdc } from '../market/assets.ts'
+import { symbols, assets, checkPricePrecision, usdc } from '../market/assets.ts'
 
 interface TriggerHistory {
   id: string
@@ -63,15 +63,7 @@ export function triggerTarget({ symbol, buy, target, dollars, mark }: Order, tex
     throw Error('Price triggers start at $' + minTrigger + '.')
   if (target === undefined || target <= 0 || !Number.isFinite(target))
     throw Error('Enter a positive target price.')
-  const digits = assets[symbol].digits
-  if (!Number.isSafeInteger(Math.round(target * 10 ** digits))) throw Error('Target price is too large.')
-  const displayed = target.toFixed(digits)
-  // The typed price, review and submitted trigger must agree, even for sub-cent assets.
-  if (
-    Number(displayed) !== target ||
-    (text !== undefined && baseUnits(text, digits) !== baseUnits(displayed, digits))
-  )
-    throw Error('Use up to ' + digits + ' decimal places.')
+  checkPricePrecision(symbol, target, text)
   if (!(mark > 0 && Number.isFinite(mark))) throw Error('Waiting for a fresh dollar price. Try again.')
   if (buy ? target >= mark : target <= mark)
     throw Error(

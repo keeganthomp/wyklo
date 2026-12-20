@@ -83,6 +83,18 @@ export function baseUnits(input: string, decimals: number) {
   return String(amount)
 }
 
+// The typed price and the displayed order must agree, even for sub-cent assets.
+export function checkPricePrecision(symbol: Ticker, target: number, text?: string) {
+  const digits = assets[symbol].digits
+  if (!Number.isSafeInteger(Math.round(target * 10 ** digits))) throw Error('Target price is too large.')
+  const displayed = target.toFixed(digits)
+  if (
+    Number(displayed) !== target ||
+    (text !== undefined && baseUnits(text, digits) !== baseUnits(displayed, digits))
+  )
+    throw Error('Use up to ' + digits + ' decimal places.')
+}
+
 export function dollarCents(input: string) {
   const cents = BigInt(baseUnits(input, 2))
   const value = Number(cents)

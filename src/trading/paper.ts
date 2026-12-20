@@ -11,7 +11,7 @@ interface PaperFill extends PaperOrder {
   receive: number
   at: number
 }
-interface PaperAccount {
+export interface PaperAccount {
   funds: Partial<Record<Currency, number>>
   orders: PaperOrder[]
   history: PaperFill[]
@@ -46,19 +46,11 @@ function fill(account: PaperAccount, order: PaperOrder, mark: number) {
   account.history.length = Math.min(200, account.history.length)
   return true
 }
-function crosses(o: PaperOrder, mark: number) {
+export function crosses(o: Pick<PaperOrder, 'buy' | 'limit'>, mark: number) {
   return !o.limit || (o.buy ? o.limit >= mark : o.limit <= mark)
 }
 // Paper requests use dollars. The ledger reserves asset quantities for sells.
-export function paperSize(
-  account: PaperAccount,
-  symbol: Ticker,
-  buy: boolean,
-  dollars: number,
-  price: number,
-  fraction?: number,
-) {
-  const balance = available(account, buy ? 'USD' : symbol)
+export function paperSize(buy: boolean, dollars: number, price: number, balance: number, fraction = 0) {
   if (fraction) {
     if (!(fraction > 0 && fraction <= 1)) throw Error('Invalid fraction')
     return balance * fraction
@@ -67,21 +59,23 @@ export function paperSize(
   if (!(price > 0 && Number.isFinite(price))) throw Error('Price unavailable')
   return dollars / price
 }
+// Clamp the same tiny rounding excess in a preview and its eventual debit.
+export function paperDebit(unit: Currency, amount: number, balance: number) {
+  if (!Number.isFinite(amount) || amount <= 0) throw Error('Invalid order')
+  if (amount > balance) {
+    if (!balance || remainder(amount, balance)) throw Error('Insufficient ' + unit + ' balance')
+    return balance
+  }
+  return amount
+}
 export function place(account: PaperAccount, order: PaperOrder, mark: number) {
   const { symbol, amount, buy, limit } = order,
     unit = buy ? 'USD' : symbol
   if (!(mark > 0 && Number.isFinite(mark))) throw Error('Price unavailable')
-  if (
-    !isTicker(symbol) ||
-    typeof buy !== 'boolean' ||
-    !(Number.isFinite(amount) && amount > 0 && Number.isFinite(limit) && limit >= 0)
-  )
+  if (!isTicker(symbol) || typeof buy !== 'boolean' || !Number.isFinite(limit) || limit < 0)
     throw Error('Invalid order')
-  const balance = available(account, unit)
-  if (amount > balance) {
-    if (!balance || remainder(amount, balance)) throw Error('Insufficient ' + unit + ' balance')
-    order = { ...order, amount: balance }
-  }
+  const debit = paperDebit(unit, amount, available(account, unit))
+  if (debit !== amount) order = { ...order, amount: debit }
   if (crosses(order, mark)) {
     if (!fill(account, order, mark)) throw Error('Amount outside the supported range')
     return 'Paper order filled'

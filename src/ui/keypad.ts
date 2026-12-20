@@ -1,8 +1,11 @@
+import { ungroupDecimal } from './decimal.ts'
+
 // Keep decimal text intact until validation, including trailing zeros.
 export function editDecimal(value: string, key: string, replace = false) {
+  value = ungroupDecimal(value)
   if (key === 'Backspace') return value.slice(0, -1)
   if (replace) value = ''
-  if (key === '.') return value.includes('.') ? value : (value || '0') + '.'
+  if (key === '.' || key === ',') return value.includes('.') ? value : (value || '0') + '.'
   return (value === '0' ? '' : value) + key
 }
 
@@ -69,7 +72,7 @@ export function orderKeypad(
     if (!mobile.matches || e.ctrlKey || e.metaKey || e.altKey) return
     if (/^(?:[0-9.,]|Backspace)$/.test(e.key)) {
       e.preventDefault()
-      enter(e.key === ',' ? '.' : e.key)
+      enter(e.key)
     }
   })
   for (const input of inputs) {

@@ -1,9 +1,15 @@
 import { isTicker, type Currency, type Ticker } from '../market/assets.ts'
 import { fresh, type Quote } from '../market/market.ts'
-import { money } from '../shared/format.ts'
+import { money, quantity } from '../shared/format.ts'
 import { $, rows, setText } from './dom.ts'
 
-type Holding = { symbol: Currency; readonly value: number; readonly saved?: boolean; cost?: number }
+type Holding = {
+  symbol: Currency
+  units?: number
+  readonly value: number
+  readonly saved?: boolean
+  cost?: number
+}
 
 export function paperHoldings(
   funds: Partial<Record<Currency, number>>,
@@ -15,6 +21,7 @@ export function paperHoldings(
       if (!isTicker(s)) return { symbol: 'USD', value: v }
       return {
         symbol: s,
+        units: v,
         get value() {
           return v * (quote(s)?.price ?? NaN)
         },
@@ -28,11 +35,16 @@ export function paperHoldings(
 
 // Tie the balance snapshot to this view. Replacing the dialog contents drops it.
 const snapshots = new WeakMap<Element, Holding[]>()
+function holdingLabel({ symbol, units }: Holding) {
+  if (symbol === 'USD') return 'Cash'
+  return units === undefined ? symbol : quantity(symbol, units)
+}
+
 export function holdingRows(holdings: Holding[]) {
   return rows(
     holdings,
     (row, i) =>
-      `<div class="between"><span>${row.symbol === 'USD' ? 'Cash' : row.symbol}</span><span id="holding${i}"></span></div>` +
+      `<div class="between"><span>${holdingLabel(row)}</span><span id="holding${i}"></span></div>` +
       ('cost' in row && row.symbol !== 'USD'
         ? `<div class="between"><span>Cost / Open P&L</span><span>${money(row.cost)} / <span id="profit${i}">—</span></span></div>`
         : ''),

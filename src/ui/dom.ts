@@ -13,6 +13,7 @@ type ButtonId =
   | 't-undo'
   | 't-redo'
   | 'submit'
+  | 'balance'
   | 'share'
   | 'saveImage'
   | 'imageAction'

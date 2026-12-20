@@ -178,7 +178,7 @@
         <div id="rows"></div>
       </section>
     </dialog>
-    <dialog id="tradePanel" aria-label="Buy and sell">
+    <dialog class="paper" id="tradePanel" aria-label="Buy and sell">
       <section id="ticket">
         <div id="orderFields">
           <div class="sectionhead">
@@ -196,26 +196,34 @@
             <div id="side" class="switch" role="group" aria-label="Order side">
               <button class="active">Buy</button><button>Sell</button>
             </div>
+            <div id="paperTypes" class="switch" role="group" aria-label="Order type">
+              <button id="paperMarket" class="active" aria-pressed="true">Market</button>
+              <button id="paperLimit" aria-pressed="false">Limit</button>
+            </div>
             <button id="kind" aria-label="Market order type" aria-haspopup="dialog">
               Market<i data-i="down"></i>
             </button>
           </div>
-          <button id="orders" aria-haspopup="dialog" aria-controls="dialog" hidden></button>
-          <label id="limitLabel" hidden
-            >Limit price<input
-              id="limit"
-              inputmode="decimal"
-              placeholder="0.00"
-              autocomplete="off"
-            /><strong>USD</strong></label
-          >
-          <label
-            >Amount<input id="amount" inputmode="decimal" placeholder="0.00" autocomplete="off" /><strong
-              >USD</strong
-            ></label
-          >
+          <div id="amountBlock">
+            <label id="amountLabel">
+              <span>Amount</span>
+              <input
+                id="amount"
+                aria-label="Amount USD"
+                aria-describedby="unitEstimate"
+                autocomplete="off"
+                inputmode="decimal"
+                placeholder="0"
+              />
+              <strong>USD</strong>
+            </label>
+            <span id="unitEstimate"></span>
+            <p id="orderError" role="alert" hidden></p>
+          </div>
           <div id="avail" class="between subtle">
-            <span>Available</span><button id="balance"></button>
+            <span id="availableLabel">Buying power</span>
+            <button id="orders" aria-haspopup="dialog" aria-controls="dialog" hidden></button>
+            <button id="balance" title="Use full balance"></button>
           </div>
           <div id="presets">
             <button>25%</button><button>50%</button><button>75%</button><button>100%</button>
@@ -223,8 +231,16 @@
         </div>
         <div id="orderEntry">
           <div id="orderTotal" class="subtle">
+            <label id="limitLabel" hidden
+              >Limit price<input
+                id="limit"
+                inputmode="decimal"
+                placeholder="0.00"
+                autocomplete="off"
+              /><strong>USD</strong></label
+            >
             <div class="between" id="estimateRow" hidden>
-              <span>Est. fill</span><span id="fillPrice">—</span>
+              <span id="fillLabel">Est. fill</span><span id="fillPrice">—</span>
             </div>
             <div class="between">
               <span class="row"
@@ -246,7 +262,6 @@
           </div>
           <div id="keypad" role="group" hidden><!-- keypad --></div>
           <p id="liveHint" hidden>Real funds. Check price and fees before signing.</p>
-          <p id="orderError" role="alert" hidden></p>
           <button class="primary" id="submit">Buy SOL</button>
         </div>
       </section>

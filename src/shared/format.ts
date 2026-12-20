@@ -13,6 +13,14 @@ export function number(value: number, n = 2) {
 export const money = (v: number | undefined, digits = 2) =>
   v !== undefined && Number.isFinite(v) ? (v < 0 ? '-$' : '$') + number(Math.abs(v), digits) : '—'
 export const price = (sym: Ticker, v: number | undefined) => money(v, assets[sym].digits)
+// Estimates stay in plain decimal notation, down to the asset's smallest unit.
+export function quantity(sym: Ticker, value: number) {
+  const digits = assets[sym].decimals
+  const min = 1 / 10 ** digits
+  const tiny = value > 0 && value < min
+  const text = number(tiny ? min : value, digits).replace(/\.?0+$/, '')
+  return (tiny ? '< ' : '') + text + ' ' + sym
+}
 // Format first so half ticks and tiny assets use exactly the displayed price.
 export function levelInput(sym: Ticker, value: number) {
   const digits = assets[sym].digits

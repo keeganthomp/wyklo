@@ -57,7 +57,7 @@ test('both sides accept dollars and round down with different decimals and cash 
 test('paper sales reserve by dollar value at the limit, and sell all leaves no dust', () => {
   const a = newAccount()
   a.funds.SOL = 2.12345678
-  const size = (d, p, f) => paperSize(a, 'SOL', false, d, p, f)
+  const size = (d, p, f) => paperSize(false, d, p, available(a, 'SOL'), f)
   place(a, { symbol: 'SOL', buy: false, amount: size(75, 75), limit: 75 }, 50)
   assert.equal(available(a, 'SOL'), a.funds.SOL - 1)
   place(a, { symbol: 'SOL', buy: false, amount: size(10, 50), limit: 0 }, 50)

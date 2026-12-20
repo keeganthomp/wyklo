@@ -3,6 +3,7 @@ import { fixtureBars } from './fixtures.js'
 import { frames, frameKeys } from '../src/market/timeline.ts'
 import { chartCache, intervalName, snapshotPath } from '../src/market/market.ts'
 import { checkDock } from './dock.js'
+import { checkTicket, ticketResponse } from './ticket.js'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const frame = () => new Promise(requestAnimationFrame)
@@ -11,7 +12,12 @@ const params = new URLSearchParams(location.search)
 let reads = 0
 const firstResponse = Promise.withResolvers()
 window.fetch = async (input, options) => {
-  const interval = new URL(input, location.href).searchParams.get('interval')
+  const url = new URL(input, location.href)
+  if (params.has('ticket')) {
+    const response = ticketResponse(url)
+    if (response) return response
+  }
+  const interval = url.searchParams.get('interval')
   const key = frameKeys.find((k) => intervalName(k) === interval)
   if (!key) return Response.json({ candles: [] })
   reads++
@@ -99,6 +105,7 @@ async function run() {
     return 'Saved chart to canvas: ' + paint.duration.toFixed(1) + ' ms · one history refresh'
   }
   if (params.has('dock')) return checkDock()
+  if (params.has('ticket')) return checkTicket()
   // Keep the cold click and interrupted switch cold on repeated benchmark runs.
   if ('caches' in window) {
     const cache = await caches.open(chartCache)

@@ -31,27 +31,14 @@ function project(chart: Chart) {
   )
 }
 
-function display(
-  chart: Chart,
-  q: Estimate | null | undefined,
-  buy: boolean,
-  paper: boolean,
-  hasAmount = true,
-) {
+function display(chart: Chart, q: Estimate | null | undefined, buy: boolean, hasAmount = true) {
   const ready = current(q)
   if (!buy) setText($('minimum'), money(ready ? q.minimum : undefined))
   if (!ready) {
     hide()
     setText($('get'), '—')
     setText($('fillPrice'), !hasAmount ? '—' : q === undefined ? 'Pricing…' : 'Unavailable')
-    setText(
-      difference,
-      !hasAmount
-        ? ''
-        : paper
-          ? 'Paper uses market price until quoted.'
-          : 'Review requests a fresh price.',
-    )
+    setText(difference, hasAmount ? 'Review requests a fresh price.' : '')
     return
   }
   bell.hidden = buy
@@ -65,7 +52,9 @@ function display(
     difference,
     !buy && q.network > 0
       ? 'After costs ' + money(q.net) + ' · ' + delta + ' vs market'
-      : delta + ' vs market · ' + fee,
+      : delta === '$0.00'
+        ? fee
+        : delta + ' vs market · ' + fee,
   )
   if (level !== q.fill) {
     level = q.fill
