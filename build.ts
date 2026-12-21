@@ -3,7 +3,7 @@ import { renderIcons } from './src/ui/icons.ts'
 import { renderShell } from './scripts/shell.ts'
 import { type Quote, stats, normalize, snapshotPath } from './src/market/market.ts'
 import { gzipSync } from 'node:zlib'
-import { build } from 'esbuild'
+import { build, transform } from 'esbuild'
 import { basename } from 'node:path'
 import { readFile, readdir } from 'node:fs/promises'
 import { frames, frameKeys } from './src/market/timeline.ts'
@@ -44,7 +44,7 @@ if (snapshots) {
   }
 }
 // Build each entry independently so the homepage doesn't import the workspace cache.
-const client = (entryPoints: string[]) =>
+const client = (entryPoints: string[], define: Record<string, string> = {}) =>
   build({
     entryPoints,
     bundle: true,
@@ -59,13 +59,19 @@ const client = (entryPoints: string[]) =>
     target: 'es2022',
     // A string is inlined. An object becomes a separate fetch on the startup path.
     define: {
+      ...define,
       __SNAPSHOTS__: String(snapshots),
       __OVERVIEW_JSON__: JSON.stringify(JSON.stringify(overview)),
     },
   })
+// Keep the room illustration and its styles in the same post-load request.
+const demo = await transform(await readFile('src/home/room-demo.css', 'utf8'), {
+  loader: 'css',
+  minify: true,
+})
 const [app, home] = await Promise.all([
   client(['src/app.ts', 'src/style.css']),
-  client(['src/home/home.ts', 'src/home/home.css']),
+  client(['src/home/home.ts', 'src/home/home.css'], { __ROOM_DEMO_CSS__: JSON.stringify(demo.code) }),
 ])
 for (const file of [...app.outputFiles, ...home.outputFiles]) include(basename(file.path), file.text)
 // Start the shared imports alongside the entry script. Rooms stay lazy.

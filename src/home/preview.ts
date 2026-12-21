@@ -1,4 +1,3 @@
-import { assets } from '../market/assets.ts'
 import {
   candles,
   fresh,
@@ -8,28 +7,39 @@ import {
   rememberBars,
   row,
   updateBar,
-  usdPrices,
 } from '../market/market.ts'
 import { frames, type Candle, type Frame } from '../market/timeline.ts'
-
-const mint = assets.SOL.mint
 
 // Only the visible chart and one mint. Never seed the preview with a saved quote.
 export class SolPreview {
   frame: Frame = '15m'
-  tick?: { price: number; tickTime: number; change?: number }
-  private slot = 0
+  tick?: { price: number; tickTime: number }
   private polling = false
   private pending = new Set<Frame>()
   private history = new Map<Frame, { bars: Candle[]; updated: number }>()
+
+  // Reuse the original chart for a 24h comparison at 15-minute resolution.
+  // Gaps must never silently shift the reference to a different interval.
+  change() {
+    const tick = this.tick
+    if (!tick || !fresh(tick)) return
+    const step = frames['15m']
+    const start = Math.floor(tick.tickTime / 1000 / step) * step - 86400
+    const open = this.history.get('15m')?.bars.find(([time]) => time === start)?.[1]
+    return open ? (tick.price / open - 1) * 100 : undefined
+  }
 
   chartBars() {
     const entry = this.history.get(this.frame)
     if (!entry || Date.now() - entry.updated >= 90000) return
     const { bars } = entry
     const price = fresh(this.tick)
-    if (price !== undefined) updateBar(bars, frames[this.frame], price, this.tick!.tickTime / 1000)
-    return bars
+    if (price === undefined) return bars
+    // Project the tick without rewriting the history used after expiry.
+    const projected = bars.slice()
+    projected[projected.length - 1] = [...bars.at(-1)!]
+    updateBar(projected, frames[this.frame], price, this.tick!.tickTime / 1000)
+    return projected
   }
 
   async load() {
@@ -54,29 +64,9 @@ export class SolPreview {
   async poll() {
     if (this.polling) return
     this.polling = true
-    const tickTime = Date.now()
     try {
-      // Fall back to a timestamped close if Price V3 stalls or rate-limits.
-      const p = await usdPrices(mint, 3500)
-        .then((data) => data[mint])
-        .catch(() => undefined)
-      if (
-        p &&
-        Number.isFinite(p.usdPrice) &&
-        p.usdPrice > 0 &&
-        Number.isSafeInteger(p.blockId) &&
-        p.blockId > this.slot
-      ) {
-        this.slot = p.blockId
-        const change = p.priceChange24h
-        this.tick = {
-          price: p.usdPrice,
-          tickTime,
-          change: Number.isFinite(change) && change > -100 ? change : undefined,
-        }
-        return
-      }
-      if (this.tick && Date.now() - this.tick.tickTime < 9000) return
+      // Use the same timestamped close as the workspace. Request time alone
+      // cannot establish the age of a cached price.
       const bars = (await candles('SOL', '1_SECOND', 2, Date.now(), 3000)).map(row)
       if (!normalize(bars, 1)) return
       const [time, , , , price] = bars.at(-1)!

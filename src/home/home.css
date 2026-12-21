@@ -64,7 +64,7 @@ footer {
   z-index: 1;
   width: min(89%, 1320px);
   margin: auto;
-  height: 94px;
+  height: 80px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -117,7 +117,7 @@ summary:hover {
   text-align: center;
   position: relative;
   isolation: isolate;
-  padding: clamp(85px, 8vw, 150px) 16px clamp(171px, 14vw, 292px);
+  padding: clamp(28px, 5svh, 82px) 16px clamp(100px, 13svh, 168px);
 }
 h1 {
   font-size: clamp(2.875rem, 5.85vw, 6.5rem);
@@ -137,8 +137,8 @@ h1 {
   letter-spacing: -0.006em;
 }
 .hero p {
-  max-width: 25em;
-  margin: 24px auto 32px;
+  max-width: 22em;
+  margin: 18px auto 26px;
   font-size: clamp(1.125rem, 1.42vw, 1.42rem);
   line-height: 1.49;
   color: #b2b2b7;
@@ -149,9 +149,10 @@ h1 {
   position: absolute;
   z-index: -1;
   left: 0;
-  bottom: -125px;
+  bottom: -74px;
   width: 100%;
-  height: clamp(435px, 37vw, 750px);
+  height: clamp(282px, 24vw, 408px);
+  opacity: 0.8;
   pointer-events: none;
   mask-image: linear-gradient(transparent, black 24%, black 55%, transparent 77%);
 }
@@ -168,7 +169,7 @@ h1 {
   flex-direction: column;
 }
 .bar {
-  height: 76px;
+  height: 64px;
   display: flex;
   align-items: center;
   padding: 0 10px;
@@ -238,7 +239,7 @@ button[aria-pressed='true']:not(.features button) {
 }
 .plot {
   position: relative;
-  height: clamp(310px, 33vw, 470px);
+  height: clamp(290px, 40svh, 420px);
   flex: 1 1 auto;
 }
 #candles {
@@ -302,38 +303,6 @@ output {
 #quote small {
   color: #bbb;
   font-variant-numeric: tabular-nums;
-}
-#pointers {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.pointer {
-  position: absolute;
-  top: 38%;
-  left: 33%;
-  background: #ebebef;
-  color: #151515;
-  border-radius: 4px 11px 11px;
-  padding: 5px 11px;
-  font-size: 0.875rem;
-  font-weight: 540;
-  box-shadow: 0 3px 16px #0006;
-}
-.pointer:before {
-  content: '';
-  position: absolute;
-  left: -14px;
-  top: -16px;
-  width: 18px;
-  height: 21px;
-  background: inherit;
-  clip-path: polygon(0 0, 100% 66%, 49% 68%, 21% 100%);
-}
-.pointer + .pointer {
-  top: 56%;
-  left: 70%;
-  background: #a3a3a9;
 }
 .features,
 #faq {
@@ -434,7 +403,7 @@ footer {
     display: none;
   }
   .hero {
-    padding: 64px 16px 159px;
+    padding: clamp(20px, 3.6svh, 48px) 16px clamp(95px, 13svh, 125px);
   }
   h1 {
     font-size: clamp(2.65rem, 12.8vw, 4.5rem);
@@ -442,17 +411,17 @@ footer {
     margin: auto;
   }
   .hero p {
-    font-size: 1.06rem;
-    max-width: 19em;
-    margin: 20px auto 26px;
+    font-size: clamp(0.94rem, 4.4vw, 1.06rem);
+    max-width: 22em;
+    margin: 16px auto 23px;
   }
   .start {
     height: 48px;
     font-size: 0.96rem;
   }
   #terrain {
-    height: clamp(230px, 72vw, 310px);
-    bottom: -57px;
+    height: clamp(174px, 50vw, 240px);
+    bottom: -40px;
     mask-image: linear-gradient(transparent, black 26%, black 62%, transparent 82%);
   }
   .bar {
@@ -511,6 +480,29 @@ footer {
     height: 102px;
   }
 }
+@media (max-height: 740px) and (max-width: 740px) {
+  header {
+    height: 58px;
+  }
+  .hero {
+    padding: 13px 12px 90px;
+  }
+  .hero p {
+    margin: 12px auto 18px;
+  }
+  .hero small {
+    margin-top: 11px;
+  }
+  #terrain {
+    height: 164px;
+  }
+  .plot {
+    height: clamp(215px, 100svh - 480px, 260px);
+  }
+  .bar {
+    padding-top: 6px;
+  }
+}
 @media (max-width: 370px) {
   .bar .change {
     display: none;
@@ -520,23 +512,7 @@ footer {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .pointer {
-    animation: glide 0.95s var(--ease);
-  }
-  .pointer + .pointer {
-    animation: glide 1.2s var(--ease) reverse both;
-  }
-  @keyframes glide {
-    from {
-      transform: translate(-28px, 28px);
-    }
-    to {
-      transform: none;
-    }
-  }
   #quote,
-  #pointers,
-  .hero > :not(canvas),
   details[open] p {
     animation: arrive 0.44s var(--ease) both;
   }

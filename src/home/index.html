@@ -22,14 +22,14 @@
       <section class="hero">
         <canvas id="terrain" aria-hidden="true"></canvas>
         <h1>More chart. Less noise.</h1>
-        <p>Follow live prices, trade in dollars, and draw on the same chart with friends.</p>
+        <p>Follow live prices with friends.<br />Share a level. Draft a trade in private.</p>
         <a class="start" href="/app">Start charting</a><small>No sign-up needed</small>
       </section>
       <section id="preview" aria-label="Interactive preview">
         <div class="terminal">
           <div class="bar">
             <strong>SOL<span>/USD</span></strong
-            ><b>—</b><span class="change" title="24-hour change"></span
+            ><b>—</b><span class="change" title="24-hour change (15-minute reference)"></span
             ><small class="feed" role="status">Sync</small>
             <div id="frames" role="group" aria-label="Chart interval">
               <button>1m</button><button>5m</button><button aria-pressed="true">15m</button
@@ -43,10 +43,7 @@
             <canvas id="candles" role="img" aria-label="Solana candlestick chart in US dollars"></canvas>
             <span id="chart-status" class="loading" role="status">Loading chart…</span>
             <span class="chart-loader" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-            <div id="pointers" hidden>
-              <span class="pointer">Maya</span>
-              <span class="pointer">Leo</span>
-            </div>
+            <div id="room-demo" role="group" aria-label="Chart room demo" hidden></div>
             <div id="quote" hidden>
               <h3>Buy SOL</h3>
               <div role="group" aria-label="Sample amount in dollars">
@@ -70,7 +67,8 @@
           <button id="rooms">
             <i data-i="people"></i><strong>Chart rooms</strong
             ><span
-              >Send one link. See each other’s cursors, draw together, and decide who can edit.</span
+              >Join by invite. Draw together, share a price in chat, and draft a Paper order
+              privately.</span
             >
           </button>
         </div>

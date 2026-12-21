@@ -48,8 +48,7 @@ declare global {
 }
 
 const mints = [usdc, ...symbols.map((s) => assets[s].mint)].join(',')
-export const usdPrices = (ids: string, timeout?: number) =>
-  json<Record<string, Price>>('https://api.jup.ag/price/v3?ids=' + ids, 'auto', timeout)
+const usdPrices = (ids: string) => json<Record<string, Price>>('https://api.jup.ag/price/v3?ids=' + ids)
 const intervals = { m: 'MINUTE', h: 'HOUR', D: 'DAY', W: 'WEEK' }
 const empty: Candle[] = []
 export const intervalName = (frame: Frame) =>

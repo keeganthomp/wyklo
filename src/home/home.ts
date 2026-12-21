@@ -12,7 +12,17 @@ window.addEventListener('hashchange', followInvite)
 
 const panel = document.querySelector<HTMLElement>('#preview')!
 const quote = document.querySelector<HTMLElement>('#quote')!
-const pointers = document.querySelector<HTMLElement>('#pointers')!
+const example = document.querySelector<HTMLElement>('#room-demo')!
+const rooms = document.querySelector<HTMLButtonElement>('#rooms')!
+const motion = matchMedia('(prefers-reduced-motion: no-preference)')
+let demo: ReturnType<typeof import('./room-demo.ts').roomDemo> | undefined
+let chosen = false
+const showingRoom = () => rooms.getAttribute('aria-pressed') === 'true'
+function illustrate(create: typeof import('./room-demo.ts').roomDemo) {
+  demo ??= create(example, motion, (value) => price('SOL', value))
+  demo.start()
+  redraw()
+}
 const expand = document.querySelector<HTMLButtonElement>('#expand')!
 const terminal = document.querySelector<HTMLElement>('.terminal')!
 const controls = document.querySelectorAll<HTMLButtonElement>('.features button')
@@ -52,7 +62,6 @@ if (!location.hash.startsWith('#room=')) {
   surface('#terrain', (ctx, w, h) => terrain(ctx, w, h, h * 0.82))
   // First paint and navigation never wait for animation code or a GPU context.
   window.addEventListener('load', () => {
-    const motion = matchMedia('(prefers-reduced-motion: no-preference)')
     if (!motion.matches || navigator.connection?.saveData) return
     const start = async () => {
       if (!motion.matches) return
@@ -61,17 +70,24 @@ if (!location.hash.startsWith('#room=')) {
         return
       }
       try {
-        const { mountains } = await import('./mountains.ts')
-        mountains(document.querySelector('#terrain')!, terrainMesh, motion)
+        const { mountains, roomDemo } = await import('./room-demo.ts')
+        await mountains(document.querySelector('#terrain')!, terrainMesh, motion)
+        // Give the terrain its first paint before starting the cursor.
+        requestAnimationFrame(() => {
+          if (!chosen && motion.matches) {
+            press(controls, rooms)
+            illustrate(roomDemo)
+          }
+        })
       } catch {
         // The original canvas remains usable offline and without GPU support.
       }
     }
-    // Let the headline finish its entrance before scheduling any background work.
+    // Keep optional motion off the initial render path.
     setTimeout(() => {
       if (typeof requestIdleCallback === 'function') requestIdleCallback(start)
       else void start()
-    }, 650)
+    }, 480)
   })
 }
 
@@ -91,7 +107,10 @@ const date = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', 
 const redraw = surface('#candles', (ctx, w, h) => {
   const bars = market.chartBars()
   status.hidden = !!bars
-  if (!bars) return
+  if (!bars) {
+    example.hidden = true
+    return
+  }
   const plot = w - 76
   const count = Math.min(bars.length, Math.max(12, Math.round(plot / 8)))
   const step = (plot * 0.95) / count
@@ -111,7 +130,7 @@ const redraw = surface('#candles', (ctx, w, h) => {
   const y = (value: number) => 17 + (floor - 17) * (0.5 - (value - middle) / span)
   const x = (i: number) => Math.round((i + 0.5) * step)
   const last = visible.at(-1)!
-  const live = last[4] === fresh(market.tick)
+  const live = last[4] === fresh(market.tick) && market.tick!.tickTime >= last[0] * 1000
   const level = y(last[4])
   ctx.font = '12px Inter, sans-serif'
   ctx.textAlign = 'right'
@@ -151,14 +170,8 @@ const redraw = surface('#candles', (ctx, w, h) => {
     ctx.fillStyle = '#080809'
     ctx.fillText(number(last[4], 3), plot + 35, level + 4)
   }
-  if (!pointers.hidden) {
-    ctx.strokeStyle = '#fafafa'
-    ctx.lineWidth = 1.4
-    ctx.beginPath()
-    ctx.moveTo(plot * 0.23, floor * 0.89)
-    ctx.lineTo(plot * 0.9, floor * 0.34)
-    ctx.stroke()
-  }
+  if (live && showingRoom()) demo?.project(visible, x, y, w, floor)
+  else example.hidden = true
 })
 
 function estimate() {
@@ -174,17 +187,18 @@ function estimate() {
 let near = false,
   timer = 0,
   expiry = 0
-let displayed: number | undefined
-function render() {
+let displayed: typeof market.tick
+function render(historyChanged = false) {
   const current = fresh(market.tick)
-  const delta = current && market.tick?.change
+  const delta = market.change()
   headline.textContent = price('SOL', current)
   change.textContent = delta === undefined ? '' : percent(delta)
   change.classList.toggle('down', (delta ?? 0) < 0)
   const label = current ? 'Live' : 'Offline'
   if (feed.textContent !== label) feed.textContent = label
-  if (current !== displayed) {
-    displayed = current
+  const tick = current ? market.tick : undefined
+  if (historyChanged || tick !== displayed) {
+    displayed = tick
     estimate()
     redraw()
   }
@@ -194,7 +208,7 @@ function render() {
 
 async function refreshChart() {
   if (await market.load()) {
-    redraw()
+    render(true)
     if (!status.hidden) {
       status.classList.remove('loading')
       status.textContent = 'Chart unavailable'
@@ -203,7 +217,7 @@ async function refreshChart() {
 }
 function refresh() {
   void refreshChart()
-  market.poll().then(render)
+  market.poll().then(() => render())
 }
 function schedule() {
   clearInterval(timer)
@@ -226,6 +240,9 @@ intervals.forEach((button) => {
   button.onclick = () => {
     const frame = button.textContent
     if (!isFrame(frame) || frame === market.frame) return
+    chosen = true
+    if (quote.hidden) press(controls, controls[0])
+    example.hidden = true
     press(intervals, button)
     market.frame = frame
     for (const link of document.querySelectorAll<HTMLAnchorElement>('a.start, a.open'))
@@ -242,12 +259,19 @@ amounts.forEach((button) => {
     estimate()
   }
 })
-function feature(button: HTMLButtonElement) {
+async function feature(button: HTMLButtonElement) {
+  chosen = true
   press(controls, button)
   quote.hidden = button.id !== 'trading'
-  pointers.hidden = button.id !== 'rooms'
-  redraw()
+  example.hidden = true
   panel.scrollIntoView({ block: 'start' })
+  if (button !== rooms) return
+  try {
+    const { roomDemo } = await import('./room-demo.ts')
+    if (showingRoom()) illustrate(roomDemo)
+  } catch {
+    if (showingRoom()) press(controls, controls[0])
+  }
 }
 controls.forEach((button) => (button.onclick = () => feature(button)))
 document.querySelectorAll<HTMLAnchorElement>('nav a').forEach((link) => {

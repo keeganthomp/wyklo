@@ -36,7 +36,7 @@ const fragment = `
     gl_FragColor = vec4(.894, .898, .929, coverage.x * coverage.y * opacity);
   }`
 
-export function mountains(
+export async function mountains(
   still: HTMLCanvasElement,
   meshFor: typeof import('./terrain.ts').terrainMesh,
   motion: MediaQueryList,
@@ -103,6 +103,12 @@ export function mountains(
     previous = 0
     if (count && visible && !hero.inert && !document.hidden) draw(performance.now())
   }
+  // Leave the fallback in place while preparing the mesh. Submit the first
+  // WebGL frame separately so layout and shader warmup have their own turn.
+  const size = still.getBoundingClientRect()
+  let prepared: Float32Array | undefined = meshFor(size.width, size.height)
+  await new Promise(requestAnimationFrame)
+  if (!motion.matches || gl.isContextLost()) return
   const measure = (width: number, height: number) => {
     if (!width || !height) return
     const ratio = Math.min(devicePixelRatio, 2)
@@ -110,7 +116,9 @@ export function mountains(
     canvas.height = Math.round(height * ratio)
     gl.viewport(0, 0, canvas.width, canvas.height)
     gl.uniform3f(screen, canvas.width, canvas.height, ratio)
-    const mesh = meshFor(width, height)
+    const mesh =
+      prepared && width === size.width && height === size.height ? prepared : meshFor(width, height)
+    prepared = undefined
     gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW)
     count = mesh.length / 6
     distance = hero.offsetHeight * 0.78
