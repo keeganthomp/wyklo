@@ -59,6 +59,7 @@ function page(t) {
           after: t.mock.fn(),
           firstChild: { nodeType: 3 },
           parentElement: { classList: { toggle() {} } },
+          hasAttribute: (name) => attributes.has(name),
           getAttribute: (name) => attributes.get(name),
           setAttribute: (name, value) => attributes.set(name, value),
           querySelector() {},
@@ -75,6 +76,7 @@ function page(t) {
             this.dispatchEvent(new Event('close'))
           },
           blur() {},
+          select() {},
         }),
       )
     }
@@ -85,6 +87,12 @@ function page(t) {
       const waiting = html.match(/data-symbol="([^"]+)" data-level="([^"]*)"/)
       get('waitingAlert').dataset = waiting ? { symbol: waiting[1], level: waiting[2] } : {}
       get('target').value = html.match(/id="target"[^>]*value="([^"]+)"/)?.[1] ?? ''
+      const choices = [...html.matchAll(/data-id="([^"]+)"/g)].map(([, id]) => {
+        const button = get('choice-' + id)
+        button.dataset.id = id
+        return button
+      })
+      get('content').querySelectorAll = (selector) => (selector === 'button[data-id]' ? choices : [])
     },
   })
   const saved = new Map()
@@ -446,6 +454,57 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     },
   )
 
+  await t.test(
+    'shared prices open a fresh private Paper limit and never switch trading modes',
+    async (sheet) => {
+      const { default: live } = await import('../src/trading/live.ts')
+      const review = sheet.mock.method(live, 'openReview', () => {})
+      const shareTrade = sheet.mock.fn()
+      chart.room = { shareTrade }
+      const panel = get('tradePanel')
+      const level = 0.000012345
+      for (const invalid of [0, -1, Infinity, NaN, 1e-12]) {
+        ticket.sharedDraft(invalid)
+        assert.equal(panel.open, false)
+      }
+      chart.sym = 'BTC'
+      ticket.sharedDraft(level)
+      assert.equal(panel.open, false)
+      chart.sym = 'BONK'
+
+      ticket.orderAt(0.000015, false)
+      get('preset100').onclick()
+      assert.notEqual(get('amount').value, '')
+      panel.close()
+      ticket.sharedDraft(level)
+      assert.equal(panel.open, true)
+      assert.equal(get('kind').getAttribute('aria-label'), 'Limit order type')
+      assert.equal(get('limit').value, '0.000012345')
+      assert.equal(get('side-0').getAttribute('aria-pressed'), 'true')
+      assert.equal(get('preset100').getAttribute('aria-pressed'), 'false')
+      assert.equal(get('amount').value, '')
+      assert.equal(get('submit').disabled, true)
+      enter('amount', '2.00')
+      ticket.sharedDraft(0.000011)
+      assert.equal(get('limit').value, '0.000012345')
+      assert.equal(get('amount').value, '2.00')
+
+      get('mode-1').onclick()
+      await new Promise(setImmediate)
+      panel.close()
+      ticket.sharedDraft(level)
+      assert.equal(panel.open, false)
+      assert.equal(get('mode-1').getAttribute('aria-pressed'), 'true')
+      assert.match(get('toast').textContent, /Switch to Paper/)
+      assert.equal(review.mock.callCount(), 0)
+      assert.equal(shareTrade.mock.callCount(), 0)
+      assert.equal(saved.size, 0)
+      assert.equal(network.mock.callCount(), 0)
+      get('mode-0').onclick()
+      delete chart.room
+    },
+  )
+
   const level = 0.000012345
   await ticket.alertAt(level)
   assert.equal(get('waitingAlert').dataset.symbol, 'BONK')
@@ -520,6 +579,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   })
   assert.equal(network.mock.callCount(), 0)
 
+  const storedAccount = () => JSON.parse(saved.get('wyklo:account'))
   await t.test('Paper order shortcuts follow fills and cancel only the selected order', () => {
     saved.delete(pending)
     chart.unpin()
@@ -527,7 +587,6 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     chart.sym = market.symbol = 'BONK'
     ticket.switchMarket('BONK')
     tick(0.000012)
-    const account = () => JSON.parse(saved.get('wyklo:account'))
     function counts(n) {
       for (const id of ['openOrders', 'orders']) {
         assert.equal(get(id).hidden, !n)
@@ -561,30 +620,48 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     wide.dispatchEvent(new Event('change'))
     assert.equal(get('status').after.mock.callCount(), 2)
     open('openOrders')
-    const cancelFirst = get('cancel0').onclick
+    const manageFirst = get('manage0').onclick
     tick(0.000021)
     counts(1)
     assert.equal(get('dialog').dataset.sheet, 'orders')
-    // An old click must not cancel the order that moved up after a fill.
-    cancelFirst()
+    // An old click must not edit the order that moved up after a fill.
+    manageFirst()
+    assert.equal(get('title').textContent, 'Open orders')
     assert.deepEqual(
-      account().orders.map((o) => o.limit),
+      storedAccount().orders.map((o) => o.limit),
       [0.00003],
     )
     assert.equal(get('dialog').open, true)
-    get('cancel0').onclick()
+    get('manage0').onclick()
+    assert.equal(get('newLimit').value, '0.000030000')
+    enter('newLimit', '0.000031234')
+    get('cancelLimit').onclick()
+    assert.equal(get('title').textContent, 'Cancel BONK limit?')
+    get('choice-keep').onclick()
+    assert.equal(get('newLimit').value, '0.000031234')
+    counts(1)
+    get('cancelLimit').onclick()
+    get('choice-confirm').onclick()
     counts(0)
     assert.equal(get('dialog').open, false)
-    assert.equal(account().orders.length, 0)
+    assert.equal(storedAccount().orders.length, 0)
 
     sellAt(0.00004)
     get('mobileSell').onclick()
     open('orders')
+    get('manage0').onclick()
+    enter('newLimit', '0.000046')
+    const update = get('applyLimit').onclick
+    get('cancelLimit').onclick()
+    const cancel = get('choice-confirm').onclick
     tick(0.000041)
     counts(0)
     assert.equal(get('dialog').open, false)
+    update()
+    cancel()
+    assert.equal(storedAccount().orders.length, 0)
     assert.deepEqual(
-      account().history.map((o) => o.limit),
+      storedAccount().history.map((o) => o.limit),
       [0.00004, 0.00002],
     )
     get('tradePanel').close()
@@ -596,6 +673,51 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     counts(1)
     assert.equal(network.mock.callCount(), 0)
   })
+
+  await t.test(
+    'Manage confirms a grouped price once and discards an edit after a cross-tab update',
+    () => {
+      function fromOtherTab(snapshot) {
+        saved.set('wyklo:account', JSON.stringify(snapshot))
+        window.dispatchEvent(Object.assign(new Event('storage'), { key: 'wyklo:account' }))
+      }
+      const order = { symbol: 'BTC', buy: true, amount: 1234.5, limit: 45000 }
+      const initial = { funds: { USD: 1500 }, orders: [order], history: [] }
+      fromOtherTab(initial)
+      market.quotes.BTC = { price: 50000, tickTime: Date.now() - 60000 }
+      get('portfolio').onclick()
+      get('manage0').onclick()
+      assert.equal(get('newLimit').value, '45,000.00')
+      assert.equal(get('applyLimit').disabled, true)
+      enter('newLimit', '')
+      assert.equal(get('applyLimit').disabled, true)
+      get('applyLimit').onclick()
+      enter('newLimit', '45678.91')
+      assert.equal(get('newLimit').value, '45,678.91')
+      get('applyLimit').onclick()
+      assert.match(get('limitNote').textContent, /fresh price/)
+      market.quotes.BTC.tickTime = Date.now()
+      enter('newLimit', '50000')
+      get('applyLimit').onclick()
+      assert.match(get('limitNote').textContent, /below market/)
+      assert.deepEqual(storedAccount(), initial)
+      enter('newLimit', '45678.91')
+      const update = get('applyLimit').onclick
+      update()
+      update()
+      assert.equal(get('dialog').open, false)
+      assert.deepEqual(storedAccount(), { ...initial, orders: [{ ...order, limit: 45678.91 }] })
+      get('openOrders').onclick()
+      get('manage0').onclick()
+      enter('newLimit', '46000')
+      const stale = get('applyLimit').onclick
+      fromOtherTab(initial)
+      assert.equal(get('dialog').open, false)
+      stale()
+      assert.deepEqual(storedAccount(), initial)
+      assert.equal(network.mock.callCount(), 0)
+    },
+  )
 
   // Keep the real ticket, ledger and order builder. Only replace the provider.
   async function openSale(sheet, units, limits = []) {
@@ -669,7 +791,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(get('get').textContent, '$160.00')
       assert.equal(get('proceedsAlert').hidden, true)
       get('submit').onclick()
-      const account = JSON.parse(saved.get('wyklo:account'))
+      const account = storedAccount()
       assert.equal(account.funds.SOL, 0)
       assert.equal(account.history[0].receive, 160)
     },
@@ -701,7 +823,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       exit.resolve()
       await new Promise(setImmediate)
       assert.equal(get('tradePanel').open, false)
-      const account = JSON.parse(saved.get('wyklo:account'))
+      const account = storedAccount()
       assert.equal(account.history.length, 0)
       assert.deepEqual(account.orders, [
         { symbol: 'SOL', buy: false, amount: 1234.5 / 6789.012, limit: 6789.012 },

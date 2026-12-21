@@ -1,0 +1,123 @@
+/* Private order controls share the plot's transform, never the candle canvas. */
+#paperLevels {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 145ms;
+  --accent: #ebcc80;
+}
+#tools:not([inert]) + #plot #paperLevels,
+body:has(#tradePanel[open]:not([inert])) #paperLevels {
+  visibility: hidden;
+  opacity: 0;
+}
+#paperLevels > div {
+  position: absolute;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  height: 1px;
+  gap: 5px;
+  padding-left: 12px;
+}
+#paperLevels > div:not(.outside, .group)::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed color-mix(in srgb, var(--accent) 48%, transparent);
+}
+#paperLevels :is(button, output) {
+  position: relative;
+  pointer-events: auto;
+  touch-action: none;
+  font-size: 12px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, #111114);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  padding: 5px 9px;
+  border-radius: 9px;
+  gap: 7px;
+  box-shadow: 0 1px 6px #0003;
+}
+#paperLevels button::after {
+  content: '';
+  position: absolute;
+  inset: -7px -3px;
+}
+#paperLevels .limitLevel:not(.group) button {
+  cursor: ns-resize;
+}
+#paperLevels [data-edge='up'] :is(button, output):before {
+  content: '↑';
+}
+#paperLevels [data-edge='down'] :is(button, output):before {
+  content: '↓';
+}
+#paperLevels .moving {
+  z-index: 2;
+}
+#paperLevels .moving button {
+  color: #171613;
+  background: var(--accent);
+  transform: scale(1.04);
+}
+#paperLevels .entryLevel {
+  --accent: #c5c7d0;
+}
+#paperLevels strong {
+  font-weight: 550;
+}
+#paperLevels .gain,
+#paperLevels [data-side='buy'],
+#fillGuide {
+  --accent: #89e3c2;
+  color: var(--accent);
+}
+#paperLevels .loss,
+#paperLevels [data-side='sell'],
+#fillGuide.sale {
+  --accent: #ffadb2;
+  color: var(--accent);
+}
+#paperLevels .fillLevel {
+  z-index: 1;
+  animation: paper-fill 2.4s var(--glide) both;
+}
+#paperLevels output {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+@keyframes paper-fill {
+  0% {
+    opacity: 0;
+    translate: 0 4px;
+  }
+  12%,
+  85% {
+    opacity: 1;
+    translate: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+#cancelLimit {
+  color: #ffadb2;
+  min-height: 40px;
+}
+#limitNote {
+  min-height: 20px;
+}
+@media (max-width: 540px) {
+  #paperLevels > div {
+    padding-left: 6px;
+  }
+  #paperLevels :is(button, output) {
+    font-size: 11px;
+    padding: 5px 7px;
+    gap: 5px;
+  }
+}

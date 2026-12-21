@@ -498,6 +498,35 @@ test('100 market round trips restore the exact candle, price, zoom and pan on ea
   }
 })
 
+test('watchlist returns to each market’s own interval, except inside a shared chart', () => {
+  const { chart } = renderedChart()
+  const sol = chart.bars
+  Object.assign(chart, { count: 36, offset: 48 })
+  chart.paint()
+  chart.pin([320, 105])
+  const pin = chart.pinned
+  assert.equal(chart.marketFrame('ETH'), '15m')
+  chart.changeMarket('ETH')
+  chart.setData('ETH', '15m', fixtureBars('ETH'))
+  chart.paint()
+  chart.changeInterval()
+  chart.setData('ETH', '1h', fixtureBars('ETH', '1h'))
+  chart.paint()
+  assert.equal(chart.marketFrame('SOL'), '15m')
+  assert.equal(chart.marketFrame('ETH'), '1h')
+  assert.equal(chart.marketFrame('BTC'), '1h')
+  chart.changeMarket('SOL')
+  chart.setData('SOL', chart.marketFrame('SOL'), sol)
+  chart.paint()
+  assert.equal(chart.count, 36)
+  assert.deepEqual(chart.pinned, pin)
+  assert.equal(chart.marketFrame('ETH'), '1h')
+  chart.setRoom({ redraw() {} })
+  assert.equal(chart.marketFrame('ETH'), '15m')
+  chart.setRoom(null)
+  assert.equal(chart.marketFrame('ETH'), '1h')
+})
+
 test('switches before paint preserve the last real view and dropped history never pins a different bar', () => {
   const { chart } = renderedChart()
   const sol = chart.bars

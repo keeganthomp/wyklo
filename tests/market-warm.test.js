@@ -252,6 +252,56 @@ test('watchlist limits sparkline work and promotes only the chosen market on clo
   assert.equal(market.pending.size, 0)
 })
 
+test('watchlist prioritizes adjacent return intervals and promotes the chosen chart without a second read', async (t) => {
+  const { market, requests, tick } = setup(t)
+  const frameFor = (s) => (s === 'ETH' ? '1h' : '5m')
+  market.watch(['JUP', 'BTC', 'SOL', 'ETH', 'RAY'], frameFor)
+  assert.deepEqual([...market.pending.keys()], ['ETH1h', 'BTC5m'])
+  market.warm('ETH', '1h', true)
+  assert.equal(requests.length, 2)
+  market.select('ETH', '1h')
+  market.watch([])
+  assert.deepEqual([...market.pending.keys()], ['ETH1h', 'ETH15m'])
+  assert.equal(requests[1].signal.aborted, true)
+  requests.forEach((request) => request.send(12))
+  await new Promise(setImmediate)
+  assert.equal(requests.length, 3)
+  assert.equal(market.cache.has('BTC5m'), false)
+  assert.equal(market.current.bars[0][4], 12)
+  assert.equal(fresh(market.quotes.ETH), undefined)
+  assert.equal(tick.mock.callCount(), 0)
+})
+
+test('watchlist neighbours respect the speculation budget, privacy settings and two-read cap', async (t) => {
+  const { market, requests, connection } = setup(t)
+  const rows = ['BTC', 'SOL', 'ETH']
+  const open = () => market.watch(rows, () => '5m')
+  document.hidden = true
+  open()
+  document.hidden = false
+  connection.saveData = true
+  open()
+  connection.saveData = false
+  assert.equal(requests.length, 0)
+  for (let i = 0; i < 2; i++) {
+    open()
+    assert.equal(market.pending.size, 2)
+    market.watch([])
+  }
+  assert.equal(requests.length, 4)
+  assert.ok(requests.every((r) => r.signal.aborted && r.interval === '5_MINUTE'))
+  open()
+  assert.deepEqual([...market.pending.keys()], ['BTC15m', 'ETH15m'])
+  requests.slice(-2).forEach((r) => r.send(11))
+  await new Promise(setImmediate)
+  assert.equal(market.pending.size, 0)
+  market.warm('SOL', '1h', true)
+  assert.equal(requests.length, 6)
+  t.mock.timers.tick(15000)
+  market.watch(rows)
+  assert.deepEqual([...market.pending.keys()], ['BTC15m', 'ETH15m'])
+})
+
 test('closing the watchlist cancels queued and in-flight rows, leaving the visible chart alone', async (t) => {
   const { market, requests } = setup(t)
   market.select('SOL', '1h')

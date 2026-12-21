@@ -21,7 +21,12 @@ export const preview = (text: string) => {
   return item ? describe(item.level) + (item.note ? ' · ' + item.note : '') : text
 }
 
-export function messageBody(text: string, chart: Chart, peek: () => void) {
+export function messageBody(
+  text: string,
+  chart: Chart,
+  peek: () => void,
+  draft: (level: number) => void,
+) {
   const body = document.createElement('span')
   body.dir = 'auto'
   const item = attachment(text)
@@ -64,7 +69,21 @@ export function messageBody(text: string, chart: Chart, peek: () => void) {
     if (!revealLocation(chart, level)) return notify('Candle unavailable in this chart')
     peek()
   }
-  body.append(link)
+  // Message text never supplies a side, amount, action or trading mode.
+  const action = document.createElement('button')
+  action.type = 'button'
+  action.className = 'draftLevel'
+  action.textContent = 'Draft'
+  action.title = 'Private paper order'
+  action.setAttribute('aria-label', 'Draft paper order at ' + describe(level))
+  action.onclick = () => {
+    if (blocked()) return
+    if (chart.sym !== level.symbol || chart.frame !== level.frame)
+      return notify('This level belongs to a different chart.')
+    draft(level.price)
+  }
+  body.classList.add('sharedLevel')
+  body.append(link, action)
   if (note) {
     const comment = document.createElement('bdi')
     comment.textContent = note

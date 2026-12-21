@@ -1,6 +1,7 @@
 import { icon } from './icons.ts'
 
 type InputId =
+  | 'newLimit'
   | 'amount'
   | 'limit'
   | 'filter'
@@ -12,6 +13,7 @@ type InputId =
 type ButtonId =
   | 't-undo'
   | 't-redo'
+  | 'applyLimit'
   | 'submit'
   | 'balance'
   | 'share'

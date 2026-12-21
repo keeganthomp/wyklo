@@ -1,5 +1,6 @@
 // Loaded only by scripts/bench-browser.mjs, before the compiled app module.
 import { fixtureBars } from './fixtures.js'
+import { assets, symbols } from '../src/market/assets.ts'
 import { frames, frameKeys } from '../src/market/timeline.ts'
 import { chartCache, intervalName, snapshotPath } from '../src/market/market.ts'
 import { checkDock } from './dock.js'
@@ -21,7 +22,10 @@ window.fetch = async (input, options) => {
   const key = frameKeys.find((k) => intervalName(k) === interval)
   if (!key) return Response.json({ candles: [] })
   reads++
-  const bars = fixtureBars('SOL', key)
+  const bars = fixtureBars(
+    symbols.find((s) => url.pathname.endsWith(assets[s].mint)),
+    key,
+  )
   await sleep(delay)
   options?.signal?.throwIfAborted()
   firstResponse.resolve(performance.now())
@@ -47,10 +51,10 @@ async function painted() {
     await frame()
   }
 }
-async function measure(key) {
+async function measure(key, target = button(key)) {
   performance.clearMeasures('market-paint')
   const start = performance.now()
-  button(key).click()
+  target.click()
   await painted()
   const submit = performance.getEntriesByName('market-paint')[0].duration
   // Sample the next animation callback after canvas submission. This includes
@@ -62,7 +66,57 @@ async function measure(key) {
 }
 function summary(samples, key) {
   const a = samples.map((s) => s[key]).sort((x, y) => x - y)
-  return 'median ' + a[49].toFixed(1) + ' ms, p95 ' + a[94].toFixed(1) + ' ms'
+  const at = (q) => a[Math.ceil(q * a.length) - 1].toFixed(1)
+  return 'median ' + at(0.5) + ' ms, p95 ' + at(0.95) + ' ms'
+}
+// Use a fresh benchmark origin with the default watchlist. Time the chart
+// separately from the animated panel exit, which can still cover the canvas.
+async function checkWatch() {
+  const el = (id) => document.getElementById(id)
+  const opener = el('markets').getClientRects().length ? el('markets') : el('mobileWatch')
+  const panel = el('watchPanel')
+  await measure('5m')
+  el('plot').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
+  const pin = el('levelPrice').textContent
+  if (el('levelActions').hidden || !pin) throw Error('Expected a pin on SOL')
+  async function visit(symbol, interval) {
+    const start = performance.now()
+    const result = await measure(interval, el('watch' + symbol))
+    const label = el('pair').getAttribute('aria-label')
+    if (!label.startsWith(symbol + ' ')) throw Error('Wrong market')
+    while (panel.open) {
+      if (performance.now() - start > 3000) throw Error('Watchlist did not close')
+      await frame()
+    }
+    const pinned = !el('levelActions').hidden
+    if (pinned !== (symbol === 'SOL') || (pinned && pin !== el('levelPrice').textContent))
+      throw Error('Wrong pin after switching markets')
+    return { ...result, closed: performance.now() - start }
+  }
+  opener.click()
+  await sleep(4 * delay)
+  const before = reads
+  const warmed = await visit('BTC', '5m')
+  if (reads !== before) throw Error('Expected BTC history to be warm')
+  await measure('1h')
+  // Let the neighbours on the other side of this return trip warm too.
+  opener.click()
+  await sleep(2 * delay)
+  await visit('SOL', '5m')
+  const loaded = reads
+  const samples = []
+  for (let i = 0; i < 20; i++) {
+    opener.click()
+    await Promise.allSettled(panel.getAnimations().map((a) => a.finished))
+    samples.push(i % 2 ? await visit('SOL', '5m') : await visit('BTC', '1h'))
+  }
+  if (reads !== loaded) throw Error('Extra history reads on cached return')
+  return [
+    `${innerWidth} × ${innerHeight} · warm BTC selection to next frame ${warmed.next.toFixed(1)} ms`,
+    '20 switches between SOL 5m and BTC 1h · pins restored · zero additional history reads',
+    'Row click to next frame after drawing: ' + summary(samples, 'next'),
+    'Including watchlist exit: ' + summary(samples, 'closed'),
+  ].join('\n')
 }
 // Consistency check after the timed samples. Older builds have no keyboard pin.
 async function checkRepeatSelection() {
@@ -106,6 +160,7 @@ async function run() {
   }
   if (params.has('dock')) return checkDock()
   if (params.has('ticket')) return checkTicket()
+  if (params.has('watch')) return checkWatch()
   // Keep the cold click and interrupted switch cold on repeated benchmark runs.
   if ('caches' in window) {
     const cache = await caches.open(chartCache)

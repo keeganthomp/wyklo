@@ -120,7 +120,7 @@ const chart: Chart = new Chart(settings, {
 })
 const market: Market = new Market(schedule, (s, p) => ticket.checkTick(s, p))
 const ticket = bindTicket(chart, market)
-const watchlist = bindWatchlist(market, select)
+const watchlist = bindWatchlist(market, select, (s) => chart.marketFrame(s))
 const levels = bindLevels(chart, ticket)
 let summaryKey = ''
 function schedule() {
@@ -603,7 +603,12 @@ async function openShare() {
   share.disabled = true
   try {
     const { open } = await loadShare()
-    await open({ chart, select: (s, f) => select(s, f, undefined, '', true), tools: drawingTools })
+    await open({
+      chart,
+      draft: ticket.sharedDraft,
+      select: (s, f) => select(s, f, undefined, '', true),
+      tools: drawingTools,
+    })
   } catch {
     toast('Sharing unavailable. Try again.')
   } finally {

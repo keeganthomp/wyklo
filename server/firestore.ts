@@ -1,6 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
-import type { Firestore, Timestamp, Transaction, WriteBatch } from '@google-cloud/firestore'
+import type {
+  DocumentSnapshot,
+  Firestore,
+  Timestamp,
+  Transaction,
+  WriteBatch,
+} from '@google-cloud/firestore'
 import { isTicker } from '../src/market/assets.ts'
 import { isFrame } from '../src/market/timeline.ts'
 import {
@@ -352,17 +358,23 @@ export function firestoreRooms(db: Firestore) {
       if (op !== 'join' && op !== 'sync') check(state.members.includes(id), 'Join the room first.', 403)
       return { ...state, version: { lastUpdateTime: doc.updateTime } }
     }
-    async function seatsFor(tx: Transaction, state: Room) {
-      const docs = await tx.getAll(...state.members.map((peer) => peers.doc(peer)))
+    async function seatsFor(tx: Transaction, state: Room, includeBoard = false) {
+      const refs = state.members.map((peer) => peers.doc(peer))
+      if (includeBoard) refs.push(current)
+      const docs = await tx.getAll(...refs)
+      const latest = includeBoard ? contents(docs.pop()!, state.revision) : undefined
       const seats = new Map<string, Seat>()
       for (const doc of docs) {
         check(doc.exists, expired, 410)
         seats.set(doc.id, doc.data() as Seat)
       }
-      return { seats, versionOf: (peer: string) => docs.find((doc) => doc.id === peer)?.updateTime }
+      return {
+        latest,
+        seats,
+        versionOf: (peer: string) => docs.find((doc) => doc.id === peer)?.updateTime,
+      }
     }
-    async function contents(tx: Transaction, revision: number) {
-      const doc = await tx.get(current)
+    function contents(doc: DocumentSnapshot, revision: number) {
       const data = doc.data()
       check(data, expired, 410)
       // A previous release may have written the board without advancing the
@@ -387,11 +399,9 @@ export function firestoreRooms(db: Firestore) {
             const state = await header(tx)
             const admitted = callers.filter((c) => state.members.includes(c.id))
             check(admitted.length, 'Join the room first.', 403)
-            const seats = await seatsFor(tx, state)
-            const latest = admitted.some((c) => c.revision !== state.revision)
-              ? await contents(tx, state.revision)
-              : undefined
-            return { state, ...seats, latest }
+            // A missed revision needs one extra document, not a second round trip.
+            const behind = admitted.some((c) => c.revision !== state.revision)
+            return { state, ...(await seatsFor(tx, state, behind)) }
           },
           { readOnly: true },
         )
@@ -462,7 +472,7 @@ export function firestoreRooms(db: Firestore) {
             batch.update(ref, { joinAt }, state.version)
             return null
           }
-          const { board } = await contents(tx, revision)
+          const { board } = contents(await tx.get(current), revision)
           const member = seat(name, expiresAt, now, seats.get(id))
           seats.set(id, member)
           const version = versionOf(id)
@@ -503,7 +513,7 @@ export function firestoreRooms(db: Firestore) {
           const { seats, versionOf } = await seatsFor(tx, state)
           const now = Date.now()
           const controlAt = consume(now, seats.get(id)!.controlAt, 24, 250)
-          const { board } = await contents(tx, revision)
+          const { board } = contents(await tx.get(current), revision)
           batch.update(me, { controlAt }, { lastUpdateTime: versionOf(id) })
           const target = seats.get(peer)
           if (target) {
@@ -513,7 +523,9 @@ export function firestoreRooms(db: Firestore) {
           }
           return { id, host, revision, board, people: roster(state, seats, id, body, now) }
         }
-        const member = await tx.get(me)
+        // Header membership is sufficient for chat. For drawings, check the
+        // current seat's permission before requesting a potentially large board.
+        const [member, snapshot] = op === 'chat' ? await tx.getAll(me, current) : [await tx.get(me)]
         const actor = member.data() as Seat | undefined
         check(actor, 'Join the room first.', 403)
         const now = Date.now()
@@ -548,7 +560,11 @@ export function firestoreRooms(db: Firestore) {
             : op === 'view'
               ? { controlAt: consume(now, actor.controlAt, 24, 250) }
               : { editAt: consume(now, actor.editAt, 18, 167) }
-        const { board, appends, version: boardVersion } = await contents(tx, revision)
+        const {
+          board,
+          appends,
+          version: boardVersion,
+        } = contents(snapshot ?? (await tx.get(current)), revision)
         const next = edit(board, body, id, actor, revision, now)
         batch.update(me, quota, version)
         const append = op === 'add' || op === 'chat'

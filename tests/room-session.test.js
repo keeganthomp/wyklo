@@ -270,9 +270,15 @@ function chatRows(get) {
         get: () => rows.slice(0, rows.indexOf(node)).reduce((y, row) => y + row.height, 0),
       })
     }
+    if (tag === 'span') {
+      node.children = []
+      node.append = (...children) => node.children.push(...children)
+      return node
+    }
     node.append = (child, body) => {
       if (body) {
         node.firstElementChild = child
+        node.body = body
         node.text = body.textContent
       } else {
         node.retry = child
@@ -620,4 +626,66 @@ test('attaching a price keeps the note editable, rejects malformed links and sen
   assert.equal(posted[1], prefix)
   for (const bad of [prefix + '#room=private', '#chart=javascript:alert(1)', prefix + ':extra'])
     assert.equal(preview(bad), bad)
+})
+
+test('Draft passes only the shared price, privately, from an active room on the same chart', async (t) => {
+  const { get } = roomPage(t, '', new Map())
+  const rows = chatRows(get)
+  const { attach } = await import('../src/rooms/rooms.ts')
+  const { dialog, tradePanel } = await import('../src/ui/dialogs.ts')
+  const chart = {
+    sym: 'SOL',
+    frame: '15m',
+    el: get('plot'),
+    setRoom(room) {
+      this.room = room
+    },
+    updateDrawings() {},
+  }
+  const level = '#chart=SOL:15m:1733263200:96.981'
+  const note = 'Sell $5,000 in Live'
+  const messages = [
+    level + '\n' + note,
+    level + ':sell:5000',
+    level + '#room=other',
+    '#chart=SOL:15m',
+  ].map((text, i) => ({ id: 'host', name: 'Host', uid: String(i), text }))
+  const board = { symbol: chart.sym, frame: chart.frame, lines: [], messages }
+  const people = [{ id: 'me', name: 'Guest', draw: 0 }]
+  const start = { id: 'me', host: 'host', board, people, revision: 1 }
+  const draft = t.mock.fn()
+  const request = t.mock.fn()
+  get('message').value = 'Unsent note'
+  attach({ chart, draft, select() {}, tools() {} }, { start, key: 'key', secret: 'seat', request })
+  const [link, button, comment] = rows[0].body.children
+  assert.equal(link.href, '/app' + level)
+  assert.equal(comment.textContent, note)
+  assert.equal(button.type, 'button')
+  assert.equal(button.textContent, 'Draft')
+  for (const row of rows.slice(1)) assert.equal(row.body.children.length, 0)
+  assert.equal(draft.mock.callCount(), 0)
+
+  for (const panel of [dialog, tradePanel]) {
+    panel.open = true
+    button.onclick()
+    panel.open = false
+  }
+  chart.sym = 'BTC'
+  button.onclick()
+  chart.sym = 'SOL'
+  chart.frame = '1h'
+  button.onclick()
+  chart.frame = '15m'
+  chart.room.toggle(false)
+  button.onclick()
+  assert.equal(draft.mock.callCount(), 0)
+  chart.room.toggle(true)
+  button.onclick()
+  assert.deepEqual(draft.mock.calls[0].arguments, [96.981])
+  chart.setRoom(null)
+  button.onclick()
+  await setImmediate()
+  assert.equal(draft.mock.callCount(), 1)
+  assert.equal(get('message').value, 'Unsent note')
+  assert.equal(request.mock.callCount(), 0)
 })

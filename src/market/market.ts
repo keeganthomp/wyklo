@@ -229,7 +229,7 @@ export class Market {
   pending = new Map<string, HistoryRequest>()
   private warmTimer?: ReturnType<typeof setTimeout>
   private warmStarts: number[] = []
-  private watchQueue: Ticker[] = []
+  private watchQueue: [Ticker, Frame][] = []
   constructor(update: Market['update'], tick: Market['tick']) {
     this.update = update
     this.tick = tick
@@ -271,6 +271,14 @@ export class Market {
   cancelWarm() {
     clearTimeout(this.warmTimer)
   }
+  // Share one speculation budget between watchlist neighbours and direct intent.
+  private reserveWarm() {
+    const now = Date.now()
+    this.warmStarts = this.warmStarts.filter((t) => now - t < lifetime)
+    if (this.warmStarts.length >= 4) return false
+    this.warmStarts.push(now)
+    return true
+  }
   async warm(symbol: Ticker, frame: Frame, immediate = false) {
     this.cancelWarm()
     const key = symbol + frame
@@ -279,28 +287,43 @@ export class Market {
     if (!needed()) return
     if (snapshotsEnabled()) return this.snapshot(symbol, frame)
     // A pointer crossing the toolbar is not a request for every interval.
-    // Speculation is limited to one in flight and four starts per 15 seconds.
+    // Replace the previous pointer intent, up to four starts per 15 seconds.
     const start = () => {
-      if (!needed()) return
-      const now = Date.now()
-      this.warmStarts = this.warmStarts.filter((t) => now - t < lifetime)
-      if (this.warmStarts.length >= 4) return
-      this.warmStarts.push(now)
+      if (!needed() || !this.reserveWarm()) return
       this.abortUnused('warm')
       return this.load(symbol, frame, false, 'warm')
     }
     if (immediate) await start()
     else this.warmTimer = setTimeout(start, 90)
   }
-  // The watchlist needs 15m sparklines only. Let foreground reads go first.
-  watch(symbolsToShow: Ticker[]) {
-    this.watchQueue = backgroundAllowed() ? symbolsToShow.filter((s) => s !== this.symbol) : []
+  watch(symbolsToShow: Ticker[], frameFor?: (symbol: Ticker) => Frame) {
+    this.watchQueue = []
+    const rows = new Set(backgroundAllowed() ? symbolsToShow : [])
+    rows.delete(this.symbol)
+    // Only opening the list warms adjacent charts. Periodic refreshes need
+    // just the 15m sparklines, which often double as the chart itself.
+    if (frameFor && rows.size) {
+      const i = symbolsToShow.indexOf(this.symbol)
+      for (const symbol of [symbolsToShow[i + 1], symbolsToShow[i - 1]]) {
+        if (!rows.has(symbol)) continue
+        const frame = frameFor(symbol)
+        this.watchQueue.push([symbol, frame])
+        if (frame === '15m') rows.delete(symbol)
+      }
+    }
+    for (const symbol of rows) this.watchQueue.push([symbol, '15m'])
     if (!this.watchQueue.length) this.abortUnused('watch')
     this.drainWatch()
   }
   private drainWatch() {
-    while (this.watchQueue.length && this.pending.size < 2 && backgroundAllowed())
-      this.load(this.watchQueue.shift()!, '15m', false, 'watch')
+    while (this.watchQueue.length && this.pending.size < 2 && backgroundAllowed()) {
+      const [symbol, frame] = this.watchQueue.shift()!
+      if (frame !== '15m') {
+        const key = symbol + frame
+        if (this.cache.has(key) || this.pending.has(key) || !this.reserveWarm()) continue
+      }
+      this.load(symbol, frame, false, 'watch')
+    }
   }
   snapshots = new Set<string>()
   private async snapshot(symbol: Ticker, frame: Frame) {

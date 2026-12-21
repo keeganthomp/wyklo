@@ -40,6 +40,7 @@ interface Correction {
 const safe = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const person = (id: string, room: Room) => room.people.find((p) => p.id === id)
 export interface RoomContext {
+  draft: (price: number) => void
   chart: Chart
   select: (symbol: Ticker, frame: Frame) => void
   tools: (show: boolean) => void
@@ -53,7 +54,7 @@ interface Session {
   saveImage: (e: MouseEvent) => void
 }
 export function attach(
-  { chart, select, tools }: RoomContext,
+  { chart, select, tools, draft: draftOrder }: RoomContext,
   { key, secret, name, start, request, saveImage }: Session,
 ) {
   const entry = $('share'),
@@ -274,7 +275,9 @@ export function attach(
   function bubble(m: Pick<Message, 'id' | 'text'> & { name?: string }) {
     const node = document.createElement('p')
     const label = document.createElement('small')
-    const body = messageBody(m.text, chart, sheet.peek)
+    const body = messageBody(m.text, chart, sheet.peek, (price) => {
+      if (!stopped && chart.room === room && !panel.inert) draftOrder(price)
+    })
     if (m.id === room.me) node.classList.add('mine')
     label.textContent =
       m.id === room.me ? 'You' : m.name + (m.id === start.host && m.name !== 'Host' ? ' · Host' : '')

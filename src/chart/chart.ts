@@ -22,7 +22,7 @@ import { $, rows } from '../ui/dom.ts'
 
 type Context = CanvasRenderingContext2D
 type Inspection = { time: number; fraction: number; value?: number }
-type View = { count?: number; scale: number; panY: number; anchor?: Inspection }
+type View = { frame: Frame; count?: number; scale: number; panY: number; anchor?: Inspection }
 const up = '#54c59c',
   down = '#eb7981',
   background = '#0c0c0d',
@@ -311,14 +311,18 @@ export class Chart {
   get restoringView() {
     return this.switching && !!this.inspection
   }
+  marketFrame(symbol: Ticker) {
+    if (this.room || symbol === this.sym) return this.frame
+    return this.views?.get(symbol)?.frame ?? this.frame
+  }
   // One private camera per symbol, for this tab only. Reuse the interval
   // projection so a rolling or sparse history can never move a pin to a new bar.
   changeMarket(symbol: Ticker) {
     const views = (this.views ??= new Map())
     if (this.switching || (this.bars.length && this.W && !this.awaitingProjection)) {
-      const { count, scale, panY } = this
+      const { frame, count, scale, panY } = this
       const anchor = this.switching ? this.inspection : this.viewAnchor()
-      views.set(this.sym, { count, scale, panY, anchor })
+      views.set(this.sym, { frame, count, scale, panY, anchor })
     }
     const view = views.get(symbol)
     this.reset(view?.count)

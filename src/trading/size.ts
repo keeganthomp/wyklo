@@ -1,7 +1,7 @@
 import type { Chart } from '../chart/chart.ts'
 import { type Estimate, marketOrder, watchQuote } from './orders.ts'
 import { $, setText } from '../ui/dom.ts'
-import { money, price, clamp } from '../shared/format.ts'
+import { money, price, clamp, val, levelInput } from '../shared/format.ts'
 import { holdingUnits } from './units.ts'
 
 const guide = $('fillGuide')
@@ -25,10 +25,16 @@ function project(chart: Chart) {
   guide.classList.toggle('outside', y < 0 || y > chart.bottom)
   guide.style.width = chart.W + 'px'
   guide.style.transform = 'translate3d(0,' + Math.round(clamp(y, 14, chart.bottom - 14)) + 'px,0)'
-  setText(
-    guide.firstElementChild!,
-    (y < 0 ? '↑ ' : y > chart.bottom ? '↓ ' : '') + 'Est. fill  ' + label,
-  )
+  setText(guide.firstElementChild!, (y < 0 ? '↑ ' : y > chart.bottom ? '↓ ' : '') + label)
+}
+
+function limitGuide(chart: Chart, buy: boolean, text: string) {
+  const target = val(text)
+  if (!target || Number(levelInput(chart.sym, target)) !== target) return hide()
+  guide.classList.toggle('sale', !buy)
+  label = (buy ? 'Buy limit  ' : 'Sell limit  ') + price(chart.sym, target)
+  level = target
+  project(chart)
 }
 
 function display(chart: Chart, q: Estimate | null | undefined, buy: boolean, hasAmount = true) {
@@ -41,10 +47,12 @@ function display(chart: Chart, q: Estimate | null | undefined, buy: boolean, has
     setText(difference, hasAmount ? 'Review requests a fresh price.' : '')
     return
   }
+  guide.classList.toggle('sale', !buy)
   bell.hidden = buy
   setText($('get'), money(q.value))
-  label = price(chart.sym, q.fill)
-  setText($('fillPrice'), label)
+  const target = price(chart.sym, q.fill)
+  label = 'Est. fill  ' + target
+  setText($('fillPrice'), target)
   const delta =
     Math.abs(q.difference) < 0.005 ? '$0.00' : (q.difference > 0 ? '+' : '') + money(q.difference)
   const fee = Number.isFinite(q.network) ? 'After costs' : 'Before network costs'
@@ -62,4 +70,4 @@ function display(chart: Chart, q: Estimate | null | undefined, buy: boolean, has
   }
 }
 
-export default { holdingUnits, marketOrder, watchQuote, current, hide, project, display }
+export default { holdingUnits, marketOrder, watchQuote, current, hide, project, limitGuide, display }

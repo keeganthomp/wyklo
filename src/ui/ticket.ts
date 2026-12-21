@@ -3,10 +3,19 @@ import type { Estimate } from '../trading/orders.ts'
 import type { Trade } from '../rooms/protocol.ts'
 import { assets, dollarCents, type Ticker } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
-import { money, levelInput, price, val } from '../shared/format.ts'
+import { money, levelInput, number, price, val } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
-import { type PaperOrder, tradeValue, newAccount, available, place, settle } from '../trading/paper.ts'
+import {
+  type PaperOrder,
+  isPaperAccount,
+  tradeValue,
+  newAccount,
+  available,
+  place,
+  settle,
+} from '../trading/paper.ts'
 import { paperDraft } from '../trading/draft.ts'
+import { manageLimit } from './manage-limit.ts'
 import { paperTicket } from './paper-ticket.ts'
 import { holdingRows, paperHoldings, updateHoldings } from './holdings.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
@@ -41,16 +50,82 @@ export function bindTicket(chart: Chart, market: Market) {
   positionOrders()
   wide.addEventListener('change', positionOrders)
   const quote = (s: Ticker) => market.quotes[s]
-  let account = read('account', newAccount()),
+  const readAccount = () => read('account', newAccount(), isPaperAccount)
+  let account = readAccount(),
     buy = true,
     limit = false,
     paper = true
+  let layer: ReturnType<typeof import('./paper-chart.ts').paperChart> | undefined
+  let layerState: 'idle' | 'loading' | 'failed' = 'idle'
+  let pendingFill: (typeof account.history)[number] | undefined
+  let editing: PaperOrder | undefined
+  function edit(order: PaperOrder, target?: string) {
+    if (!paper || !account.orders.includes(order) || dialog.inert) return
+    editing = order
+    manageLimit(
+      order,
+      target,
+      () => account,
+      () => fresh(quote(order.symbol)),
+      record,
+    )
+  }
+  function syncLayer(s = market.symbol) {
+    layer?.reset(paper ? account : undefined, s)
+    layer?.updatePrice(fresh(quote(s)))
+  }
+  function loadLayer() {
+    if (
+      layer ||
+      layerState !== 'idle' ||
+      !paper ||
+      !chart.W ||
+      (!account.orders.length && !account.funds[market.symbol])
+    )
+      return
+    layerState = 'loading'
+    import('./paper-chart.ts')
+      .then(({ paperChart }) => {
+        layer = paperChart(chart, {
+          edit,
+          orders: openOrders,
+          sell() {
+            if (!paper || tradePanel.open || dialog.open || watchPanel.open) return
+            restoreTicket()
+            if (limit) orderType('market')
+            $('limit').value = ''
+            openOrder(false)
+          },
+        })
+        layerState = 'idle'
+        syncLayer()
+        if (
+          paper &&
+          pendingFill &&
+          pendingFill === account.history[0] &&
+          (Date.now() - pendingFill.at >= 2000 || !layer.filled(pendingFill))
+        )
+          notify('Paper order filled')
+        pendingFill = undefined
+      })
+      .catch(() => {
+        notify(
+          pendingFill
+            ? 'Paper order filled. Check Portfolio.'
+            : 'Chart controls unavailable. Use Portfolio.',
+        )
+        layerState = 'failed'
+        pendingFill = undefined
+      })
+  }
   function syncOrders() {
+    syncLayer()
+    loadLayer()
     const count = account.orders.length
     for (const id of ['openOrders', 'orders']) {
       const button = $(id)
       button.hidden = !paper || !count
-      if (count) setText(button, count + (count === 1 ? ' open order' : ' open orders'))
+      if (count) setText(button, number(count, 0) + (count === 1 ? ' open order' : ' open orders'))
     }
   }
   syncOrders()
@@ -59,7 +134,9 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   function filled(trade: Trade, room = chart.room) {
     fillsChanged()
-    if (room === chart.room) room?.shareTrade(trade)
+    if (room && room === chart.room) {
+      room.shareTrade({ symbol: trade.symbol, at: trade.at, buy: trade.buy, paper: trade.paper })
+    }
   }
   function history(): Trade[] {
     return paper
@@ -74,12 +151,13 @@ export function bindTicket(chart: Chart, market: Market) {
     toast('Choose a valid price on this market.')
     return ''
   }
-  function orderAt(level: number, isBuy: boolean) {
+  function orderAt(level: number, isBuy: boolean, shared = false) {
     if (tradePanel.open || dialog.open || watchPanel.open) return
     const text = chartLevel(level)
     if (!text) return
     restoreTicket()
-    if (level === selectedLevel(chart)) beforeLevel = { limit, target: $('limit').value, paper }
+    if (!shared && level === selectedLevel(chart))
+      beforeLevel = { limit, target: $('limit').value, paper }
     live?.stopQuick()
     orderType('limit', text)
     openOrder(isBuy)
@@ -202,6 +280,13 @@ export function bindTicket(chart: Chart, market: Market) {
     refreshTicket()
   }
   window.addEventListener('storage', (e) => {
+    if (e.key === 'wyklo:account' || e.key === null) {
+      account = readAccount()
+      syncOrders()
+      fillsChanged()
+      if (paper && tradePanel.open) refreshTicket()
+      if (paper) refreshOrders()
+    }
     if (e.key?.startsWith('wyklo:execution:') && !paper && tradePanel.open) {
       resetAmount()
       resumeQuote()
@@ -209,6 +294,7 @@ export function bindTicket(chart: Chart, market: Market) {
   })
   dialog.addEventListener('close', () => {
     discardReview = undefined
+    if (!dialog.open) editing = undefined
     resumeQuote()
   })
   document.addEventListener('visibilitychange', resumeQuote)
@@ -300,6 +386,8 @@ export function bindTicket(chart: Chart, market: Market) {
     $('orderError').hidden = true
     const dollars = ticket()
     $('orderTotal').hidden = !paper && (limit || !!recovery)
+    if (limit && paper && tradePanel.open && !tradePanel.inert)
+      pricing?.limitGuide(chart, buy, decimalText($('limit')))
     if (limit || recovery) return
     if (!paper) {
       $('estimateRow').hidden = $('difference').hidden = false
@@ -377,9 +465,23 @@ export function bindTicket(chart: Chart, market: Market) {
     refreshTicket()
   })
   bindDecimal($('limit'), refreshTicket)
-  function record(message = '') {
+  function record(message = '', fill?: (typeof account.history)[number]) {
     const saved = save('account', account)
     syncOrders()
+    if (
+      paper &&
+      fill?.symbol === market.symbol &&
+      (!tradePanel.open || tradePanel.inert) &&
+      !dialog.open &&
+      !watchPanel.open &&
+      $('tools').inert
+    ) {
+      if (layer?.filled(fill)) message = ''
+      else if (!layer && layerState === 'loading') {
+        pendingFill = fill
+        message = ''
+      }
+    }
     if (paper && tradePanel.open && !tradePanel.inert) refreshTicket()
     if (!saved) message = (message ? message + ' · ' : '') + 'Changes only saved in this tab'
     if (message) notify(message)
@@ -437,10 +539,11 @@ export function bindTicket(chart: Chart, market: Market) {
         { symbol: market.symbol, amount: order.amount, buy, limit: order.target },
         preview?.fill ?? order.mark,
       )
-      if (previous !== account.history[0]) filled({ ...account.history[0], paper: true })
+      const fill = previous !== account.history[0] ? account.history[0] : undefined
+      if (fill) filled({ ...fill, paper: true })
       resetAmount()
       dismiss(tradePanel)
-      record(message)
+      record(message, fill)
     } catch (e) {
       selectField(field)
       if (!field.readOnly) field.focus({ preventScroll: true })
@@ -500,42 +603,57 @@ export function bindTicket(chart: Chart, market: Market) {
   const describe = (o: PaperOrder) => `${side(o)}<small>${money(tradeValue(o))}</small>`
   const summary = (left: string, right: string, action = '') =>
     `<div class="between"><span>${left}</span><span style="text-align:right">${right}</span>${action}</div>`
-  function orderRows() {
-    return rows(account.orders, (o, i) => {
-      const target = price(o.symbol, o.limit)
-      return summary(
-        describe(o),
-        target + '<small>Limit price</small>',
-        `<button class="minor cancelOrder" id="cancel${i}" aria-label="Cancel ${side(o)} at ${target}">Cancel</button>`,
-      )
-    })
+  const pageSize = 25
+  function orderPage(orders: PaperOrder[], start = 0) {
+    const total = orders.length
+    const end = Math.min(start + pageSize, total)
+    const pages =
+      total > pageSize
+        ? `<div class="between">
+      <button id="prevOrders" class="minor" ${start ? '' : 'disabled'}>Previous</button>
+      <small>${number(start + 1, 0)} to ${number(end, 0)} of ${number(total, 0)}</small>
+      <button id="nextOrders" class="minor" ${end < total ? '' : 'disabled'}>Next</button>
+    </div>`
+        : ''
+    const page = orders.slice(start, end)
+    const html =
+      pages +
+      rows(page, (o, i) => {
+        const target = price(o.symbol, o.limit)
+        return summary(
+          describe(o),
+          target + '<small>Limit price</small>',
+          `<button class="minor manageOrder" id="manage${i}" aria-label="Manage ${side(o)} at ${target}">Manage</button>`,
+        )
+      })
+    function bind() {
+      page.forEach((order, i) => on('manage' + i, () => edit(order)))
+      if (total <= pageSize) return
+      on('prevOrders', () => openOrders(orders, start - pageSize))
+      on('nextOrders', () => openOrders(orders, end))
+    }
+    return { html, bind }
   }
   function refreshOrders() {
     if (!dialog.open || dialog.inert) return
+    if (editing) {
+      if (!account.orders.includes(editing)) close()
+      return
+    }
     if (dialog.dataset.sheet === 'orders') {
       if (account.orders.length) openOrders()
       else close()
     } else if (dialog.dataset.sheet === 'portfolio' && $('reset')) paperPortfolio()
   }
-  function bindCancellations() {
-    account.orders.forEach((order, i) =>
-      on('cancel' + i, () => {
-        const index = account.orders.indexOf(order)
-        if (dialog.inert || index === -1) return
-        account.orders.splice(index, 1)
-        record('Paper order canceled')
-        refreshOrders()
-      }),
-    )
-  }
-  function openOrders() {
-    if (!paper || !account.orders.length) return
+  function openOrders(orders = account.orders, start = 0) {
+    if (!paper || start < 0 || start >= orders.length) return
+    const page = orderPage(orders, start)
     modal(
-      'Open orders',
-      orderRows() + '<p>Paper limits are checked while this tab is active.</p>',
+      orders === account.orders ? 'Open orders' : orders[0].symbol + ' limits',
+      page.html + '<p>Paper limits are checked while this tab is active.</p>',
       'orders',
     )
-    bindCancellations()
+    page.bind()
   }
   function paperPortfolio() {
     orderDate ??= new Intl.DateTimeFormat('en-US', {
@@ -545,6 +663,7 @@ export function bindTicket(chart: Chart, market: Market) {
       minute: '2-digit',
     })
     const holdings = paperHoldings(account.funds, quote)
+    const page = orderPage(account.orders)
     const pastOrders = rows(account.history, (o) =>
       summary(describe(o), `@ ${price(o.symbol, o.mark)}<small>${orderDate.format(o.at)}</small>`),
     )
@@ -554,7 +673,7 @@ export function bindTicket(chart: Chart, market: Market) {
     <div class="between"><p id="portfolioLabel"></p>${paperOnly ? '' : '<button class="minor" id="openLive">View live balances</button>'}</div>
     <div class="total"><h2 id="portfolioTotal"></h2></div>
     ${holdingRows(holdings)}
-    ${account.orders.length ? '<h3>Open orders</h3>' + orderRows() : ''}
+    ${account.orders.length ? '<h3>Open orders</h3>' + page.html : ''}
     ${pastOrders ? '<h3>Order history</h3>' + pastOrders : ''}
     <details><summary>How paper trading works</summary>
       <p>Market orders use the estimated fill when available, otherwise the displayed price, including saved prices. Simulated funds exclude network costs. Open limits reserve funds and are checked on fresh prices while this tab is active.</p>
@@ -568,7 +687,7 @@ export function bindTicket(chart: Chart, market: Market) {
       switcher.onclick = async () => {
         if ((await loadTrading()) && switcher.isConnected && !dialog.inert) livePortfolio()
       }
-    bindCancellations()
+    page.bind()
     on('reset', () =>
       confirmAction(
         'Reset paper account?',
@@ -585,14 +704,14 @@ export function bindTicket(chart: Chart, market: Market) {
       ),
     )
   }
-  for (const id of ['openOrders', 'orders']) on(id, openOrders)
+  for (const id of ['openOrders', 'orders']) on(id, () => openOrders())
   for (const id of ['portfolio', 'mobilePortfolio']) on(id, portfolio)
   function checkTick(s: Ticker, p: number) {
     if (s === market.symbol && tradePanel.open && mobile.matches) updatePrice()
     const count = settle(account, s, p)
     if (count) {
       for (const trade of account.history.slice(0, count)) filled({ ...trade, paper: true })
-      record(s + ' paper limit filled')
+      record(s + ' paper limit filled', account.history[0])
       refreshOrders()
     }
     alerts?.tick(s, p)
@@ -632,6 +751,8 @@ export function bindTicket(chart: Chart, market: Market) {
   })
 
   function switchMarket(s: Ticker) {
+    pendingFill = undefined
+    syncLayer(s)
     beforeLevel = undefined
     discardReview?.()
     clearQuote()
@@ -643,11 +764,16 @@ export function bindTicket(chart: Chart, market: Market) {
     history,
     alertAt,
     orderAt,
+    sharedDraft(level: number) {
+      if (!paper) return notify('Switch to Paper to draft a shared price.')
+      orderAt(level, true, true)
+    },
     checkTick,
     switchMarket,
     poll() {
       if (dialog.open && !dialog.inert && dialog.dataset.sheet === 'portfolio') updateHoldings()
       alerts?.poll(market)
+      layer?.updatePrice(fresh(quote(market.symbol)))
       if (!tradePanel.open) return
       if (paper && preview) return updatePrice()
       const dollars = ticket()
@@ -658,7 +784,9 @@ export function bindTicket(chart: Chart, market: Market) {
       }
     },
     paint() {
-      if (preview) pricing?.project(chart)
+      if (layer) layer.paint()
+      else loadLayer()
+      if (preview || (paper && limit && tradePanel.open)) pricing?.project(chart)
     },
   }
 }
