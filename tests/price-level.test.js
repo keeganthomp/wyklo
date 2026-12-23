@@ -583,7 +583,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   market.quotes.BTC = { price: 47000, tickTime: Date.now() }
   chart.pinned = [4000, 47500.005]
   await get('levelAlert').onclick()
-  assert.equal(get('target').value, '47500.01')
+  assert.equal(get('target').value, '47,500.01')
   market.quotes.BTC.tickTime -= 60000
   await get('createAlert').onclick()
   assert.equal(get('dialog').open, true)
