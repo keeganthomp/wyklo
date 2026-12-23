@@ -1,0 +1,46 @@
+import { assets } from '../../src/market/assets.ts'
+import type { Candle } from '../../src/market/timeline.ts'
+import type { HistorySource } from './source.ts'
+
+interface Item {
+  unix_time: number
+  o: number
+  h: number
+  l: number
+  c: number
+  v_usd: number
+}
+const types = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1H', '4h': '4H', '1D': '1D', '1W': '1W' }
+// https://data.birdeye.so/docs/guides/compute-unit-cost/dynamic-compute-unit-cost
+const tiers = [
+  [100, 25],
+  [300, 30],
+  [1000, 40],
+  [2000, 75],
+  [5000, 100],
+]
+
+export function birdeye(apiKey: string): HistorySource {
+  return {
+    async candles(symbol, frame, from, to) {
+      const params = new URLSearchParams({
+        address: assets[symbol].mint,
+        type: types[frame],
+        time_from: String(from),
+        time_to: String(to),
+      })
+      const response = await fetch('https://public-api.birdeye.so/defi/v3/ohlcv?' + params, {
+        headers: { 'X-API-KEY': apiKey, 'x-chain': 'solana' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+      })
+      if (!response.ok) throw Error('Birdeye returned HTTP ' + response.status)
+      const { success, data } = await response.json()
+      if (!success || !Array.isArray(data?.items)) throw Error('Unexpected Birdeye response')
+      return data.items.map((b: Item): Candle => [b.unix_time, b.o, b.h, b.l, b.c, b.v_usd])
+    },
+    cost: (candles) => tiers.find(([limit]) => candles <= limit)?.[1] ?? Infinity,
+    // The Lite plan includes 2.5M units a month. Share them between two servers.
+    dailyBudget: 40000,
+  }
+}

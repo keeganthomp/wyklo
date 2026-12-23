@@ -47,7 +47,7 @@ test('market changes discard late quotes and signatures but preserve an in-fligh
   })
   t.after(() => delete globalThis.localStorage)
   const { default: live } = await import('../src/trading/live.ts')
-  const order = liveOrder('SOL', true, '100', 50, 1)
+  const order = liveOrder('SOL', true, '100', 50)
   const filled = t.mock.fn()
   const review = () => live.openReview(order, { build: () => order, changed() {}, clear() {}, filled })
 

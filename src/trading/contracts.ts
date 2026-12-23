@@ -17,7 +17,6 @@ export interface Ticket {
 }
 export interface Order extends Ticket {
   mark: number
-  cash: number
   inputMint: string
   outputMint: string
   amount: string

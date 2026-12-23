@@ -6,31 +6,26 @@ import { type Ticker, assets, isTicker, usdc, dollarCents, validUnits } from '..
 const api = 'https://api.jup.ag/swap/v2/'
 const previewLifetimeMs = 8000
 const refreshLeadMs = 2000
+// Charts, quotes and fills all price assets in USDC, so one USDC counts as a dollar.
 export function liveOrder(
   symbol: Ticker,
   buy: boolean,
   input: string,
   mark: number | undefined,
-  cash: number | undefined,
   fixedSale?: string,
 ) {
   if (typeof buy !== 'boolean' || !isTicker(symbol)) throw Error('Invalid order')
   const cents = dollarCents(input)
-  if (
-    mark === undefined ||
-    cash === undefined ||
-    ![mark, cash].every((v) => v > 0 && Number.isFinite(v))
-  )
+  if (mark === undefined || !(mark > 0 && Number.isFinite(mark)))
     throw Error('Waiting for a fresh dollar price. Try again.')
   const { mint, decimals } = assets[symbol]
   if (fixedSale !== undefined && (buy || !validUnits(fixedSale))) throw Error('Invalid sale size')
-  const amount = fixedSale ?? spendUnits(cents, buy ? cash : mark, buy ? 6 : decimals)
+  const amount = fixedSale ?? spendUnits(cents, buy ? 1 : mark, buy ? 6 : decimals)
   const [inputMint, outputMint] = buy ? [usdc, mint] : [mint, usdc]
   return {
     symbol,
     buy,
     mark,
-    cash,
     dollars: Number(cents) / 100,
     inputMint,
     outputMint,
@@ -45,13 +40,13 @@ export function marketOrder(
   fixedSale?: string,
 ) {
   const asset = market.quotes[symbol]
-  const order = liveOrder(symbol, buy, input, fresh(asset), fresh(market.cash), fixedSale)
-  return { ...order, validUntil: Math.min(validUntil(asset), validUntil(market.cash)) }
+  const order = liveOrder(symbol, buy, input, fresh(asset), fixedSale)
+  return { ...order, validUntil: validUntil(asset) }
 }
 function dollarValue(order: Order, units: unknown, assetSide: boolean) {
   if (!validUnits(units)) return NaN
   const decimals = assetSide ? assets[order.symbol].decimals : 6
-  return usdValue(units, assetSide ? order.mark : order.cash, decimals)
+  return usdValue(units, assetSide ? order.mark : 1, decimals)
 }
 export const proceeds = (order: Order, units: unknown) => dollarValue(order, units, order.buy)
 const spent = (order: Order) => dollarValue(order, order.amount, !order.buy)
@@ -100,6 +95,7 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: strin
   const q: Quote & {
     expireAt?: string
     errorCode?: number
+    router?: string
     error?: string
     inputMint: string
     outputMint: string
@@ -119,7 +115,9 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: strin
       ? q.otherAmountThreshold
       : undefined
   if (q.errorCode === 1) throw Error('Check your available balance.')
-  if (q.errorCode === 2) throw Error('Your wallet needs funds for network fees.')
+  // JupiterZ numbers its errors differently. Its 2 is a missing token account.
+  if (q.errorCode === 2 && q.router !== 'jupiterz')
+    throw Error('Your wallet needs funds for network fees.')
   if (
     q.inputMint !== inputMint ||
     q.outputMint !== outputMint ||

@@ -1,12 +1,18 @@
+import type { Server } from 'node:http'
 import { firestoreRooms } from './firestore.ts'
 import { paperRooms } from './room-access.ts'
 import worker from '../worker/index.ts'
 import { createAppServer } from './http.ts'
 import { postgres } from './postgres.ts'
 import { alertApi } from './alert-api.ts'
+import { marketData } from './market/index.ts'
 import type { Firestore } from '@google-cloud/firestore'
 
+// Open price streams would hold the server up. Browsers reconnect to its replacement.
+const endStreams = (server: Server) => setTimeout(() => server.closeAllConnections(), 5000).unref()
+
 async function start() {
+  const market = marketData(process.env)
   const { INSTANCE_CONNECTION_NAME, DB_USER, JUPITER_API_KEY, SOLANA_RPC_URL, LIVE_TRADING, PORT } =
     process.env
   const liveTrading = LIVE_TRADING === 'true'
@@ -53,9 +59,10 @@ async function start() {
           return alertStore(await database())
         })
       : undefined
-    const server = createAppServer(worker, { rooms }, { alerts })
+    const server = createAppServer(worker, { rooms }, { alerts, market })
     server.listen(Number(PORT || 8080), emulator ? '127.0.0.1' : '0.0.0.0')
     process.once('SIGTERM', () => {
+      endStreams(server)
       server.close(
         () =>
           void close()
@@ -96,10 +103,12 @@ async function start() {
   const env = { DB: postgres(pool), JUPITER_API_KEY, SOLANA_RPC_URL }
   const server = createAppServer(worker, env, {
     liveTrading,
+    market,
     trustedEdge: process.env.TRUST_EDGE === 'true',
   })
   server.listen(Number(PORT || 8080), '0.0.0.0')
   process.once('SIGTERM', () => {
+    endStreams(server)
     server.close(() => {
       void pool.end().finally(() => connector.close())
     })

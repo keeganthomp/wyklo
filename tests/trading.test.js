@@ -165,7 +165,7 @@ test('receipt timings separate the durable claim and confirmation from the brows
 })
 test('average cost and open P&L only apply to matching balances', () => {
   const book = {}
-  const order = { symbol: 'ETH', cash: 1, buy: true }
+  const order = { symbol: 'ETH', buy: true }
   updateBasis(book, order, { inputAmountResult: '1500000000', outputAmountResult: '100000000' })
   updateBasis(book, order, { inputAmountResult: '2500000000', outputAmountResult: '100000000' })
   updateBasis(
@@ -332,7 +332,7 @@ test('trigger creation and withdrawal are separate signed intents and never coun
 
 test('portfolio matches exact units above 2^53 and preserves earlier realized gains when coverage is lost', () => {
   const book = {}
-  const order = { symbol: 'BONK', cash: 1, buy: true }
+  const order = { symbol: 'BONK', buy: true }
   const raw = 9007199254740993n
   const account = (n) => ({
     account: {
@@ -357,7 +357,7 @@ test('legacy positions migrate on the first fill, and quick mode rejects invalid
   const book = { SOL: { units: 0.3, cost: 30, realized: 1 } }
   updateBasis(
     book,
-    { symbol: 'SOL', cash: 1, buy: false },
+    { symbol: 'SOL', buy: false },
     { totalInputAmount: '100000000', totalOutputAmount: '20000000' },
   )
   assert.deepEqual(book.SOL, { atoms: '200000000', cost: 20, realized: 11 })

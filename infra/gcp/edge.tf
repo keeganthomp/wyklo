@@ -53,7 +53,7 @@ resource "google_compute_security_policy" "edge" {
       }
       static = {
         priority   = 400
-        expression = "(request.method == 'GET' || request.method == 'HEAD') && request.path.matches('^/(?:app|charts|paper-trading|chart-rooms|room/[A-Z0-9]+/[0-9]+[mhDW]|[a-zA-Z0-9_-]+[.](?:js|css|woff2|svg|txt|html|jpg|png|xml)|data/[A-Z0-9_-]+[.]json)?$')"
+        expression = "(request.method == 'GET' || request.method == 'HEAD') && request.path.matches('^/(?:app|charts|paper-trading|chart-rooms|room/[A-Z0-9]+/[0-9]+[mhDW]|[a-zA-Z0-9_-]+[.](?:js|css|woff2|svg|txt|html|jpg|png|xml)|api/prices|api/candles/[A-Z]+/[0-9]+[mhDW])?$')"
         requests   = 600
         seconds    = 60
       }

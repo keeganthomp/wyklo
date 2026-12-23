@@ -21,13 +21,10 @@ test('converts decimal input to exact base units and rejects overprecision', () 
     SOL: 9,
     BTC: 8,
     ETH: 8,
-    JTO: 9,
     BONK: 5,
     JUP: 6,
     RAY: 6,
-    PYTH: 6,
     WIF: 6,
-    HNT: 8,
   })) {
     assert.equal(baseUnits('1.01', assets[sym].decimals), '101' + '0'.repeat(d - 2))
     assert.throws(() => baseUnits('0.' + '0'.repeat(d) + '1', d))
@@ -119,18 +116,18 @@ test('a history response preserves a more recent quote and coalesces requests', 
   t.mock.method(Date, 'now', () => now * 1000)
   const fetch = t.mock.method(globalThis, 'fetch', async () => ({
     ok: true,
-    json: async () => ({ candles: [{ time: now, open: 10, high: 15, low: 8, close: 11, volume: 99 }] }),
+    json: async () => ({ updated: now * 1000, bars: [[now, 10, 15, 8, 11, 99]] }),
   }))
   const market = new Market(
     () => {},
     () => {},
   )
   market.cache.set('SOL15m', { bars: [], updated: 0 })
-  market.quotes.SOL = { price: 19, open: 9, tickTime: Date.now(), slot: 100 }
+  market.quotes.SOL = { price: 19, open: 9, tickTime: Date.now() }
   await Promise.all([market.load('SOL', '15m'), market.load('SOL', '15m')])
   assert.equal(fetch.mock.callCount(), 1)
   assert.equal(market.quotes.SOL.price, 19)
-  assert.equal(market.quotes.SOL.open, 9)
+  assert.equal(market.quotes.SOL.open, 10)
   assert.deepEqual(market.cache.get('SOL15m').bars[0], [now, 10, 19, 8, 19, 99])
 })
 
@@ -225,7 +222,7 @@ test('an unopened watchlist does not fetch background market histories', async (
     else delete globalThis.document
   })
   market.load = (s, f) => calls.push(s + f)
-  market.poll = () => {}
+  market.live.open = () => {}
   let watch = []
   market.select('SOL', '15m')
   market.start(() => watch)

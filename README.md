@@ -12,15 +12,15 @@ npm run check
 npm run dev
 ```
 
-The local preview serves the built Worker at [127.0.0.1:4173](http://127.0.0.1:4173) with an in-memory SQLite database. Rebuild and restart after edits. It defaults to Paper with the live endpoint blocked. Explicitly enabling `LIVE_TRADING=true` targets mainnet. Use inert fixtures for tests. The Worker target needs the `DB` binding and the ordered migrations in `drizzle`. See [SECURITY.md](SECURITY.md) for configuration and release checks.
+The local preview serves the built Worker at [127.0.0.1:4173](http://127.0.0.1:4173) with an in-memory SQLite database. Rebuild and restart after edits. It uses synthetic prices unless you set `HELIUS_API_KEY` and `BIRDEYE_API_KEY`. It defaults to Paper with the live endpoint blocked. Explicitly enabling `LIVE_TRADING=true` targets mainnet. Use inert fixtures for tests. The Worker target needs the `DB` binding and the ordered migrations in `drizzle`. See [SECURITY.md](SECURITY.md) for configuration and release checks.
 
 For Google Cloud, see the [Cloud Run deployment guide](infra/gcp/README.md). Run `npm run build:cloud` to produce the Node service. It shares the client and request handlers with the Worker. The low-cost Paper deployment uses Firestore for shared rooms and disables real orders. The separate PostgreSQL deployment uses private Cloud SQL with IAM authentication.
 
-The default build needs no provider credentials, hosting account or data downloads. It fetches live market data in the browser. The tests use synthetic candles and inert orders. For a source archive without Git history, use `npm test` and `npm run build` instead of the full history check.
+The default build needs no provider credentials, hosting account or data downloads. The Node server supplies [market data](#market-data). The Worker target has no price stream or history of its own. The tests use synthetic candles and inert orders. For a source archive without Git history, use `npm test` and `npm run build` instead of the full history check.
 
 ## License
 
-[MIT](LICENSE) covers Wyklo's original code. See the [Inter font license](public/inter-license.txt) and [bundled package notices](public/third-party.txt). Builds serve these at `/license.txt`, `/inter-license.txt` and `/third-party.txt`. External services and market data have their own terms. Review the [Jupiter API agreement](https://developers.jup.ag/docs/legal/sdk-api-license-agreement) before using or distributing data.
+[MIT](LICENSE) covers Wyklo's original code. See the [Inter font license](public/inter-license.txt) and [bundled package notices](public/third-party.txt). Builds serve these at `/license.txt`, `/inter-license.txt` and `/third-party.txt`. External services and market data have their own terms. Review the terms for [Jupiter](https://developers.jup.ag/docs/legal/sdk-api-license-agreement), Helius and Birdeye before using or distributing data.
 
 ## Font
 
@@ -41,7 +41,7 @@ pyftsubset /tmp/inter.ttf --flavor=woff2 --output-file=public/inter-core.woff2 \
 | Shipped client and Worker                     | JavaScript ES modules   | esbuild strips the types, splits modules and hashes assets. Wallets, quotes, alerts and rooms load on demand. The browser runs standard JavaScript with no TypeScript runtime.                                       |
 | Interface                                     | HTML, CSS and Canvas 2D | Native dialogs handle focus. CSS handles responsive layouts and transitions. Separate canvas layers let the crosshair move without redrawing candles. Static icons are rendered during the build.                    |
 | Storage                                       | SQL                     | D1 and PostgreSQL share conditional writes and unique constraints. PostgreSQL uses transaction-scoped advisory locks for competing claims and room joins.                                                            |
-| Build and snapshot refresh                    | TypeScript on Node 24   | Node runs the erasable TypeScript sources directly. The refresh job shares the app's symbols, intervals, HTTP client and candle validation. This replaces a Python script that launched Node and curl.               |
+| Server, build and scripts                     | TypeScript on Node 24   | Node runs the erasable TypeScript sources directly. The market server shares the app's symbols, intervals and candle validation.                                                                                     |
 | Tests, preview, benchmark and credential scan | JavaScript on Node 24   | Tests can feed deliberately invalid values to the real TypeScript modules. The small scripts use Node APIs directly, including dynamic imports of older JavaScript checkouts for comparisons.                        |
 
 ## Where to make changes
@@ -53,11 +53,18 @@ pyftsubset /tmp/inter.ttf --flavor=woff2 --output-file=public/inter-core.woff2 \
 - [Worker](worker) serves the bundle and handles room and trading requests. [Shared](src/shared) holds formatting and local storage helpers. [base.css](src/shared/base.css) defines the colors and motion for every page, and [palette.ts](src/shared/palette.ts) gives canvas code the same colors. Text sizes, corners and panel motion for the app sit at the top of [style.css](src/style.css). Use those tokens instead of new values.
 - [Server](server) adapts the Worker to Node HTTP, Firestore and PostgreSQL. [Infrastructure](infra/gcp) covers keyless Paper releases and the separate Cloud SQL Terraform stack.
 
-To add a market, verify its Solana mint and decimal precision, update [assets.ts](src/market/assets.ts), then run `npm run check`.
+## Market data
 
-## Optional snapshots
+Charts have one engine with two parts, both in [server/market](server/market). Jupiter is only used to quote and execute swaps.
 
-Use `npm run snapshot` only if you have permission to store the data. The command downloads and validates the supported histories before writing them to the ignored `public/data/` directory. A normal build excludes them even when present. For an authorized deployment, `npm run build -- --snapshots` embeds all histories and serves them as public files. Anyone who receives that bundle can read the data.
+| Part               | Source                                        | How it reaches the browser                                                                                                                                                                                                |
+| ------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Live prices        | Solana pool accounts, streamed through Helius | [One connection](server/market/prices.ts) per server opens with the first viewer, closes after the last and feeds everyone through `/api/prices`, a server-sent event stream.                                             |
+| Candles and volume | Birdeye, across every pool for the token      | [One copy](server/market/history.ts) of each chart is shared through `/api/candles/SYMBOL/INTERVAL`. Refreshes read only the newest candles, within a daily budget. An outage or a spent budget keeps the last good copy. |
+
+To switch a source, implement `LiveSource` or `HistorySource` from [source.ts](server/market/source.ts) and name it in [index.ts](server/market/index.ts). Nothing else changes. To add a token, verify its mint and decimals, add it to [assets.ts](src/market/assets.ts) and give it a deep Orca or Raydium concentrated pool against USDC or SOL in [pools.ts](server/market/pools.ts).
+
+Prices are in USDC, which counts as one dollar, matching how swaps settle. A price expires 15 seconds after the server last vouched for it. The chart follows one deep pool, while Jupiter can route an order through many, so a fill can differ slightly. The ticket always shows Jupiter's own quote.
 
 ## Quality checks
 
@@ -75,7 +82,7 @@ Use `npm run snapshot` only if you have permission to store the data. The comman
 
 ## Data and execution
 
-- Prices and OHLCV history come from Jupiter. The visible symbol requests one-second candles, backed by a batched Price V3 request every five seconds. Inactive tabs suspend refreshes. The market data indicator identifies cached prices. Network conditions, Jupiter caching, rate limits and token liquidity affect freshness. The chart endpoint at datapi.jup.ag is an external dependency without a guaranteed stable contract.
+- Inactive tabs close their price stream and stop refreshing. The market data indicator identifies cached prices. Network conditions, provider limits and token liquidity affect freshness.
 - BTC and ETH display Portal WBTC and Portal ETH on Solana. They can differ from native-chain prices and carry custody and bridge risks. Confirm the asset and amount in the live review.
 - Paper trading is the default on every page load. The browser keeps simulated holdings, outstanding limits, drawings, alerts and preferences. Market orders simulate the estimated fill when available. While pricing or offline they use the displayed market price, which may be a saved price. Paper trading does not simulate additional slippage, network costs or partial fills.
 - Enter a dollar amount to see the estimated asset quantity. The ticket groups thousands as you type and accepts pasted USD values such as `$1,234.50`. A Paper limit keeps its target when you switch to Market and back within the same ticket. Tap the available balance to use all unreserved funds.
@@ -148,7 +155,7 @@ The room module loads on demand. WebRTC data channels carry cursor previews, typ
 ## Calculation conventions
 
 - Wyklo uses the observed candles. Missing intervals stay empty. The chart spaces observations evenly and interpolates timestamps across gaps for drawings and shared cursors. A trade marker requires a matching candle. Wicks include the reported open and close. Duplicate, unordered and invalid histories are rejected.
-- The daily summary covers available 15-minute bars in the trailing 24-hour window ending at the latest candle boundary. It has 15-minute granularity. When available, Jupiter's rolling price change supplies the comparison price. One-second updates use source timestamps and extrema. Volume refreshes with the historical feed.
+- The daily summary covers available 15-minute bars in the trailing 24-hour window ending at the latest candle boundary. It has 15-minute granularity. The 24-hour change compares the live price with the first of those bars. One-second updates use source timestamps and extrema. Volume refreshes with the historical feed.
 - EMA 9 and 21 start from the first available close. MACD uses EMA 12 minus EMA 26, a nine-period EMA of that difference, and their difference for the histogram. SMA 50 requires 50 closes. Bollinger bands use a 20-close mean and two population standard deviations. Wilder RSI initializes from 14 changes, with flat, up-only and down-only histories at 50, 100 and 0 respectively. Other feeds and initial histories can give different results.
 - Intraday VWAP resets at UTC midnight. Wyklo estimates traded quantity per bar as USD volume divided by the mean of high, low and close. The plotted estimate is total USD volume divided by total estimated quantity. No value appears until volume arrives. A partial label indicates a truncated first session. The one-minute chart requests earlier pages only when VWAP needs them. Trade-level VWAP would require individual fills.
 - Dollar inputs parse as integer cents. Wyklo uses the full decimal representation of the received price and floors once to the last whole input unit. Wallet quantities and portfolio coverage use integer base units. Dollar marks, average costs, P&L and simulated balances are estimates.

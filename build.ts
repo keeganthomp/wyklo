@@ -1,19 +1,14 @@
 import { discover } from './scripts/discovery.ts'
 import { renderIcons } from './src/ui/icons.ts'
 import { renderShell } from './scripts/shell.ts'
-import { type Quote, stats, normalize, snapshotPath } from './src/market/market.ts'
 import { gzipSync } from 'node:zlib'
 import { build } from 'esbuild'
 import { basename } from 'node:path'
 import { readFile, readdir } from 'node:fs/promises'
-import { frames, frameKeys } from './src/market/timeline.ts'
-import { symbols } from './src/market/assets.ts'
 
 // Keep the current static assets independently cacheable in the single Worker bundle.
 const files: Record<string, [string, string]> = {}
-const overview: Record<string, Quote> = {}
 const types: Record<string, string> = {
-  json: 'application/json',
   webmanifest: 'application/manifest+json',
   woff2: 'font/woff2',
   txt: 'text/plain',
@@ -27,23 +22,9 @@ function include(key: string, data: string) {
 }
 include('license.txt', await readFile('LICENSE', 'utf8'))
 for (const key of await readdir('public')) {
-  if (key === 'data') continue
   if (!/^[\w-]+\.(woff2|txt|svg|js|html|webmanifest)$/.test(key))
     throw Error('Unexpected public asset: ' + key)
   include(key, await readFile('public/' + key, key.endsWith('.woff2') ? 'base64' : 'utf8'))
-}
-// Local downloads must never enter a release implicitly.
-const snapshots = process.argv.includes('--snapshots')
-if (snapshots) {
-  for (const symbol of symbols) {
-    for (const frame of frameKeys) {
-      const path = snapshotPath(symbol, frame)
-      const bars = JSON.parse(await readFile('public/' + path, 'utf8'))
-      if (!normalize(bars, frames[frame])) throw Error('Invalid snapshot: ' + path)
-      if (frame === '15m') overview[symbol] = { ...stats(bars), updated: 0 }
-      include(path, JSON.stringify(bars))
-    }
-  }
 }
 // Build each entry independently so the homepage doesn't import the workspace cache.
 const client = (entryPoints: string[]) =>
@@ -59,11 +40,6 @@ const client = (entryPoints: string[]) =>
     external: ['*.woff2'],
     format: 'esm',
     target: 'es2022',
-    // A string is inlined. An object becomes a separate fetch on the startup path.
-    define: {
-      __SNAPSHOTS__: String(snapshots),
-      __OVERVIEW_JSON__: JSON.stringify(JSON.stringify(overview)),
-    },
   })
 const [app, home, push] = await Promise.all([
   client(['src/app.ts', 'src/style.css']),
@@ -97,14 +73,10 @@ function visit(path: string) {
 visit('dist/' + script)
 const size = [...initial].reduce((sum, path) => sum + gzipSync(files[basename(path)][1]).length, 0)
 console.log('Initial JavaScript (gzip): ' + size + ' bytes')
-const preload =
-  (snapshots
-    ? '<link rel="preload" as="fetch" href="' + snapshotPath('SOL', '15m') + '" crossorigin>'
-    : '') +
-  [...initial]
-    .slice(1)
-    .map((path) => `<link rel="modulepreload" href="${basename(path)}">`)
-    .join('')
+const preload = [...initial]
+  .slice(1)
+  .map((path) => `<link rel="modulepreload" href="${basename(path)}">`)
+  .join('')
 include(
   'index.html',
   renderIcons(await readFile('src/home/index.html', 'utf8'))

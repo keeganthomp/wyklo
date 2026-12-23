@@ -1,12 +1,14 @@
 locals {
   name   = "wyklo"
   public = var.domain != null
-  secrets = var.live_trading ? {
+  # Every deployment reads market data. Only Live also holds trading credentials.
+  market_keys = ["HELIUS_API_KEY", "BIRDEYE_API_KEY"]
+  secrets = {
     for key, version in var.secret_versions : key => {
       id      = "${local.name}-${lower(replace(key, "_", "-"))}"
       version = tostring(version)
-    }
-  } : {}
+    } if var.live_trading || contains(local.market_keys, key)
+  }
 }
 
 resource "google_project_service" "api" {
@@ -48,8 +50,9 @@ resource "google_cloud_run_v2_service" "app" {
 
   template {
     service_account                  = google_service_account.runtime.email
-    max_instance_request_concurrency = 32
-    timeout                          = "60s"
+    # Each viewer holds one price stream open. Browsers reconnect after an hour.
+    max_instance_request_concurrency = 1000
+    timeout                          = "3600s"
 
     vpc_access {
       egress = "PRIVATE_RANGES_ONLY"
@@ -104,10 +107,14 @@ resource "google_cloud_run_v2_service" "app" {
 
   lifecycle {
     precondition {
+      condition     = alltrue([for key in local.market_keys : contains(keys(local.secrets), key)])
+      error_message = "Charts need pinned versions of both market data keys."
+    }
+    precondition {
       condition = !var.live_trading || (
-        local.public && var.high_availability && var.alert_email != null && length(local.secrets) == 2
+        local.public && var.high_availability && var.alert_email != null && length(local.secrets) == 4
       )
-      error_message = "Live requires the HTTPS edge, regional HA, alert email and both pinned provider secret versions."
+      error_message = "Live requires the HTTPS edge, regional HA, alert email and all four pinned provider secret versions."
     }
   }
   depends_on = [google_project_iam_member.sql, google_secret_manager_secret_iam_member.runtime, google_sql_database.app]

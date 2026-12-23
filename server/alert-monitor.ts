@@ -1,58 +1,34 @@
 import { setTimeout as wait } from 'node:timers/promises'
 import { createServer } from 'node:http'
 import { generateRequestDetails } from 'web-push'
-import { assets, usdc } from '../src/market/assets.ts'
-import { usdPrices, validPrice, validUntil } from '../src/market/market.ts'
+import { assets, usdc, type Ticker } from '../src/market/assets.ts'
+import { validUntil } from '../src/market/market.ts'
 import { maxRemoteSales, type AlertRule } from '../src/shared/alert.ts'
 import { getOrder } from '../src/trading/orders.ts'
 import { usdValue } from '../src/trading/units.ts'
 import { isSubscription } from './alert-api.ts'
+import { heliusPrices } from './market/helius.ts'
 import type { alertStore, AlertCandidate, Delivery, Observation } from './alert-store.ts'
 
 type Store = Pick<ReturnType<typeof alertStore>, 'due' | 'record' | 'delivered'>
 type Result = Parameters<Store['delivered']>[1]
 const key = (r: AlertRule) => r.s + ':' + (r.amount ?? '')
 
-// Jupiter's createdAt is the token's creation date. Compare the *price* block
-// with a separate RPC head so even a cold start can discard old cached prices.
-async function marks(rules: AlertRule[], rpc: string) {
-  const ids = new Set(rules.map((r) => assets[r.s].mint))
-  if (rules.some((r) => r.amount)) ids.add(usdc)
-  const requested = Date.now()
-  const prices = await usdPrices([...ids].join(','))
-  const res = await fetch(rpc, {
-    method: 'POST',
-    redirect: 'error',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'getSlot',
-      params: [{ commitment: 'processed' }],
-    }),
-    signal: AbortSignal.timeout(3000),
-  })
-  if (!res.ok) throw Error('Slot unavailable')
-  const { id, result: slot, error } = await res.json()
-  if (error || id !== 1 || !Number.isSafeInteger(slot) || slot <= 0) throw Error('Invalid slot')
-  const refs = new Map<string, Observation>()
-  const now = Date.now()
-  for (const mint of ids) {
-    const p = prices[mint]
-    if (!validPrice(p) || p.blockId > slot || slot - p.blockId > 24) continue
-    const deadline = validUntil({ tickTime: requested, price: p.usdPrice })
-    if (requested <= now && now < deadline)
-      refs.set(mint, { observedAt: requested, validUntil: deadline, value: p.usdPrice })
-  }
-  return refs
+// Read the pools at the RPC's newest slot. A failed read leaves every rule armed.
+async function marks(rpc: string) {
+  const observedAt = Date.now()
+  const deadline = validUntil({ tickTime: observedAt })
+  const prices = await heliusPrices({ baseUrl: rpc })
+  return new Map<Ticker, Observation>(
+    [...prices].map(([symbol, value]) => [symbol, { observedAt, validUntil: deadline, value }]),
+  )
 }
 
 // A reference price can never stand in for a quote. Reuse the browser's
 // mint, amount, output and expiry validation without supplying a wallet.
-async function sale(rule: AlertRule, mark: Observation, cash: Observation) {
+async function sale(rule: AlertRule, mark: Observation) {
   const { s: symbol, amount } = rule
-  const deadline = Math.min(mark.validUntil, cash.validUntil)
-  if (!amount || Date.now() >= deadline) return
+  if (!amount || Date.now() >= mark.validUntil) return
   const { mint, decimals } = assets[symbol]
   const quote = await getOrder({
     symbol,
@@ -61,12 +37,11 @@ async function sale(rule: AlertRule, mark: Observation, cash: Observation) {
     inputMint: mint,
     outputMint: usdc,
     mark: mark.value,
-    cash: cash.value,
     dollars: usdValue(amount, mark.value, decimals),
   })
   return {
     observedAt: quote.requested,
-    validUntil: Math.min(deadline, quote.expires),
+    validUntil: Math.min(mark.validUntil, quote.expires),
     value: quote.value,
   }
 }
@@ -134,20 +109,17 @@ async function sample(
   const rules = group.flatMap((device) => device.rules)
   const values = new Map<string, Observation>()
   if (!rules.length) return values
-  await pace()
-  const prices = await marks(rules, rpc).catch(() => undefined)
+  const prices = await marks(rpc).catch(() => undefined)
   if (!prices) return values
   for (const rule of rules) {
-    const price = prices.get(assets[rule.s].mint)
+    const price = prices.get(rule.s)
     if (!rule.amount && price) values.set(key(rule), price)
   }
-  const cash = prices.get(usdc)
-  if (!cash) return values
   for (const [name, rule] of sizes) {
-    const price = prices.get(assets[rule.s].mint)
+    const price = prices.get(rule.s)
     if (!price) continue
     await pace()
-    const estimate = await sale(rule, price, cash).catch(() => undefined)
+    const estimate = await sale(rule, price).catch(() => undefined)
     if (estimate) values.set(name, estimate)
   }
   return values
@@ -155,7 +127,7 @@ async function sample(
 
 export function alertMonitor(store: Store, rpc: string, pause: (ms: number) => Promise<void> = wait) {
   let nextRequest = 0
-  // Price V3 and Swap V2 share a keyless budget. Never burst after a slow call.
+  // Quotes use Jupiter's keyless budget. Never burst after a slow call.
   async function pace() {
     const delay = nextRequest - Date.now()
     if (delay > 0) await pause(delay)

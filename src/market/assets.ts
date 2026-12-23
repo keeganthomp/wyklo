@@ -32,18 +32,6 @@ export const assets = {
     digits: 4,
     decimals: 6,
   },
-  JTO: {
-    name: 'Jito',
-    mint: 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL',
-    digits: 5,
-    decimals: 9,
-  },
-  PYTH: {
-    name: 'Pyth Network',
-    mint: 'HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3',
-    digits: 6,
-    decimals: 6,
-  },
   BONK: {
     name: 'Bonk',
     mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
@@ -55,12 +43,6 @@ export const assets = {
     mint: 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
     digits: 5,
     decimals: 6,
-  },
-  HNT: {
-    name: 'Helium',
-    mint: 'hntyVP6YFm1Hg25TN9WGLqM12b8TQmcknKrdu1oxWux',
-    digits: 5,
-    decimals: 8,
   },
 }
 

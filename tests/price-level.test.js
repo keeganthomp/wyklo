@@ -4,8 +4,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getOrder, liveOrder, watchQuote } from '../src/trading/orders.ts'
 
-test('sale minimum uses the exact size and cash mark, only with a valid ExactIn threshold', async (t) => {
-  const order = liveOrder('SOL', false, '100', 50, 0.99)
+test('sale minimum uses the exact size, only with a valid ExactIn threshold', async (t) => {
+  const order = liveOrder('SOL', false, '100', 50)
   const quote = {
     inputMint: order.inputMint,
     outputMint: order.outputMint,
@@ -24,8 +24,8 @@ test('sale minimum uses the exact size and cash mark, only with a valid ExactIn 
   const stop = watchQuote(() => order, ready.resolve)
   t.after(stop)
   const preview = await ready.promise
-  assert.equal(preview.value, 99)
-  assert.equal(preview.minimum, 98.01)
+  assert.equal(preview.value, 100)
+  assert.equal(preview.minimum, 99)
   stop()
   for (const changes of [
     { otherAmountThreshold: undefined },
@@ -36,7 +36,7 @@ test('sale minimum uses the exact size and cash mark, only with a valid ExactIn 
   ]) {
     response = { ...quote, ...changes }
     const indicative = await getOrder(order)
-    assert.equal(indicative.value, 99)
+    assert.equal(indicative.value, 100)
     assert.equal(indicative.otherAmountThreshold, undefined)
   }
 })
@@ -559,7 +559,6 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     const { default: live } = await import('../src/trading/live.ts')
     const review = sheet.mock.method(live, 'openReview', () => {})
     market.quotes.BTC = { price: 47000, tickTime: Date.now() }
-    market.cash = { price: 1, tickTime: Date.now() }
     enter('amount', '2345.67')
     assert.equal(get('amount').value, '2,345.67')
     get('submit').onclick()
@@ -743,7 +742,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   // Keep the real ticket, ledger and order builder. Only replace the provider.
   async function openSale(sheet, units, limits = []) {
     const sol = { sym: 'SOL', opts: {}, bars: [] }
-    const feed = { symbol: 'SOL', quotes: {}, cash: { price: 1, tickTime: Date.now() } }
+    const feed = { symbol: 'SOL', quotes: {} }
     const orders = limits.map((limit) => ({ symbol: 'SOL', amount: limit, limit, buy: true }))
     saved.set('wyklo:account', JSON.stringify({ funds: { USD: 200, SOL: units }, orders, history: [] }))
     const paper = bindTicket(sol, feed)

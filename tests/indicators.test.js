@@ -1,11 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fixtureBars } from './fixtures.js'
-import { existsSync, readFileSync } from 'node:fs'
 import { createSeries, studies } from '../src/chart/indicators.ts'
 import { symbols } from '../src/market/assets.ts'
-import { frames, timeline } from '../src/market/timeline.ts'
-import { Market, intervalName, normalize } from '../src/market/market.ts'
+import { frames, normalize, timeline } from '../src/market/timeline.ts'
 
 const enabled = Object.keys(studies)
 const candles = (prices) => prices.map((p, i) => [86400 + i * 60, p, p, p, p, 1])
@@ -99,28 +97,13 @@ function checkSeries(bars, name, step) {
   return bars.length
 }
 
-test('every market and interval agrees with batch references and round-trips timestamps', async (t) => {
-  let snapshot
-  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(snapshot))
-  const market = new Market(
-    () => {},
-    () => {},
-  )
+test('every market and interval agrees with batch references and round-trips timestamps', (t) => {
   let count = 0
   for (const symbol of symbols)
     for (const [frame, step] of Object.entries(frames)) {
-      snapshot = fixtureBars(symbol, frame)
-      await market.warm(symbol, frame)
-      const path = '/data/' + symbol + '-' + intervalName(frame) + '.json'
-      assert.equal(fetch.mock.calls.at(-1).arguments[0], path)
-      const { bars } = market.cache.get(symbol + frame)
+      const bars = fixtureBars(symbol, frame)
+      assert.ok(normalize(bars, step))
       count += checkSeries(bars, symbol + ' ' + frame, step)
-      const local = 'public' + path
-      if (existsSync(local)) {
-        const saved = JSON.parse(readFileSync(local))
-        assert.ok(normalize(saved, step))
-        count += checkSeries(saved, local, step)
-      }
     }
   t.diagnostic(count + ' candles, 10 computed outputs per candle')
 })
