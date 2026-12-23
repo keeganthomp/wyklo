@@ -62,7 +62,7 @@ function run(t, fault = '', adjust) {
     *"auth configure-docker "*) ;;
     *"services describe "*) cat state ;;
     *"services update "*)
-      [[ $* == *"@${digest}"* && $* == *"--min=1 --no-traffic"* && $* == *"--tag=candidate"* ]]
+      [[ $* == *"@${digest}"* && $* == *"--min=0 --no-traffic"* && $* == *"--tag=candidate"* ]]
       echo '${JSON.stringify(staged)}' > state ;;
     *"services update-traffic "*)
       case "$*" in
