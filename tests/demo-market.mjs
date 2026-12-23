@@ -1,6 +1,7 @@
 import { symbols } from '../src/market/assets.ts'
 import { frames } from '../src/market/timeline.ts'
 import { historyCache } from '../server/market/history.ts'
+import { dailyOpens } from '../server/market/opens.ts'
 import { priceHub } from '../server/market/prices.ts'
 import { fixtureBars } from './fixtures.js'
 
@@ -37,4 +38,7 @@ const demoHistory = {
   cost: () => 0,
   dailyBudget: 1,
 }
-export const demoMarket = () => ({ prices: priceHub(demoLive()), history: historyCache(demoHistory) })
+export const demoMarket = () => {
+  const history = historyCache(demoHistory)
+  return { prices: priceHub(demoLive(), dailyOpens(history)), history }
+}

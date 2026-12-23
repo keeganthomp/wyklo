@@ -10,6 +10,7 @@ export type Candle = [
   // The mean price paid, weighted by size. A candle built from live prices has none.
   average?: number,
 ]
+export const daySeconds = 86400
 export type Frame = keyof typeof frames
 export type Period = keyof typeof periods
 export const frames = {

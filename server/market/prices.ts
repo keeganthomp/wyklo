@@ -1,5 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises'
 import type { Ticker } from '../../src/market/assets.ts'
+import type { dailyOpens } from './opens.ts'
 import type { LiveSource } from './source.ts'
 
 type Send = (message: string) => void
@@ -10,7 +11,7 @@ const lingerMs = 10000
 
 // One upstream connection per server, however many people are watching. It opens
 // with the first viewer and closes shortly after the last one leaves.
-export function priceHub(source: LiveSource) {
+export function priceHub(source: LiveSource, opens: ReturnType<typeof dailyOpens>) {
   const viewers = new Set<Send>()
   const latest = new Map<Ticker, number>()
   const changed = new Set<Ticker>()
@@ -27,6 +28,16 @@ export function priceHub(source: LiveSource) {
   // Serialize once per update, not once per viewer.
   function broadcast(text: string) {
     for (const send of viewers) send(text)
+  }
+  // A named event, so a tab opened before it existed ignores it.
+  const opensMessage = () => `event: opens\ndata: ${JSON.stringify(opens.current())}\n\n`
+  let sentOpens = opensMessage()
+  // These change every 15 minutes, as the 24-hour window moves on.
+  function sendOpens() {
+    const text = opensMessage()
+    if (text === sentOpens) return
+    sentOpens = text
+    broadcast(text)
   }
   function alive() {
     seen = Date.now()
@@ -47,7 +58,10 @@ export function priceHub(source: LiveSource) {
     for (let failures = 0; !signal.aborted; failures++) {
       const attempt = new AbortController()
       const started = Date.now()
+      void opens.refresh(sendOpens)
       const heartbeat = setInterval(() => {
+        void opens.refresh(sendOpens)
+        sendOpens()
         // Repeat every price to renew it. A bare comment only keeps the line open.
         broadcast(current() ? message(latest.keys()) : ':\n\n')
         // A socket can go quiet without closing.
@@ -74,6 +88,7 @@ export function priceHub(source: LiveSource) {
     watch(send: Send) {
       viewers.add(send)
       clearTimeout(closing)
+      send(opensMessage())
       if (current()) send(message(latest.keys()))
       if (!running) {
         running = new AbortController()

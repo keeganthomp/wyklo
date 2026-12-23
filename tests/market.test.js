@@ -15,8 +15,11 @@ class Stream {
     this.url = url
     Stream.all.push(this)
   }
-  send(prices) {
-    this.onmessage({ data: JSON.stringify(prices) })
+  addEventListener(type, listener) {
+    this['on' + type] = listener
+  }
+  send(prices, type = 'message') {
+    this['on' + type]({ data: JSON.stringify(prices) })
   }
   fail() {
     this.readyState = Stream.CLOSED
@@ -92,6 +95,26 @@ test('streamed prices update every market at once and ignore anything invalid', 
   assert.equal(fresh(market.quotes.SOL), undefined)
   stream.send({ SOL: 14 })
   assert.equal(fresh(market.quotes.SOL), 14)
+})
+
+test('every market knows its 24-hour start before its chart loads, in whichever order it arrives', (t) => {
+  const { market, fetch } = setup(t, midnight)
+  market.start(() => [])
+  const [stream] = Stream.all
+  const requests = fetch.mock.callCount()
+  stream.send({ BTC: 60000 })
+  assert.ok(Number.isNaN(market.quotes.BTC.open))
+  stream.send({ BTC: 50000, ETH: 1500, HNT: 5, JUP: -1, RAY: null }, 'opens')
+  stream.send({ ETH: 1800, JUP: 1, RAY: 1 })
+  assert.equal(market.quotes.BTC.open, 50000)
+  assert.equal(market.quotes.ETH.open, 1500)
+  assert.ok(Number.isNaN(market.quotes.JUP.open))
+  assert.ok(Number.isNaN(market.quotes.RAY.open))
+  // The window moves on without new history.
+  stream.send({ BTC: 55000 }, 'opens')
+  assert.equal(market.quotes.BTC.open, 55000)
+  assert.equal(market.quotes.BTC.price, 60000)
+  assert.equal(fetch.mock.callCount(), requests)
 })
 
 test('the stream closes with the tab, reopens on return and retries after an HTTP error', (t) => {
