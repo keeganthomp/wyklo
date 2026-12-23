@@ -227,13 +227,11 @@ export function attach(
     room.people = people
     const me = person(room.me, room)
     if (room.allowed !== !!me?.draw) {
+      const granted = room.allowed === false
       room.allowed = !!me?.draw
       tools(false)
-      $('draw').textContent = room.allowed ? 'Draw' : 'View only'
-      $('draw').setAttribute(
-        'aria-label',
-        room.allowed ? 'Drawing tools' : 'View only. Ask the host for drawing access.',
-      )
+      $('draw').hidden = !room.allowed
+      if (granted) notify('You can draw now')
       $('t-trash').hidden = !owner
     }
     const next = people.map((p) => p.id + p.draw).join()
@@ -252,7 +250,8 @@ export function attach(
       people
         .map((p) => {
           const isHost = p.id === start.host
-          const role = isHost ? 'Host' : p.draw ? 'Can draw' : 'View only'
+          // Only the host needs the label, beside the switch that changes it.
+          const role = isHost ? 'Host' : p.draw ? 'Can draw' : owner ? 'View only' : ''
           const label =
             p.id === room.me
               ? isHost && p.name === 'Host'
@@ -707,8 +706,7 @@ export function attach(
     chart.setRoom(null)
     if (room.trades.length) chart.refreshTrades()
     tools(false)
-    $('draw').textContent = 'Draw'
-    $('draw').setAttribute('aria-label', 'Drawing tools')
+    $('draw').hidden = false
     $('t-trash').hidden = false
     chart.hidden = hidden
     html('t-eye', icon(hidden ? 'hide' : 'eye'))
