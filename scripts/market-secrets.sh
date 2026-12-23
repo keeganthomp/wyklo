@@ -19,7 +19,7 @@ check() {
   curl -fsS --max-time 15 -o /dev/null --config - || { echo "$1 rejected that key." >&2; return 1; }
 }
 store() {
-  g secrets describe "$1" >/dev/null 2>&1 || g secrets create "$1" --replication-policy=automatic
+  g secrets describe "$1" >/dev/null 2>&1 || g secrets create "$1" --replication-policy=automatic >/dev/null
   g secrets add-iam-policy-binding "$1" --member="serviceAccount:$account" \
     --role=roles/secretmanager.secretAccessor >/dev/null
   g secrets versions add "$1" --data-file=- --format='value(name.basename())'
