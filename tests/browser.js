@@ -39,6 +39,7 @@ window.EventSource = class {
     setTimeout(send)
     this.timer = setInterval(send, 4000)
   }
+  addEventListener() {}
   close() {
     clearInterval(this.timer)
   }

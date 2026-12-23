@@ -1,6 +1,7 @@
 import { birdeye } from './birdeye.ts'
 import { helius } from './helius.ts'
 import { historyCache } from './history.ts'
+import { dailyOpens } from './opens.ts'
 import { priceHub } from './prices.ts'
 import type { MarketData } from './routes.ts'
 
@@ -8,8 +9,6 @@ import type { MarketData } from './routes.ts'
 // LiveSource or HistorySource (see source.ts) and name it here.
 export function marketData({ HELIUS_API_KEY, BIRDEYE_API_KEY }: NodeJS.ProcessEnv): MarketData {
   if (!HELIUS_API_KEY || !BIRDEYE_API_KEY) throw Error('Market data keys are missing')
-  return {
-    prices: priceHub(helius(HELIUS_API_KEY)),
-    history: historyCache(birdeye(BIRDEYE_API_KEY)),
-  }
+  const history = historyCache(birdeye(BIRDEYE_API_KEY))
+  return { prices: priceHub(helius(HELIUS_API_KEY), dailyOpens(history)), history }
 }

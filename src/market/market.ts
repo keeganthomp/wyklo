@@ -3,6 +3,7 @@ import { candles, livePrices } from './feed.ts'
 import {
   frames,
   candleIndex,
+  daySeconds,
   frameKeys,
   normalize,
   trim,
@@ -62,7 +63,7 @@ function updateBar({ bars, known }: History, step: number, price: number, time: 
   bar[4] = price
   return true
 }
-export function windowStart(bars: Candle[], seconds = 86400) {
+export function windowStart(bars: Candle[], seconds = daySeconds) {
   return candleIndex(bars, bars.at(-1)![0] - seconds) + 1
 }
 // Reuse the chart's indicator buffers on refresh unless closed candles changed.
@@ -140,7 +141,12 @@ export class Market {
   symbol!: Ticker
   frame!: Frame
   key!: string
-  private readonly live = livePrices((prices) => this.receive(prices))
+  private readonly live = livePrices(
+    (prices) => this.receive(prices),
+    (opens) => this.receiveOpens(opens),
+  )
+  // Every market's price 24 hours ago, whether or not its chart has loaded.
+  private readonly opens: Partial<Record<Ticker, number>> = {}
   private readonly update: () => void
   private readonly tick: (s: Ticker, price: number) => void
   quotes: Partial<Record<Ticker, Quote>> = {}
@@ -346,13 +352,23 @@ export class Market {
       if (isTicker(symbol)) this.applyPrice(symbol, price)
     this.update()
   }
+  private receiveOpens(opens: Partial<Record<Ticker, number>>) {
+    for (const [symbol, open] of Object.entries(opens)) {
+      if (!isTicker(symbol) || !Number.isFinite(open) || open <= 0) continue
+      this.opens[symbol] = open
+      const q = this.quotes[symbol]
+      if (q) q.open = open
+    }
+    this.update()
+  }
   applyPrice(s: Ticker, price: number, time = Date.now()) {
     if (!Number.isFinite(price) || price <= 0) return
-    // A new browser has no saved candles. Keep missing daily stats unknown.
+    // A new browser has no saved candles. Keep missing daily stats unknown,
+    // except the 24-hour start, which arrives with live prices.
     const q = (this.quotes[s] ??= {
       price,
       updated: 0,
-      open: NaN,
+      open: this.opens[s] ?? NaN,
       high: NaN,
       low: NaN,
       volume: NaN,
@@ -372,8 +388,8 @@ export class Market {
       const limit = Math.max(historySize, 86400 / frames[f])
       if (key !== this.key) Object.assign(entry, trim(entry.bars, entry.warmup, limit))
       if (f === '15m') {
-        const { high, low, volume } = stats(entry.bars)
-        Object.assign(q, { high, low, volume })
+        const { open, high, low, volume } = stats(entry.bars)
+        Object.assign(q, { open, high, low, volume })
       }
     }
     this.tick(s, price)

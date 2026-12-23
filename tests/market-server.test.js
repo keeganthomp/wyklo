@@ -6,9 +6,11 @@ import { heliusPrices } from '../server/market/helius.ts'
 import { historyCache } from '../server/market/history.ts'
 import { marketData } from '../server/market/index.ts'
 import { priceBoard } from '../server/market/pools.ts'
+import { dailyOpens } from '../server/market/opens.ts'
 import { priceHub } from '../server/market/prices.ts'
 import { createAppServer } from '../server/http.ts'
 import { assets, symbols } from '../src/market/assets.ts'
+import { stats } from '../src/market/market.ts'
 import { frames } from '../src/market/timeline.ts'
 import { demoMarket } from './demo-market.mjs'
 import { poolAccount, poolReply } from './pools.js'
@@ -55,7 +57,7 @@ test('one RPC call prices every asset', async (t) => {
   assert.equal(fetch.mock.callCount(), 1)
 })
 
-function live() {
+function live(opens = { current: () => ({}), refresh: async () => {} }) {
   const runs = []
   const source = {
     stream: (signal, on) =>
@@ -64,15 +66,16 @@ function live() {
         signal.addEventListener('abort', resolve)
       }),
   }
-  return { runs, hub: priceHub(source) }
+  return { runs, hub: priceHub(source, opens) }
 }
 const parse = (message) => JSON.parse(message.slice(6))
+const isPrice = (message) => message.startsWith('data:')
 
 test('any number of viewers share one upstream connection, which closes after the last leaves', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: now * 1000 })
   const { runs, hub } = live()
   const inbox = Array.from({ length: 500 }, () => [])
-  const leave = inbox.map((box) => hub.watch((m) => box.push(m)))
+  const leave = inbox.map((box) => hub.watch((m) => isPrice(m) && box.push(m)))
   assert.equal(runs.length, 1)
   runs[0].on.price('SOL', 58.123456789)
   runs[0].on.price('BTC', 60000)
@@ -82,7 +85,7 @@ test('any number of viewers share one upstream connection, which closes after th
   assert.deepEqual(parse(inbox[499][0]), { SOL: 58.2, BTC: 60000 })
   // A newcomer sees every current price at once.
   const late = []
-  leave.push(hub.watch((m) => late.push(parse(m))))
+  leave.push(hub.watch((m) => isPrice(m) && late.push(parse(m))))
   assert.deepEqual(late, [{ SOL: 58.2, BTC: 60000 }])
   leave.splice(1).forEach((fn) => fn())
   for (let i = 0; i < 5; i++) {
@@ -179,6 +182,74 @@ test('a thousand simultaneous readers cost one request, and a refresh only reads
   assert.deepEqual([next.bars.at(-100)[5], next.bars.at(-2)[5], next.bars.at(-1)[5]], [1, 2, 2])
 })
 
+test('one read of each market gives its 24-hour start for half a day, matching the chart', async (t) => {
+  const { source } = history(t)
+  // Give every candle its own open.
+  const get = historyCache({
+    ...source,
+    candles: async (...args) =>
+      (await source.candles(...args)).map(([time]) => [time, time / 1e6, time / 1e6, 1, 1.5, 1]),
+  })
+  const opens = dailyOpens(get)
+  const loaded = t.mock.fn()
+  assert.deepEqual(opens.current(), {})
+  await Promise.all([opens.refresh(loaded), opens.refresh(loaded)])
+  assert.equal(source.candles.mock.callCount(), symbols.length)
+  assert.equal(loaded.mock.callCount(), symbols.length)
+  assert.deepEqual(Object.keys(opens.current()), symbols)
+  assert.equal(opens.current().WIF, stats((await get('WIF', '15m')).bars).open)
+  // The window advances every 15 minutes without another request.
+  const before = opens.current().WIF
+  t.mock.timers.tick(12 * 3600000 - 1)
+  await opens.refresh(loaded)
+  assert.equal(source.candles.mock.callCount(), symbols.length)
+  near(opens.current().WIF - before, (48 * 900) / 1e6)
+  t.mock.timers.tick(300000)
+  await opens.refresh(loaded)
+  assert.equal(source.candles.mock.callCount(), 2 * symbols.length)
+  assert.equal(opens.current().WIF, stats((await get('WIF', '15m')).bars).open)
+  // Too old to know. Say nothing instead of guessing.
+  t.mock.timers.tick(25 * 3600000)
+  assert.equal(JSON.stringify(opens.current()), '{}')
+})
+
+test('one market without history does not hold back the others, and is retried sparingly', async (t) => {
+  const { source, read } = history(t)
+  const btc = t.mock.fn(() => Promise.reject(Error('down')))
+  const opens = dailyOpens((symbol, frame) => (symbol === 'BTC' ? btc() : read(symbol, frame)))
+  await opens.refresh(() => {})
+  assert.deepEqual(
+    Object.keys(opens.current()),
+    symbols.filter((s) => s !== 'BTC'),
+  )
+  t.mock.timers.tick(299999)
+  await opens.refresh(() => {})
+  assert.equal(btc.mock.callCount(), 1)
+  t.mock.timers.tick(1)
+  await opens.refresh(() => {})
+  assert.equal(btc.mock.callCount(), 2)
+  assert.equal(source.candles.mock.callCount(), symbols.length - 1)
+})
+
+test('24-hour starts reach current viewers when they change and newcomers at once', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  let values = {}
+  let loaded
+  const { hub } = live({ current: () => values, refresh: async (on) => (loaded = on) })
+  const seen = []
+  t.after(hub.watch((m) => m.startsWith('event: opens') && seen.push(JSON.parse(m.split('data: ')[1]))))
+  values = { SOL: 60 }
+  loaded()
+  t.mock.timers.tick(4000)
+  values = { SOL: 61, BTC: 50000 }
+  t.mock.timers.tick(8000)
+  assert.deepEqual(seen, [{}, { SOL: 60 }, { SOL: 61, BTC: 50000 }])
+  const late = []
+  t.after(hub.watch((m) => late.push(m)))
+  assert.equal(late.length, 1)
+  assert.ok(late[0].includes('50000'))
+})
+
 test('one-minute history covers a whole UTC day and settles just after each candle closes', async (t) => {
   const { read, calls } = history(t)
   assert.equal((await read('SOL', '1m')).bars.length, 1440)
@@ -260,11 +331,15 @@ test('the server streams prices and serves compressed, revalidated history to it
   assert.equal(stream.headers.get('content-type'), 'text/event-stream')
   assert.equal(stream.headers.get('cache-control'), 'no-store')
   let text = ''
+  const sent = {}
   for await (const chunk of stream.body.pipeThrough(new TextDecoderStream())) {
     text += chunk
-    if (text.includes('data:')) break
+    for (const [, event = 'prices', data] of text.matchAll(/(?:event: (\w+)\n)?data: (.+)\n\n/g))
+      sent[event] = Object.keys(JSON.parse(data)).sort()
+    if (sent.prices && sent.opens?.length === symbols.length) break
   }
-  assert.deepEqual(Object.keys(JSON.parse(text.match(/data: (.+)/)[1])).sort(), [...symbols].sort())
+  const every = [...symbols].sort()
+  assert.deepEqual(sent, { prices: every, opens: every })
 
   const path = base + '/api/candles/SOL/15m'
   const first = await fetch(path, { headers: own })
