@@ -534,6 +534,8 @@ on('help', () =>
       .join(''),
   ),
 )
+addEventListener('pointerdown', () => (document.documentElement.dataset.input = 'pointer'), true)
+addEventListener('keydown', () => delete document.documentElement.dataset.input, true)
 document.addEventListener('keydown', (e) => {
   if (
     dialog.open ||

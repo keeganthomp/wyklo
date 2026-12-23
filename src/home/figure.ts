@@ -50,7 +50,7 @@ const points = 97
 const width = 600
 const height = 420
 function plot({ main, mainRange, other, otherRange, dotted, ring }: Pose) {
-  const values: number[] = [dotted, ring * width, main(ring) * height]
+  const values: number[] = [dotted, ring * width]
   for (const [curve, [from, to]] of [
     [main, mainRange],
     [other, otherRange],
@@ -79,12 +79,18 @@ export function figure(svg: SVGSVGElement, motion: MediaQueryList) {
     return d
   }
   function draw() {
-    const [dotted, x, y] = current
-    main.setAttribute('d', path(3))
-    other.setAttribute('d', path(3 + points * 2))
+    const [dotted, mark] = current
+    // Ride the line that is on screen, not the straight path between two poses.
+    const [start, end] = [current[2], current[points * 2]]
+    const at = Math.min(1, (mark - start) / (end - start)) * (points - 1)
+    const i = Math.min(points - 2, Math.floor(at)) * 2 + 2
+    const along = (k: number) =>
+      current[i + k] + (current[i + k + 2] - current[i + k]) * (at - (i - 2) / 2)
+    main.setAttribute('d', path(2))
+    other.setAttribute('d', path(2 + points * 2))
     other.style.strokeDasharray = dotted < 0.01 ? '' : 8 - 7.9 * dotted + ' ' + 8 * dotted
-    ring.setAttribute('cx', x.toFixed(1))
-    ring.setAttribute('cy', y.toFixed(1))
+    ring.setAttribute('cx', along(0).toFixed(1))
+    ring.setAttribute('cy', along(1).toFixed(1))
   }
   draw()
   return (index: number) => {

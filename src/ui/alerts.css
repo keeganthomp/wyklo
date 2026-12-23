@@ -1,22 +1,20 @@
-#dialog[data-sheet='alert'] {
-  background-color: rgb(26 26 28 / 94%);
-}
 .alertTabs {
   display: flex;
-  padding: 3px;
-  background: #ffffff08;
-  border-radius: 11px;
+  gap: 24px;
+  box-shadow: inset 0 -1px var(--hair);
 }
 .alertTabs button {
-  flex: 1;
-  height: 34px;
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--gray);
+  height: 40px;
+  border-radius: 0;
+  color: var(--quiet);
+  box-shadow: inset 0 0 var(--ink);
+  transition:
+    color var(--fast) ease-out,
+    box-shadow var(--base) var(--ease);
 }
 .alertTabs button[aria-pressed='true'] {
-  background: #ffffff12;
   color: var(--ink);
+  box-shadow: inset 0 -1.5px var(--ink);
 }
 #alertList {
   max-height: min(34dvh, 288px);
@@ -32,42 +30,40 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   padding: 12px 0;
 }
-.alertRow + .alertRow {
-  border-top: 1px solid #ffffff10;
+.alertRow + .alertRow,
+#alertDelivery {
+  border-top: 1px solid var(--hair);
 }
 .alertRow strong,
 #alertMark {
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 .alertRow small {
   color: var(--gray);
   display: block;
-  font-size: 12px;
+  font-size: var(--small);
   line-height: 1.45;
   margin-top: 4px;
 }
 .alertRow .minor {
   min-height: 38px;
 }
-#content #alertError {
-  color: var(--down);
-}
 #alertDelivery {
-  border-top: 1px solid #ffffff10;
   padding-top: 12px;
 }
 #alertDelivery #alertState {
-  font-weight: 550;
-  font-size: 13px;
+  font-weight: 500;
+  font-size: var(--body);
 }
 #alertDelivery p {
-  margin-top: 5px;
+  margin-top: 4px;
 }
+#content #alertError,
 #alertDelivery #alertPushError {
   color: var(--down);
 }
