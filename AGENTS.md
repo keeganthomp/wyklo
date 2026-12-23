@@ -1,0 +1,41 @@
+# Working on Wyklo
+
+Wyklo is a chart-first Solana trading app. The browser client is strict TypeScript with Canvas 2D and no UI framework. A Node server supplies prices, history and chart rooms. The [README](README.md) covers behavior in full. [SECURITY.md](SECURITY.md) covers credentials and releases.
+
+## Commands
+
+Use Node 24.
+
+- `npm ci --ignore-scripts` installs dependencies.
+- `npm run build && npm run dev` serves the app at `http://127.0.0.1:4173`. Prices are synthetic without provider keys.
+- `npm run check` must pass before a change is done. It runs types, lint, unused code, formatting, tests, both builds and a secret scan.
+- `npm run format` fixes formatting.
+
+## Add a market
+
+[src/market/assets.ts](src/market/assets.ts) is the only list of markets. The chart, watchlist, search, alerts, rooms, paper trading, swaps and server all read from it.
+
+```sh
+npm run market -- TICKER MINT
+npm run check
+```
+
+The command finds the token's deepest supported pool, compares it with the market price and writes the entry. It refuses thin or inaccurate pools. Prefer it over editing by hand. Never list markets anywhere else, including in tests. To remove a market, delete its entry.
+
+## Change where prices come from
+
+[server/market/index.ts](server/market/index.ts) is the only place that picks providers. Implement `LiveSource` or `HistorySource` from [source.ts](server/market/source.ts) in its own file and name it there. The browser only talks to Wyklo's server. Jupiter is for quoting and executing swaps, never for charts.
+
+## Conventions
+
+- Keep one source of truth for each fact and one way to do each thing. Delete code that nothing uses.
+- Comments explain why. The code should already say what.
+- Take colors, type sizes, corners and motion from the tokens in [base.css](src/shared/base.css), [palette.ts](src/shared/palette.ts) and the top of [style.css](src/style.css). Respect reduced motion.
+- Interface copy is short and plain. Say "markets", not "Solana markets".
+- Validate anything from a wallet, provider, room guest or saved storage before using it.
+
+## Safety
+
+- Never put keys in source, logs, tests or command arguments. Provider errors can contain them.
+- Tests use synthetic data and unsigned fixtures. Never sign or send a real transaction, and never turn on `LIVE_TRADING` to test.
+- A push to `main` deploys to production.

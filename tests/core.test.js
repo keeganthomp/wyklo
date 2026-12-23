@@ -17,16 +17,8 @@ import { Market, stats } from '../src/market/market.ts'
 test('converts decimal input to exact base units and rejects overprecision', () => {
   assert.equal(baseUnits('100', 6), '100000000')
   assert.equal(baseUnits('.000000001', 9), '1')
-  for (const [sym, d] of Object.entries({
-    SOL: 9,
-    BTC: 8,
-    ETH: 8,
-    BONK: 5,
-    JUP: 6,
-    RAY: 6,
-    WIF: 6,
-  })) {
-    assert.equal(baseUnits('1.01', assets[sym].decimals), '101' + '0'.repeat(d - 2))
+  for (const { decimals: d } of Object.values(assets)) {
+    assert.equal(baseUnits('1.01', d), '101' + '0'.repeat(d - 2))
     assert.throws(() => baseUnits('0.' + '0'.repeat(d) + '1', d))
   }
   for (const s of ['0', '1e6', '2,500', '', '-1', 'NaN', '11111111111111111111111111'])
