@@ -88,7 +88,7 @@ export default {
     const [type, data] = files[key]
     const cache = /-[A-Z0-9]{8}\.(css|js)$/.test(key)
       ? 'public,max-age=31536000,immutable'
-      : type === 'text/html'
+      : type === 'text/html' || key === 'alert-worker.js' || key === 'manifest.webmanifest'
         ? 'no-cache'
         : key.endsWith('.json')
           ? 'public,max-age=300'

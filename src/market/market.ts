@@ -48,7 +48,8 @@ declare global {
 }
 
 const mints = [usdc, ...symbols.map((s) => assets[s].mint)].join(',')
-const usdPrices = (ids: string) => json<Record<string, Price>>('https://api.jup.ag/price/v3?ids=' + ids)
+export const usdPrices = (ids: string) =>
+  json<Record<string, Price>>('https://api.jup.ag/price/v3?ids=' + ids)
 const intervals = { m: 'MINUTE', h: 'HOUR', D: 'DAY', W: 'WEEK' }
 const historySize = 400
 const watchConcurrency = 2
@@ -171,7 +172,7 @@ export function stats(bars: Candle[]) {
 }
 export const row = (c: SourceCandle): Candle => [c.time, c.open, c.high, c.low, c.close, c.volume]
 const lifetime = 15000
-const validPrice = (p: Price) =>
+export const validPrice = (p: Price) =>
   Number.isFinite(p?.usdPrice) && p.usdPrice > 0 && Number.isSafeInteger(p.blockId) && p.blockId > 0
 export const validUntil = (q?: Tick) => (q?.tickTime ?? NaN) + lifetime
 export const fresh = (q?: Tick) => (q && Date.now() < validUntil(q) ? q.price : undefined)

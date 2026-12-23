@@ -1,6 +1,7 @@
 @import './shared/chart-loading.css';
 @import './ui/paper-ticket.css';
 @import './ui/paper-chart.css';
+@import './ui/alerts.css';
 @font-face {
   font-family: Inter;
   src: url(inter.woff2) format('woff2');

@@ -7,6 +7,7 @@
 !scripts/shell.ts
 !scripts/cards.ts
 !scripts/discovery.ts
+!public/*.webmanifest
 !public/*.svg
 !public/*.txt
 !public/*.woff2

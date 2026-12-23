@@ -14,6 +14,7 @@ const files: Record<string, [string, string]> = {}
 const overview: Record<string, Quote> = {}
 const types: Record<string, string> = {
   json: 'application/json',
+  webmanifest: 'application/manifest+json',
   woff2: 'font/woff2',
   txt: 'text/plain',
   svg: 'image/svg+xml',
@@ -27,7 +28,8 @@ function include(key: string, data: string) {
 include('license.txt', await readFile('LICENSE', 'utf8'))
 for (const key of await readdir('public')) {
   if (key === 'data') continue
-  if (!/^[\w-]+\.(woff2|txt|svg|js|html)$/.test(key)) throw Error('Unexpected public asset: ' + key)
+  if (!/^[\w-]+\.(woff2|txt|svg|js|html|webmanifest)$/.test(key))
+    throw Error('Unexpected public asset: ' + key)
   include(key, await readFile('public/' + key, key.endsWith('.woff2') ? 'base64' : 'utf8'))
 }
 // Local downloads must never enter a release implicitly.
@@ -63,10 +65,19 @@ const client = (entryPoints: string[]) =>
       __OVERVIEW_JSON__: JSON.stringify(JSON.stringify(overview)),
     },
   })
-const [app, home] = await Promise.all([
+const [app, home, push] = await Promise.all([
   client(['src/app.ts', 'src/style.css']),
   client(['src/home/home.ts', 'src/home/home.css']),
+  build({
+    entryPoints: ['src/alert-worker.ts'],
+    bundle: true,
+    minify: true,
+    write: false,
+    format: 'iife',
+    target: 'es2022',
+  }),
 ])
+include('alert-worker.js', push.outputFiles[0].text)
 for (const file of [...app.outputFiles, ...home.outputFiles]) include(basename(file.path), file.text)
 // Start the shared imports alongside the entry script. Rooms stay lazy.
 const html = renderShell(await readFile('src/index.html', 'utf8'))
@@ -123,3 +134,15 @@ await build({
   outfile: cloud ? 'dist/start.mjs' : 'dist/server/index.js',
   define: { __FILES__: JSON.stringify(files) },
 })
+
+// The scheduled service is a separate entry point. The public app never starts it.
+if (cloud)
+  await build({
+    entryPoints: ['server/monitor.ts'],
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    packages: 'external',
+    target: 'node24',
+    outfile: 'dist/monitor.mjs',
+  })

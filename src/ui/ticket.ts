@@ -284,6 +284,8 @@ export function bindTicket(chart: Chart, market: Market) {
     refreshTicket()
   }
   window.addEventListener('storage', (e) => {
+    // Wake up an idle tab when another tab adds the first alert.
+    if (!alerts && e.key === 'wyklo:alertBook' && e.newValue) void loadAlerts()
     if (e.key === 'wyklo:account' || e.key === null) {
       account = readAccount()
       syncOrders()
@@ -730,12 +732,23 @@ export function bindTicket(chart: Chart, market: Market) {
   let alerts: typeof import('./alerts.ts').default | undefined
   async function loadAlerts() {
     try {
-      return (alerts ??= (await import('./alerts.ts')).default)
+      const module = (await import('./alerts.ts')).default
+      await module.ready
+      if (!alerts) module.start(market)
+      module.openHistory = () => {
+        if (!chart.room) void alertAt(undefined, true)
+      }
+      alerts = module
+      return alerts
     } catch {
       return toast('Alerts unavailable. Try again.')
     }
   }
-  if (read('alerts', []).length) loadAlerts()
+  try {
+    if (localStorage.getItem('wyklo:alertBook') || read('alerts', []).length) void loadAlerts()
+  } catch {
+    // The dialog explains unavailable storage when the user opens it.
+  }
   // The explicit Alert command can use a handle without opening the order tray.
   function alertLevel() {
     if (chart.pinned) return chart.pinned[1]
@@ -743,7 +756,7 @@ export function bindTicket(chart: Chart, market: Market) {
     if (selected?.anchor && !selected.moving) return selected.line.points[selected.anchor.y][1]
     return undefined
   }
-  async function alertAt(level?: number) {
+  async function alertAt(level?: number, historyView = false) {
     const s = market.symbol
     const source = level === undefined ? undefined : (chart.pinned ?? chart.selection)
     const target = level === undefined ? undefined : chartLevel(level)
@@ -757,6 +770,7 @@ export function bindTicket(chart: Chart, market: Market) {
         undefined,
         target ? Number(target) : undefined,
         source ? 'alert' : undefined,
+        historyView,
       )
   }
   on('alerts', () => alertAt(alertLevel()))
@@ -764,7 +778,11 @@ export function bindTicket(chart: Chart, market: Market) {
     closeDetails()
     const panel = await loadAlerts()
     if (!panel || !pricing?.current(preview) || preview.order.buy) return
-    panel.open(market.symbol, preview.value, preview.order)
+    panel.open(market.symbol, market, {
+      value: preview.value,
+      amount: preview.order.amount,
+      expires: preview.expires,
+    })
     clearQuote()
   })
 

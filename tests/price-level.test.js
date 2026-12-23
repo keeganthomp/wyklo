@@ -1,3 +1,5 @@
+import { IDBFactory } from 'fake-indexeddb'
+import { AlertStore } from '../src/ui/alert-book.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getOrder, liveOrder, watchQuote } from '../src/trading/orders.ts'
@@ -98,6 +100,7 @@ function page(t) {
     },
   })
   const saved = new Map()
+  globalThis.indexedDB = new IDBFactory()
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
     value: {
@@ -121,6 +124,7 @@ function page(t) {
   t.after(() => {
     for (const k of Object.keys(globals)) delete globalThis[k]
     delete globalThis.localStorage
+    delete globalThis.indexedDB
   })
   return { get, saved, viewport, wide }
 }
@@ -519,8 +523,14 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   ticket.poll()
   assert.equal(get('target').value, '0.000012345')
   assert.equal(saved.size, 0)
-  get('createAlert').onclick()
-  assert.deepEqual(JSON.parse(saved.get('wyklo:alerts')), [{ s: 'BONK', target: level, above: true }])
+  await get('createAlert').onclick()
+  const persisted = new AlertStore()
+  await persisted.reload()
+  const first = persisted.book.active[0]
+  assert.ok(first.id)
+  assert.deepEqual(persisted.book.active, [
+    { id: first.id, waiting: false, s: 'BONK', target: level, above: true },
+  ])
 
   ticket.orderAt(level, false)
   assert.equal(get('kind').getAttribute('aria-label'), 'Limit order type')
@@ -573,12 +583,16 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   await get('levelAlert').onclick()
   assert.equal(get('target').value, '47500.01')
   market.quotes.BTC.tickTime -= 60000
-  get('createAlert').onclick()
+  await get('createAlert').onclick()
   assert.equal(get('dialog').open, true)
-  assert.equal(JSON.parse(saved.get('wyklo:alerts')).length, 1)
+  await persisted.reload()
+  assert.equal(persisted.book.active.length, 1)
   market.quotes.BTC = { price: 48000, tickTime: Date.now() }
-  get('createAlert').onclick()
-  assert.deepEqual(JSON.parse(saved.get('wyklo:alerts')).at(-1), {
+  await get('createAlert').onclick()
+  await persisted.reload()
+  assert.deepEqual(persisted.book.active.at(-1), {
+    id: persisted.book.active[1].id,
+    waiting: false,
     s: 'BTC',
     target: 47500.01,
     above: false,

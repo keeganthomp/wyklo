@@ -82,6 +82,12 @@ Use `npm run snapshot` only if you have permission to store the data. The comman
 - Edits cancel prior previews. Quotes expire at the earliest of the provider deadline, eight seconds from request, or fifteen seconds from the underlying dollar prices. Automatic previews use up to twelve requests per rolling minute per tab. An explicit review can request a fresh price independently.
 - On Sell, tap the bell beside estimated proceeds to watch that exact quantity. Alerts use anonymous quotes before network costs. An active tab checks one distinct sale size every twenty seconds in rotation, subject to fresh data and request limits. Brief crossings can be missed. Alerts never place orders. Manage them alongside price alerts.
 
+## Alerts
+
+Open the bell to manage active price and proceeds alerts. Each alert fires once. **History** keeps the latest 100 hits in this browser with the observed price or estimated proceeds and check time. **Rearm** waits for a fresh reading on the other side of the target, then watches for the next crossing. Tabs share one list using IndexedDB. A visible tab and fresh prices or quotes are required for local checks.
+
+The optional [background alert pilot](docs/alert-monitor.md) adds closed-tab Web Push on a configured Firestore Paper deployment. Turning it on shares current and future targets, exact sale quantities and a browser push subscription with Wyklo. It requires no account or wallet. Checks can be several minutes apart. Reopen the app to renew monitoring before the displayed expiration. To disconnect, turn it off and wait for confirmation before clearing site data. Clearing browser data loses the local history and the credential for managing that device.
+
 ## Execution safeguards
 
 1. The browser locks the wallet across tabs and stores a pending record before dispatch. It includes an opaque intent ID, request ID, time, operation and public signature when available. A canceled wallet request can safely return to review.

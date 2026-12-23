@@ -106,7 +106,7 @@ export function discover(
 ) {
   const links = guides.map((g) => `<a href="/${g.slug}">${g.label}</a>`).join('')
   const footer = `<footer><a class="brand" href="/">Wyklo</a><div class="guides">${links}</div><a class="open" href="/app">Open app</a></footer>`
-  for (const size of [48, 180, 512])
+  for (const size of [48, 180, 192, 512])
     files['wyklo-' + size + '.png'] = ['image/png', icon(size).toString('base64')]
   const site = { '@type': 'WebSite', '@id': origin + '/#site', url: origin + '/', name: 'Wyklo' }
   function metadata(

@@ -25,4 +25,5 @@ for (const path of git('ls-files', '-co', '--exclude-standard', '-z').split('\0'
 check('Git history', git('log', '--all', '-p', '--no-ext-diff', '--no-textconv', '--format=%B'))
 check('Worker bundle', readFileSync('dist/server/index.js', 'utf8'))
 check('Cloud Run bundle', readFileSync('dist/start.mjs', 'utf8'))
+check('Private alert monitor', readFileSync('dist/monitor.mjs', 'utf8'))
 console.log('No known credential patterns found in source, history or build.')

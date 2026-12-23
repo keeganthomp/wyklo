@@ -104,7 +104,7 @@ function run(t, fault = '', adjust) {
   })
   assert.ifError(result.error)
   assert.equal(result.status === 0, !fault, result.stdout + result.stderr)
-  if (adjust) assert.match(result.stderr, /Unexpected Paper service settings or traffic/)
+  if (adjust && fault) assert.match(result.stderr, /Unexpected Paper service settings or traffic/)
   assert.deepEqual(
     JSON.parse(readFileSync(join(dir, 'state'), 'utf8')).status.traffic,
     (fault ? initial : promoted).status.traffic,
@@ -134,6 +134,17 @@ test('release restores the previous revision when the live smoke fails', { skip 
   assert.deepEqual(run(t, 'live'), ['push', 'candidate', 'promote', 'live', 'rollback'])
 })
 
+test('a configured Paper service accepts its optional public notification key', { skip }, (t) => {
+  const events = run(t, '', (states) => {
+    for (const state of Object.values(states))
+      state.spec.template.spec.containers[0].env.push({
+        name: 'ALERTS_PUBLIC_KEY',
+        value: 'B' + 'c'.repeat(86),
+      })
+  })
+  assert.deepEqual(events, ['push', 'candidate', 'promote', 'live'])
+})
+
 for (const [name, change] of Object.entries({
   'disabled IAM checks': (a) => (a['run.googleapis.com/invoker-iam-disabled'] = 'true'),
   'unexpected ingress': (a) => (a['run.googleapis.com/ingress'] = 'internal'),
@@ -143,6 +154,10 @@ for (const [name, change] of Object.entries({
   'mutable signing key': (_, spec) => (spec.containers[0].env[2].valueFrom.secretKeyRef.key = 'latest'),
   'invalid key version': (_, spec) => (spec.containers[0].env[2].valueFrom.secretKeyRef.key = '0'),
   'unexpected env': (_, spec) => spec.containers[0].env.push({ name: 'TRUST_EDGE', value: 'true' }),
+  'push signing secret': (_, spec) =>
+    spec.containers[0].env.push({ name: 'VAPID_PRIVATE_KEY', value: 'invalid' }),
+  'invalid notification key': (_, spec) =>
+    spec.containers[0].env.push({ name: 'ALERTS_PUBLIC_KEY', value: 'invalid' }),
   'stale tag': (_, __, traffic) => traffic.push({ tag: 'old', revisionName: previous }),
 })) {
   test('release stops before pushing an image for ' + name, { skip }, (t) => {

@@ -4,6 +4,8 @@
     "src/home/home.ts!",
     "worker/index.ts!",
     "server/index.ts!",
+    "server/monitor.ts!",
+    "src/alert-worker.ts!",
     "scripts/bench.mjs",
     "scripts/bench-browser.mjs",
     "scripts/bench-gestures.mjs",

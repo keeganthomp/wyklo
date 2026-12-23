@@ -4,6 +4,7 @@ import { Readable } from 'node:stream'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import type { RuntimeEnv, Lifetime } from '../worker/env.ts'
+import type { alertApi } from './alert-api.ts'
 
 interface App {
   fetch(request: Request, env: RuntimeEnv, ctx: Lifetime): Promise<Response>
@@ -52,7 +53,7 @@ function requestFrom(req: IncomingMessage, url: URL, trustedEdge: boolean, share
     if (typeof ip === 'string' && isIP(ip)) headers.set('cf-connecting-ip', ip)
     else if (trustedEdge) throw Error()
   }
-  if (url.pathname === '/api/trade' && req.headers.authorization)
+  if ((url.pathname === '/api/trade' || url.pathname === '/api/alerts') && req.headers.authorization)
     headers.set('authorization', req.headers.authorization)
   const init: RequestInit & { duplex: 'half' } = { method: req.method, headers, duplex: 'half' }
   if (req.method === 'POST')
@@ -73,7 +74,15 @@ function acceptsGzip(value = '') {
 export function createAppServer(
   worker: App,
   env: RuntimeEnv,
-  { liveTrading: requested = false, trustedEdge = false } = {},
+  {
+    liveTrading: requested = false,
+    trustedEdge = false,
+    alerts,
+  }: {
+    liveTrading?: boolean
+    trustedEdge?: boolean
+    alerts?: ReturnType<typeof alertApi>
+  } = {},
 ) {
   const liveTrading = requested && !('rooms' in env)
   // Direct Cloud Run has no trusted client-IP header. Apply the shared
@@ -82,10 +91,11 @@ export function createAppServer(
   const locked = 'rooms' in env
   const meta =
     '<meta name="wyklo-paper-only" content="true">' +
-    (locked ? '<meta name="wyklo-locked-rooms" content="true">' : '')
+    (locked ? '<meta name="wyklo-locked-rooms" content="true">' : '') +
+    (locked && alerts ? '<meta name="wyklo-alerts-key" content="' + alerts.key + '">' : '')
   // Limit work before reading a body or compressing a response. Separate API
   // and static budgets keep a room spike from also blocking the chart bundle.
-  const available = { api: 0, assets: 0, download: 0 }
+  const available = { api: 0, alerts: 0, assets: 0, download: 0 }
   function admit(pool: keyof typeof available, costMs: number, burstMs: number) {
     const now = Date.now()
     const next = Math.max(available[pool], now) + costMs
@@ -96,6 +106,7 @@ export function createAppServer(
   // Keep headroom for chart loads at the deployed concurrency of 32, even
   // when rooms are waiting on slow request bodies or storage.
   let activeRooms = 0
+  let activeAlerts = 0
   // Only successful, immutable-in-process static paths can populate this cache.
   const compressed = new Map<string, { origin: string; body: Buffer }>()
   const timeouts = { headersTimeout: 10000, requestTimeout: 15000, connectionsCheckingInterval: 1000 }
@@ -123,10 +134,14 @@ export function createAppServer(
     }
     if (!liveTrading && path === '/api/trade') return stop(403)
     const room = locked && path === '/api/room'
-    if (room) {
+    const alert = path === '/api/alerts'
+    if (alert && !(locked && alerts)) return stop(404)
+    if (room || alert) {
       if (req.headers.origin !== origin) return stop(403)
       if (req.method !== 'POST') return stop(405)
-      if (activeRooms >= 24 || !admit('api', 6, 1000)) return stop(429)
+      if (activeRooms + activeAlerts >= 24) return stop(429)
+      if (alert ? activeAlerts >= 4 || !admit('alerts', 200, 2400) : !admit('api', 6, 1000))
+        return stop(429)
     } else if (locked) {
       if (!read) return stop(405)
       if (!admit('assets', 3, 1000)) return stop(429)
@@ -143,10 +158,11 @@ export function createAppServer(
     const tasks: Promise<unknown>[] = []
     const ctx: Lifetime = { waitUntil: (p) => tasks.push(p.catch(() => undefined)) }
     if (room) activeRooms++
+    if (alert) activeAlerts++
     try {
       let response
       try {
-        response = await worker.fetch(request, env, ctx)
+        response = alert ? await alerts!.handle(request) : await worker.fetch(request, env, ctx)
       } finally {
         while (tasks.length) await Promise.all(tasks.splice(0))
       }
@@ -189,6 +205,7 @@ export function createAppServer(
       else res.destroy()
     } finally {
       if (room) activeRooms--
+      if (alert) activeAlerts--
     }
   })
 }

@@ -32,7 +32,9 @@ snapshot() {
     | select(.spec.template.spec |
         .containerConcurrency == 32 and .timeoutSeconds == 30 and (.containers | length) == 1)
     | select(.spec.template.spec.containers[0].env |
-        length == 4 and
+        (length == 4 or (length == 5 and
+          any(.name == "ALERTS_PUBLIC_KEY" and .valueFrom == null and
+              (.value | type == "string" and length == 87 and test("^B[A-Za-z0-9_-]{86}$"))))) and
         any(.name == "ROOM_STORE" and .value == "firestore") and
         any(.name == "LIVE_TRADING" and .value == "false") and
         any(.name == "ROOM_HOST_HASHES" and (.value | type == "string" and length > 0)) and

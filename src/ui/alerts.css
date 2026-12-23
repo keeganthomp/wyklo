@@ -1,0 +1,80 @@
+#dialog[data-sheet='alert'] {
+  background-color: rgb(26 26 28 / 94%);
+}
+.alertTabs {
+  display: flex;
+  padding: 3px;
+  background: #ffffff08;
+  border-radius: 11px;
+}
+.alertTabs button {
+  flex: 1;
+  height: 34px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--gray);
+}
+.alertTabs button[aria-pressed='true'] {
+  background: #ffffff12;
+  color: var(--ink);
+}
+#alertList {
+  max-height: min(34dvh, 288px);
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+#alertList > p {
+  text-align: center;
+  padding: 8px 0;
+}
+.alertRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 0;
+}
+.alertRow + .alertRow {
+  border-top: 1px solid #ffffff10;
+}
+.alertRow strong,
+#alertMark {
+  color: var(--ink);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.alertRow small {
+  color: var(--gray);
+  display: block;
+  font-size: 12px;
+  line-height: 1.45;
+  margin-top: 4px;
+}
+.alertRow .minor {
+  min-height: 38px;
+}
+#content #alertError {
+  color: var(--down);
+}
+#alertDelivery {
+  border-top: 1px solid #ffffff10;
+  padding-top: 12px;
+}
+#alertDelivery #alertState {
+  font-weight: 550;
+  font-size: 13px;
+}
+#alertDelivery p {
+  margin-top: 5px;
+}
+#alertDelivery #alertPushError {
+  color: var(--down);
+}
+#alertDelivery #alertToggle {
+  min-height: 36px;
+}
+#alertDelivery [hidden],
+#content #alertError[hidden] {
+  display: none;
+}

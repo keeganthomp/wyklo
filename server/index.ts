@@ -3,6 +3,8 @@ import { paperRooms } from './room-access.ts'
 import worker from '../worker/index.ts'
 import { createAppServer } from './http.ts'
 import { postgres } from './postgres.ts'
+import { alertApi } from './alert-api.ts'
+import type { Firestore } from '@google-cloud/firestore'
 
 async function start() {
   const { INSTANCE_CONNECTION_NAME, DB_USER, JUPITER_API_KEY, SOLANA_RPC_URL, LIVE_TRADING, PORT } =
@@ -17,23 +19,49 @@ async function start() {
       DB_USER ||
       JUPITER_API_KEY ||
       SOLANA_RPC_URL ||
+      process.env.VAPID_PRIVATE_KEY ||
+      process.env.ALERT_MONITOR ||
       process.env.TRUST_EDGE === 'true' ||
       (emulator && (process.env.K_SERVICE || !/^127\.0\.0\.1:\d+$/.test(emulator)))
     )
       throw Error()
+    // Share a lazy server-only connection. Neither endpoint opens storage
+    // before its request passes validation and admission.
+    let connection: Promise<Firestore> | undefined
+    function database() {
+      return (connection ??= import('@google-cloud/firestore')
+        .then(({ Firestore: Client }) => new Client(emulator ? { projectId: 'demo-wyklo' } : {}))
+        .catch((error) => {
+          connection = undefined
+          throw error
+        }))
+    }
+    async function disconnect() {
+      const pending = connection
+      connection = undefined
+      await (await pending)?.terminate()
+    }
     const { rooms, close } = paperRooms(
       process.env.ROOM_SIGNING_KEY ?? '',
       process.env.ROOM_HOST_HASHES?.split(':') ?? [],
-      async () => {
-        const { Firestore } = await import('@google-cloud/firestore')
-        const db = new Firestore(emulator ? { projectId: 'demo-wyklo' } : {})
-        return { store: firestoreRooms(db), close: () => db.terminate() }
-      },
+      async () => ({ store: firestoreRooms(await database()), close: disconnect }),
     )
-    const server = createAppServer(worker, { rooms })
+    const key = process.env.ALERTS_PUBLIC_KEY
+    const alerts = key
+      ? alertApi(key, async () => {
+          const { alertStore } = await import('./alert-store.ts')
+          return alertStore(await database())
+        })
+      : undefined
+    const server = createAppServer(worker, { rooms }, { alerts })
     server.listen(Number(PORT || 8080), emulator ? '127.0.0.1' : '0.0.0.0')
     process.once('SIGTERM', () => {
-      server.close(() => void close().catch(() => console.error('Room storage shutdown failed.')))
+      server.close(
+        () =>
+          void close()
+            .finally(disconnect)
+            .catch(() => console.error('Paper storage shutdown failed.')),
+      )
     })
     return
   }

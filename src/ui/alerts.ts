@@ -1,130 +1,307 @@
-import { type Ticker, assets, isTicker, validUnits } from '../market/assets.ts'
+import { type Ticker, assets } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
-import { read, save } from '../shared/storage.ts'
+import type { AlertRule } from '../shared/alert.ts'
 import { val, money, price } from '../shared/format.ts'
-import { $, on, rows } from './dom.ts'
+import { $, on, rows, setText } from './dom.ts'
 import { dialog, modal, close, notify, toast } from './dialogs.ts'
+import { monitor } from './alert-sync.ts'
+import { pushSupport } from './alert-push.ts'
+import { AlertStore, crossed, type Hit } from './alert-book.ts'
 
-type Sale = { amount: string; dollars: number }
-type Alert = { s: Ticker; target: number; above: boolean } & (
-  | Sale
-  | { amount?: undefined; dollars?: undefined }
-)
-
-let alerts = read<Alert[]>('alerts', []).filter(
-  (a) =>
-    a &&
-    isTicker(a.s) &&
-    Number.isFinite(a.target) &&
-    a.target > 0 &&
-    (a.amount === undefined || (validUnits(a.amount) && Number.isFinite(a.dollars) && a.dollars > 0)),
-)
+type Sale = { amount: string; expires: number; value: number }
+const store = new AlertStore()
+const background = monitor(store, renderDelivery, () => {
+  if (visible()) showHistory(true)
+  else panel.openHistory()
+})
+const ready = store.init().then(() => background.schedule(true))
+const checked = new Map<string, number>()
+const clock = new Intl.DateTimeFormat(undefined, {
+  hour: 'numeric',
+  minute: '2-digit',
+  second: '2-digit',
+})
+const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+let historyView = false
 let next = 0,
   index = 0
-const isSale = (a: Alert): a is Alert & Sale => a.amount !== undefined
-const crossed = (a: Alert, value: number) => (a.above ? value >= a.target : value <= a.target)
-const title = (a: Alert) => (a.amount ? a.s + ' sale · ' + money(a.dollars) : a.s)
-const format = (a: Alert, value: number) => (a.amount ? money(value) : price(a.s, value))
+let pending: (() => void) | undefined
+const visible = () =>
+  dialog.open &&
+  !dialog.inert &&
+  !!$('alertList') &&
+  (dialog.dataset.view === 'price' || dialog.dataset.view === 'proceeds')
+const format = (a: AlertRule, value: number) => (a.amount ? money(value) : price(a.s, value))
 
-// No allocation on a normal tick. Only mutate and persist on a crossing.
-function tick(s: Ticker, value: number, amount?: string) {
-  let changed = false
-  for (let i = alerts.length - 1; i >= 0; i--) {
-    const a = alerts[i]
-    if (a.s !== s || a.amount !== amount || !crossed(a, value)) continue
-    notify(title(a) + ' reached ' + format(a, value))
-    alerts.splice(i, 1)
-    changed = true
+// Format the exact base units, including amounts larger than Number.MAX_SAFE_INTEGER.
+function size(s: Ticker, amount: string) {
+  const n = assets[s].decimals
+  const text = amount.padStart(n + 1, '0')
+  return (text.slice(0, -n) + '.' + text.slice(-n)).replace(/\.?0+$/, '') + ' ' + s
+}
+const title = (a: AlertRule) => (a.amount ? size(a.s, a.amount) + ' sale' : a.s)
+const label = (a: AlertRule) => title(a) + ' ' + (a.above ? '≥' : '≤') + ' ' + format(a, a.target)
+
+function observe(s: Ticker, value: number, amount?: string, sampled?: Set<string>) {
+  if (document.hidden || !Number.isFinite(value) || value <= 0) return
+  const now = Date.now()
+  let ids: Set<string> | undefined
+  for (const a of store.book.active) {
+    if (a.s !== s || a.amount !== amount || (sampled && !sampled.has(a.id))) continue
+    checked.set(a.id, now)
+    if (a.waiting !== crossed(a, value)) (ids ??= new Set()).add(a.id)
   }
-  if (changed) save('alerts', alerts)
+  if (!ids) return
+  void store.observe(ids, value, now).then((hits) => {
+    if (!hits.length) return
+    const a = hits[0].rule
+    notify(
+      hits.length > 1
+        ? hits.length + ' alerts triggered. See History.'
+        : (a.amount ? 'Proceeds for ' + size(a.s, a.amount) : a.s) + ' reached ' + format(a, value),
+    )
+  })
 }
 
-// The existing visible-tab clock checks one sale every 20s, regardless of
-// alert count. Multiple thresholds for the same size share a single quote.
-function poll(market: Market) {
-  const waiting = dialog.open && !dialog.inert && $('waitingAlert')?.dataset
-  if (waiting && isTicker(waiting.symbol)) {
-    if (fresh(market.quotes[waiting.symbol]) !== undefined)
-      open(
-        waiting.symbol,
-        market,
-        undefined,
-        Number(waiting.level) || undefined,
-        dialog.dataset.sheet === 'alert' ? 'alert' : undefined,
-      )
-  }
-  if (!alerts.length || Date.now() < next) return
-  next = Date.now() + 20000
-  const sales = new Map<string, Alert & Sale>()
-  for (const a of alerts) if (isSale(a)) sales.set(a.s + ':' + a.amount, a)
-  if (sales.size) reprice(market, [...sales.values()][index++ % sales.size])
-}
-async function reprice(market: Market, sale: Alert & Sale) {
+// Rotate by quantity, keeping the shared quote budget. Multiple thresholds for
+// the same sale share a request and a late reply cannot fire a replacement.
+async function reprice(market: Market, sale: AlertRule, ids: Set<string>) {
   try {
     const { saleValue } = await import('../trading/orders.ts')
-    if (document.hidden || !alerts.includes(sale)) return
-    const value = await saleValue(market, sale)
-    if (document.hidden || value === undefined || !Number.isFinite(value) || !alerts.includes(sale))
-      return
-    tick(sale.s, value, sale.amount)
+    if (document.hidden || !sale.amount) return
+    const value = await saleValue(market, { s: sale.s, amount: sale.amount, dollars: sale.target })
+    if (value !== undefined) observe(sale.s, value, sale.amount, ids)
   } catch {
-    // Wait for the next turn. A chart price cannot stand in for an exit quote.
+    // A price tick cannot substitute for a missing sale quote.
   }
 }
 
-function open(s: Ticker, source: Market | number, sale?: Sale, level?: number, sheet?: 'alert') {
-  // Proceeds refer to one specific quote. Price alerts use the latest mark
-  // at confirmation in case the market crossed the draft while it was open.
-  const latest = () => (typeof source === 'number' ? source : fresh(source.quotes[s]))
-  const current = latest()
+function poll(market: Market) {
+  if (document.hidden) return
+  if (visible()) pending?.()
+  if (!store.book.active.length || Date.now() < next) return
+  const sales = new Map<string, AlertRule>()
+  for (const a of store.book.active) if (a.amount) sales.set(a.s + ':' + a.amount, a)
+  if (!sales.size) return
+  next = Date.now() + 20000
+  const sale = [...sales.values()][index++ % sales.size]
+  const ids = new Set(
+    store.book.active.filter((a) => a.s === sale.s && a.amount === sale.amount).map((a) => a.id),
+  )
+  void reprice(market, sale, ids)
+}
+
+function ruleStatus(a: AlertRule) {
+  const at = checked.get(a.id)
+  const wait = a.waiting
+    ? 'Waiting for a move ' + (a.above ? 'below' : 'above') + ' ' + format(a, a.target) + '. '
+    : ''
+  if (!at) return wait || (a.amount ? 'Waiting for a sale quote' : 'Waiting for a fresh price')
+  const old = Date.now() - at > (a.amount ? 30000 : 15000)
+  return wait + (old ? 'Last checked ' : 'Checked ') + clock.format(at)
+}
+function activeRow(a: AlertRule, i: number) {
+  return `<div class="alertRow"><span><strong>${label(a)}</strong>
+    <small id="when${i}">${ruleStatus(a)}</small></span>
+    <button class="minor" id="remove${i}" aria-label="Remove ${label(a)}">Remove</button></div>`
+}
+function historyRow(h: Hit, i: number) {
+  const a = h.rule
+  return `<div class="alertRow"><span><strong>${label(a)}</strong>
+    <small>${a.amount ? 'Est. proceeds' : 'Price'} ${format(a, h.value)} · ${day.format(h.at)}, ${clock.format(h.at)}${h.remote ? ' · Background' : ''}</small></span>
+    ${h.rearmed ? '<small>Rearmed</small>' : `<button class="minor" id="rearm${i}" aria-label="Rearm ${label(a)}">Rearm</button>`}</div>`
+}
+function refreshTimes() {
+  if (!visible() || historyView) return
+  store.book.active.forEach((rule, i) => {
+    const line = $('when' + i)
+    if (line) setText(line, ruleStatus(rule))
+  })
+}
+function renderDelivery() {
+  if (!visible()) return
+  const { push, revision, synced, expiresAt, checkedAt, active } = store.book
+  const { requesting, message } = background.status()
+  const control = $('alertToggle') as HTMLButtonElement
+  const reason = pushSupport()
+  const configured = !!document.querySelector('meta[name="wyklo-alerts-key"]')
+  control.hidden = push === 'off' && (!configured || !!reason)
+  control.disabled = requesting
+  setText(
+    control,
+    requesting ? 'Please wait…' : push === 'on' ? 'Turn off' : push === 'removing' ? 'Retry' : 'Turn on',
+  )
+  let status = 'This tab only'
+  let detail = 'Keep this tab visible. Brief crossings can be missed.'
+  if (push === 'on') {
+    status =
+      synced !== revision
+        ? 'Sync pending'
+        : expiresAt <= Date.now()
+          ? 'Background expired'
+          : !active.length
+            ? 'Background on'
+            : !checkedAt
+              ? 'Awaiting first check'
+              : Date.now() - checkedAt > 180000
+                ? 'Background delayed'
+                : 'Background on'
+    detail = 'Checks can be several minutes apart. Brief crossings can be missed.'
+    if (checkedAt)
+      detail += ' Last full check ' + day.format(checkedAt) + ', ' + clock.format(checkedAt) + '.'
+    if (expiresAt > Date.now()) detail += ' Reopen Wyklo before ' + day.format(expiresAt) + ' to renew.'
+    if (synced !== revision) detail = 'Keep this tab open until your changes sync. ' + detail
+  } else if (push === 'removing') {
+    status = 'Stopping background alerts'
+    detail = 'Keep this tab open until the server confirms removal.'
+  } else if (configured) {
+    status = 'Background alerts off'
+    detail =
+      reason ||
+      'Keep this tab visible for local alerts. Turning on background checks sends current and future targets and exact sale sizes to Wyklo. Checks can be minutes apart. Your lock screen may show the asset.'
+  }
+  setText($('alertState'), status)
+  setText($('alertNote'), detail)
+  setText($('alertPushError'), message)
+  $('alertPushError').hidden = !message
+}
+function renderList() {
+  if (!visible()) return
+  const { active, history } = store.book
+  setText($('alertActive'), 'Active (' + active.length + ')')
+  setText($('alertHistory'), 'History (' + history.length + ')')
+  $('alertActive').setAttribute('aria-pressed', String(!historyView))
+  $('alertHistory').setAttribute('aria-pressed', String(historyView))
+  const list = $('alertList')
+  const previous = document.activeElement
+  const pos = list.scrollTop
+  list.innerHTML = historyView
+    ? rows(history, historyRow) || '<p>Triggered alerts will appear here.</p>'
+    : rows(active, activeRow) || '<p>No active alerts.</p>'
+  list.scrollTop = pos
+  if (historyView) {
+    history.forEach((h, i) => {
+      if (h.rearmed) return
+      on('rearm' + i, async () => {
+        const issue = await store.add({ ...h.rule, id: crypto.randomUUID(), waiting: true }, h.rule.id)
+        if (issue) return toast(issue)
+        if (visible()) showHistory(false)
+        notify('Rearmed for the next crossing')
+      })
+    })
+  } else
+    active.forEach((a, i) =>
+      on('remove' + i, async () => {
+        if (!(await store.remove(a.id))) toast(store.error || 'This alert already changed.')
+      }),
+    )
+  if (previous && !previous.isConnected && previous.id) $(previous.id)?.focus({ preventScroll: true })
+  setText($('alertError'), store.error)
+  $('alertError').hidden = !store.error
+  renderDelivery()
+}
+function showHistory(show: boolean) {
+  historyView = show
+  $('alertList').scrollTop = 0
+  renderList()
+}
+store.changed = () => {
+  background.changed()
+  for (const id of checked.keys()) if (!store.book.active.some((a) => a.id === id)) checked.delete(id)
+  renderList()
+}
+window.addEventListener('storage', (event) => {
+  if (event.key === 'wyklo:alertBook' || event.key === null) store.reload()
+})
+window.addEventListener('pageshow', () => store.reload())
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void store.reload()
+})
+let timer: ReturnType<typeof setInterval> | undefined
+dialog.addEventListener('close', () => {
+  if (!visible()) {
+    pending = undefined
+    clearInterval(timer)
+  }
+})
+
+function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'alert', history = false) {
+  const latest = () =>
+    sale ? (Date.now() < sale.expires ? sale.value : undefined) : fresh(source.quotes[s])
+  const current = sale?.value ?? latest()
   const digits = sale ? 2 : assets[s].digits
-  const step = 10 ** -digits
-  const initial = current && (level ?? Math.max(current * 1.01, current + step))
-  const waiting = level
-    ? sheet
-      ? ''
-      : `Your selected price is ${price(s, level)}.`
-    : 'You can still manage your alerts.'
-  const pending =
+  const initial = current && (level ?? Math.max(current * 1.01, current + 10 ** -digits))
+  const pinned =
     sheet && level
       ? `<label class="field">Price<input id="target" value="${level.toFixed(digits)}" readonly>USD</label>`
       : ''
   const detail = sale
-    ? `Track the same quantity of ${s} as this ${money(sale.dollars)} sale. Estimated proceeds are ${money(current)} before network costs.`
-    : `Alert me when ${s} crosses this price.`
+    ? `Estimated proceeds for ${size(s, sale.amount)} are <strong id="alertMark">${money(current)}</strong> before network costs. This tracks the same quantity. No order is placed.`
+    : `${s} is at <strong id="alertMark">${price(s, current)}</strong>. Set a target above or below.`
   modal(
     sale ? 'Proceeds alert' : 'Price alerts',
     (initial
       ? `<p>${detail}</p>
-      <label class="field">${sale ? 'Proceeds' : 'Price'}<input id="target" inputmode="decimal" value="${initial.toFixed(digits)}">USD</label>
-      <button id="createAlert" class="primary">Create alert</button>
-      <p>${sale ? 'Checked periodically while this tab is active. No order is placed.' : 'Keep this tab active for alerts.'}</p>`
-      : `${pending}<p role="status" id="waitingAlert" data-symbol="${s}" data-level="${level ?? ''}">Waiting for a fresh ${s} price. ${waiting}</p>`) +
-      rows(
-        alerts,
-        (a, i) => `<div class="entry">
-          <span>${title(a)} ${a.above ? 'above' : 'below'} ${format(a, a.target)}</span>
-          <button class="minor" id="remove${i}">Remove</button></div>`,
-      ),
-    sheet,
+    <label class="field">${sale ? 'Proceeds' : 'Price'}<input id="target" inputmode="decimal" value="${initial.toFixed(digits)}">USD</label>
+    <button id="createAlert" class="primary">Create alert</button>`
+      : `${pinned}<p role="status" id="waitingAlert" data-symbol="${s}" data-level="${level ?? ''}">Waiting for a fresh ${s} price.${!sheet && level ? ' Selected ' + price(s, level) + '.' : ''}</p>`) +
+      `<p role="status" id="alertError" hidden></p>
+    <div class="alertTabs" role="group" aria-label="Alert list"><button id="alertActive">Active</button><button id="alertHistory">History</button></div>
+    <div id="alertList"></div>
+    <div id="alertDelivery">
+      <div class="between"><strong id="alertState"></strong><button class="minor" id="alertToggle" hidden>Turn on</button></div>
+      <p id="alertNote"></p><p role="status" id="alertPushError" hidden></p></div>`,
+    sheet ?? 'alert',
   )
-  alerts.forEach((a, i) =>
-    on('remove' + i, () => {
-      alerts = alerts.filter((row) => row !== a)
-      save('alerts', alerts)
-      open(s, source, sale, level, sheet)
-    }),
-  )
+  on('alertToggle', background.toggle)
+  on('alertActive', () => showHistory(false))
+  on('alertHistory', () => showHistory(true))
+  showHistory(history)
+  clearInterval(timer)
+  timer = setInterval(() => {
+    if (!visible()) return clearInterval(timer)
+    refreshTimes()
+    renderDelivery()
+    if (!sale && initial) setText($('alertMark'), latest() ? price(s, latest()) : 'waiting for a price')
+  }, 1000)
+  pending =
+    !current && !sale
+      ? () => {
+          if (latest()) open(s, source, sale, level, sheet, historyView)
+        }
+      : undefined
   if (!current) return
   const input = $('target')
   input.oninput = () => input.setCustomValidity('')
-  on('createAlert', () => {
-    if (!dialog.open || dialog.inert) return
-    const mark = latest()
-    if (mark === undefined) return toast('Wait for a fresh ' + s + ' price and try again.')
+  on('createAlert', async () => {
+    if (!visible()) return
+    const action = $('createAlert') as HTMLButtonElement
+    if (action.disabled) return
     const target = val(input.value)
+    let mark = latest()
+    if (sale && mark === undefined && target > 0) {
+      action.disabled = true
+      setText(action, 'Refreshing estimate…')
+      try {
+        const { saleValue } = await import('../trading/orders.ts')
+        mark = await saleValue(source, { s, amount: sale.amount, dollars: target })
+      } catch {
+        // A failed quote leaves the form intact for retry.
+      } finally {
+        action.disabled = false
+        setText(action, 'Create alert')
+      }
+      if (!visible() || $('target') !== input || target !== val(input.value)) return
+      if (mark === undefined) return toast('Waiting for a fresh estimate. Try again shortly.')
+      setText($('alertMark'), money(mark))
+      const changed = target > sale.value !== target > mark
+      sale.value = mark
+      if (changed) return toast('Proceeds crossed your target. Check the new estimate and try again.')
+    }
+    if (mark === undefined && !sale) return toast('Wait for a fresh ' + s + ' price and try again.')
     if (
       !target ||
+      mark === undefined ||
       (sale ? money(target) === money(mark) : price(s, target) === price(s, mark)) ||
       Number(target.toFixed(digits)) !== target
     ) {
@@ -134,14 +311,28 @@ function open(s: Ticker, source: Market | number, sale?: Sale, level?: number, s
       input.reportValidity()
       return
     }
-    const alert = { s, target, above: target > mark }
-    alerts.push(sale ? { ...alert, amount: sale.amount, dollars: sale.dollars } : alert)
-    const saved = save('alerts', alerts)
-    close()
-    notify(
-      saved ? s + (sale ? ' proceeds' : ' price') + ' alert created' : 'Alert active until you reload',
-    )
+    action.disabled = true
+    const issue = await store.add({
+      id: crypto.randomUUID(),
+      s,
+      target,
+      above: target > mark,
+      waiting: false,
+      ...(sale ? { amount: sale.amount } : {}),
+    })
+    action.disabled = false
+    if (issue) return toast(issue)
+    if (visible() && $('target') === input) close()
+    notify(s + (sale ? ' proceeds' : ' price') + ' alert created')
   })
 }
-
-export default { tick, poll, open }
+// The first market tick can arrive before the lazy module and its database.
+function start(market: Market) {
+  const symbols = new Set(store.book.active.filter((a) => !a.amount).map((a) => a.s))
+  for (const s of symbols) {
+    const current = fresh(market.quotes[s])
+    if (current !== undefined) observe(s, current)
+  }
+}
+const panel = { tick: observe, poll, open, ready, start, openHistory: () => {} }
+export default panel

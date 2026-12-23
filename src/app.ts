@@ -593,6 +593,12 @@ async function openChartLink() {
 }
 if (!chartLink() || !(await openChartLink())) select(symbol, frame)
 market.start(watchlist.visible)
+if (entry.searchParams.get('alerts') === '1' && !entry.hash.startsWith('#room=')) {
+  const url = new URL(location.href)
+  url.searchParams.delete('alerts')
+  history.replaceState(history.state, '', url)
+  void ticket.alertAt(undefined, true)
+}
 setInterval(clock, 1000)
 
 const share = $('share')
