@@ -81,6 +81,11 @@ const preload = [...initial]
     `<link rel="preload" as="fetch" href="${historyPath(firstChart.symbol, firstChart.frame)}" crossorigin>`,
   )
   .join('')
+// The page fetches these after it loads, before a later release can remove them.
+const later = Object.keys(app.metafile.outputs)
+  .filter((path) => path.endsWith('.js') && !initial.has(path))
+  .map((path) => '/' + basename(path))
+  .join(' ')
 include(
   'index.html',
   renderIcons(await readFile('src/home/index.html', 'utf8'))
@@ -97,7 +102,7 @@ for (const key of [
     page
       .replace(/<link rel="stylesheet"[^>]+>/, () => inline('style.css'))
       .replace('src="app.ts"', 'src="' + script + '"')
-      .replace('<!-- preload -->', preload),
+      .replace('<!-- preload -->', preload + `<meta name="wyklo-later" content="${later}">`),
   )
 }
 discover(files, asset('home/home.css'))

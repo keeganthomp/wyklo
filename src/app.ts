@@ -636,3 +636,19 @@ function handleInvite() {
 }
 window.addEventListener('hashchange', handleInvite)
 if (location.hash.startsWith('#room=')) handleInvite()
+
+// A release replaces every script. Fetch the on-demand ones once the page settles, so alerts, sharing
+// and the rest still open in a tab that outlives this release.
+function keepScripts() {
+  if (navigator.connection?.saveData) return
+  const later = document.querySelector<HTMLMetaElement>('meta[name="wyklo-later"]')?.content
+  for (const href of later?.split(' ') ?? []) {
+    const link = document.createElement('link')
+    link.rel = 'modulepreload'
+    link.href = href
+    document.head.append(link)
+  }
+}
+const settle = () => setTimeout(keepScripts, 1000)
+if (document.readyState === 'complete') settle()
+else window.addEventListener('load', settle, { once: true })
