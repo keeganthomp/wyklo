@@ -828,6 +828,20 @@ test('pinned prices mask the clamped badge at either edge and uncover it cleanly
   }
 })
 
+test('empty space below zero never shows a negative price', (t) => {
+  const { chart } = renderedChart()
+  const axis = t.mock.method(chart.c, 'fillText')
+  const cursor = t.mock.method(chart.o, 'fillText')
+  chart.scale = 0.02
+  chart.paint()
+  chart.cursor = [100, chart.bottom - 20]
+  assert.ok(chart.value(chart.bottom - 20) < 0)
+  chart.hover()
+  const text = [axis, cursor].flatMap((m) => m.mock.calls.map(({ arguments: [value] }) => value))
+  assert.ok(text.some((value) => value.startsWith('$')))
+  assert.ok(!text.some((value) => value.startsWith('-$')))
+})
+
 test('the cursor clears whole tick labels even when the live price is off screen', (t) => {
   const { chart } = renderedChart()
   const text = t.mock.method(chart.c, 'fillText')

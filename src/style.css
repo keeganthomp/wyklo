@@ -498,9 +498,22 @@ dialog {
   transform: scale(0.95);
   transition-duration: var(--fast);
 }
+/* The pill is painted inside the button, so a taller touch target never changes its shape. */
 #levelActions :is(#levelBuy, #levelSell) {
-  width: 48px;
-  background: var(--tint);
+  --pill: 0;
+  position: relative;
+  isolation: isolate;
+  width: calc(var(--target) * 1.6);
+  background: none;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: var(--pill) 0;
+    z-index: -1;
+    border-radius: 99px;
+    background: var(--tint);
+    transition: background-color var(--fast) ease-out;
+  }
 }
 #levelBuy {
   --tint: color-mix(in srgb, var(--up) 16%, transparent);
@@ -524,16 +537,16 @@ dialog {
 }
 @media (pointer: coarse), (max-width: 800px) {
   #levelActions {
-    --target: 42px;
-    gap: 3px;
-    padding: 3px 3px 3px 10px;
-    border-radius: var(--r2);
+    --target: 44px;
+    gap: 2px;
+    padding: 0 2px 0 16px;
   }
-  #levelActions button {
-    font-size: var(--body);
+  #levelActions :is(#levelBuy, #levelSell) {
+    --pill: 6px;
+    width: 60px;
   }
-  #levelActions #levelClose {
-    margin-left: -3px;
+  #levelActions #levelSell {
+    margin-left: 4px;
   }
   #levelActions .i {
     width: 18px;
@@ -549,11 +562,14 @@ dialog {
   #tools:not([inert]) ~ #levelActions,
   #levelActions:has(#roomPin:not([hidden])) {
     gap: 0;
-    padding-inline: 4px 1px;
+    padding-inline: 8px 0;
   }
   #tools:not([inert]) ~ #levelActions button {
-    width: 42px;
+    width: 36px;
     margin: 0;
+  }
+  #tools:not([inert]) ~ #levelActions :is(#levelBuy, #levelSell) {
+    width: 50px;
   }
   #tools:not([inert]) ~ #levelActions strong {
     margin-right: 4px;
@@ -3275,7 +3291,7 @@ dialog[open][inert]::backdrop {
     color: var(--ink);
     background: var(--tint);
   }
-  #levelActions :is(#levelBuy, #levelSell):hover {
+  #levelActions :is(#levelBuy, #levelSell):hover::before {
     background: color-mix(in srgb, currentColor 13%, var(--tint));
   }
   #presets button:hover {

@@ -181,6 +181,7 @@ export class Chart {
   declare panelValues: (string[] | null)[]
   declare lastPrice: string
   private axisLabels?: number[]
+  private timeLabels?: number[]
   private axisChars = 0
   declare legendKey: number | null
   declare tradeInfo?: HTMLElement
@@ -528,7 +529,8 @@ export class Chart {
     if (Number.isFinite(step) && step > 0) {
       for (let p = Math.ceil(low / step) * step, j = 0; p <= high && j++ < 60; p += step) {
         const py = round(y(p))
-        if (py < 10 || py > bottom - 8) continue
+        // Zooming out can put empty space below zero. A price never goes there.
+        if (p <= 0 || py < 10 || py > bottom - 8) continue
         if (opts.grid) line(c, 0, py, W, py, grid)
         if (badge === undefined || Math.abs(py - badge) > 20) {
           labels.push(py)
@@ -541,12 +543,14 @@ export class Chart {
     const spacing =
       [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128].find((v) => v * dx > (small ? 63 : 94)) || 160
     const interval = frames[frame]
+    const times: number[] = (this.timeLabels = [])
     for (let i = first; i <= last; i++) {
       const t = bars[i][0],
         px = round(x(i))
       if (Math.floor(t / interval) % spacing || px < 20 || px > W - 16) continue
       if (opts.grid) line(c, px, 0, px, H, grid)
       label(c, date(t, false, interval >= 86400), px, H + 16, quiet, 'center')
+      times.push(px)
     }
     line(c, 0, H + 0.5, w, H + 0.5, raise)
     c.save()
@@ -743,7 +747,8 @@ export class Chart {
       o.clearRect(W - 45, clamp(y, 12, this.bottom - 12) - extent, w - W + 45, extent * 2)
       o.clearRect(x - 2, 0, 4, h)
       o.clearRect(0, y - 2, w, 4)
-      o.clearRect(clamp(x - 55, 0, W - 110) - 4, H - 1, 118, h - H + 1)
+      // Includes any whole labels hidden beside the time.
+      o.clearRect(clamp(x - 55, 0, W - 110) - 52, H - 1, 214, h - H + 1)
       if (this.panelHeight)
         for (let base = this.bottom; base < H; base += this.panelHeight) o.clearRect(0, base, 260, 30)
       this.cross = null
@@ -791,7 +796,7 @@ export class Chart {
         if (inTime) line(o, cx, 0, cx, H, quiet, 1, dash)
         if (!pin || inPrice) line(o, 0, cy, W, cy, quiet, 1, dash)
         if (pin && this.cross) handle(o, cx, cy, true)
-        if (inPrice || pin) {
+        if (pin || (inPrice && this.value(py) > 0)) {
           const value = price(sym, pin?.[1] ?? hit?.point[1] ?? this.value(py))
           let y = clamp(py, 12, this.bottom - 12)
           if (hit && px > W - 51) y = clamp(y + (y < 40 ? 22 : -22), 12, this.bottom - 12)
@@ -805,16 +810,22 @@ export class Chart {
             block(o, prefix + value, left, y, ink, bg, w - left)
           } else block(o, value, W, y, raise, ink, w - W)
         }
-        if (inTime)
+        if (inTime) {
+          const left = clamp(cx - 55, 0, W - 110)
+          // Hide a label the time would otherwise cut in half.
+          o.fillStyle = bg
+          for (const at of this.timeLabels ?? [])
+            if (Math.abs(at - left - 55) < 81) o.fillRect(at - 22, H + 4, 44, 24)
           block(
             o,
             date(pin?.[0] ?? (drawing ? (hit?.point[0] ?? this.timeAt(px)) : bars[i][0]), true),
-            clamp(cx - 55, 0, W - 110),
+            left,
             H + 14,
             raise,
             ink,
             110,
           )
+        }
       }
     }
     if (points.length && this.tool !== 'cross') {
