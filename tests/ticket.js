@@ -50,6 +50,22 @@ export async function checkTicket() {
   const positions = controls.map((node) => node.getBoundingClientRect())
   if (el('paperDetails').open || el('unitEstimate').textContent || !el('amountHint').textContent)
     throw Error('Expected only an available balance under the empty amount')
+  async function checkDetails(filled) {
+    el('amountInfo').click()
+    const details = el('paperDetails')
+    if (
+      !details.open ||
+      !el('fillPrice').getClientRects().length ||
+      !!el('unitEstimate').textContent !== filled
+    )
+      throw Error('Incorrect Paper order details')
+    // A viewport-sized grid can stretch the rows even though every value is visible.
+    if (details.offsetHeight > (filled ? 300 : 200) || details.scrollWidth > details.clientWidth)
+      throw Error('Paper order details stretched or clipped')
+    details.querySelector('.dismiss').click()
+    while (details.open) await frame()
+  }
+  await checkDetails(false)
   let drift = 0
   const samples = []
   function check() {
@@ -114,12 +130,7 @@ export async function checkTicket() {
   } while (performance.now() - start < 400)
   if (quotes - before !== 1) throw Error('Expected one quote for the final typing burst')
   if (roll.firstChild || amount.value !== '100') throw Error('Amount failed to settle')
-  el('amountInfo').click()
-  const details = el('paperDetails')
-  if (!details.open || !el('fillPrice').getClientRects().length || !el('unitEstimate').textContent)
-    throw Error('Missing Paper order details')
-  details.querySelector('.dismiss').click()
-  while (details.open) await frame()
+  await checkDetails(true)
   check()
   samples.sort((a, b) => a - b)
   const p95 = samples[Math.ceil(samples.length * 0.95) - 1]

@@ -233,9 +233,11 @@
   color: #ffabb1;
 }
 #paperDetails {
-  padding: 16px 20px;
+  padding: 16px 20px 20px;
   width: min(352px, 100vw - 32px);
   max-height: calc(100dvh - 32px);
+  overflow: auto;
+  outline: none;
   border: 1px solid #ffffff0f;
   border-radius: 20px;
   background: #242427;
@@ -245,18 +247,41 @@
   font-size: 14px;
 }
 #paperDetails::backdrop {
-  background: #09090b80;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  background: #09090b99;
 }
 #paperDetails[open] {
   display: grid;
+  /* iOS Safari otherwise stretches the rows to the dialog's max-height. */
+  align-content: start;
+  gap: 8px;
+}
+#paperDetails > .between:first-child {
+  padding-bottom: 12px;
+  border-bottom: 1px solid #ffffff12;
+}
+#paperDetails .dismiss {
+  width: 36px;
+  height: 36px;
+  margin-right: -4px;
+}
+#paperDetails #unitEstimate:not(:empty) {
+  display: block;
+  margin-top: 4px;
+}
+#paperDetails .subtle {
+  color: #b5b5bb;
+  font-size: inherit;
+}
+#paperDetails .between {
   gap: 12px;
+}
+#paperDetails .between > :last-child {
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 #paperDetails #balance {
   min-height: 34px;
   white-space: normal;
-  overflow-wrap: anywhere;
 }
 #paperDetails #orders {
   justify-content: space-between;

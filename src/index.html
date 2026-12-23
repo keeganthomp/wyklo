@@ -179,9 +179,12 @@
         <div id="rows"></div>
       </section>
     </dialog>
-    <dialog id="paperDetails" aria-label="Paper order details">
+    <dialog id="paperDetails" aria-label="Paper order details" autofocus>
       <div class="between">
-        <h2>Order details</h2>
+        <div>
+          <h2>Order details</h2>
+          <span id="unitEstimate"></span>
+        </div>
         <button class="icon dismiss" aria-label="Close details">
           <i data-i="x"></i>
         </button>
@@ -190,7 +193,6 @@
         <span id="availableLabel">Buying power</span>
         <button id="balance" title="Use full balance"></button>
       </div>
-      <span id="unitEstimate"></span>
       <div id="breakdown" class="subtle">
         <div class="between" id="estimateRow" hidden>
           <span id="fillLabel">Est. fill</span><span id="fillPrice">—</span>
