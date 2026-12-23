@@ -67,9 +67,16 @@ test('the preview serves protected compressed static assets without caching API 
   assert.equal(page.headers.get('x-content-type-options'), 'nosniff')
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/)
   assert.equal(await page.text(), paper)
-  const plain = await fetch(base + '/app.html', { headers: { 'accept-encoding': 'gzip;q=0' } })
-  assert.equal(plain.headers.has('content-encoding'), false)
-  assert.equal(await plain.text(), paper)
+  for (const [accepted, zipped] of [
+    ['gzip;q=0', false],
+    ['br, GZIP ; Q = 0.5', true],
+    ['gzip;q=invalid', false],
+    ['gzip' + ' '.repeat(8000) + 'x', false],
+  ]) {
+    const reply = await fetch(base + '/app.html', { headers: { 'accept-encoding': accepted } })
+    assert.equal(reply.headers.get('content-encoding'), zipped ? 'gzip' : null, accepted.slice(0, 30))
+    assert.equal(await reply.text(), paper)
+  }
   const room = JSON.stringify({
     op: 'create',
     secret: crypto.randomUUID(),

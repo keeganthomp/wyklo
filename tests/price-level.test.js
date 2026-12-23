@@ -119,6 +119,9 @@ function page(t) {
     window: new EventTarget(),
     matchMedia: (query) => (query.includes('1200px') ? wide : viewport),
     Node: { TEXT_NODE: 3 },
+    ResizeObserver: class {
+      observe() {}
+    },
   }
   Object.assign(globalThis, globals)
   t.after(() => {

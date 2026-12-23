@@ -1,5 +1,20 @@
 # Security and deployment
 
+## Reporting a vulnerability
+
+[Report it privately on GitHub](https://github.com/keeganthomp/wyklo/security/advisories/new). Do not open a public issue, pull request or discussion.
+
+Include:
+
+- What an attacker could do, and what they would need first.
+- Steps to reproduce it, using Paper mode and inert fixtures.
+- The affected page, endpoint or file, and the commit if you know it.
+- A suggested fix, if you have one.
+
+Leave out working credentials, raw payloads, room links and wallet activity, even in a private report. Test against your own local copy, never against other people's rooms, wallets or funds.
+
+## Configuration
+
 Keep credentials in the hosting provider's secret store. Local development uses the loopback interface by default. Keep it private. The preview accepts optional environment variables for provider access. Do not put secrets in source, frontend build definitions, static files, screenshots, issues or logs.
 
 | Server setting    | Purpose                                                                                                                                                             |
@@ -28,4 +43,4 @@ Never configure a wallet seed, private key or signing service. The user's wallet
 - Run `npm ci` and `npm run check` on a full Git clone. The offline pattern scan is a first pass. Review history, assets, redistribution rights, lockfile changes and the bundle independently. Keep deployment identifiers, provider credentials out of Git. For the Worker deploy only `dist/server/index.js` with your own bindings. For Cloud Run deploy a reviewed image digest.
 - Run tests with inert fixtures. The Node preview and Cloud Run default to Paper. Enabling Live sends real mainnet requests even with a temporary database. Use Paper for UI tests. Test any funded integration separately with an isolated wallet and explicit approval.
 - Enforce provider quotas and rate limits at the edge. The public API restricts upstream routes and RPC methods. It does not authenticate anonymous read traffic. Wallet signature verification proves control over the transaction signer. It does not independently audit third-party instructions or bind every client-supplied display field.
-- For a suspected incident, disable affected provider keys, rotate credentials and review historical access before publishing. Report privately to the operator. Use GitHub’s private vulnerability reporting when available. Omit credentials, raw payloads, room links and wallet activity from public issues.
+- For a suspected incident, disable affected provider keys, rotate credentials and review historical access before publishing.
