@@ -1119,6 +1119,20 @@ dialog[data-view='chart'] #content button {
   font-size: var(--body);
   color: var(--gray);
   padding-bottom: 3px;
+  interpolate-size: allow-keywords;
+  &::details-content {
+    height: 0;
+    opacity: 0;
+    overflow: clip;
+    transition:
+      height var(--base) var(--ease),
+      opacity var(--base) ease-out,
+      content-visibility var(--base) allow-discrete;
+  }
+  &[open]::details-content {
+    height: auto;
+    opacity: 1;
+  }
 }
 #content summary {
   display: flex;
@@ -1366,9 +1380,34 @@ dialog[data-view='chart'] #content button {
 #content .total {
   padding-bottom: 4px;
 }
-#content #reset {
-  margin-top: 3px;
-  padding: 12px;
+#content #paperGuide {
+  margin-top: 2px;
+  padding: 0;
+  border-top: 1px solid var(--hair);
+  summary {
+    width: auto;
+    justify-content: space-between;
+    padding: 16px 3px 0 0;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 12px 20px;
+    margin: 0;
+    padding: 18px 0 8px;
+    line-height: 1.45;
+  }
+  dt {
+    color: var(--ink);
+  }
+  dd {
+    margin: 0;
+    text-wrap: pretty;
+  }
+}
+#reset {
+  height: 40px;
+  color: var(--quiet);
 }
 #content .between span {
   overflow-wrap: anywhere;
@@ -3337,8 +3376,9 @@ dialog[open][inert]::backdrop {
   #content .receipt :is(a, .lineitem):hover {
     background: var(--press);
   }
-  #content #reset:hover {
-    background: var(--tint);
+  #content summary:hover,
+  #reset:hover {
+    color: var(--ink);
   }
   #status:hover {
     color: var(--ink);
@@ -3389,7 +3429,8 @@ dialog[open][inert]::backdrop {
   *,
   *:before,
   *:after,
-  *::backdrop {
+  *::backdrop,
+  *::details-content {
     transition: none !important;
     animation: none !important;
   }
