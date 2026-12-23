@@ -26,7 +26,7 @@ export function limitBook(orders: PaperOrder[]) {
     const point = (y: number) => clamp(y, top, bottom)
     const edge = (first: number, last = first) => (last < 15 ? 'up' : first > height - 15 ? 'down' : '')
     const capacity = Math.min(limitSlots, slots - Number(position !== undefined && slots > 1))
-    for (let start = 0; start < sorted.length; ) {
+    for (let start = 0; start < sorted.length;) {
       const order = sorted[start]
       const y = project(order.limit)
       const first = point(y)

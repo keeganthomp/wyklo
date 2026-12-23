@@ -29,12 +29,11 @@ export function roomSheet(panel: HTMLElement, signal: AbortSignal) {
     grip.setAttribute('aria-label', size === 'peek' ? 'Open conversation' : 'Collapse conversation')
   }
   setSize('peek')
-  on('roomDetails', () => details(options.hidden))
+  on('roomDetails', () => details(options.hidden !== false))
   on('resizeRoom', () => setSize(size === 'full' ? 'peek' : 'full'))
   on('roomLatest', () => setSize('half'))
   let drag:
-    | { id: number; start: number; height: number; time: number; y: number; speed: number }
-    | undefined
+    { id: number; start: number; height: number; time: number; y: number; speed: number } | undefined
   let moved = false
   function cancel() {
     if (!drag) return

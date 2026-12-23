@@ -22,5 +22,6 @@
     "scripts/*.{ts,mjs,js}",
     "tests/*.{ts,js,mjs}"
   ],
-  "include": ["classMembers", "nsExports", "nsTypes"]
+  "ignoreBinaries": ["psql"],
+  "include": ["nsExports", "nsTypes"]
 }
