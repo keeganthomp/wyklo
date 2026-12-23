@@ -350,7 +350,7 @@ footer {
     height: auto;
     flex-wrap: wrap;
     gap: 28px;
-    padding: 24px 0 40px;
+    padding: 24px var(--edge-space) 40px;
   }
   .guides {
     order: 1;

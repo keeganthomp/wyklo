@@ -59,6 +59,7 @@ export const assets = {
 export type Ticker = keyof typeof assets
 export type Currency = Ticker | 'USD'
 export const symbols = keys(assets)
+export const marketPath = (symbol: Ticker) => '/markets/' + symbol.toLowerCase()
 export function isTicker(value: unknown): value is Ticker {
   return hasKey(assets, value)
 }

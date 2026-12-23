@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { studies } from '../src/chart/indicators.ts'
 import { drawingModes } from '../src/chart/drawings.ts'
-import { symbols } from '../src/market/assets.ts'
+import { assets, marketPath, symbols } from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 import { siteOrigin } from '../src/shared/hosts.ts'
@@ -146,7 +146,35 @@ const pages = [
   ...guides,
 ]
 
-export function discover(files: Record<string, [string, string]>, css: string, origin = siteOrigin) {
+const linkTo = (symbol: (typeof symbols)[number]) => `<a href="${marketPath(symbol)}">${symbol}</a>`
+const marketLinks = list.format(symbols.map(linkTo))
+const marketPages = symbols.map((symbol) => {
+  // Wrapped markets are named "Bitcoin · Portal WBTC".
+  const [name, wrapped] = assets[symbol].name.split(' · ')
+  const title = `${name} (${symbol}) price chart in USD | Wyklo`
+  const description = `See the live ${symbol} price in US dollars with a 90-day candlestick chart, daily range, volume and change. Free, with no account.`
+  const token = wrapped
+    ? `Wyklo follows ${wrapped}, a wrapped version of ${name} on Solana, so its price can differ from native ${name}.`
+    : symbol === 'SOL'
+      ? 'SOL is the native token of the Solana network. Trading pools use its wrapped form, which is always worth one SOL.'
+      : `Wyklo follows ${name} on Solana.`
+  const others = symbols.filter((other) => other !== symbol).map(linkTo)
+  return {
+    slug: marketPath(symbol).slice(1),
+    label: symbol + '/USD',
+    caption: name + ' price chart',
+    title,
+    description,
+    body: `<h1>${name} price chart</h1><!--quote--><a class="start" href="/app#chart=${symbol}:15m">Open live chart</a><h2>Which ${symbol} is this?</h2><p>${token} The token address is <code>${assets[symbol].mint}</code>.</p><h2>Where does the price come from?</h2><p>The live price follows one of the deepest ${symbol} trading pools on Solana. Candles and volume combine trades from every pool. Prices are in USDC, counted as one dollar.</p><h2>Can I practice trading ${symbol}?</h2><p>Yes. <a href="/paper-trading">Paper trading</a> gives you $10,000 in simulated dollars, with no account or wallet.</p><h2>Other markets</h2><p class="others">${others.join('')}</p>`,
+  }
+})
+
+export function discover(
+  files: Record<string, [string, string]>,
+  css: string,
+  origin = siteOrigin,
+  marketHead = '',
+) {
   const nav = guides.map((g) => `<a href="/${g.slug}">${g.label}</a>`).join('')
   const footer = `<footer><a class="brand" href="/">Wyklo</a><div class="guides">${nav}</div><a class="open" href="/app">Open app</a></footer>`
   for (const size of [48, 180, 192, 512])
@@ -188,6 +216,10 @@ export function discover(files: Record<string, [string, string]>, css: string, o
     files[name] = ['image/jpeg', image.toString('base64')]
     return name + '?v=' + createHash('sha256').update(image).digest('hex').slice(0, 8)
   }
+  const layout = (head: string, body: string, kind = 'guide') =>
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preload" as="font" href="/inter-core.woff2" type="font/woff2" crossorigin>${head}<link rel="stylesheet" href="/${css}"></head><body>
+ <header><a class="brand" href="/">Wyklo</a><a class="open" href="/app">Open app</a></header>
+ <main class="${kind}">${body}</main>${footer}</body></html>`
   function metadata(
     path: string,
     title: string,
@@ -211,14 +243,15 @@ export function discover(files: Record<string, [string, string]>, css: string, o
         ? { headline: title, dateModified: guide.updated, author: publisher, publisher }
         : { mainEntity: { '@id': app['@id'] } }),
     }
-    const trail = guide && {
+    const leaf = guide ?? marketPages.find(({ slug }) => path === '/' + slug)
+    const trail = leaf && {
       '@type': 'BreadcrumbList',
       itemListElement: [
         { '@type': 'ListItem', position: 1, name: 'Wyklo', item: origin + '/' },
-        { '@type': 'ListItem', position: 2, name: guide.label, item: url },
+        { '@type': 'ListItem', position: 2, name: leaf.label, item: url },
       ],
     }
-    const graph = [site, entity, organization, trail ?? app]
+    const graph = [site, entity, organization, ...(guide ? [] : [app]), ...(trail ? [trail] : [])]
     const tags = {
       'og:site_name': 'Wyklo',
       'og:type': guide ? 'article' : 'website',
@@ -251,6 +284,18 @@ export function discover(files: Record<string, [string, string]>, css: string, o
         : `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }, null, 1).replaceAll('<', '\\u003c')}</script>`)
     )
   }
+  for (const page of marketPages) {
+    const image = addCard(page.slug.replace('/', '-') + '.jpg', page.label, 'charts', page.caption)
+    const head = metadata(
+      '/' + page.slug,
+      page.title,
+      page.description,
+      image,
+      page.caption + ' on Wyklo',
+    )
+    // The server puts current figures where the comment is. See server/market/page.ts.
+    files[page.slug] = ['text/html', layout(head + marketHead, page.body, 'guide market')]
+  }
   for (const page of pages) {
     const { slug, label, caption, title, description } = page
     const style = slug || 'home'
@@ -262,16 +307,14 @@ export function discover(files: Record<string, [string, string]>, css: string, o
       const sections = page.sections.map(([q, a]) => `<h2>${q}</h2><p>${a}</p>`).join('')
       files[slug] = [
         'text/html',
-        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preload" as="font" href="/inter-core.woff2" type="font/woff2" crossorigin>${head}<link rel="stylesheet" href="/${css}"></head><body>
- <header><a class="brand" href="/">Wyklo</a><a class="open" href="/app">Open app</a></header>
- <main class="guide"><h1>${title}</h1><p>${description}</p>${art}${sections}</main>${footer}</body></html>`,
+        layout(head, `<h1>${title}</h1><p>${description}</p>${art}${sections}`),
       ]
     } else {
       const file = files[slug ? 'app.html' : 'index.html']
       file[1] = file[1]
         .replace('<!-- discovery -->', slug ? '<!--meta-->' + head + '<!--/meta-->' : head)
         .replace('<!-- footer -->', footer)
-        .replace('<!-- markets -->', markets)
+        .replace('<!-- markets -->', marketLinks)
         .replace('<!-- indicators -->', indicators)
         .replace('<!-- drawing tools -->', tools)
         .replace(/(href|src)="(?!https?:|\/|#)/g, '$1="/')
@@ -312,7 +355,7 @@ Sitemap: ${origin}/sitemap.xml
   ]
   files['sitemap.xml'] = [
     'application/xml',
-    `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${pages.map((p) => `<url><loc>${origin}/${p.slug}</loc>${'updated' in p ? `<lastmod>${p.updated}</lastmod>` : ''}</url>`).join('')}</urlset>`,
+    `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${[...pages, ...marketPages].map((p) => `<url><loc>${origin}/${p.slug}</loc>${'updated' in p ? `<lastmod>${p.updated}</lastmod>` : ''}</url>`).join('')}</urlset>`,
   ]
   const links = (entries: { slug: string; title: string; description: string }[]) =>
     entries.map((p) => `- [${p.title}](${origin}/${p.slug}): ${p.description}`).join('\n')
@@ -345,6 +388,12 @@ Use \`${origin}/app#chart=SYMBOL:INTERVAL\` to open one market. For example, ${o
 ## Use Wyklo
 
 ${links(pages.filter((p) => !('sections' in p)))}
+
+## Markets
+
+Each page includes the latest price, change and volume in its HTML, with the time they were read.
+
+${links(marketPages)}
 
 ## Guides
 

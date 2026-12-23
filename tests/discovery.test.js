@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { discover } from '../scripts/discovery.ts'
 import { studies } from '../src/chart/indicators.ts'
 import { parseChart } from '../src/chart/location.ts'
-import { symbols } from '../src/market/assets.ts'
+import { assets, marketPath, symbols } from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 
@@ -38,7 +38,7 @@ test('only public pages appear in the sitemap and have readable metadata', async
   const urls = Array.from(sitemap.matchAll(/<loc>(.*?)<\/loc>/g), (m) => m[1])
   assert.deepEqual(
     urls.map((u) => new URL(u).pathname),
-    ['/', '/app', '/charts', '/paper-trading', '/chart-rooms'],
+    ['/', '/app', '/charts', '/paper-trading', '/chart-rooms', ...symbols.map(marketPath)],
   )
   for (const url of urls) {
     const page = await (await get(new URL(url).pathname)).text()
@@ -102,4 +102,19 @@ test('every invite has a distinct static preview without reading room state or r
   assert.equal(images.size, symbols.length * frameKeys.length)
   assert.equal((await get('/room/SOL/2m')).status, 404)
   assert.equal((await get('/room/UNKNOWN/15m')).status, 404)
+})
+
+test('every market has its own page, linked from the homepage and sitemap', async () => {
+  const sitemap = files['sitemap.xml'][1]
+  const titles = new Set()
+  for (const symbol of symbols) {
+    const path = marketPath(symbol)
+    const page = await (await get(path)).text()
+    assert.ok(page.includes(assets[symbol].mint))
+    assert.ok(page.includes(`href="/app#chart=${symbol}:15m"`))
+    assert.ok(page.includes('<!--quote-->'))
+    assert.ok(sitemap.includes(`<loc>${origin}${path}</loc>`))
+    titles.add(page.match(/<title>(.*?)<\/title>/)[1])
+  }
+  assert.equal(titles.size, symbols.length)
 })
