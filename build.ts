@@ -97,6 +97,11 @@ for (const key of [
   )
 }
 discover(files, asset('home/home.css'))
+// The container build only sees files that .dockerignore allows. Stop before a page ships without one.
+for (const [page, [type, data]] of Object.entries(files))
+  if (type === 'text/html')
+    for (const [, key] of data.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="\/?([\w-]+\.\w+)"/g))
+      if (!Object.hasOwn(files, key)) throw Error(page + ' needs a missing file: ' + key)
 const cloud = process.argv.includes('--cloud')
 await build({
   entryPoints: [cloud ? 'server/index.ts' : 'worker/index.ts'],
