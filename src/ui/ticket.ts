@@ -285,7 +285,7 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   window.addEventListener('storage', (e) => {
     // Wake up an idle tab when another tab adds the first alert.
-    if (!alerts && e.key === 'wyklo:alertBook' && e.newValue) void loadAlerts()
+    if (!alerts && e.key === 'wyklo:alertBook' && e.newValue) void resumeAlerts()
     if (e.key === 'wyklo:account' || e.key === null) {
       account = readAccount()
       syncOrders()
@@ -750,11 +750,24 @@ export function bindTicket(chart: Chart, market: Market) {
       alerts = module
       return alerts
     } catch {
-      return toast('Alerts unavailable. Try again.')
+      return undefined
     }
   }
+  async function resumeAlerts() {
+    if (!(await loadAlerts())) notify('Saved alerts are paused. Reload Wyklo to resume.')
+  }
+  // Retrying cannot recover a script that a newer release replaced. An installed app has no reload button.
+  function offerReload() {
+    modal(
+      'Reload for alerts',
+      `<p>Wyklo was updated or the connection dropped. Reload to use alerts. Saved alerts are kept.</p>
+      <button id="reloadAlerts" class="primary">Reload</button>`,
+      'alert',
+    )
+    on('reloadAlerts', () => location.reload())
+  }
   try {
-    if (localStorage.getItem('wyklo:alertBook') || read('alerts', []).length) void loadAlerts()
+    if (localStorage.getItem('wyklo:alertBook') || read('alerts', []).length) void resumeAlerts()
   } catch {
     // The dialog explains unavailable storage when the user opens it.
   }
@@ -772,8 +785,9 @@ export function bindTicket(chart: Chart, market: Market) {
     if (target === '') return
     const panel = await loadAlerts()
     if (source && (source !== (chart.pinned ?? chart.selection) || alertLevel() !== level)) return
-    if (s === market.symbol && !dialog.open && !tradePanel.open && !watchPanel.open)
-      panel?.open(
+    if (s === market.symbol && !dialog.open && !tradePanel.open && !watchPanel.open) {
+      if (!panel) return offerReload()
+      panel.open(
         s,
         market,
         undefined,
@@ -781,12 +795,14 @@ export function bindTicket(chart: Chart, market: Market) {
         source ? 'alert' : undefined,
         historyView,
       )
+    }
   }
   on('alerts', () => alertAt(alertLevel()))
   on('proceedsAlert', async () => {
     closeDetails()
     const panel = await loadAlerts()
-    if (!panel || !pricing?.current(preview) || preview.order.buy) return
+    if (!panel) return offerReload()
+    if (!pricing?.current(preview) || preview.order.buy) return
     panel.open(market.symbol, market, {
       value: preview.value,
       amount: preview.order.amount,
