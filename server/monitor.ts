@@ -10,7 +10,7 @@ function start() {
     K_SERVICE,
     LIVE_TRADING,
     FIRESTORE_EMULATOR_HOST,
-    SOLANA_RPC_URL,
+    HELIUS_API_KEY,
     VAPID_SUBJECT,
     VAPID_PUBLIC_KEY,
     VAPID_PRIVATE_KEY,
@@ -21,8 +21,7 @@ function start() {
     !K_SERVICE ||
     LIVE_TRADING !== 'false' ||
     FIRESTORE_EMULATOR_HOST ||
-    !SOLANA_RPC_URL ||
-    new URL(SOLANA_RPC_URL).protocol !== 'https:' ||
+    !HELIUS_API_KEY ||
     !VAPID_SUBJECT ||
     !VAPID_PUBLIC_KEY ||
     !VAPID_PRIVATE_KEY
@@ -34,7 +33,7 @@ function start() {
   if (pair.getPublicKey().toString('base64url') !== VAPID_PUBLIC_KEY) throw Error()
 
   const db = new Firestore()
-  const server = monitorServer(alertMonitor(alertStore(db), SOLANA_RPC_URL))
+  const server = monitorServer(alertMonitor(alertStore(db), HELIUS_API_KEY))
   server.listen(Number(PORT || 8080), '0.0.0.0')
   process.once('SIGTERM', () => {
     server.close(

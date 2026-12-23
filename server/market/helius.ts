@@ -6,7 +6,6 @@ import type { LiveSource } from './source.ts'
 
 const options = { commitment: 'processed', encoding: 'base64' } as const
 type Client = ReturnType<typeof createHelius>
-type Connection = Parameters<typeof createHelius>[0]
 
 async function readPools(client: Client, apply: ReturnType<typeof priceBoard>) {
   const { context, value } = await client.getMultipleAccounts(poolAddresses, options)
@@ -17,19 +16,19 @@ async function readPools(client: Client, apply: ReturnType<typeof priceBoard>) {
 }
 
 // One read of every price, for the scheduled alert check.
-export async function heliusPrices(connection: Connection) {
+export async function heliusPrices(apiKey: string) {
   const prices = new Map<Ticker, number>()
   await readPools(
-    createHelius(connection),
+    createHelius({ apiKey }),
     priceBoard((symbol, usd) => prices.set(symbol, usd)),
   )
   return prices
 }
 
-export function helius(connection: Connection): LiveSource {
+export function helius(apiKey: string): LiveSource {
   return {
     async stream(signal, on) {
-      const client = createHelius(connection)
+      const client = createHelius({ apiKey })
       const live = await client.getKitRpcSubscriptions()
       const failed = new AbortController()
       const abortSignal = AbortSignal.any([signal, failed.signal])

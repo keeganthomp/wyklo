@@ -63,7 +63,6 @@ run "reject_unmonitored_live" {
       HELIUS_API_KEY  = 1
       BIRDEYE_API_KEY = 1
       JUPITER_API_KEY = 1
-      SOLANA_RPC_URL  = 2
     }
   }
   expect_failures = [google_cloud_run_v2_service.app]
@@ -96,7 +95,6 @@ run "protected_live" {
       HELIUS_API_KEY  = 1
       BIRDEYE_API_KEY = 1
       JUPITER_API_KEY = 1
-      SOLANA_RPC_URL  = 2
     }
   }
   assert {
@@ -105,7 +103,7 @@ run "protected_live" {
       google_cloud_run_v2_service.app.scaling[0].min_instance_count == 1 &&
       google_cloud_run_v2_service.app.ingress == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER" &&
       google_sql_database_instance.main.settings[0].availability_type == "REGIONAL" &&
-      length(google_secret_manager_secret_iam_member.runtime) == 4 &&
+      length(google_secret_manager_secret_iam_member.runtime) == 3 &&
       length(google_compute_security_policy.edge) == 1 &&
       length(google_monitoring_alert_policy.operations) == 1
     )
