@@ -161,8 +161,9 @@ try {
   assert.equal(first.service, second.service)
   if (second !== first) assert.notEqual(first.origin, second.origin)
   phase = 'Paper site'
-  await checkSite(first.origin)
-  if (second !== first) await checkSite(second.origin)
+  // While staging, the first origin still serves the previous release, which can lack
+  // endpoints this one adds. Rooms must work across both.
+  await checkSite(second.origin)
   phase = 'room lifecycle'
   await checkRooms(first.origin, second.origin)
   console.log('Paper smoke passed for ' + (second === first ? 'one endpoint' : 'two revision endpoints'))
