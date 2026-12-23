@@ -1,6 +1,6 @@
 import { eachAnchor, fibLevels, moveAnchor, type Anchor } from './anchors.ts'
 import type { ChartOptions } from './options.ts'
-import type { Ticker } from '../market/assets.ts'
+import { assets, type Ticker } from '../market/assets.ts'
 import { type Candle, type Frame, candleIndex, timeline, frames } from '../market/timeline.ts'
 import { palette } from '../shared/palette.ts'
 import { autoRange } from './autoscale.ts'
@@ -18,7 +18,7 @@ import { type Study, type Series, type SeriesKey, createSeries, studies } from '
 import { bindControls, candleWidth, snapTarget } from './controls.ts'
 import { markers } from './markers.ts'
 import { read, saveLater } from '../shared/storage.ts'
-import { clamp, number, compact, price, percent } from '../shared/format.ts'
+import { clamp, number, compact, money, price, percent } from '../shared/format.ts'
 import { $, rows } from '../ui/dom.ts'
 
 type Context = CanvasRenderingContext2D
@@ -176,7 +176,7 @@ export class Chart {
   declare bounds: Float64Array[]
   declare history: ReturnType<typeof createSeries>
   declare axisTime: ReturnType<typeof timeline>
-  declare lastBar?: number[]
+  declare lastBar?: Candle
   declare readouts: (string[] | null)[]
   declare panelValues: (string[] | null)[]
   declare lastPrice: string
@@ -348,7 +348,7 @@ export class Chart {
     this.restored = undefined
     this.offset = 0
   }
-  setData(s: Ticker, f: Frame, bars: Candle[]) {
+  setData(s: Ticker, f: Frame, bars: Candle[], warmup: number[] = []) {
     if (!bars.length && this.bars?.length) this.unpin(false)
     if (s !== this.sym || f !== this.frame) {
       const sameMarket = s === this.sym
@@ -394,13 +394,13 @@ export class Chart {
       this.enabled = enabled
       this.activeStudies =
         frames[f] >= 86400 && enabled.includes('vwap') ? enabled.filter((k) => k !== 'vwap') : enabled
-      this.history = createSeries(bars, this.activeStudies)
+      this.history = createSeries(bars, this.activeStudies, warmup)
       this.ind = this.history.values
       this.bounds = overlays.filter((k) => this.ind[k]).map((k) => this.ind[k]!)
       this.panels = panelTypes.filter((k) => this.ind[k])
       this.volume = enabled.includes('volume')
     }
-    this.lastBar = last?.slice()
+    this.lastBar = last && [...last]
     this.legendKey = null
     this.lastPrice = price(s, last?.[4])
     this.render()
@@ -654,11 +654,12 @@ export class Chart {
       let peak = 1e-12
       if (!isRsi)
         for (let i = first; i <= last; i++)
+          // A new market has no averages for its first candles.
           peak = Math.max(
             peak,
-            Math.abs(data[i]),
-            Math.abs(ind.signal![i]),
-            Math.abs(data[i] - ind.signal![i]),
+            Math.abs(data[i]) || 0,
+            Math.abs(ind.signal![i]) || 0,
+            Math.abs(data[i] - ind.signal![i]) || 0,
           )
       const pos = (v: number) => base + ph * (isRsi ? 1 - v / 100 : 0.5 - (0.39 * v) / peak)
       line(c, 0, base + 0.5, w, base + 0.5, raise)
@@ -673,6 +674,7 @@ export class Chart {
         line(c, 0, pos(0), W, pos(0), grid)
         for (let i = first; i <= last; i++) {
           const d = data[i] - ind.signal![i]
+          if (!Number.isFinite(d)) continue
           c.fillStyle = (d > 0 ? up : down) + '83'
           c.fillRect(x(i) - bw / 2, pos(0), bw, pos(d) - pos(0))
         }
@@ -704,7 +706,7 @@ export class Chart {
   panelLabels(i: number) {
     return (this.panelValues[i] ??= this.panels.map((k) => {
       const v = this.ind[k]![i]
-      return studies[k][0] + '   ' + (k === 'rsi' ? number(v) : price(this.sym, v))
+      return studies[k][0] + '   ' + (k === 'rsi' ? number(v) : money(v, assets[this.sym].digits + 2))
     }))
   }
   // Keep pinned inspection local. Room pointers follow the active cursor,

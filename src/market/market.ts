@@ -1,6 +1,15 @@
 import { isTicker, type Ticker } from './assets.ts'
 import { candles, livePrices } from './feed.ts'
-import { frames, candleIndex, frameKeys, normalize, type Frame, type Candle } from './timeline.ts'
+import {
+  frames,
+  candleIndex,
+  frameKeys,
+  normalize,
+  trim,
+  validWarmup,
+  type Frame,
+  type Candle,
+} from './timeline.ts'
 
 export interface Quote {
   price: number
@@ -13,6 +22,7 @@ export interface Quote {
 }
 interface History {
   bars: Candle[]
+  warmup: number[]
   // When this tab last read it, and when the server did. Zero marks a saved copy.
   updated: number
   known: number
@@ -30,7 +40,7 @@ declare global {
 
 const historySize = 400
 const watchConcurrency = 2
-const empty: Candle[] = []
+const empty: never[] = []
 export const savedPath = (symbol: Ticker, frame: Frame) => '/data/' + symbol + '-' + frame + '.json'
 function updateBar({ bars, known }: History, step: number, price: number, time: number) {
   let bar = bars.at(-1)!
@@ -56,12 +66,13 @@ export function windowStart(bars: Candle[], seconds = 86400) {
   return candleIndex(bars, bars.at(-1)![0] - seconds) + 1
 }
 // Reuse the chart's indicator buffers on refresh unless closed candles changed.
-function merge(existing: History | undefined, bars: Candle[]) {
+function merge(existing: History | undefined, { bars, warmup }: History) {
   if (!existing?.updated) return bars
   const old = existing.bars
+  if (existing.warmup.length !== warmup.length) return bars
   if (old.length !== bars.length || old.at(-1)![0] !== bars.at(-1)![0]) return bars
   for (let i = 0; i < bars.length - 1; i++) {
-    for (let j = 0; j < 6; j++) if (old[i][j] !== bars[i][j]) return bars
+    for (let j = 0; j < 7; j++) if (old[i][j] !== bars[i][j]) return bars
   }
   old[old.length - 1] = bars.at(-1)!
   return old
@@ -93,11 +104,14 @@ function recentHistory(bars: Candle[], step: number, now = Date.now()) {
   return age >= -1 && age < step + Math.min(120, step)
 }
 
-export async function rememberBars(symbol: Ticker, frame: Frame, bars: Candle[]) {
+export async function rememberBars(symbol: Ticker, frame: Frame, bars: Candle[], warmup: number[] = []) {
   try {
     const saved = Date.now()
     const cache = await caches.open(chartCache)
-    await cache.put(savedPath(symbol, frame), Response.json({ saved, bars: bars.slice(-historySize) }))
+    await cache.put(
+      savedPath(symbol, frame),
+      Response.json({ saved, ...trim(bars, warmup, historySize) }),
+    )
   } catch {
     // Private browsing and quota limits must not affect the feed.
   }
@@ -107,7 +121,7 @@ async function savedBars(path: string, step: number) {
   const cache = await caches.open(chartCache)
   const response = await cache.match(path)
   if (!response) return
-  const { saved, bars } = await response.json()
+  const { saved, bars, warmup } = await response.json()
   const age = Date.now() - saved
   if (
     !Number.isSafeInteger(saved) ||
@@ -117,7 +131,8 @@ async function savedBars(path: string, step: number) {
     bars.length > historySize
   )
     return
-  return recentHistory(bars, step, saved) ? bars : undefined
+  if (!recentHistory(bars, step, saved)) return
+  return { bars, warmup: validWarmup(warmup) ? warmup : [] }
 }
 
 export class Market {
@@ -139,6 +154,9 @@ export class Market {
   }
   get bars() {
     return this.current?.bars || empty
+  }
+  get warmup() {
+    return this.current?.warmup || empty
   }
   get current() {
     return this.cache.get(this.key)
@@ -254,9 +272,9 @@ export class Market {
     if (!('caches' in globalThis) || this.cache.has(key) || this.restoring.has(key)) return
     this.restoring.add(key)
     try {
-      const bars = await savedBars(savedPath(symbol, frame), frames[frame])
-      if (bars && !this.cache.has(key)) {
-        this.cache.set(key, { bars, updated: 0, known: 0 })
+      const saved = await savedBars(savedPath(symbol, frame), frames[frame])
+      if (saved && !this.cache.has(key)) {
+        this.cache.set(key, { ...saved, updated: 0, known: 0 })
         if (key === this.key || frame === '15m') this.update()
       }
     } catch {
@@ -290,25 +308,24 @@ export class Market {
     const key = symbol + frame
     try {
       const step = frames[frame]
-      const { bars, updated: read } = await candles(
-        symbol,
-        frame,
-        signal,
-        key === this.key ? 'high' : 'low',
-      )
+      const {
+        bars,
+        warmup,
+        updated: read,
+      } = await candles(symbol, frame, signal, key === this.key ? 'high' : 'low')
       if (signal.aborted || !normalize(bars, step)) return
       const now = Date.now()
       // The server keeps its last good copy through an outage. Show it as saved.
       const updated = now - read < step * 1000 + 120000 ? now : 0
       if (!updated && existing) return
       const old = this.quotes[symbol]
-      const next: History = { bars, updated, known: read / 1000 }
+      const next: History = { bars, warmup, updated, known: read / 1000 }
       const price = fresh(old)
       if (price !== undefined) updateBar(next, step, price, old!.tickTime! / 1000)
       if (existing?.updated && existing.bars.at(-1)![0] > bars.at(-1)![0]) return
-      this.cache.set(key, { ...next, bars: merge(existing, bars) })
+      this.cache.set(key, { ...next, bars: merge(existing, next) })
       if (!updated) return
-      if (key === this.key || frame === '15m') void rememberBars(symbol, frame, bars)
+      if (key === this.key || frame === '15m') void rememberBars(symbol, frame, bars, warmup)
       if (frame === '15m') {
         const q: Quote = { ...stats(bars), updated }
         if (price !== undefined) q.tickTime = old!.tickTime
@@ -353,7 +370,7 @@ export class Market {
       // Background ticks can run for days without a history refresh. Preserve
       // a full UTC session for VWAP and leave the visible chart's anchors alone.
       const limit = Math.max(historySize, 86400 / frames[f])
-      if (key !== this.key && entry.bars.length > limit) entry.bars = entry.bars.slice(-limit)
+      if (key !== this.key) Object.assign(entry, trim(entry.bars, entry.warmup, limit))
       if (f === '15m') {
         const { high, low, volume } = stats(entry.bars)
         Object.assign(q, { high, low, volume })

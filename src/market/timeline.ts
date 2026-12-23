@@ -7,6 +7,8 @@ export type Candle = [
   low: number,
   close: number,
   volume: number,
+  // The mean price paid, weighted by size. A candle built from live prices has none.
+  average?: number,
 ]
 export type Frame = keyof typeof frames
 export type Period = keyof typeof periods
@@ -38,8 +40,9 @@ export function normalize(bars: unknown, step: number): bars is Candle[] {
   if (!Array.isArray(bars) || !bars.length) return false
   for (let i = 0; i < bars.length; i++) {
     const b = bars[i]
-    if (!Array.isArray(b) || b.length !== 6 || !b.every(Number.isFinite)) return false
-    const [time, open, high, low, close, volume] = b
+    if (!Array.isArray(b) || (b.length !== 6 && b.length !== 7) || !b.every(Number.isFinite))
+      return false
+    const [time, open, high, low, close, volume, average = close] = b
     if (
       !Number.isSafeInteger(time) ||
       time <= 0 ||
@@ -53,8 +56,23 @@ export function normalize(bars: unknown, step: number): bars is Candle[] {
     if (i && (time <= bars[i - 1][0] || (time - bars[i - 1][0]) % step)) return false
     b[2] = Math.max(high, open, close)
     b[3] = Math.min(low, open, close)
+    if (average < b[3] || average > b[2]) return false
   }
   return true
+}
+// Closes from before the first candle, enough for the slowest average (MACD's 26)
+// to forget where it started. They keep the left edge of a chart accurate.
+export const warmupSize = 250
+export const validWarmup = (closes: unknown): closes is number[] =>
+  Array.isArray(closes) &&
+  closes.length <= warmupSize &&
+  closes.every((v) => Number.isFinite(v) && v > 0)
+// Drop the oldest candles and keep their closes as warmup.
+export function trim(bars: Candle[], warmup: number[], size: number) {
+  const extra = Math.max(0, bars.length - size)
+  if (!extra) return { bars, warmup }
+  const closes = bars.slice(0, extra).map((b) => b[4])
+  return { bars: bars.slice(extra), warmup: warmup.concat(closes).slice(-warmupSize) }
 }
 export function candleIndex(bars: Candle[], time: number) {
   let lo = -1,

@@ -9,7 +9,14 @@ interface Item {
   h: number
   l: number
   c: number
+  v: number
   v_usd: number
+}
+// Dollars over tokens is the exact average price paid. It must sit inside the candle.
+// Otherwise the two volumes disagree, and the typical price is the better estimate.
+function candle({ unix_time, o, h, l, c, v, v_usd }: Item): Candle {
+  const paid = v_usd / v
+  return [unix_time, o, h, l, c, v_usd, paid >= l && paid <= h ? paid : (h + l + c) / 3]
 }
 const spacingMs = 1100
 const types = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1H', '4h': '4H', '1D': '1D', '1W': '1W' }
@@ -54,7 +61,7 @@ export function birdeye(apiKey: string): HistorySource {
       if (!response.ok) throw Error('Birdeye returned HTTP ' + response.status)
       const { success, data } = await response.json()
       if (!success || !Array.isArray(data?.items)) throw Error('Unexpected Birdeye response')
-      return data.items.map((b: Item): Candle => [b.unix_time, b.o, b.h, b.l, b.c, b.v_usd])
+      return data.items.map(candle)
     },
     cost: (candles) => tiers.find(([limit]) => candles <= limit)?.[1] ?? Infinity,
     // The Lite plan includes 2.5M units a month. Share them between two servers.
