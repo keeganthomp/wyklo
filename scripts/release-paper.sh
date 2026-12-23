@@ -11,10 +11,12 @@ revision="wyklo-$suffix"
 [[ "$SERVICE_URL" =~ ^https://[a-z0-9][a-z0-9.-]*\.run\.app$ ]]
 candidate="https://candidate---${SERVICE_URL#https://}"
 
+# A newer push releases this commit too, so being overtaken ends the run without failing it.
 current_main() {
   local latest
   latest=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
-  [[ "$latest" == "$GITHUB_SHA" ]] || { echo "main has moved. Stopping release." >&2; return 1; }
+  [[ "$latest" =~ ^[a-f0-9]{40}$ ]] || { echo "Could not read main. Stopping release." >&2; return 1; }
+  [[ "$latest" == "$GITHUB_SHA" ]] || { echo "::notice::Not deployed. main has moved to $latest."; exit 0; }
 }
 service() {
   local action=$1
@@ -73,7 +75,7 @@ recover() {
     service update-traffic --to-revisions="$previous=100" || echo "::error::Traffic restore failed"
   fi
   service update-traffic --remove-tags=candidate || echo "::warning::Check the candidate traffic tag"
-  verify "$previous" || echo "::error::Could not confirm the previous revision is serving"
+  verify "$previous" || { echo "::error::Could not confirm the previous revision is serving"; result=1; }
   exit "$result"
 }
 trap recover EXIT

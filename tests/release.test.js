@@ -57,7 +57,13 @@ function run(t, fault = '', adjust) {
   )
   stub(
     'gh',
-    `if [[ $FAULT == stale && -s events ]]; then echo "${'b'.repeat(40)}"; else echo "$GITHUB_SHA"; fi`,
+    `case "$FAULT" in
+    superseded) echo "${'b'.repeat(40)}" ;;
+    stale*) if [[ -s events ]]; then echo "${'b'.repeat(40)}"; else echo "$GITHUB_SHA"; fi ;;
+    unreadable) echo null ;;
+    offline) exit 1 ;;
+    *) echo "$GITHUB_SHA" ;;
+  esac`,
   )
   stub(
     'gcloud',
@@ -71,7 +77,7 @@ function run(t, fault = '', adjust) {
       case "$*" in
         *"--to-revisions=${next}=100"*"--remove-tags=candidate"*) echo promote >> events; echo '${JSON.stringify(promoted)}' > state ;;
         *"--to-revisions=${previous}=100"*) echo rollback >> events; echo '${JSON.stringify(initial)}' > state ;;
-        *"--remove-tags=candidate"*) jq -c 'del(.status.traffic[] | select(.tag == "candidate"))' state > clean; mv clean state ;;
+        *"--remove-tags=candidate"*) [[ $FAULT != stale-tag ]] || exit 1; jq -c 'del(.status.traffic[] | select(.tag == "candidate"))' state > clean; mv clean state ;;
         *) exit 1 ;;
       esac ;;
     *) exit 1 ;;
@@ -106,11 +112,13 @@ function run(t, fault = '', adjust) {
     },
   })
   assert.ifError(result.error)
-  assert.equal(result.status === 0, !fault, result.stdout + result.stderr)
+  const overtaken = fault === 'stale' || fault === 'superseded'
+  assert.equal(result.status === 0, !fault || overtaken, result.stdout + result.stderr)
+  if (overtaken) assert.match(result.stdout, /::notice::Not deployed\. main has moved/)
   if (adjust && fault) assert.match(result.stderr, /Unexpected Paper service settings or traffic/)
   assert.deepEqual(
     JSON.parse(readFileSync(join(dir, 'state'), 'utf8')).status.traffic,
-    (fault ? initial : promoted).status.traffic,
+    (fault === 'stale-tag' ? staged : fault ? initial : promoted).status.traffic,
   )
   return readFileSync(join(dir, 'events'), 'utf8').trim().split('\n').filter(Boolean)
 }
@@ -123,15 +131,22 @@ test(
   },
 )
 
-for (const fault of ['candidate', 'stale']) {
-  test(
-    'release blocks promotion on ' + (fault === 'stale' ? 'a newer main' : 'failed candidate smoke'),
-    { skip },
-    (t) => {
-      assert.deepEqual(run(t, fault), ['push', 'candidate'])
-    },
-  )
-}
+test('release blocks promotion on failed candidate smoke', { skip }, (t) => {
+  assert.deepEqual(run(t, 'candidate'), ['push', 'candidate'])
+})
+
+test('release stops without failing when main moves first', { skip }, (t) => {
+  assert.deepEqual(run(t, 'superseded'), [])
+  assert.deepEqual(run(t, 'stale'), ['push', 'candidate'])
+})
+
+test('an overtaken release still fails if its candidate cannot be cleaned up', { skip }, (t) => {
+  assert.deepEqual(run(t, 'stale-tag'), ['push', 'candidate'])
+})
+
+test('release fails when it cannot read main', { skip }, (t) => {
+  for (const fault of ['unreadable', 'offline']) assert.deepEqual(run(t, fault), [])
+})
 
 test('release restores the previous revision when the live smoke fails', { skip }, (t) => {
   assert.deepEqual(run(t, 'live'), ['push', 'candidate', 'promote', 'live', 'rollback'])
