@@ -279,16 +279,6 @@ footer {
   :root {
     scroll-behavior: smooth;
   }
-  /* The line draws once, from the noise toward the clear end. Text never waits for it. */
-  #strands {
-    mask: linear-gradient(90deg, #000 60%, #0000 80%) 0 0 / 250% 100% no-repeat;
-    animation: reveal 0.6s cubic-bezier(0.3, 0, 0.1, 1) both;
-  }
-  @keyframes reveal {
-    from {
-      mask-position: 100% 0;
-    }
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -3,13 +3,17 @@ import type { Candle, Frame } from './timeline.ts'
 
 // Everything the charts read comes from Wyklo's own server. See server/market.
 
+// A new visitor starts here. The page requests this history before any script runs.
+export const firstChart: { symbol: Ticker; frame: Frame } = { symbol: 'SOL', frame: '15m' }
+export const historyPath = (symbol: Ticker, frame: Frame) => `/api/candles/${symbol}/${frame}`
+
 export async function candles(
   symbol: Ticker,
   frame: Frame,
   signal: AbortSignal,
   priority: RequestPriority = 'auto',
 ): Promise<{ updated: number; bars: Candle[] }> {
-  const response = await fetch(`/api/candles/${symbol}/${frame}`, {
+  const response = await fetch(historyPath(symbol, frame), {
     priority,
     signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
   })

@@ -1,4 +1,5 @@
 import { discover } from './scripts/discovery.ts'
+import { firstChart, historyPath } from './src/market/feed.ts'
 import { renderIcons } from './src/ui/icons.ts'
 import { renderShell } from './scripts/shell.ts'
 import { gzipSync } from 'node:zlib'
@@ -55,7 +56,7 @@ const [app, home, push] = await Promise.all([
 ])
 include('alert-worker.js', push.outputFiles[0].text)
 for (const file of [...app.outputFiles, ...home.outputFiles]) include(basename(file.path), file.text)
-// Start the shared imports alongside the entry script. Rooms stay lazy.
+// Start the first chart and shared imports alongside the entry script. Rooms stay lazy.
 const html = renderShell(await readFile('src/index.html', 'utf8'))
 const entries = Object.entries({ ...app.metafile.outputs, ...home.metafile.outputs })
 const asset = (name: string) =>
@@ -76,6 +77,9 @@ console.log('Initial JavaScript (gzip): ' + size + ' bytes')
 const preload = [...initial]
   .slice(1)
   .map((path) => `<link rel="modulepreload" href="${basename(path)}">`)
+  .concat(
+    `<link rel="preload" as="fetch" href="${historyPath(firstChart.symbol, firstChart.frame)}" crossorigin>`,
+  )
   .join('')
 include(
   'index.html',

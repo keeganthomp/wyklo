@@ -1,6 +1,7 @@
 import { showPrice } from './shared/motion.ts'
 import type { Tool } from './chart/drawings.ts'
 import { assets, isTicker, type Ticker } from './market/assets.ts'
+import { firstChart } from './market/feed.ts'
 import { Market, fresh, windowStart } from './market/market.ts'
 import { Chart } from './chart/chart.ts'
 import { chartOptions, chartStyles, defaults } from './chart/options.ts'
@@ -56,13 +57,13 @@ function drawingTools(open: boolean) {
 }
 on('draw', () => drawingTools($('tools').inert))
 const settings = chartOptions(read('options', {}))
-let symbol = read<Ticker>('symbol', 'SOL', isTicker),
-  frame = read<Frame>('frame', '15m', isFrame),
+let symbol = read<Ticker>('symbol', firstChart.symbol, isTicker),
+  frame = read<Frame>('frame', firstChart.frame, isFrame),
   range: Period | '' = ''
 const entry = new URL(location.href)
 const startFrame = entry.searchParams.get('frame')
 if (isFrame(startFrame) && !entry.hash.startsWith('#room=')) {
-  symbol = 'SOL'
+  symbol = firstChart.symbol
   frame = startFrame
   entry.searchParams.delete('frame')
   history.replaceState(history.state, '', entry)
@@ -77,7 +78,6 @@ const chart: Chart = new Chart(settings, {
     return settings.trades ? ticket.history().concat(shared) : shared
   },
   paint: () => {
-    $('plot').classList.add('arrived')
     ticket.paint()
     if (chart.pinned) levels.position()
     const auto = chart.scale === 1 && !chart.panY

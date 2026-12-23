@@ -1,35 +1,22 @@
-/* One line sweeps the pane while history loads. The plot keeps its final dimensions. */
+/* An empty grid holds the pane from the first paint while history loads, and light sweeps across it. */
 .chart-loader {
   position: absolute;
   inset: 0;
-  margin: auto;
-  width: 120px;
-  height: 1.5px;
   overflow: hidden;
-  background: var(--hair);
+  background:
+    linear-gradient(var(--hair) 1px, transparent 0) 0 -1px / 100% 20%,
+    linear-gradient(90deg, var(--hair) 1px, transparent 0) -1px 0 / 12.5% 100%;
   pointer-events: none;
   visibility: hidden;
-  opacity: 0;
-  transition:
-    opacity var(--fast) ease-out,
-    visibility 0s var(--fast);
 }
 .chart-loader::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, var(--ink), transparent);
+  background: linear-gradient(90deg, transparent 30%, var(--hair), transparent 70%);
 }
 .loading:not([hidden]) + .chart-loader {
   visibility: visible;
-  opacity: 1;
-  transition:
-    opacity var(--base) var(--fast),
-    visibility 0s var(--fast);
-  @starting-style {
-    visibility: hidden;
-    opacity: 0;
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .chart-loader::after {

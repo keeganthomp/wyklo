@@ -89,8 +89,3 @@ h2 {
     navigation: auto;
   }
 }
-@keyframes appear {
-  from {
-    opacity: 0;
-  }
-}
