@@ -138,5 +138,5 @@ export interface Sync {
   tradeVersions?: Record<string, number>
 }
 export type Mutation = 'add' | 'replace' | 'undo' | 'clear' | 'access' | 'chat' | 'view'
-export type Operation = Mutation | 'sync' | 'offer' | 'answer' | 'end' | 'leave'
+type Operation = Mutation | 'sync' | 'offer' | 'answer' | 'end' | 'leave'
 export type RequestRoom = (op: Operation, params?: object) => Promise<Update>

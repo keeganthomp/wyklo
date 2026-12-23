@@ -55,9 +55,8 @@ export type MarketQuote = Quote &
     otherAmountThreshold: string
   }
 export type TriggerTerms = ReturnType<typeof import('./triggers.ts').termsFor>
-export type TriggerQuote = Signable & { token: string } & (
-    | { op: 'price'; terms: TriggerTerms }
-    | { op: 'cancel'; orderId: string }
+type TriggerQuote = Signable & { token: string } & (
+    { op: 'price'; terms: TriggerTerms } | { op: 'cancel'; orderId: string }
   )
 export type Submission = (MarketQuote | TriggerQuote) & { intent: string; started: number }
 export interface Receipt {

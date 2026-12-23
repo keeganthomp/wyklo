@@ -25,12 +25,12 @@
     "@types/web-push": "3.6.4",
     "@wallet-standard/base": "1.1.1",
     "@wallet-standard/features": "1.1.1",
-    "esbuild": "0.25.11",
+    "esbuild": "0.28.2",
     "fake-indexeddb": "6.2.9",
-    "knip": "5.88.1",
-    "oxlint": "1.97.0",
-    "prettier": "3.6.2",
-    "typescript": "5.9.3"
+    "knip": "6.57.0",
+    "oxlint": "1.98.0",
+    "prettier": "3.10.3",
+    "typescript": "7.1.2"
   },
   "prettier": {
     "singleQuote": true,
@@ -38,11 +38,11 @@
     "printWidth": 105
   },
   "dependencies": {
-    "@google-cloud/cloud-sql-connector": "1.13.1",
+    "@google-cloud/cloud-sql-connector": "1.13.2",
     "@google-cloud/firestore": "9.4.1",
-    "@solana/codecs-strings": "8.6.0",
+    "@solana/codecs-strings": "8.7.0",
     "@solana/kit": "6.10.0",
-    "@solana/transactions": "8.6.0",
+    "@solana/transactions": "8.7.0",
     "@wallet-standard/app": "1.1.1",
     "helius-sdk": "5.0.0",
     "pg": "8.23.1",
