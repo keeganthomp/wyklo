@@ -77,6 +77,7 @@ const chart: Chart = new Chart(settings, {
     return settings.trades ? ticket.history().concat(shared) : shared
   },
   paint: () => {
+    $('plot').classList.add('arrived')
     ticket.paint()
     if (chart.pinned) levels.position()
     const auto = chart.scale === 1 && !chart.panY

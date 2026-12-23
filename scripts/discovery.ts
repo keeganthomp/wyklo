@@ -149,7 +149,7 @@ export function discover(
       robots: room ? 'noindex,follow' : 'max-image-preview:large',
     }
     return (
-      `<title>${title}</title><link rel="canonical" href="${url}"><link rel="icon" href="/wyklo.svg" type="image/svg+xml"><link rel="icon" href="/wyklo-48.png" sizes="48x48"><link rel="apple-touch-icon" href="/wyklo-180.png">` +
+      `<meta name="color-scheme" content="dark"><title>${title}</title><link rel="canonical" href="${url}"><link rel="icon" href="/wyklo.svg" type="image/svg+xml"><link rel="icon" href="/wyklo-48.png" sizes="48x48"><link rel="apple-touch-icon" href="/wyklo-180.png">` +
       Object.entries(tags)
         .map(
           ([key, value]) =>

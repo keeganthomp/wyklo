@@ -1,9 +1,18 @@
 /* The homepage, guides and app share these. Canvas code reads the same colors from palette.ts. */
 @font-face {
   font-family: Inter;
-  src: url(inter.woff2) format('woff2');
+  src: url(/inter.woff2) format('woff2');
   font-weight: 100 900;
   font-display: swap;
+}
+/* Arial shaped to Inter's widths and heights, so text never moves when the font arrives. */
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial');
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
+  size-adjust: 107.12%;
 }
 :root {
   color-scheme: dark;

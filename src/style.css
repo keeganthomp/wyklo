@@ -29,7 +29,7 @@
 body {
   font:
     400 var(--body) Inter,
-    Arial,
+    'Inter Fallback',
     sans-serif;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.015em;
@@ -286,6 +286,45 @@ main {
   height: 1.5px;
   background: var(--edge);
   animation: breathe 1.4s ease-in-out infinite alternate;
+}
+/* Nothing shows a guess or shifts while the saved market loads. Values fade in where they belong. */
+#pair:empty {
+  min-width: 48px;
+}
+#star {
+  transition: opacity var(--base) ease-out;
+}
+#pair:empty ~ #star {
+  opacity: 0;
+}
+#pair:not(:empty),
+:is(#price, #change, #stats span):not(:empty) {
+  animation: appear 420ms ease-out;
+}
+/* The loading line gives way to the chart, drawn once from the same side. */
+.arrived > #base {
+  animation: draw-chart 800ms cubic-bezier(0.3, 0, 0.1, 1);
+}
+.arrived > #legend {
+  animation: appear 600ms ease-out;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes draw-chart {
+  from,
+  to {
+    mask: linear-gradient(90deg, #000 60%, #0000 80%) no-repeat;
+    mask-size: 250% 100%;
+  }
+  from {
+    mask-position: 100% 0;
+  }
+  to {
+    mask-position: 0 0;
+  }
 }
 @keyframes breathe {
   to {

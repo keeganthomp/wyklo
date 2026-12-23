@@ -84,6 +84,8 @@ const html = renderShell(await readFile('src/index.html', 'utf8'))
 const entries = Object.entries({ ...app.metafile.outputs, ...home.metafile.outputs })
 const asset = (name: string) =>
   basename(entries.find(([, info]) => info.entryPoint === 'src/' + name)![0])
+// Styles travel with the page, so the first paint never waits on a second request.
+const inline = (name: string) => `<style>${files[asset(name)][1].trim()}</style>`
 const script = asset('app.ts')
 const initial = new Set<string>()
 function visit(path: string) {
@@ -106,7 +108,7 @@ const preload =
 include(
   'index.html',
   renderIcons(await readFile('src/home/index.html', 'utf8'))
-    .replace('home.css', asset('home/home.css'))
+    .replace(/<link rel="stylesheet"[^>]+>/, () => inline('home/home.css'))
     .replace('home.ts', asset('home/home.ts')),
 )
 for (const key of [
@@ -117,7 +119,7 @@ for (const key of [
   include(
     key,
     page
-      .replace('style.css', asset('style.css'))
+      .replace(/<link rel="stylesheet"[^>]+>/, () => inline('style.css'))
       .replace('src="app.ts"', 'src="' + script + '"')
       .replace('<!-- preload -->', preload),
   )
