@@ -18,6 +18,7 @@ The [README](README.md#develop) covers the local preview and [where to make chan
 - Open an issue before a large change, so the approach is agreed before you write it.
 - Keep each pull request small and about one thing.
 - `npm run check` must pass. CI runs it again with a few more checks, once the maintainer approves the run.
+- Always include before and after screenshots when the interface changes. Keep room links and wallet details out of them.
 - Never commit keys, tokens, room links or wallet activity. If you do, revoke the credential first. Deleting the commit is not enough.
 - Test with inert fixtures and Paper mode only. Never sign or send a real transaction.
 

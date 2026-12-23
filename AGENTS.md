@@ -32,6 +32,7 @@ The command finds the token's deepest supported pool, compares it with the marke
 - Comments explain why. The code should already say what.
 - Take colors, type sizes, corners and motion from the tokens in [base.css](src/shared/base.css), [palette.ts](src/shared/palette.ts) and the top of [style.css](src/style.css). Respect reduced motion.
 - Interface copy is short and plain. Say "markets", not "Solana markets".
+- Always include screenshots in a pull request that changes the interface. Show before and after, on desktop and phone sizes when both change. Use Paper mode, and keep room links and wallet details out of the picture.
 - Validate anything from a wallet, provider, room guest or saved storage before using it.
 
 ## Safety
