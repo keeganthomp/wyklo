@@ -6,6 +6,18 @@ import { roomRequest } from './rooms.ts'
 declare const __FILES__: Record<string, [string, string]>
 const files = __FILES__
 
+// Only build-time keys reach this cache. Each Response copies the decoded bytes.
+const binaries = new Map<string, Uint8Array<ArrayBuffer>>()
+function binary(key: string, data: string) {
+  const cached = binaries.get(key)
+  if (cached) return cached
+  const raw = atob(data)
+  const bytes = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+  binaries.set(key, bytes)
+  return bytes
+}
+
 const maxBytes = 64000
 async function input(request: Request) {
   if (Number(request.headers.get('content-length')) > maxBytes) throw new Response(null, { status: 413 })
@@ -84,7 +96,7 @@ export default {
     const invite = key.startsWith('room/')
     const page = invite ? files['app.html'][1].replace(/<!--meta-->.*?<!--\/meta-->/s, () => data) : data
     const content = /\.(woff2|jpg|png)$/.test(key)
-      ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+      ? binary(key, data)
       : type === 'text/html' || key === 'robots.txt' || key === 'llms.txt' || key === 'sitemap.xml'
         ? page.replaceAll('__WYKLO_ORIGIN__', url.origin)
         : page

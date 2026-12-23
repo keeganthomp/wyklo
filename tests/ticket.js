@@ -31,9 +31,25 @@ export async function checkTicket() {
   await Promise.all(panel.getAnimations().map((animation) => animation.finished))
   const amount = el('amount')
   const keypad = el('keypad')
-  const controls = [amount, el('submit')]
+  const roll = el('amountRoll')
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const controls = [
+    panel,
+    el('ticket'),
+    el('orderTitle'),
+    el('side'),
+    el('paperTypes'),
+    el('amountBlock'),
+    el('amountLabel'),
+    amount,
+    el('orderTotal'),
+    el('presets'),
+    el('submit'),
+  ]
   if (!keypad.hidden) controls.push(keypad)
-  const positions = controls.map((node) => node.getBoundingClientRect().top)
+  const positions = controls.map((node) => node.getBoundingClientRect())
+  if (el('paperDetails').open || el('unitEstimate').textContent || !el('amountHint').textContent)
+    throw Error('Expected only an available balance under the empty amount')
   let drift = 0
   const samples = []
   function check() {
@@ -43,7 +59,12 @@ export async function checkTicket() {
       const { top, bottom, height, left, right } = node.getBoundingClientRect()
       if (!height || top < 0 || bottom > innerHeight + 1 || left < 0 || right > innerWidth + 1)
         throw Error(node.id + ' outside viewport')
-      drift = Math.max(drift, Math.abs(top - positions[i]))
+      const base = positions[i]
+      drift = Math.max(drift, Math.abs(top - base.top), Math.abs(bottom - base.bottom))
+      // Only the native input grows horizontally to follow the digits.
+      if (node !== amount)
+        drift = Math.max(drift, Math.abs(left - base.left), Math.abs(right - base.right))
+      if (drift) throw Error(node.id + ' moved by ' + drift + 'px')
     })
   }
   // One edit per frame. This measures dispatch to the next animation callback,
@@ -65,7 +86,12 @@ export async function checkTicket() {
     amount.dispatchEvent(new InputEvent('input', options))
   }
   for (let round = 0; round < 4; round++) {
-    for (const key of '100001') await edit(() => type(key))
+    for (const key of '100001')
+      await edit(() => {
+        type(key)
+        if (roll.getAttribute('aria-hidden') !== 'true' || !!roll.firstChild === reduced)
+          throw Error('Amount motion did not respect the motion preference')
+      })
     if (amount.value !== '100,001') throw Error('Incorrect grouped amount ' + amount.value)
     if (!el('submit').disabled) throw Error('Overspending was enabled')
     for (const preset of el('presets').children) await edit(() => preset.click())
@@ -87,6 +113,14 @@ export async function checkTicket() {
     check()
   } while (performance.now() - start < 400)
   if (quotes - before !== 1) throw Error('Expected one quote for the final typing burst')
+  if (roll.firstChild || amount.value !== '100') throw Error('Amount failed to settle')
+  el('amountInfo').click()
+  const details = el('paperDetails')
+  if (!details.open || !el('fillPrice').getClientRects().length || !el('unitEstimate').textContent)
+    throw Error('Missing Paper order details')
+  details.querySelector('.dismiss').click()
+  while (details.open) await frame()
+  check()
   samples.sort((a, b) => a - b)
   const p95 = samples[Math.ceil(samples.length * 0.95) - 1]
   // A six-digit BTC target must fit even in the shorter landscape column.
@@ -97,11 +131,11 @@ export async function checkTicket() {
   await frame()
   if (target.value !== '120,000.00' || target.scrollWidth > target.clientWidth + 1)
     throw Error('Grouped limit clipped or misformatted')
-  const names = controls.map((node) => node.id).join(', ')
+  check()
   panel.querySelector('.dismiss').click()
   return [
     `${innerWidth} × ${innerHeight} · Paper ticket · open to next frame ${first.toFixed(1)} ms`,
     `${samples.length} edits · next-frame p95 ${p95.toFixed(1)} ms · quote requests ${quotes}`,
-    `${drift > 1 ? 'FAIL ' : ''}${names} · maximum vertical drift ${drift.toFixed(2)}px`,
+    `${controls.length} elements · maximum layout drift ${drift.toFixed(2)}px`,
   ].join('\n')
 }

@@ -293,7 +293,7 @@ main {
 .orderActions {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 14px;
 }
 #instrument {
   display: flex;
@@ -985,17 +985,6 @@ h2 {
   border-radius: 50%;
   background: #858589;
 }
-#feed[data-state='connecting'] {
-  animation: connecting 1.25s ease-in-out infinite alternate;
-}
-@keyframes connecting {
-  from {
-    opacity: 0.48;
-  }
-  to {
-    opacity: 0.87;
-  }
-}
 #feed[data-state='live'] .dot {
   background: var(--up);
 }
@@ -1330,11 +1319,63 @@ dialog[data-view='chart'] #content button {
   margin-top: 4px;
   font-size: 12px;
 }
-#content .between:has(.manageOrder) > :first-child {
-  flex: 1;
+.orderList {
+  margin: -8px -10px;
 }
-#content .manageOrder {
-  min-height: 38px;
+.manageOrder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  gap: 14px;
+  width: 100%;
+  padding: 12px 12px 12px 10px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 530;
+  border-radius: 10px;
+}
+.manageOrder > :last-child {
+  text-align: right;
+}
+.manageOrder[data-side='buy'] > :first-child {
+  color: #89e3c2;
+}
+.manageOrder[data-side='sell'] > :first-child {
+  color: #ffadb2;
+}
+.manageOrder small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 450;
+  color: #aaaab0;
+}
+.manageOrder:active {
+  background: #ffffff12;
+  transform: scale(0.99);
+}
+#dialog[data-sheet='orders'] {
+  background-color: rgb(28 28 30 / 90%);
+}
+#dialog[data-sheet='orders'] [data-id='confirm'] {
+  color: #ffadb2;
+}
+#dialog[data-sheet='orders'] .between strong {
+  color: var(--ink);
+  font-weight: 520;
+}
+#content #applyLimit:disabled,
+#content .minor:disabled {
+  cursor: default;
+  transform: none;
+  filter: none;
+  color: #99999e;
+  background: #ffffff10;
+  box-shadow: none;
+}
+#content .field #newLimit {
+  text-align: right;
+  font-size: 16px;
 }
 #content h3 {
   margin: 2px 0 0;
@@ -1452,49 +1493,42 @@ dialog[data-view='chart'] #content button {
 #legend:not(.reading) span {
   margin-right: 18px;
 }
+#openOrders,
 #orders {
-  color: var(--gray);
-  font-size: 12px;
-  align-self: flex-start;
-  gap: 6px;
+  gap: 8px;
+  height: 34px;
+  padding-inline: 8px 10px;
+  color: #c5c5cb;
+  font-size: 13px;
+  font-weight: 510;
+  outline-offset: -1px;
 }
-#orders:hover {
-  color: white;
-}
-#openOrders {
-  position: relative;
-  padding-inline: 10px;
-  margin-left: 4px;
-  height: 32px;
-  border-radius: 999px;
-  background: transparent;
-  font-size: 12px;
-  color: #f6d66b;
-  outline-offset: -2px;
+#openOrders::after,
+#orders::after,
+.manageOrder::after {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  opacity: 0.65;
+  transition:
+    translate 160ms var(--glide),
+    opacity 140ms;
 }
 .orderActions #openOrders {
-  margin-left: 0;
-  min-width: 108px;
+  height: 40px;
 }
-/* Pulse the inset ring and tint, keeping the label and tap area steady. */
-#openOrders::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  margin-block: auto;
-  height: 20px;
-  border: 1px solid;
-  border-radius: inherit;
-  background: #f6d66b26;
-  opacity: 0.62;
-  pointer-events: none;
-}
-#openOrders:not(:hover, :focus-visible)::before {
-  animation: orderPulse 3.2s ease-in-out infinite;
-}
-@keyframes orderPulse {
-  50% {
-    opacity: 0.34;
+@media (hover: hover) {
+  :is(#openOrders, #orders, .manageOrder):hover {
+    color: var(--ink);
+    background-color: #ffffff0d;
+  }
+  :is(#openOrders, #orders, .manageOrder):hover::after {
+    translate: 2px;
+    opacity: 1;
   }
 }
 #liveHint {
@@ -1817,8 +1851,7 @@ dialog[open][inert]::backdrop {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: clamp(80px, 12dvh, 108px) 46px minmax(0, 1fr) 46px;
   }
-  #feed,
-  #openOrders {
+  #feed {
     height: 34px;
   }
   #interval {
@@ -2004,6 +2037,16 @@ dialog[open][inert]::backdrop {
   .summary {
     padding: 0 20px;
   }
+  .summary > :is(.spacer, .orderActions) {
+    display: none;
+  }
+  #instrument,
+  #instrument > .row {
+    width: 100%;
+  }
+  #openOrders {
+    margin-inline: auto -8px;
+  }
 }
 @media (max-width: 355px) and (min-height: 481px) {
   .summary {
@@ -2041,6 +2084,15 @@ dialog[open][inert]::backdrop {
   }
   .summary {
     padding-top: 0;
+  }
+  /* On a single line, keep the price and trading controls fully visible. */
+  #stats {
+    padding-top: 0;
+  }
+  @media (max-width: 1280px) {
+    .summary:has(#openOrders:not([hidden])) #stats {
+      display: none;
+    }
   }
   #legend {
     display: none;
@@ -3351,6 +3403,7 @@ dialog[open][inert]::backdrop {
   }
   *,
   *:before,
+  *:after,
   *::backdrop {
     transition: none !important;
     animation: none !important;

@@ -40,6 +40,7 @@ export async function mountains(
   still: HTMLCanvasElement,
   meshFor: typeof import('./terrain.ts').terrainMesh,
   motion: MediaQueryList,
+  prepared?: import('./terrain.ts').Landscape,
 ) {
   const hero = still.parentElement!
   const canvas = still.cloneNode() as HTMLCanvasElement
@@ -103,25 +104,29 @@ export async function mountains(
     previous = 0
     if (count && visible && !hero.inert && !document.hidden) draw(performance.now())
   }
-  // Leave the fallback in place while preparing the mesh. Submit the first
-  // WebGL frame separately so layout and shader warmup have their own turn.
-  const size = still.getBoundingClientRect()
-  let prepared: Float32Array | undefined = meshFor(size.width, size.height)
+  // Submit the first WebGL frame separately from shader warmup.
   await new Promise(requestAnimationFrame)
   if (!motion.matches || gl.isContextLost()) return
-  const measure = (width: number, height: number) => {
+  let job: AbortController | undefined
+  const measure = async (width: number, height: number) => {
+    job?.abort()
     if (!width || !height) return
+    job = new AbortController()
+    const { signal } = job
+    const mesh =
+      prepared && width === prepared.width && height === prepared.height
+        ? prepared.mesh
+        : await meshFor(width, height, signal)
+    prepared = undefined
+    if (signal.aborted || !mesh) return
+    distance = hero.offsetHeight * 0.78
     const ratio = Math.min(devicePixelRatio, 2)
     canvas.width = Math.round(width * ratio)
     canvas.height = Math.round(height * ratio)
     gl.viewport(0, 0, canvas.width, canvas.height)
     gl.uniform3f(screen, canvas.width, canvas.height, ratio)
-    const mesh =
-      prepared && width === size.width && height === size.height ? prepared : meshFor(width, height)
-    prepared = undefined
     gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW)
     count = mesh.length / 6
-    distance = hero.offsetHeight * 0.78
     sync()
   }
   const resize = new ResizeObserver(([entry]) =>
@@ -134,6 +139,7 @@ export async function mountains(
   // Expanding the chart makes the hero inert, even if it's still in the viewport.
   const cover = new MutationObserver(sync)
   function stop() {
+    job?.abort()
     count = 0
     cancelAnimationFrame(frame)
     resize.disconnect()

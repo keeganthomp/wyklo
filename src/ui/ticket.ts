@@ -16,7 +16,7 @@ import {
 } from '../trading/paper.ts'
 import { paperDraft } from '../trading/draft.ts'
 import { manageLimit } from './manage-limit.ts'
-import { paperTicket } from './paper-ticket.ts'
+import { paperTicket, rollAmount } from './paper-ticket.ts'
 import { holdingRows, paperHoldings, updateHoldings } from './holdings.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
 import { orderKeypad } from './keypad.ts'
@@ -222,6 +222,11 @@ export function bindTicket(chart: Chart, market: Market) {
     return pricing.marketOrder(market, market.symbol, buy, decimalText($('amount')), fixed)
   }
   const showDraft = paperTicket(preset)
+  const details = $('paperDetails')
+  on('amountInfo', () => showPanel(details))
+  function closeDetails() {
+    if (details.open) details.close()
+  }
   let fraction = 0
   let stopQuote: ReturnType<Pricing['watchQuote']> | undefined
   let preview: Estimate | null | undefined
@@ -271,6 +276,7 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   tradePanel.addEventListener('close', () => {
     if (tradePanel.open) return
+    closeDetails()
     clearQuote()
     restoreTicket()
   })
@@ -304,7 +310,8 @@ export function bindTicket(chart: Chart, market: Market) {
     const pinned = mobile.matches ? undefined : preview
     const saved = !pinned && mark && fresh(mark) === undefined
     const value = pinned?.order.mark ?? mark?.price
-    setText($('orderPrice'), price(market.symbol, value) + ' · ' + (saved ? 'Saved' : market.symbol))
+    const suffix = saved ? ' · Saved' : paper ? '' : ' · ' + market.symbol
+    setText($('orderPrice'), price(market.symbol, value) + suffix)
   }
   function currentDraft() {
     return paperDraft(account, {
@@ -356,10 +363,16 @@ export function bindTicket(chart: Chart, market: Market) {
     return dollars
   }
   function preset(pct: number) {
+    closeDetails()
     selectField($('amount'), true)
-    fraction = pct / 100
-    refreshTicket()
+    editAmount(pct / 100)
     if (!$('amount').readOnly) $('amount').select()
+  }
+  function editAmount(part = 0) {
+    const previous = $('amountLabel').dataset.value
+    fraction = part
+    refreshTicket()
+    if (paper && previous) rollAmount(previous, $('amount').value || '0')
   }
   function focusAmount() {
     if (!$('amount').readOnly) $('amount').focus({ preventScroll: true })
@@ -460,10 +473,7 @@ export function bindTicket(chart: Chart, market: Market) {
       },
     )
   })
-  bindDecimal($('amount'), () => {
-    fraction = 0
-    refreshTicket()
-  })
+  bindDecimal($('amount'), editAmount)
   bindDecimal($('limit'), refreshTicket)
   function record(message = '', fill?: (typeof account.history)[number]) {
     const saved = save('account', account)
@@ -487,7 +497,7 @@ export function bindTicket(chart: Chart, market: Market) {
     if (message) notify(message)
   }
   on('submit', () => {
-    if (!tradePanel.open || tradePanel.inert || dialog.open) return
+    if (!tradePanel.open || tradePanel.inert || dialog.open || details.open) return
     let field = $('amount')
     try {
       if (!paper) {
@@ -552,7 +562,7 @@ export function bindTicket(chart: Chart, market: Market) {
   })
   const mode = $('mode')
   const [paperButton, liveButton] = mode.querySelectorAll('button')
-  if (paperOnly) mode.outerHTML = '<small id="mode">Paper trading</small>'
+  if (paperOnly) mode.outerHTML = '<small id="mode">Paper</small>'
   else {
     paperButton.onclick = () => setMode(true)
     liveButton.onclick = () => setMode(false)
@@ -564,10 +574,14 @@ export function bindTicket(chart: Chart, market: Market) {
     if (paper === isPaper) return
     paper = isPaper
     tradePanel.classList.toggle('paper', paper)
-    if (paper) $('orderTotal').prepend($('limitLabel'))
-    else {
+    if (paper) {
+      $('orderTotal').prepend($('limitLabel'))
+      $('orders').before($('breakdown'))
+    } else {
+      $('orderTotal').prepend($('breakdown'))
       $('amountBlock').before($('limitLabel'))
       setText($('unitEstimate'), '')
+      setText($('amountHint'), '')
     }
     $('amount').placeholder = paper ? '0' : '0.00'
     syncOrders()
@@ -601,8 +615,6 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   const side = (o: PaperOrder) => (o.buy ? 'Buy ' : 'Sell ') + o.symbol
   const describe = (o: PaperOrder) => `${side(o)}<small>${money(tradeValue(o))}</small>`
-  const summary = (left: string, right: string, action = '') =>
-    `<div class="between"><span>${left}</span><span style="text-align:right">${right}</span>${action}</div>`
   const pageSize = 25
   function orderPage(orders: PaperOrder[], start = 0) {
     const total = orders.length
@@ -616,16 +628,14 @@ export function bindTicket(chart: Chart, market: Market) {
     </div>`
         : ''
     const page = orders.slice(start, end)
-    const html =
-      pages +
-      rows(page, (o, i) => {
-        const target = price(o.symbol, o.limit)
-        return summary(
-          describe(o),
-          target + '<small>Limit price</small>',
-          `<button class="minor manageOrder" id="manage${i}" aria-label="Manage ${side(o)} at ${target}">Manage</button>`,
-        )
-      })
+    const list = rows(page, (o, i) => {
+      const target = price(o.symbol, o.limit)
+      return `<button class="manageOrder" id="manage${i}" data-side="${o.buy ? 'buy' : 'sell'}"
+        aria-label="Manage ${side(o)} at ${target}, ${money(tradeValue(o))}">
+        <span>${describe(o)}</span><span>${target}<small>Limit price</small></span>
+      </button>`
+    })
+    const html = pages + '<div class="orderList">' + list + '</div>'
     function bind() {
       page.forEach((order, i) => on('manage' + i, () => edit(order)))
       if (total <= pageSize) return
@@ -647,6 +657,7 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   function openOrders(orders = account.orders, start = 0) {
     if (!paper || start < 0 || start >= orders.length) return
+    closeDetails()
     const page = orderPage(orders, start)
     modal(
       orders === account.orders ? 'Open orders' : orders[0].symbol + ' limits',
@@ -664,8 +675,10 @@ export function bindTicket(chart: Chart, market: Market) {
     })
     const holdings = paperHoldings(account.funds, quote)
     const page = orderPage(account.orders)
-    const pastOrders = rows(account.history, (o) =>
-      summary(describe(o), `@ ${price(o.symbol, o.mark)}<small>${orderDate.format(o.at)}</small>`),
+    const pastOrders = rows(
+      account.history,
+      (o) => `<div class="between"><span>${describe(o)}</span>
+        <span style="text-align:right">@ ${price(o.symbol, o.mark)}<small>${orderDate.format(o.at)}</small></span></div>`,
     )
     modal(
       'Paper portfolio',
@@ -744,6 +757,7 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   on('alerts', () => alertAt(selectedLevel(chart)))
   on('proceedsAlert', async () => {
+    closeDetails()
     const panel = await loadAlerts()
     if (!panel || !pricing?.current(preview) || preview.order.buy) return
     panel.open(market.symbol, preview.value, preview.order)

@@ -6,15 +6,29 @@ import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 
 const origin = 'https://example.org'
+const font = Buffer.from([0, 127, 128, 255])
 const files = {
   'app.html': ['text/html', '<head><!-- discovery --><script src="app.js"></script></head>'],
   'index.html': ['text/html', '<head><!-- discovery --></head><!-- footer -->'],
+  'inter.woff2': ['font/woff2', font.toString('base64')],
 }
 discover(files, 'home.css', origin)
 globalThis.__FILES__ = files
 const { default: worker } = await import('../worker/index.ts')
 delete globalThis.__FILES__
 const get = (path) => worker.fetch(new Request(origin + path), {})
+
+test('a bundled font decodes once and each request gets independent bytes', async (t) => {
+  const decode = t.mock.method(globalThis, 'atob')
+  const first = await get('/inter.woff2')
+  const copy = Buffer.from(await first.arrayBuffer())
+  assert.deepEqual(copy, font)
+  copy.fill(0)
+  const next = await get('/inter.woff2?version=2')
+  assert.equal(next.headers.get('content-type'), 'font/woff2')
+  assert.deepEqual(Buffer.from(await next.arrayBuffer()), font)
+  assert.equal(decode.mock.callCount(), 1)
+})
 
 test('only public pages appear in the sitemap and have readable metadata', async () => {
   const sitemap = await (await get('/sitemap.xml')).text()

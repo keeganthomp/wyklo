@@ -2,7 +2,7 @@ import { fresh, validUntil } from '../market/market.ts'
 import { frames, isFrame, type Candle } from '../market/timeline.ts'
 import { number, percent, price } from '../shared/format.ts'
 import { SolPreview } from './preview.ts'
-import { terrain, terrainMesh } from './terrain.ts'
+import { landscape, terrainMesh } from './terrain.ts'
 // Older invites predate the dedicated workspace route.
 function followInvite() {
   if (location.hash.startsWith('#room=')) location.replace('/app' + location.hash)
@@ -58,20 +58,29 @@ function surface(id: string, paint: Paint) {
 }
 
 if (!location.hash.startsWith('#room=')) {
-  // The CSS mask is fully transparent below 82% at every screen size.
-  surface('#terrain', (ctx, w, h) => terrain(ctx, w, h, h * 0.82))
+  const still = document.querySelector<HTMLCanvasElement>('#terrain')!
+  const takeLandscape = landscape(still, motion)
   // First paint and navigation never wait for animation code or a GPU context.
   window.addEventListener('load', () => {
-    if (!motion.matches || navigator.connection?.saveData) return
+    if (!motion.matches || navigator.connection?.saveData) {
+      takeLandscape()
+      return
+    }
     const start = async () => {
-      if (!motion.matches) return
+      if (!motion.matches || navigator.connection?.saveData) {
+        takeLandscape()
+        return
+      }
       if (document.hidden) {
         document.addEventListener('visibilitychange', start, { once: true })
         return
       }
       try {
-        const { mountains, roomDemo } = await import('./room-demo.ts')
-        await mountains(document.querySelector('#terrain')!, terrainMesh, motion)
+        const [{ mountains, roomDemo }, prepared] = await Promise.all([
+          import('./room-demo.ts'),
+          takeLandscape(),
+        ])
+        await mountains(still, terrainMesh, motion, prepared)
         // Give the terrain its first paint before starting the cursor.
         requestAnimationFrame(() => {
           if (!chosen && motion.matches) {

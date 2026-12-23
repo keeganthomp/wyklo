@@ -65,7 +65,9 @@ function page(t) {
           querySelector() {},
           querySelectorAll: () =>
             id === 'presets'
-              ? [25, 50, 75, 100].map((n) => Object.assign(get('preset' + n), { textContent: n + '%' }))
+              ? [25, 50, 75, 100].map((n) =>
+                  Object.assign(get('preset' + n), { textContent: n === 100 ? 'Max' : n + '%' }),
+                )
               : [get(id + '-0'), get(id + '-1')],
           getAnimations: () => [],
           showModal() {
@@ -262,14 +264,14 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       get('balance').onclick()
       await sheet.waitFor(() => assert.ok(publish))
       tick(0.0000125)
-      assert.equal(get('orderPrice').textContent, '$0.000012500 · BONK')
+      assert.equal(get('orderPrice').textContent, '$0.000012500')
       assert.equal(get('fillLabel').textContent, 'Saved price')
       assert.equal(get('fillPrice').textContent, '$0.000012340')
       const estimate = { ...sale, order: { mark: 0.0000124 } }
       publish(estimate)
-      assert.equal(get('orderPrice').textContent, '$0.000012500 · BONK')
+      assert.equal(get('orderPrice').textContent, '$0.000012500')
       tick(0.0000126)
-      assert.equal(get('orderPrice').textContent, '$0.000012600 · BONK')
+      assert.equal(get('orderPrice').textContent, '$0.000012600')
       market.quotes.BONK.tickTime -= 60000
       ticket.poll()
       assert.equal(get('orderPrice').textContent, '$0.000012600 · Saved')
@@ -524,7 +526,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   get('amount').value = '11'
   ticket.orderAt(1, true)
   tick(0.0000123)
-  assert.equal(get('orderPrice').textContent, '$0.000012300 · BONK')
+  assert.equal(get('orderPrice').textContent, '$0.000012300')
   assert.equal(get('amount').value, '11')
   assert.equal(get('limit').value, '0.000012345')
 
@@ -637,6 +639,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     enter('newLimit', '0.000031234')
     get('cancelLimit').onclick()
     assert.equal(get('title').textContent, 'Cancel BONK limit?')
+    assert.equal(get('dialog').dataset.sheet, 'orders')
     get('choice-keep').onclick()
     assert.equal(get('newLimit').value, '0.000031234')
     counts(1)
@@ -865,12 +868,21 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       )
       assert.equal(get('submit').disabled, true)
       get('side-0').onclick()
+      assert.equal(get('unitEstimate').textContent, '')
       get('paperLimit').onclick()
       enter('amount', '100')
       enter('limit', '50')
       assert.equal(get('unitEstimate').textContent, '≈ 2.5 SOL at market')
       enter('limit', '25')
       assert.equal(get('unitEstimate').textContent, '≈ 4 SOL at limit')
+      assert.equal(get('amountHint').textContent, '≈ 4 SOL')
+      get('amountInfo').onclick()
+      assert.ok(get('paperDetails').open)
+      get('submit').onclick()
+      assert.ok(get('tradePanel').open)
+      get('balance').onclick()
+      assert.equal(get('paperDetails').open, false)
+      assert.equal(get('preset100').getAttribute('aria-pressed'), 'true')
       get('preset50').onclick()
       assert.equal(get('preset50').getAttribute('aria-pressed'), 'true')
       get('side-1').onclick()

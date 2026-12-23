@@ -51,12 +51,31 @@ export function showPanel(panel: HTMLDialogElement, sheet?: 'watchlist' | 'trade
   panel.scrollTop = 0
   if (panel === dialog) $('close').blur()
 }
+let orderResize: Animation | undefined
 export function modal(title: string, contents: string, sheet?: ContentSheet) {
-  dialog.dataset.view = title.toLowerCase().split(' ')[0]
+  const view = title.toLowerCase().split(' ')[0]
+  // The list, price editor and cancellation prompt share a single sheet.
+  // Resize only on navigation, never on quote updates or a list refresh.
+  const resize =
+    sheet === 'orders' &&
+    dialog.open &&
+    !dialog.inert &&
+    dialog.dataset.sheet === sheet &&
+    dialog.dataset.view !== view &&
+    !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const height = resize ? dialog.offsetHeight : 0
+  orderResize?.cancel()
+  dialog.dataset.view = view
   $('title').textContent = title
   html('content', contents)
   showPanel(dialog, sheet)
   $('content').scrollTop = 0
+  if (height) {
+    orderResize = dialog.animate([{ height: height + 'px' }, { height: dialog.offsetHeight + 'px' }], {
+      duration: 180,
+      easing: 'cubic-bezier(0.22, 0.85, 0.25, 1)',
+    })
+  }
 }
 // Keep the native modal in the top layer until the slide finishes, including on Safari.
 export async function dismiss(panel: HTMLDialogElement) {
@@ -91,6 +110,7 @@ export function choice<K extends string>(
   options: readonly (readonly [K, string, string?, boolean?, boolean?])[],
   select: (key: K) => void,
   switches = false,
+  sheet?: ContentSheet,
 ) {
   modal(
     title,
@@ -100,6 +120,7 @@ export function choice<K extends string>(
       const mark = control ? '<span class="toggle"></span>' : checked ? icon('check') : ''
       return item(label, hint, `data-id="${k}" ${control} ${disabled ? 'disabled' : ''}`, mark)
     }),
+    sheet,
   )
   for (const b of $('content').querySelectorAll<HTMLButtonElement>('button[data-id]'))
     b.onclick = () => {
@@ -113,6 +134,7 @@ export function confirmAction(
   keep: string,
   action: string,
   decide: (confirmed: boolean) => void,
+  sheet?: ContentSheet,
 ) {
   choice(
     title,
@@ -121,6 +143,8 @@ export function confirmAction(
       ['confirm', action],
     ],
     (key) => decide(key === 'confirm'),
+    false,
+    sheet,
   )
 }
 
@@ -132,7 +156,7 @@ function onBackdrop(panel: HTMLDialogElement, event: MouseEvent) {
   const { clientX: x, clientY: y } = event
   return x < left || x > right || y < top || y > bottom
 }
-for (const panel of [dialog, tradePanel, watchPanel]) {
+for (const panel of [dialog, tradePanel, watchPanel, $('paperDetails')]) {
   const button = panel.querySelector<HTMLElement>('.dismiss')
   if (button) button.onclick = () => dismiss(panel)
   panel.oncancel = (event) => {

@@ -179,6 +179,42 @@
         <div id="rows"></div>
       </section>
     </dialog>
+    <dialog id="paperDetails" aria-label="Paper order details">
+      <div class="between">
+        <h2>Order details</h2>
+        <button class="icon dismiss" aria-label="Close details">
+          <i data-i="x"></i>
+        </button>
+      </div>
+      <div id="avail" class="between subtle">
+        <span id="availableLabel">Buying power</span>
+        <button id="balance" title="Use full balance"></button>
+      </div>
+      <span id="unitEstimate"></span>
+      <div id="breakdown" class="subtle">
+        <div class="between" id="estimateRow" hidden>
+          <span id="fillLabel">Est. fill</span><span id="fillPrice">—</span>
+        </div>
+        <div class="between">
+          <span class="row"
+            ><span id="receiveLabel"></span>
+            <button
+              id="proceedsAlert"
+              aria-label="Alert on estimated proceeds"
+              title="Alert on estimated proceeds"
+              hidden
+            >
+              <i data-i="bell"></i>
+            </button> </span
+          ><span id="get">—</span>
+        </div>
+        <div class="between" id="minimumRow" hidden>
+          <span>Min. before network costs</span><span id="minimum">—</span>
+        </div>
+        <div id="difference" hidden></div>
+      </div>
+      <button id="orders" aria-haspopup="dialog" aria-controls="dialog" hidden></button>
+    </dialog>
     <dialog class="paper" id="tradePanel" aria-label="Buy and sell">
       <section id="ticket">
         <div id="orderFields">
@@ -207,27 +243,31 @@
           </div>
           <div id="amountBlock">
             <label id="amountLabel">
-              <span>Amount</span>
+              <span class="amountCaption">Amount</span>
+              <span id="amountRoll" aria-hidden="true"></span>
               <input
                 id="amount"
                 aria-label="Amount USD"
-                aria-describedby="unitEstimate"
+                aria-describedby="amountHint"
                 autocomplete="off"
                 inputmode="decimal"
                 placeholder="0"
               />
               <strong>USD</strong>
             </label>
-            <span id="unitEstimate"></span>
+            <button
+              id="amountInfo"
+              aria-haspopup="dialog"
+              aria-controls="paperDetails"
+              aria-label="Order details"
+              aria-describedby="amountHint"
+            >
+              <span id="amountHint"></span><i data-i="down"></i>
+            </button>
             <p id="orderError" role="alert" hidden></p>
           </div>
-          <div id="avail" class="between subtle">
-            <span id="availableLabel">Buying power</span>
-            <button id="orders" aria-haspopup="dialog" aria-controls="dialog" hidden></button>
-            <button id="balance" title="Use full balance"></button>
-          </div>
           <div id="presets">
-            <button>25%</button><button>50%</button><button>75%</button><button>100%</button>
+            <button>25%</button><button>50%</button><button>75%</button><button>Max</button>
           </div>
         </div>
         <div id="orderEntry">
@@ -240,26 +280,6 @@
                 autocomplete="off"
               /><strong>USD</strong></label
             >
-            <div class="between" id="estimateRow" hidden>
-              <span id="fillLabel">Est. fill</span><span id="fillPrice">—</span>
-            </div>
-            <div class="between">
-              <span class="row"
-                ><span id="receiveLabel"></span>
-                <button
-                  id="proceedsAlert"
-                  aria-label="Alert on estimated proceeds"
-                  title="Alert on estimated proceeds"
-                  hidden
-                >
-                  <i data-i="bell"></i>
-                </button> </span
-              ><span id="get">—</span>
-            </div>
-            <div class="between" id="minimumRow" hidden>
-              <span>Min. before network costs</span><span id="minimum">—</span>
-            </div>
-            <div id="difference" hidden></div>
           </div>
           <div id="keypad" role="group" hidden><!-- keypad --></div>
           <p id="liveHint" hidden>Real funds. Check price and fees before signing.</p>

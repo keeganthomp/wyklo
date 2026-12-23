@@ -1,9 +1,65 @@
 import { groupDecimal } from './decimal.ts'
 import type { paperDraft } from '../trading/draft.ts'
-import { money, price, quantity } from '../shared/format.ts'
+import { money, number, price, quantity } from '../shared/format.ts'
 import { $, active, setText } from './dom.ts'
 
 type Draft = ReturnType<typeof paperDraft>
+
+// Animate a visual copy only. The input, caret and quote always have the final
+// value, even if the next key arrives before this roll finishes.
+export function rollAmount(from: string, to: string) {
+  const layer = $('amountRoll')
+  if (
+    !layer.animate ||
+    from === to ||
+    !/^[\d,.]{1,16}$/.test(from) ||
+    !/^[\d,.]{1,16}$/.test(to) ||
+    matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+    return
+  const reverse = to.length < from.length || (to.length === from.length && to < from)
+  layer.classList.toggle('reverse', reverse)
+  const frames = [
+    { transform: 'translateY(' + (reverse ? '-100%' : '100%') + ')' },
+    { transform: 'none' },
+  ]
+  const before = from.replaceAll(',', '')
+  const after = to.replaceAll(',', '')
+  let index = 0
+  const digits = Array.from(to, (digit) => {
+    const cell = document.createElement('i')
+    cell.textContent = digit
+    if (digit !== ',') {
+      const old = before[index++]
+      if (digit !== old && /\d/.test(digit)) cell.dataset.from = old || ''
+    }
+    return cell
+  })
+  if (before.startsWith(after) && before !== after) {
+    const tail = document.createElement('i')
+    tail.dataset.from = before[after.length]
+    digits.push(tail)
+  }
+  layer.replaceChildren(...digits)
+  let last: Animation | undefined
+  for (const cell of digits)
+    if (cell.dataset.from !== undefined)
+      last = cell.animate(frames, { duration: 145, easing: 'cubic-bezier(0.2, 0.78, 0.25, 1)' })
+  if (!last) layer.replaceChildren()
+  else
+    last.onfinish = () => {
+      if (digits[0].isConnected) layer.replaceChildren()
+    }
+}
+
+// Keep the full base-unit estimate in the details, and avoid rounding tiny
+// positions to zero in the compact line under the amount.
+function sizeHint({ symbol, quantity: units }: Draft) {
+  if (units < 0.0001) return quantity(symbol, units)
+  const precision = units >= 1 ? 4 : 6
+  return number(units, precision).replace(/\.?0+$/, '') + ' ' + symbol
+}
+
 function summary(draft: Draft, saved: boolean) {
   const { buy, isLimit, symbol, quoted, mark, error } = draft
   $('estimateRow').hidden = isLimit
@@ -21,7 +77,7 @@ function summary(draft: Draft, saved: boolean) {
 
 export function paperTicket(preset: (pct: number) => void) {
   const presets = [...$('presets').querySelectorAll('button')].map((button) => {
-    const pct = parseInt(button.textContent)
+    const pct = button.textContent === 'Max' ? 100 : parseInt(button.textContent)
     button.onclick = () => preset(pct)
     return { button, fraction: pct / 100 }
   })
@@ -38,15 +94,23 @@ export function paperTicket(preset: (pct: number) => void) {
     if (amount.value !== value) amount.value = value
     const text = value || '0'
     if (label.dataset.value !== text) {
+      if ($('amountRoll').firstChild) $('amountRoll').textContent = ''
       label.dataset.value = text
       label.style.setProperty('--characters', String(text.length + 1))
     }
     const waiting = draft.empty
     const suffix = draft.isLimit ? (draft.resting ? ' at limit' : ' at market') : ''
-    setText(hint, waiting ? 'Amount in USD' : error || '≈ ' + quantity(symbol, draft.quantity) + suffix)
-    hint.classList.toggle('issue', !!error && !waiting && !!available)
+    setText(hint, waiting ? '' : error || '≈ ' + quantity(symbol, draft.quantity) + suffix)
+    const info = $('amountHint')
+    const funds = buy ? money(available) : quantity(symbol, available)
+    const crossing = draft.isLimit && !draft.resting
+    setText(
+      info,
+      waiting ? funds + ' available' : error || '≈ ' + sizeHint(draft) + (crossing ? ' at market' : ''),
+    )
+    info.classList.toggle('issue', !!error && !waiting && !!available)
     setText($('availableLabel'), buy ? 'Buying power' : 'Available')
-    setText(balance, buy ? money(available) : quantity(symbol, available))
+    setText(balance, funds)
     balance.disabled = disabled
     for (const option of presets) {
       active(option.button, option.fraction === fraction)

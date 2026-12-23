@@ -2,16 +2,59 @@
 #amountBlock {
   display: contents;
 }
-#tradePanel:not(.paper) :is(#paperTypes, #unitEstimate),
+#tradePanel:not(.paper) :is(#paperTypes, #amountInfo, #amountRoll),
 #tradePanel.paper #kind {
   display: none;
 }
 #tradePanel.paper {
-  --amount-size: 46px;
-  --amount-height: 94px;
-  --terms-height: 90px;
+  --amount-size: 60px;
+  --amount-height: 145px;
+  --terms-height: 44px;
   --side-ink: #89e3c2;
   --side-tint: #244139;
+  background-color: #19191b;
+}
+#tradePanel.paper #ticket {
+  row-gap: clamp(5px, calc(4dvh - 19px), 14px);
+}
+#tradePanel.paper .sectionhead {
+  min-height: 34px;
+}
+#tradePanel.paper #ticket .sectionhead > :first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+#tradePanel.paper #orderPrice {
+  font-size: 13px;
+  font-weight: 440;
+  margin: 0;
+  color: #aaaab1;
+}
+/* Stack the price beside the mode switch unless it already has its own row. */
+@media (height > 540px), (width >= 640px), (width < 380px) {
+  #tradePanel.paper #ticket .sectionhead:has(#mode.switch) > :first-child {
+    display: block;
+  }
+}
+@media (height <= 540px) and (380px <= width < 640px) {
+  #tradePanel.paper #ticket .sectionhead:has(small#mode) {
+    display: flex;
+  }
+  #tradePanel.paper #ticket small#mode {
+    margin-left: auto;
+  }
+}
+#tradePanel.paper #ticket .dismiss {
+  background: none;
+}
+#tradePanel.paper #ticket .dismiss .i {
+  width: 18px;
+}
+#tradePanel.paper small#mode {
+  width: auto;
+  margin-right: 5px;
 }
 #tradePanel.paper:has(#side button:last-child.active) {
   --side-ink: #ffadb2;
@@ -20,11 +63,36 @@
 #tradePanel.paper .orderOptions {
   gap: 10px;
 }
+#tradePanel.paper #paperTypes {
+  margin-left: auto;
+  flex: 0 1 142px;
+  font-size: 13px;
+}
+#tradePanel.paper #paperTypes button {
+  height: 32px;
+}
 #tradePanel.paper .switch button {
   min-width: 0;
 }
+#tradePanel.paper #side {
+  background: none;
+  padding: 0;
+  margin-left: -12px;
+  flex: 0 1 118px;
+}
+#tradePanel.paper #side button {
+  font-size: 16px;
+  font-weight: 550;
+  padding-bottom: 4px;
+  height: 40px;
+}
 #tradePanel.paper #side:before {
-  background: var(--side-tint);
+  background: var(--side-ink);
+  inset: auto auto 0 0;
+  width: 50%;
+  height: 2px;
+  clip-path: inset(0 22% round 2px);
+  box-shadow: none;
   transition:
     transform 185ms var(--glide),
     background-color 160ms;
@@ -35,23 +103,26 @@
 #tradePanel.paper #amountBlock {
   container-type: inline-size;
   display: grid;
-  align-content: center;
-  gap: 5px;
+  align-content: end;
+  grid-template-rows: round(up, calc(var(--amount-size) * 1.2), 1px) 38px;
   min-width: 0;
   height: var(--amount-height);
   text-align: center;
 }
 /* The mirror sizes the real input to its digits without a layout read on each tap. */
 #tradePanel.paper #amountLabel {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, auto);
   justify-content: center;
   align-items: center;
-  height: calc(var(--amount-size) * 1.2);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: clip;
+  height: 100%;
   font-size: clamp(14px, 150cqi / var(--characters, 1), var(--amount-size));
   line-height: 1.2;
-  font-weight: 550;
-  letter-spacing: -0.055em;
+  font-weight: 510;
+  letter-spacing: -0.06em;
   border: 0;
   border-radius: 0;
   color: var(--ink);
@@ -60,7 +131,7 @@
   gap: 0;
   cursor: text;
 }
-#tradePanel.paper #amountLabel :is(strong, span) {
+#tradePanel.paper #amountLabel :is(strong, .amountCaption) {
   display: none;
 }
 #tradePanel.paper #amountLabel:before {
@@ -72,10 +143,11 @@
   font: inherit;
   font-variant-numeric: tabular-nums;
   letter-spacing: inherit;
-  padding-right: 2px;
 }
 #tradePanel.paper #amountLabel:after {
   content: attr(data-value);
+  /* Reserve room for the WebKit caret without shifting the text when it appears. */
+  padding-right: max(3px, 0.1em);
   visibility: hidden;
   white-space: pre;
 }
@@ -88,7 +160,7 @@
   caret-color: var(--side-ink);
 }
 #tradePanel.paper #amountLabel:has(input:placeholder-shown) {
-  color: #89898e;
+  color: #dadade;
 }
 #tradePanel.paper #amount::placeholder {
   color: inherit;
@@ -97,46 +169,136 @@
 #tradePanel.paper #amountLabel:focus-within {
   color: var(--ink);
 }
+#amountRoll {
+  position: absolute;
+  grid-area: 1/2;
+  inset: 0 -0.65em 0 0;
+  height: 1.2em;
+  margin-block: auto;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  pointer-events: none;
+}
+#amountRoll:not(:empty) {
+  mask-image: linear-gradient(transparent, black 8% 94%, transparent);
+}
+#amountRoll:not(:empty) + #amount {
+  opacity: 0;
+}
+#amountRoll i {
+  flex: none;
+  font-style: normal;
+  position: relative;
+  height: 1.2em;
+  white-space: pre;
+}
+#amountRoll i::before {
+  content: attr(data-from);
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: 100%;
+}
+#amountRoll.reverse i::before {
+  bottom: auto;
+  top: 100%;
+}
 #tradePanel.paper.touch #amount {
   caret-color: transparent;
 }
 #tradePanel.paper.touch #amountLabel:not(.editing) {
   color: #aeafb4;
 }
-#tradePanel.paper #unitEstimate,
+#tradePanel.paper #amountInfo,
 #tradePanel.paper #orderError {
   color: #b5b5bb;
   font-size: 14px;
-  line-height: 20px;
-  min-height: 20px;
+  font-weight: 440;
+  line-height: 18px;
+  gap: 4px;
+  white-space: normal;
+  justify-self: center;
+  padding-inline: 8px;
 }
-#tradePanel.paper #amountBlock:has(#orderError:not([hidden])) #unitEstimate {
+#amountInfo .i {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}
+#tradePanel.paper #amountBlock:has(#orderError:not([hidden])) #amountInfo {
   display: none;
 }
-#tradePanel.paper #unitEstimate.issue,
+#tradePanel.paper #amountHint.issue,
 #tradePanel.paper #orderError {
   color: #ffabb1;
 }
-#tradePanel.paper #avail {
-  gap: 8px;
-  height: 22px;
-  font-size: 13px;
+#paperDetails {
+  padding: 16px 20px;
+  width: min(352px, 100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  border: 1px solid #ffffff0f;
+  border-radius: 20px;
+  background: #242427;
+  color: var(--ink);
+  text-align: left;
+  box-shadow: 0 12px 42px #0005;
+  font-size: 14px;
 }
-#tradePanel.paper #orders {
-  color: #e2c475;
-  font-size: 12px;
-  align-self: center;
+#paperDetails::backdrop {
+  background: #09090b80;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
-#tradePanel.paper #balance {
+#paperDetails[open] {
+  display: grid;
+  gap: 12px;
+}
+#paperDetails #balance {
   min-height: 34px;
-  font-size: 13px;
-  border-radius: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#paperDetails #orders {
+  justify-content: space-between;
+  padding: 0 3px 0 0;
+}
+#paperDetails #unitEstimate:empty,
+#paperDetails:has(#unitEstimate:empty) #breakdown > :not(#estimateRow),
+#paperDetails:has(#unitEstimate:empty) #breakdown:has(#estimateRow[hidden]) {
+  display: none;
+}
+#breakdown {
+  display: grid;
+  gap: 10px;
+}
+#tradePanel:not(.paper) #breakdown {
+  gap: inherit;
+  grid-template-rows: repeat(3, minmax(19px, auto)) auto;
+}
+#tradePanel:not(.paper) #difference {
+  grid-row: 4;
 }
 #tradePanel.paper :is(#presets button, #submit) {
   transition:
     background-color 145ms,
     color 145ms,
     transform 120ms var(--glide);
+}
+#tradePanel.paper #presets {
+  gap: 3px;
+  margin: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #ffffff0d;
+}
+#tradePanel.paper #presets button {
+  background: transparent;
+  color: #bfc0c6;
+  font-size: 14px;
+  height: 40px;
+}
+#tradePanel.paper #presets button:hover:enabled {
+  color: var(--ink);
+  background: #ffffff0c;
 }
 #tradePanel.paper #presets button.active {
   color: var(--side-ink);
@@ -149,7 +311,9 @@
 }
 #tradePanel.paper #presets button:disabled {
   color: #89898f;
-  background: #ffffff06;
+}
+#tradePanel.paper #submit {
+  border-radius: 25px;
 }
 #tradePanel.paper #submit:disabled {
   background: #ffffff10;
@@ -159,83 +323,83 @@
   container-type: inline-size;
   min-width: 0;
   height: var(--terms-height);
-  align-content: center;
-  gap: 4px;
-  font-size: 13px;
+  align-items: center;
+  font-size: 14px;
 }
-#tradePanel.paper #orderTotal .between {
-  min-height: 18px;
+/* Reserve the same price slot for both order types. In landscape it sits
+   over the keypad in the second column. */
+@media (height > 540px), (width < 380px) {
+  #tradePanel.paper #orderTotal {
+    grid-row: 4;
+    margin-top: -6px;
+  }
 }
 #tradePanel.paper #limitLabel {
-  height: 44px;
-  margin-bottom: 4px;
-  animation: ticket-in 170ms var(--glide);
+  height: 100%;
+  background: none;
+  border: none;
+  justify-content: center;
+  font-size: 14px;
+  padding: 0;
+  white-space: nowrap;
 }
-/* A narrow landscape column needs the full row for the editable price. */
+#tradePanel.paper #limitLabel strong {
+  display: none;
+}
+#tradePanel.paper #limit {
+  flex: none;
+  width: 11.25ch;
+  max-width: 60%;
+  text-align: center;
+  height: 30px;
+  font-size: 18px;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  border-bottom: 1px solid #ffffff38;
+  transition: border-color 125ms;
+}
+#tradePanel.paper:not(.touch) #limit:focus,
+#tradePanel.paper.touch #limitLabel.editing #limit {
+  border-color: var(--side-ink);
+}
 @container (width < 265px) {
   #tradePanel.paper #limitLabel {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 0;
-    padding: 2px 9px;
-    font-size: 11px;
+    font-size: 12px;
+    gap: 4px;
   }
   #tradePanel.paper #limit {
-    grid-area: 2 / 1 / 3 / -1;
-    width: 100%;
     font-size: 16px;
   }
 }
-#tradePanel.paper #estimateRow {
-  animation: ticket-in 170ms var(--glide);
-}
-@keyframes ticket-in {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-}
-#tradePanel.paper #limitLabel:focus-within,
-#tradePanel.paper.touch #limitLabel.editing {
-  border-color: var(--side-ink);
-}
-#tradePanel.paper #difference {
-  min-height: 0;
-}
-#tradePanel.paper #orderTotal:has(#estimateRow:not([hidden])) {
-  grid-template-rows: repeat(3, 18px);
-}
-#tradePanel.paper #orderTotal:has(#minimumRow:not([hidden])) {
-  grid-template-rows: repeat(4, 18px);
-  gap: 3px;
-}
 @media (max-height: 720px) {
   #tradePanel.paper {
-    --amount-size: 39px;
-    --amount-height: 78px;
-    --terms-height: 84px;
+    --amount-size: 48px;
+    --amount-height: 112px;
   }
 }
 @media (max-width: 355px), (max-height: 620px) {
   #tradePanel.paper {
-    --amount-size: 34px;
-    --amount-height: 66px;
+    --amount-size: 40px;
+    --amount-height: 101px;
   }
-  #tradePanel.paper :is(#avail, #orderTotal, #balance, #unitEstimate, #orderError) {
+  #tradePanel.paper :is(#orderTotal, #amountInfo, #orderError) {
     font-size: 12px;
   }
-  #tradePanel.paper #orders {
-    font-size: 11px;
+  #tradePanel.paper #presets button {
+    height: 32px;
   }
 }
 @media (max-height: 540px) and (min-width: 380px) {
   #tradePanel.paper.touch {
-    --amount-size: 30px;
-    --terms-height: 84px;
-    --amount-height: 64px;
+    --amount-size: 35px;
+    --amount-height: 81px;
   }
   #tradePanel.paper.touch .orderOptions {
     gap: 5px;
+  }
+  #tradePanel.paper.touch #side button {
+    font-size: 14px;
+    height: 32px;
   }
   #tradePanel.paper.touch .switch button {
     font-size: 12px;
@@ -244,7 +408,8 @@
   #tradePanel.paper.touch #orderTotal {
     font-size: 12px;
   }
-  #tradePanel.paper.touch #difference {
-    font-size: 11px;
+  #tradePanel.paper.touch #presets {
+    border: 0;
+    padding: 0;
   }
 }

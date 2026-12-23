@@ -328,6 +328,71 @@ test('undo cancels a draft without touching redo, and changing market drops redo
   assert.deepEqual(chart.drawings, [])
 })
 
+test('private interval switches reuse strokes and undo until another tab changes the market', async (t) => {
+  const flush = frames(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const view = new EventTarget()
+  const saved = new Map()
+  const storage = {
+    getItem: t.mock.fn((key) => saved.get(key) ?? null),
+    setItem: (key, value) => saved.set(key, value),
+  }
+  globalThis.document = {
+    defaultView: view,
+    fonts: { ready: Promise.resolve() },
+    getElementById: () => ({}),
+  }
+  globalThis.ResizeObserver = class {
+    observe() {}
+  }
+  globalThis.localStorage = storage
+  t.after(() => {
+    delete globalThis.document
+    delete globalThis.ResizeObserver
+    delete globalThis.localStorage
+  })
+  const chart = new Chart({ enabled: [] }, {})
+  await document.fonts.ready
+  const switchTo = (frame) => {
+    chart.setData('SOL', frame, fixtureBars('SOL', frame))
+    flush()
+    t.mock.timers.tick(1)
+  }
+  const changed = (key) => view.dispatchEvent(Object.assign(new Event('storage'), { key }))
+  switchTo('15m')
+  const line = { kind: 'horizontal', points: [[1, 40]] }
+  chart.add(line)
+  flush()
+  t.mock.timers.tick(1)
+  const reads = storage.getItem.mock.callCount()
+  assert.ok(chart.selection)
+  changed('wyklo:linesBTC')
+  switchTo('1m')
+  assert.equal(chart.selection, undefined)
+  assert.equal(chart.drawings[0], line)
+  chart.remove()
+  switchTo('5m')
+  chart.redo()
+  switchTo('15m')
+  assert.equal(chart.drawings[0], line)
+  assert.equal(storage.getItem.mock.callCount(), reads)
+
+  const replacement = { ...line, points: [[1, 42]] }
+  saved.set('wyklo:linesSOL', JSON.stringify([replacement]))
+  changed('wyklo:linesSOL')
+  assert.equal(chart.drawings[0], line)
+  switchTo('5m')
+  assert.deepEqual(chart.drawings, [replacement])
+  chart.remove()
+  switchTo('15m')
+  assert.ok(chart.canRedo)
+  saved.clear()
+  changed(null)
+  switchTo('1m')
+  assert.deepEqual(chart.drawings, [])
+  assert.equal(chart.canRedo, false)
+})
+
 test('same-market room transitions isolate history and reflect only the current author’s strokes', (t) => {
   const chart = historyChart(t)
   const line = { kind: 'horizontal', points: [[1, 40]] }
@@ -938,6 +1003,61 @@ function editableChart(t, pointerType = 'mouse') {
   })
   return { chart, el: chart.el, flush, pointer, at }
 }
+
+test('wheel boundaries clear pins and handles without repainting an unchanged chart', (t) => {
+  const { chart, el, flush, pointer } = editableChart(t)
+  chart.render = Chart.prototype.render
+  chart.events.custom = () => {}
+  const wheel = (deltaX, deltaY = 0, x = 200) =>
+    el.onwheel(pointer(x, 80, { deltaX, deltaY, preventDefault() {} }))
+  const overlay = () => chart.o.getImageData(0, 0, chart.w, chart.h).data.some(Boolean)
+
+  chart.pin([200, 80])
+  chart.hover()
+  assert.ok(overlay())
+  wheel(90)
+  assert.equal(chart.pinned, null)
+  assert.equal(overlay(), false)
+  chart.selection = { line: chart.drawings[0], anchor: null, moving: false }
+  chart.hover()
+  assert.ok(overlay())
+  for (let i = 0; i < 18; i++) wheel(90)
+  assert.equal(chart.selection, undefined)
+  assert.equal(overlay(), false)
+  assert.equal(flush(), 0)
+
+  wheel(-chart.dx)
+  wheel(-chart.dx)
+  assert.equal(flush(), 1)
+  assert.equal(chart.offset, 2)
+  wheel(0, 250)
+  wheel(-1e6)
+  assert.equal(chart.offset, chart.bars.length - chart.count)
+  assert.equal(flush(), 1)
+  wheel(-30)
+  assert.equal(flush(), 0)
+  wheel(30)
+  assert.equal(flush(), 1)
+
+  for (const delta of [-4000, 4000]) {
+    wheel(0, delta, chart.W + 10)
+    assert.equal(flush(), 1)
+    assert.equal(chart.scale, delta < 0 ? 6 : 0.3)
+    wheel(0, delta, chart.W + 10)
+    assert.equal(flush(), 0)
+  }
+  for (const count of [chart.bars.length, 12]) {
+    chart.count = count
+    chart.offset = count === 12 ? 2.3 : 0
+    chart.paint()
+    wheel(0, count === 12 ? -90 : 90)
+    assert.equal(flush(), 0)
+  }
+  chart.zoom(0.5, 180, 220)
+  assert.equal(chart.count, 12)
+  assert.ok(chart.offset > 2.3)
+  assert.equal(flush(), 1)
+})
 
 test('one drag moves only the grabbed endpoint, snaps to a wick and undoes in one step', (t) => {
   const { chart, el, flush, pointer } = editableChart(t, 'touch')

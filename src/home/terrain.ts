@@ -9,7 +9,7 @@ const columns = (width: number) => Math.max(1, Math.min(880, Math.floor(width / 
 const rows = 174
 
 // The homepage, reduced-motion view and social cards share one seeded landscape.
-function points(
+function pointRows(
   w: number,
   h: number,
   point: (x: number, y: number, size: number, opacity: number, depth: number, ridge: number) => void,
@@ -17,7 +17,7 @@ function points(
   const rand = random(73)
   const { sin, cos, exp } = Math
   const count = columns(w)
-  for (let row = 0; row < rows; row++) {
+  return (row: number) => {
     const z = row / rows
     for (let i = -4; i < count + 4; i++) {
       const x = (i + ((row * 0.3) % 1)) / count
@@ -44,24 +44,37 @@ function points(
   }
 }
 
-export function terrain(
-  ctx: Pick<CanvasRenderingContext2D, 'fillRect' | 'globalAlpha'> & { fillStyle: unknown },
-  w: number,
-  h: number,
-  cutoff = Infinity,
-) {
+type Surface = Pick<CanvasRenderingContext2D, 'fillRect' | 'globalAlpha'> & { fillStyle: unknown }
+function painter(ctx: Surface, cutoff: number) {
   ctx.fillStyle = '#e4e5ed'
-  points(w, h, (x, y, size, opacity) => {
+  return (x: number, y: number, size: number, opacity: number) => {
     if (y >= cutoff) return
     ctx.globalAlpha = opacity
     ctx.fillRect(x, y, size, size)
-  })
+  }
 }
 
-export function terrainMesh(w: number, h: number) {
-  const vertices = new Float32Array((columns(w) + 8) * rows * 6)
+// Build-time social cards have no frame budget.
+export function terrain(ctx: Surface, w: number, h: number, cutoff = Infinity) {
+  const draw = pointRows(w, h, painter(ctx, cutoff))
+  for (let row = 0; row < rows; row++) draw(row)
+}
+
+// A single seeded pass can paint the still and prepare the animation together.
+// Yield between rows so the heading, chart and input never wait for a full mesh.
+export async function terrainMesh(
+  w: number,
+  h: number,
+  signal?: AbortSignal,
+  ctx?: Surface,
+  animate = true,
+) {
+  const vertices = animate ? new Float32Array((columns(w) + 8) * rows * 6) : undefined
+  const paint = ctx && painter(ctx, h * 0.82)
   let i = 0
-  points(w, h, (x, y, size, opacity, depth, ridge) => {
+  const draw = pointRows(w, h, (x, y, size, opacity, depth, ridge) => {
+    paint?.(x, y, size, opacity)
+    if (!vertices) return
     vertices[i++] = (x + size / 2) / w
     vertices[i++] = (y + size / 2) / h
     vertices[i++] = depth
@@ -69,5 +82,54 @@ export function terrainMesh(w: number, h: number) {
     vertices[i++] = size
     vertices[i++] = opacity
   })
+  let deadline = performance.now() + 4
+  for (let row = 0; row < rows; row++) {
+    if (signal?.aborted) return
+    draw(row)
+    if (row < rows - 1 && performance.now() >= deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      deadline = performance.now() + 4
+    }
+  }
   return vertices
+}
+
+export type Landscape = { width: number; height: number; mesh: Float32Array }
+export function landscape(still: HTMLCanvasElement, motion: MediaQueryList) {
+  let prepare = motion.matches && !navigator.connection?.saveData
+  let job: AbortController | undefined
+  let pending: Promise<Landscape | undefined> | undefined
+  async function paint(w: number, h: number, signal: AbortSignal) {
+    const animate = prepare && motion.matches && !navigator.connection?.saveData
+    // Let the browser paint the page first. A detached canvas keeps the previous
+    // landscape visible during resize without exposing partially drawn rows.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    if (signal.aborted) return
+    const back = document.createElement('canvas')
+    const ratio = Math.min(devicePixelRatio, 2)
+    back.width = Math.round(w * ratio)
+    back.height = Math.round(h * ratio)
+    const ctx = back.getContext('2d')!
+    ctx.scale(ratio, ratio)
+    const mesh = await terrainMesh(w, h, signal, ctx, animate)
+    if (signal.aborted) return
+    still.width = back.width
+    still.height = back.height
+    still.getContext('2d')!.drawImage(back, 0, 0)
+    return mesh ? { width: w, height: h, mesh } : undefined
+  }
+  new ResizeObserver(([entry]) => {
+    job?.abort()
+    const { width, height } = entry.contentRect
+    if (!width || !height) return
+    job = new AbortController()
+    pending = paint(width, height, job.signal)
+  }).observe(still)
+  // Release our reference even when the optional module or WebGL fails.
+  return () => {
+    const ready = pending
+    pending = undefined
+    prepare = false
+    return ready
+  }
 }

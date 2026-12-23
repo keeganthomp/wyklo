@@ -201,16 +201,27 @@ export function bindControls(chart: Chart) {
     if (chart.selection?.moving) return
     chart.room?.detach?.()
     chart.stopMotion()
+    const clearOverlay = chart.selection || chart.pinned
     if (chart.selection) chart.deselect()
     if (chart.pinned) chart.unpin(false)
     const [x] = pos(e)
     if (x > chart.W) {
-      chart.scale = clamp(chart.scale * Math.exp(-e.deltaY * 0.002), 0.3, 6)
-      chart.render()
+      const scale = clamp(chart.scale * Math.exp(-e.deltaY * 0.002), 0.3, 6)
+      if (scale !== chart.scale) {
+        chart.scale = scale
+        chart.render()
+      }
     } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-      chart.offset -= e.deltaX / chart.dx
-      chart.render()
+      // A zoom earlier in the same wheel burst can still be waiting for paint.
+      const count = clamp(chart.count ?? chart.visible, 12, chart.bars.length)
+      const offset = clamp(chart.offset - e.deltaX / chart.dx, 0, chart.bars.length - count)
+      if (offset !== chart.offset) {
+        chart.offset = offset
+        chart.render()
+      }
     } else chart.zoom(Math.exp(clamp(e.deltaY * 0.0016, -0.45, 0.45)), x)
+    // Scrolling into a boundary can still dismiss a pin or drawing handles.
+    if (clearOverlay && !chart.queued) refresh()
   }
   el.ondblclick = (e) => {
     if (drawingClick || chart.tool !== 'cross' || e.target === chart.latest) return

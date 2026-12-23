@@ -6,7 +6,7 @@
   z-index: 1;
   pointer-events: none;
   transition: opacity 145ms;
-  --accent: #ebcc80;
+  --accent: #d4d4db;
 }
 #tools:not([inert]) + #plot #paperLevels,
 body:has(#tradePanel[open]:not([inert])) #paperLevels {
@@ -33,17 +33,23 @@ body:has(#tradePanel[open]:not([inert])) #paperLevels {
   touch-action: none;
   font-size: 12px;
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, #111114);
-  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
-  padding: 5px 9px;
-  border-radius: 9px;
+  background: #1b1b1e;
+  border: 1px solid #ffffff14;
+  padding: 5px 8px;
+  border-radius: 6px;
   gap: 7px;
-  box-shadow: 0 1px 6px #0003;
+  line-height: 16px;
+  box-shadow: 0 1px 4px #0003;
+}
+@media (hover: hover) {
+  #paperLevels button:hover {
+    background-color: #2b2b2f;
+  }
 }
 #paperLevels button::after {
   content: '';
   position: absolute;
-  inset: -7px -3px;
+  inset: -8px -3px;
 }
 #paperLevels .limitLevel:not(.group) button {
   cursor: ns-resize;
@@ -62,8 +68,12 @@ body:has(#tradePanel[open]:not([inert])) #paperLevels {
   background: var(--accent);
   transform: scale(1.04);
 }
-#paperLevels .entryLevel {
-  --accent: #c5c7d0;
+#paperLevels .entryLevel strong:empty {
+  display: none;
+}
+#paperLevels .entryLevel strong {
+  padding-left: 7px;
+  border-left: 1px solid #ffffff21;
 }
 #paperLevels strong {
   font-weight: 550;

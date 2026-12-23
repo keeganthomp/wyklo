@@ -2,7 +2,6 @@
 const frame = () => new Promise(requestAnimationFrame)
 const el = (id) => document.getElementById(id)
 const right = (id) => el(id).getBoundingClientRect().right
-const mobile = matchMedia('(max-width: 800px), (max-height: 540px) and (pointer: coarse)').matches
 
 async function until(ready) {
   const start = performance.now()
@@ -13,6 +12,8 @@ async function until(ready) {
 }
 
 export async function checkDock() {
+  // The benchmark script loads in the head, before the viewport meta tag.
+  const mobile = matchMedia('(max-width: 800px), (max-height: 540px) and (pointer: coarse)').matches
   const results = []
   const gaps = []
   const full = right('plot')

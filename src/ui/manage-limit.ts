@@ -77,6 +77,7 @@ export function manageLimit(
           close()
           changed('Paper order canceled')
         },
+        'orders',
       )
     })
   }

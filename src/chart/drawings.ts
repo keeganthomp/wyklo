@@ -40,7 +40,7 @@ export function sameStroke(a: Stroke, b: Stroke) {
   )
 }
 
-// Only shapes without labels use this test. Leave space for stroke width and antialiasing.
+// Allow for stroke width and antialiasing. Check label bounds separately for annotated shapes.
 export function outside(chart: Chart, x: number, y: number, a: number, b: number) {
   return (
     (x < -2 && a < -2) ||

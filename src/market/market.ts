@@ -50,6 +50,7 @@ declare global {
 const mints = [usdc, ...symbols.map((s) => assets[s].mint)].join(',')
 const usdPrices = (ids: string) => json<Record<string, Price>>('https://api.jup.ag/price/v3?ids=' + ids)
 const intervals = { m: 'MINUTE', h: 'HOUR', D: 'DAY', W: 'WEEK' }
+const historySize = 400
 const empty: Candle[] = []
 export const intervalName = (frame: Frame) =>
   parseInt(frame) + '_' + intervals[frame.at(-1)! as keyof typeof intervals]
@@ -140,7 +141,7 @@ export function windowStart(bars: Candle[], seconds = 86400) {
 function merge(existing: History | undefined, bars: Candle[], step: number) {
   if (!existing?.updated) return bars
   const old = existing.bars
-  if (step === 60 && old.length > 400) {
+  if (step === 60 && old.length > historySize) {
     const midnight = Math.floor(bars.at(-1)![0] / 86400) * 86400
     const end = candleIndex(old, bars[0][0])
     if (old[end]?.[0] === bars[0][0] && bars[0][0] > midnight) {
@@ -189,7 +190,10 @@ export async function rememberBars(symbol: Ticker, frame: Frame, bars: Candle[])
   try {
     const saved = Date.now()
     const cache = await caches.open(chartCache)
-    await cache.put('/' + snapshotPath(symbol, frame), Response.json({ saved, bars: bars.slice(-400) }))
+    await cache.put(
+      '/' + snapshotPath(symbol, frame),
+      Response.json({ saved, bars: bars.slice(-historySize) }),
+    )
   } catch {
     // Private browsing and quota limits must not affect the feed.
   }
@@ -206,7 +210,7 @@ async function savedBars(path: string, step: number) {
     age < 0 ||
     age >= 3600000 ||
     !Array.isArray(bars) ||
-    bars.length > 400
+    bars.length > historySize
   )
     return
   return recentHistory(bars, step, saved) ? bars : undefined
@@ -377,7 +381,7 @@ export class Market {
       const data = await candles(
         symbol,
         intervalName(frame),
-        400,
+        historySize,
         requested,
         undefined,
         signal,
@@ -437,7 +441,7 @@ export class Market {
       prefix: Candle[] = []
     try {
       for (let page = 0; page < 3 && before > midnight; page++) {
-        const data = await candles(this.symbol, '1_MINUTE', 400, before * 1000 - 1)
+        const data = await candles(this.symbol, '1_MINUTE', historySize, before * 1000 - 1)
         if (entry !== this.current) return
         const older = data.map(row).filter((b) => b[0] < before)
         if (!normalize(older, 60) || (before - older.at(-1)![0]) % 60) break
@@ -514,15 +518,20 @@ export class Market {
     q.high = Math.max(q.high, range?.[2] ?? price)
     q.low = Math.min(q.low, range?.[3] ?? price)
     for (const f of frameKeys) {
-      const entry = this.cache.get(s + f)
+      const key = s + f
+      const entry = this.cache.get(key)
       if (!entry?.updated) continue
       const size = entry.bars.length
-      if (updateBar(entry.bars, frames[f], price, time / 1000, range)) {
-        changed = true
-        if (f === '15m' && size !== entry.bars.length) {
-          const { high, low, volume } = stats(entry.bars)
-          Object.assign(q, { high, low, volume })
-        }
+      if (!updateBar(entry.bars, frames[f], price, time / 1000, range)) continue
+      changed = true
+      if (size === entry.bars.length) continue
+      // Background ticks can run for days without a history refresh. Preserve
+      // a full UTC session for VWAP and leave the visible chart's anchors alone.
+      const limit = Math.max(historySize, 86400 / frames[f])
+      if (key !== this.key && entry.bars.length > limit) entry.bars = entry.bars.slice(-limit)
+      if (f === '15m') {
+        const { high, low, volume } = stats(entry.bars)
+        Object.assign(q, { high, low, volume })
       }
     }
     this.tick(s, price)
@@ -556,7 +565,7 @@ export class Market {
   start(watched: () => Ticker[]) {
     const refresh = () => {
       if (document.hidden) return
-      this.load(this.symbol, this.frame, true)
+      this.load(this.symbol, this.frame)
       if (this.frame !== '15m') this.load(this.symbol, '15m')
       this.watch(watched())
     }

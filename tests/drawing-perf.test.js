@@ -59,6 +59,58 @@ test('panning skips offscreen strokes but preserves crossings, turns and edge pi
     assert.ok(c.getImageData(x, y, 1, 1).data[3])
 })
 
+test('offscreen levels skip canvas work without clipping labels that reach into the pane', (t) => {
+  const chart = fixture()
+  chart.y = (v) => v
+  chart.dx = 8
+  const ink = chart.ink
+  const reference = createCanvas(100, 100).getContext('2d')
+  for (const c of [ink, reference]) {
+    c.font = '12px sans-serif'
+    c.textBaseline = 'middle'
+  }
+  const stroke = t.mock.method(ink, 'stroke')
+  const label = t.mock.method(ink, 'fillText')
+  const measure = t.mock.method(ink, 'measureText')
+  for (const kind of ['fib', 'ruler', 'horizontal']) {
+    chart.draw(ink, {
+      kind,
+      points: [
+        [20, 150],
+        [80, 175],
+      ],
+    })
+  }
+  chart.draw(ink, {
+    kind: 'fib',
+    points: [
+      [-90, 20],
+      [-70, 65],
+    ],
+  })
+  assert.deepEqual(
+    [stroke, label, measure].map((fn) => fn.mock.callCount()),
+    [0, 0, 0],
+  )
+
+  for (const [kind, from, to] of [
+    ['fib', [-4, 20], [-12, 90]],
+    ['fib', [80, 109], [5, 103]],
+    ['ruler', [180, 10], [120, 50]],
+    ['ruler', [10, 110], [40, 124]],
+    ['horizontal', [120, 99.8]],
+  ]) {
+    const line = { kind, points: to ? [from, to] : [from] }
+    for (const c of [ink, reference]) {
+      c.clearRect(0, 0, 100, 100)
+      chart.draw(c, line)
+    }
+    const expected = reference.getImageData(0, 0, 100, 100).data
+    assert.ok(expected.some(Boolean), kind)
+    assert.deepEqual(ink.getImageData(0, 0, 100, 100).data, expected)
+  }
+})
+
 test('a brush preview projects only appended points until the axes change', (t) => {
   const previous = globalThis.Path2D
   globalThis.Path2D = Path2D

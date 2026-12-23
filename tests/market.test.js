@@ -110,6 +110,72 @@ test('one-minute VWAP retrieves missing history once and keeps it on refresh', a
   assert.equal(fetch.mock.callCount(), 5)
 })
 
+test('returning to the tab checks prices immediately but reuses fresh chart history', async (t) => {
+  const requests = []
+  const { market } = setup(t, midnight, (url) => {
+    const interval = new URL(url).searchParams.get('interval')
+    requests.push(interval || 'prices')
+    return interval ? { candles: [quote(midnight)] } : {}
+  })
+  globalThis.document = Object.assign(new EventTarget(), { hidden: false })
+  globalThis.__SNAPSHOTS__ = false
+  t.after(() => delete globalThis.__SNAPSHOTS__)
+  t.mock.method(globalThis, 'setInterval', () => {})
+  market.current.updated = Date.now()
+  market.cache.set('SOL15m', { bars: [row(midnight)], updated: Date.now() })
+  market.start(() => [])
+  await new Promise(setImmediate)
+  async function resume() {
+    requests.length = 0
+    for (const hidden of [true, false]) {
+      document.hidden = hidden
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    await new Promise(setImmediate)
+    return requests
+  }
+  for (const ms of [1000, 1000, 12999]) {
+    t.mock.timers.tick(ms)
+    assert.deepEqual(await resume(), ['prices', '1_SECOND'])
+  }
+  t.mock.timers.tick(1)
+  assert.deepEqual(await resume(), ['prices', '1_SECOND', '1_MINUTE', '15_MINUTE'])
+  market.current.updated = 0
+  assert.deepEqual(await resume(), ['prices', '1_SECOND', '1_MINUTE'])
+  market.cache.delete('SOL1m')
+  assert.deepEqual(await resume(), ['prices', '1_SECOND', '1_MINUTE'])
+  requests.length = 0
+  await market.load('SOL', '1m', true)
+  assert.deepEqual(requests, ['1_MINUTE'])
+})
+
+test('background rollovers retain a VWAP session without trimming the active chart', (t) => {
+  const now = midnight + 1439 * 60
+  const { market } = setup(t, now, () => ({}))
+  market.quotes.BTC = { ...market.quotes.SOL }
+  const seed = (key, step, count) =>
+    market.cache.set(key, {
+      bars: Array.from({ length: count }, (_, i) => row(now - (count - i) * step)),
+      updated: Date.now(),
+    })
+  seed('SOL1m', 60, 1440)
+  seed('BTC1m', 60, 1440)
+  seed('BTC15m', 900, 400)
+  const visible = market.bars
+  market.applyPrice('SOL', 11)
+  market.applyPrice('BTC', 11)
+  assert.equal(market.bars, visible)
+  assert.equal(market.bars[0][0], midnight - 60)
+  const bars = market.cache.get('BTC1m').bars
+  assert.equal(bars.length, 1440)
+  assert.equal(bars[0][0], midnight)
+  assert.equal(market.cache.get('BTC15m').bars.length, 400)
+  market.applyPrice('BTC', 15)
+  assert.equal(market.cache.get('BTC1m').bars, bars)
+  assert.deepEqual(bars.at(-1), [Date.now() / 1000, 11, 15, 11, 15, 0])
+  assert.equal(fresh(market.quotes.BTC), 15)
+})
+
 test('only advancing blocks renew each mark, including cash, across history refreshes', async (t) => {
   const sol = { usdPrice: 25, priceChange24h: 25 }
   const cash = { usdPrice: 1 }

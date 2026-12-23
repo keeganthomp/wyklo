@@ -25,7 +25,7 @@ type ElementFor<K> = K extends InputId
   ? HTMLInputElement
   : K extends ButtonId
     ? HTMLButtonElement
-    : K extends 'tradePanel' | 'watchPanel' | 'dialog'
+    : K extends 'tradePanel' | 'paperDetails' | 'watchPanel' | 'dialog'
       ? HTMLDialogElement
       : K extends 'enterRoom' | 'compose'
         ? HTMLFormElement

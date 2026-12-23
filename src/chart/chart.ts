@@ -164,6 +164,7 @@ export class Chart {
   declare room?: ChartRoom | null
   private past: Drawing[][] = []
   private future: Drawing[][] = []
+  private drawingsStale = false
   declare drawings: Drawing[]
   declare selection?: { line: Drawing; anchor: Anchor | null; moving: boolean }
   declare painted?: { projection: unknown[]; lines: Drawing[]; omit?: Drawing } | null
@@ -252,6 +253,11 @@ export class Chart {
     document.fonts.ready.then(() => {
       this.axisChars = 0
       this.render()
+    })
+    // Reload another tab's edits on the next switch, never midway through a gesture.
+    document.defaultView?.addEventListener('storage', ({ key }) => {
+      if (key === null || key === 'wyklo:lines' + this.sym || key === 'vt:lines' + this.sym)
+        this.drawingsStale = true
     })
     bindControls(this)
   }
@@ -347,12 +353,13 @@ export class Chart {
   setData(s: Ticker, f: Frame, bars: Candle[]) {
     if (!bars.length && this.bars?.length) this.unpin(false)
     if (s !== this.sym || f !== this.frame) {
-      if (s !== this.sym) this.axisChars = 0
+      const sameMarket = s === this.sym
+      if (!sameMarket) this.axisChars = 0
       this.awaitingProjection = true
       this.enabled = null
       this.sym = s
       this.frame = f
-      this.resetDrawings()
+      this.resetDrawings(sameMarket)
     }
     const last = bars.at(-1)
     const enabled = this.opts.enabled
@@ -1008,15 +1015,27 @@ export class Chart {
       c.stroke()
       return
     }
-    const x = this.tx(points[0][0]),
-      y = this.y(points[0][1])
+    const y = this.y(points[0][1])
+    if (kind === 'horizontal') {
+      if (c !== this.ink || (y >= -2 && y <= this.bottom + 2)) line(c, 0, y, this.W, y, color, 1.5)
+      return
+    }
+    const x = this.tx(points[0][0])
+    if (kind === 'text') return label(c, text || '', x, y, 'white')
     const [time, value] = points.at(-1)!,
       a = this.tx(time),
       b = this.y(value)
-    if ((kind === 'rect' || kind === 'trend') && c === this.ink && outside(this, x, y, a, b)) return
-    if (kind === 'horizontal') line(c, 0, y, this.W, y, color, 1.5)
+    if (c === this.ink && outside(this, x, y, a, b)) {
+      if (kind === 'fib') {
+        // A five-character level label starts 4px right and 8px above the left endpoint.
+        const left = Math.min(x, a)
+        if (outside(this, left, Math.min(y, b) - 24, left + 64, Math.max(y, b) + 8)) return
+      } else if (kind === 'ruler') {
+        // The label sticks to the right edge even when both endpoints leave the pane.
+        if (b < 0 || b > this.bottom + 28) return
+      } else return
+    }
     if (kind === 'trend') line(c, x, y, a, b, color, 1.8)
-    if (kind === 'text') label(c, text || '', x, y, 'white')
     if (kind === 'rect' || kind === 'ruler') {
       c.fillStyle = color + '1a'
       c.strokeStyle = color
@@ -1049,12 +1068,16 @@ export class Chart {
     this.inspection = this.restored = undefined
     this.resetDrawings()
   }
-  private resetDrawings() {
+  private resetDrawings(sameMarket = false) {
     this.unpin(false)
     this.deselect()
-    this.past = []
-    this.future = []
-    this.drawings = this.room ? [] : read('lines' + this.sym, [])
+    // Private strokes and undo history use timestamps and prices, independent of interval.
+    if (!sameMarket || this.room || this.drawingsStale) {
+      this.past = []
+      this.future = []
+      this.drawings = this.room ? [] : read('lines' + this.sym, [])
+      this.drawingsStale = false
+    }
     this.cursor = this.snapped = this.preview = null
     this.points = []
     this.historyChanged()
@@ -1143,12 +1166,14 @@ export class Chart {
     this.room?.detach?.()
     this.stopMotion()
     const old = Math.min(this.count ?? this.visible, this.bars.length)
+    const offset = this.offset
     this.count = clamp(old * factor, 12, this.bars.length)
     if (anchor !== undefined) {
       const shift = target! / spacingFor(this.W, this.count) - anchor / spacingFor(this.W, old)
-      this.offset = clamp(this.offset + old - this.count + shift, 0, this.bars.length - this.count)
+      this.offset = clamp(offset + (old - this.count) + shift, 0, this.bars.length - this.count)
     } else this.offset = Math.min(this.offset, this.bars.length - this.count)
     this.events.custom()
-    this.render()
+    // At a zoom limit, a pinch can still pan by moving its midpoint.
+    if (this.count !== old || this.offset !== offset) this.render()
   }
 }
