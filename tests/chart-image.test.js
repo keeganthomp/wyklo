@@ -3,7 +3,12 @@ import assert from 'node:assert/strict'
 import { chartImage } from '../src/chart/chart-image.ts'
 
 test('PNG uses the market and visible drawings only, at the chart’s pixel density', async (t) => {
-  const ctx = { drawImage: t.mock.fn(), fillText: t.mock.fn(), fillRect: t.mock.fn() }
+  const ctx = {
+    drawImage: t.mock.fn(),
+    fillText: t.mock.fn(),
+    fillRect: t.mock.fn(),
+    measureText: () => ({ width: 150 }),
+  }
   const canvas = {
     getContext: () => ctx,
     toBlob: (done, type) => done(new Blob([], { type })),
@@ -34,15 +39,18 @@ test('PNG uses the market and visible drawings only, at the chart’s pixel dens
   const file = await chartImage(chart, 'Wyklo', true)
   assert.equal(file.name, 'wyklo-SOL-15m.png')
   assert.equal(file.type, 'image/png')
-  assert.deepEqual([canvas.width, canvas.height], [800, 696])
+  assert.deepEqual([canvas.width, canvas.height], [800, 728])
   assert.deepEqual(
     ctx.drawImage.mock.calls.map((call) => call.arguments),
     [
-      [base, 0, 96],
-      [ink.canvas, 0, 96],
+      [base, 0, 128],
+      [ink.canvas, 0, 128],
     ],
   )
-  assert.equal(ctx.fillText.mock.calls[0].arguments[0], 'Wyklo   ·   SOL/USD   ·   15m   ·   Jupiter')
+  assert.deepEqual(
+    ctx.fillText.mock.calls.slice(-3).map((call) => call.arguments[0]),
+    ['SOL/USD', '15m  Jupiter', 'Wyklo'],
+  )
   chart.hidden = true
   ctx.drawImage.mock.resetCalls()
   await chartImage(chart, 'Wyklo', true)

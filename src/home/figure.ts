@@ -2,7 +2,7 @@ import { smooth } from './strands.ts'
 
 type Curve = (x: number) => number
 type Range = [from: number, to: number]
-export interface Pose {
+interface Pose {
   main: Curve
   mainRange: Range
   other: Curve
@@ -25,7 +25,7 @@ const join = (from: number, phase: number): Curve => {
     return (from + 0.05 * Math.sin(9 * x + phase)) * (1 - near) + together(x) * near
   }
 }
-export const poses: Pose[] = [
+const poses: Pose[] = [
   // A level resting on the low, a path not taken yet, then two people on one line.
   {
     main: market,
@@ -61,6 +61,22 @@ function plot({ main, mainRange, other, otherRange, dotted, ring }: Pose) {
     }
   return values
 }
+function path(values: number[], from: number) {
+  let d = ''
+  for (let i = from; i < from + points * 2; i += 2)
+    d += (d ? 'L' : 'M') + values[i].toFixed(1) + ' ' + values[i + 1].toFixed(1)
+  return d
+}
+// The guides and social cards use the finished shapes.
+export const sketches = poses.map((pose) => {
+  const values = plot(pose)
+  return {
+    main: path(values, 2),
+    other: path(values, 2 + points * 2),
+    dotted: pose.dotted,
+    ring: [pose.ring * width, pose.main(pose.ring) * height] as const,
+  }
+})
 const plots = poses.map(plot)
 const flat = plot({ ...poses[0], main: () => 0.5, other: () => 0.5 })
 
@@ -72,12 +88,6 @@ export function figure(svg: SVGSVGElement, motion: MediaQueryList) {
   const ring = svg.querySelector('circle')!
   let current = flat
   let frame = 0
-  const path = (from: number) => {
-    let d = ''
-    for (let i = from; i < from + points * 2; i += 2)
-      d += (d ? 'L' : 'M') + current[i].toFixed(1) + ' ' + current[i + 1].toFixed(1)
-    return d
-  }
   function draw() {
     const [dotted, mark] = current
     // Ride the line that is on screen, not the straight path between two poses.
@@ -86,8 +96,8 @@ export function figure(svg: SVGSVGElement, motion: MediaQueryList) {
     const i = Math.min(points - 2, Math.floor(at)) * 2 + 2
     const along = (k: number) =>
       current[i + k] + (current[i + k + 2] - current[i + k]) * (at - (i - 2) / 2)
-    main.setAttribute('d', path(2))
-    other.setAttribute('d', path(2 + points * 2))
+    main.setAttribute('d', path(current, 2))
+    other.setAttribute('d', path(current, 2 + points * 2))
     other.style.strokeDasharray = dotted < 0.01 ? '' : 8 - 7.9 * dotted + ' ' + 8 * dotted
     ring.setAttribute('cx', along(0).toFixed(1))
     ring.setAttribute('cy', along(1).toFixed(1))

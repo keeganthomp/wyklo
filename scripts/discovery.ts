@@ -1,15 +1,15 @@
 import { symbols } from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
-import { card, icon } from './cards.ts'
+import { card, drawings, icon } from './cards.ts'
 
 const guides = [
   {
     slug: 'charts',
     label: 'Live charts',
-    title: 'How to read a Solana market chart',
+    title: 'How to read a market chart',
     description:
-      'Wyklo charts show dollar prices for Solana markets. Choose SOL, BTC or ETH and set an interval from one minute to one week.',
+      'Wyklo charts show market prices in dollars. Choose SOL, BTC or ETH and set an interval from one minute to one week.',
     sections: [
       [
         'What does one candle show?',
@@ -85,7 +85,7 @@ const pages = [
   {
     slug: '',
     label: 'More chart. Less noise.',
-    title: 'Wyklo — Live Solana charts, paper trading and chart rooms',
+    title: 'Wyklo — Live charts, paper trading and chart rooms',
     description:
       'Follow SOL, BTC and ETH in dollars. Practice trading, share a live chart and draw with friends in your browser. No account required.',
   },
@@ -94,7 +94,7 @@ const pages = [
     label: 'Charts and trading',
     title: 'Live market charts and trading | Wyklo',
     description:
-      'Open Wyklo to chart Solana markets, buy and sell with simulated dollars or start a live chart room.',
+      'Open Wyklo to chart markets, buy and sell with simulated dollars or start a live chart room.',
   },
   ...guides,
 ]
@@ -168,12 +168,14 @@ export function discover(
     files[image] = ['image/jpeg', card(label, style).toString('base64')]
     const head = metadata('/' + slug, title, description, image, 'Wyklo — ' + label)
     if ('sections' in page) {
+      const { main, other, dotted, ring } = drawings[slug]
+      const art = `<svg class="drawing" viewBox="0 60 600 300" aria-hidden="true"><path d="${other}"${dotted ? ' stroke-dasharray="0.1 8"' : ''}/><path d="${main}"/><circle cx="${ring[0]}" cy="${ring[1]}" r="5"/></svg>`
       const sections = page.sections.map(([q, a]) => `<h2>${q}</h2><p>${a}</p>`).join('')
       files[slug] = [
         'text/html',
         `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${head}<link rel="stylesheet" href="/${css}"></head><body>
  <header><a class="brand" href="/">Wyklo</a><a class="open" href="/app">Open app</a></header>
- <main class="guide"><h1>${title}</h1><p>${description}</p><img src="/${image}" alt="Wyklo — ${label}" width="1200" height="630">${sections}</main>${footer}</body></html>`,
+ <main class="guide"><h1>${title}</h1><p>${description}</p>${art}${sections}</main>${footer}</body></html>`,
       ]
     } else {
       const file = files[slug ? 'app.html' : 'index.html']

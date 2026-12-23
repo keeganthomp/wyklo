@@ -1,11 +1,17 @@
-import { createCanvas, GlobalFonts, type SKRSContext2D } from '@napi-rs/canvas'
+import { readFile } from 'node:fs/promises'
+import { createCanvas, GlobalFonts, Path2D, type SKRSContext2D } from '@napi-rs/canvas'
 import { palette } from '../src/shared/palette.ts'
-import { poses, type Pose } from '../src/home/figure.ts'
+import { sketches } from '../src/home/figure.ts'
 import { strands } from '../src/home/strands.ts'
 
 if (!GlobalFonts.registerFromPath('public/inter.woff2', 'Inter')) throw Error('Missing brand font')
 
 const { ink, bg, quiet } = palette
+
+// Every raster icon is drawn from the favicon. Platforms add their own corners.
+const mark = await readFile('public/wyklo.svg', 'utf8')
+const attribute = (name: string) => mark.match(new RegExp(` ${name}="([^"]+)"`))![1]
+const letter = new Path2D(attribute('d'))
 
 export function icon(size: number) {
   const canvas = createCanvas(size, size)
@@ -14,48 +20,38 @@ export function icon(size: number) {
   c.fillStyle = bg
   c.fillRect(0, 0, 32, 32)
   c.strokeStyle = ink
-  c.lineWidth = 3.5
-  c.lineJoin = 'round'
-  c.beginPath()
-  c.moveTo(5.5, 8.5)
-  c.lineTo(10.5, 23.5)
-  c.lineTo(16, 8.5)
-  c.lineTo(21.5, 23.5)
-  c.lineTo(26.5, 8.5)
-  c.stroke()
+  c.lineWidth = Number(attribute('stroke-width'))
+  c.lineCap = c.lineJoin = 'round'
+  c.stroke(letter)
   return canvas.toBuffer('image/png')
 }
 
-function figure(c: SKRSContext2D, { main, mainRange, other, otherRange, dotted, ring }: Pose) {
-  const [left, top, width, height] = [500, 24, 632, 400]
-  const place = (x: number, y: number) => [left + x * width, top + y * height] as const
-  const stroke = (curve: Pose['main'], [from, to]: Pose['mainRange'], color: string) => {
-    c.beginPath()
-    for (let i = 0; i <= 96; i++) {
-      const x = from + ((to - from) * i) / 96
-      c.lineTo(...place(x, curve(x)))
-    }
-    c.strokeStyle = color
-    c.stroke()
-  }
+type Sketch = (typeof sketches)[number]
+function figure(c: SKRSContext2D, { main, other, dotted, ring }: Sketch) {
+  c.save()
+  c.translate(500, 10)
+  c.scale(1.05, 1.05)
   c.lineWidth = 2
   c.lineCap = 'round'
+  c.strokeStyle = quiet
   if (dotted) c.setLineDash([0.1, 10])
-  stroke(other, otherRange, quiet)
+  c.stroke(new Path2D(other))
   c.setLineDash([])
-  stroke(main, mainRange, ink)
+  c.strokeStyle = ink
+  c.stroke(new Path2D(main))
   c.beginPath()
-  c.arc(...place(ring, main(ring)), 8, 0, 2 * Math.PI)
+  c.arc(...ring, 8, 0, 2 * Math.PI)
   c.fillStyle = bg
   c.fill()
   c.stroke()
+  c.restore()
 }
 
-const drawings: Record<string, Pose> = {
-  charts: poses[0],
-  'paper-trading': poses[1],
-  'chart-rooms': poses[2],
-  room: poses[2],
+export const drawings: Record<string, Sketch> = {
+  charts: sketches[0],
+  'paper-trading': sketches[1],
+  'chart-rooms': sketches[2],
+  room: sketches[2],
 }
 
 export function card(title: string, style: string) {

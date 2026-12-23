@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { discover } from '../scripts/discovery.ts'
 import { symbols } from '../src/market/assets.ts'
@@ -47,6 +48,12 @@ test('only public pages appear in the sitemap and have readable metadata', async
       'image/jpeg',
     )
   }
+})
+
+test('public copy says markets without naming a chain', async () => {
+  const home = await readFile('src/home/index.html', 'utf8')
+  for (const [, page] of [['', home], ...Object.values(files)])
+    assert.doesNotMatch(page, /solana\s+(market|chart)/i)
 })
 
 test('every invite has a distinct static preview without reading room state or reflecting inputs', async () => {

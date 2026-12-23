@@ -9,21 +9,25 @@ export function chartImage(chart: Chart, brand: string, drawings = false) {
   const base = c.canvas
   const out = document.createElement('canvas')
   const scale = base.width / w
-  const header = Math.round(48 * scale)
+  const header = Math.round(64 * scale)
   out.width = base.width
   out.height = base.height + header
   const ctx = out.getContext('2d')
   if (!ctx) throw Error('Chart image unavailable.')
   ctx.fillStyle = palette.bg
   ctx.fillRect(0, 0, out.width, header)
-  ctx.font = '500 ' + 14 * scale + 'px Inter, sans-serif'
-  ctx.fillStyle = palette.ink
-  ctx.fillText(
-    brand + '   ·   ' + sym + '/USD   ·   ' + frame + '   ·   Jupiter',
-    16 * scale,
-    30 * scale,
-    out.width - 32 * scale,
-  )
+  const write = (text: string, x: number, color: string, weight = 400) => {
+    ctx.font = `${weight} ${18 * scale}px Inter, sans-serif`
+    ctx.letterSpacing = -0.6 * scale + 'px'
+    ctx.fillStyle = color
+    ctx.fillText(text, x, 38 * scale)
+    return ctx.measureText(text).width
+  }
+  const left = 16 * scale
+  const pair = write(sym + '/USD', left, palette.ink)
+  write(frame + '  Jupiter', left + pair + 10 * scale, palette.quiet)
+  ctx.textAlign = 'right'
+  write(brand, out.width - left, palette.ink, 540)
   ctx.drawImage(base, 0, header)
   if (drawings && !chart.hidden) {
     chart.paintDrawings()
