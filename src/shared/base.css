@@ -89,22 +89,3 @@ h2 {
     navigation: auto;
   }
 }
-/* ready.js reveals the page in its own font. The delay only matters if that script never runs. */
-@media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
-  :root:not(.ready) body {
-    animation: appear 0.4s ease-out 2.5s backwards;
-  }
-  .ready body {
-    animation: enter 0.3s ease-out backwards;
-  }
-}
-@keyframes appear {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes enter {
-  from {
-    opacity: 0;
-  }
-}

@@ -1,4 +1,5 @@
 import { discover } from './scripts/discovery.ts'
+import { firstChart, historyPath } from './src/market/feed.ts'
 import { renderIcons } from './src/ui/icons.ts'
 import { renderShell } from './scripts/shell.ts'
 import { gzipSync } from 'node:zlib'
@@ -55,7 +56,7 @@ const [app, home, push] = await Promise.all([
 ])
 include('alert-worker.js', push.outputFiles[0].text)
 for (const file of [...app.outputFiles, ...home.outputFiles]) include(basename(file.path), file.text)
-// Start the shared imports alongside the entry script. Rooms stay lazy.
+// Start the first chart and shared imports alongside the entry script. Rooms stay lazy.
 const html = renderShell(await readFile('src/index.html', 'utf8'))
 const entries = Object.entries({ ...app.metafile.outputs, ...home.metafile.outputs })
 const asset = (name: string) =>
@@ -76,6 +77,9 @@ console.log('Initial JavaScript (gzip): ' + size + ' bytes')
 const preload = [...initial]
   .slice(1)
   .map((path) => `<link rel="modulepreload" href="${basename(path)}">`)
+  .concat(
+    `<link rel="preload" as="fetch" href="${historyPath(firstChart.symbol, firstChart.frame)}" crossorigin>`,
+  )
   .join('')
 include(
   'index.html',
@@ -97,6 +101,11 @@ for (const key of [
   )
 }
 discover(files, asset('home/home.css'))
+// The container build only sees files that .dockerignore allows. Stop before a page ships without one.
+for (const [page, [type, data]] of Object.entries(files))
+  if (type === 'text/html')
+    for (const [, key] of data.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="\/?([\w-]+\.\w+)"/g))
+      if (!Object.hasOwn(files, key)) throw Error(page + ' needs a missing file: ' + key)
 const cloud = process.argv.includes('--cloud')
 await build({
   entryPoints: [cloud ? 'server/index.ts' : 'worker/index.ts'],

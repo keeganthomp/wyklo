@@ -77,8 +77,8 @@ recover() {
   exit "$result"
 }
 trap recover EXIT
-# Scale to zero to keep the bill low. Use --min=1 (about $10/month) to spare the first visitor a server start.
-service update --image="$image@$digest" --min=0 --no-traffic --tag=candidate --revision-suffix="$suffix"
+# Keep one instance warm so the first visitor after a quiet spell never waits for a start.
+service update --image="$image@$digest" --min=1 --no-traffic --tag=candidate --revision-suffix="$suffix"
 verify "$previous" "$candidate"
 node scripts/smoke-paper.mjs "$SERVICE_URL" "$candidate"
 current_main
