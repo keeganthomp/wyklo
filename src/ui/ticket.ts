@@ -688,9 +688,13 @@ export function bindTicket(chart: Chart, market: Market) {
     ${holdingRows(holdings)}
     ${account.orders.length ? '<h3>Open orders</h3>' + page.html : ''}
     ${pastOrders ? '<h3>Order history</h3>' + pastOrders : ''}
-    <details><summary>How paper trading works</summary>
-      <p>Market orders use the estimated fill when available, otherwise the displayed price, including saved prices. Simulated funds exclude network costs. Open limits reserve funds and are checked on fresh prices while this tab is active.</p>
-      <button class="minor" id="reset">Reset paper account</button>
+    <details id="paperGuide"><summary>How paper trading works</summary>
+      <dl>
+        <dt>Market</dt><dd>Fills at the estimated price, or the last price shown.</dd>
+        <dt>Limit</dt><dd>Holds funds and fills on fresh prices while this tab is active.</dd>
+        <dt>Fees</dt><dd>Network fees aren’t included.</dd>
+      </dl>
+      <button id="reset">Reset paper account</button>
     </details>`,
       'portfolio',
     )
@@ -701,6 +705,11 @@ export function bindTicket(chart: Chart, market: Market) {
         if ((await loadTrading()) && switcher.isConnected && !dialog.inert) livePortfolio()
       }
     page.bind()
+    // Under a long history the guide opens below the fold, so follow it as it grows.
+    const guide = $('paperGuide') as HTMLDetailsElement
+    new ResizeObserver(() => {
+      if (guide.open) $('content').scrollTop = $('content').scrollHeight
+    }).observe(guide)
     on('reset', () =>
       confirmAction(
         'Reset paper account?',
