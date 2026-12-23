@@ -8,6 +8,7 @@ variables {
   project_id      = "wyklo-test"
   billing_account = "000000-000000-000000"
   budget_usd      = 100
+  secret_versions = { HELIUS_API_KEY = 1, BIRDEYE_API_KEY = 1 }
   image           = "us-central1-docker.pkg.dev/wyklo-test/images/wyklo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }
 
@@ -17,12 +18,12 @@ run "private_by_default" {
     condition = (
       !google_cloud_run_v2_service.app.invoker_iam_disabled &&
       length(google_compute_global_forwarding_rule.edge) == 0 &&
-      length(google_secret_manager_secret_iam_member.runtime) == 0 &&
+      length(google_secret_manager_secret_iam_member.runtime) == 2 &&
       google_cloud_run_v2_service.app.scaling[0].min_instance_count == 0 &&
       google_cloud_run_v2_service.app.scaling[0].max_instance_count == 3 &&
       length(google_billing_budget.monthly.threshold_rules) == 4
     )
-    error_message = "Private Paper should scale to zero without an edge or provider credentials."
+    error_message = "Private Paper should scale to zero without an edge or trading credentials."
   }
   assert {
     condition = (
@@ -34,6 +35,14 @@ run "private_by_default" {
     )
     error_message = "Keep SQL private, protected, recoverable and bounded."
   }
+}
+
+run "reject_missing_market_keys" {
+  command = plan
+  variables {
+    secret_versions = { HELIUS_API_KEY = 1 }
+  }
+  expect_failures = [google_cloud_run_v2_service.app]
 }
 
 run "reject_unprotected_live" {
@@ -50,7 +59,12 @@ run "reject_unmonitored_live" {
     domain            = "trade.example.com"
     high_availability = true
     live_trading      = true
-    secret_versions   = { JUPITER_API_KEY = 1, SOLANA_RPC_URL = 2 }
+    secret_versions = {
+      HELIUS_API_KEY  = 1
+      BIRDEYE_API_KEY = 1
+      JUPITER_API_KEY = 1
+      SOLANA_RPC_URL  = 2
+    }
   }
   expect_failures = [google_cloud_run_v2_service.app]
 }
@@ -78,7 +92,12 @@ run "protected_live" {
     live_trading      = true
     high_availability = true
     alert_email       = "ops@example.com"
-    secret_versions   = { JUPITER_API_KEY = 1, SOLANA_RPC_URL = 2 }
+    secret_versions = {
+      HELIUS_API_KEY  = 1
+      BIRDEYE_API_KEY = 1
+      JUPITER_API_KEY = 1
+      SOLANA_RPC_URL  = 2
+    }
   }
   assert {
     condition = (
@@ -86,7 +105,7 @@ run "protected_live" {
       google_cloud_run_v2_service.app.scaling[0].min_instance_count == 1 &&
       google_cloud_run_v2_service.app.ingress == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER" &&
       google_sql_database_instance.main.settings[0].availability_type == "REGIONAL" &&
-      length(google_secret_manager_secret_iam_member.runtime) == 2 &&
+      length(google_secret_manager_secret_iam_member.runtime) == 4 &&
       length(google_compute_security_policy.edge) == 1 &&
       length(google_monitoring_alert_policy.operations) == 1
     )

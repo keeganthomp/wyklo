@@ -30,17 +30,18 @@ snapshot() {
         .["run.googleapis.com/ingress"] == "all" and
         (.["run.googleapis.com/invoker-iam-disabled"] // "false") == "false")
     | select(.spec.template.spec |
-        .containerConcurrency == 32 and .timeoutSeconds == 30 and (.containers | length) == 1)
+        .containerConcurrency == 1000 and .timeoutSeconds == 3600 and (.containers | length) == 1)
     | select(.spec.template.spec.containers[0].env |
-        (length == 4 or (length == 5 and
+        def pinned(key): any(.name == key and .value == null and
+          (.valueFrom.secretKeyRef | (.name | type == "string" and length > 0) and
+            (.key | type == "string" and test("^[1-9][0-9]*$"))));
+        (length == 6 or (length == 7 and
           any(.name == "ALERTS_PUBLIC_KEY" and .valueFrom == null and
               (.value | type == "string" and length == 87 and test("^B[A-Za-z0-9_-]{86}$"))))) and
         any(.name == "ROOM_STORE" and .value == "firestore") and
         any(.name == "LIVE_TRADING" and .value == "false") and
         any(.name == "ROOM_HOST_HASHES" and (.value | type == "string" and length > 0)) and
-        any(.name == "ROOM_SIGNING_KEY" and .value == null and
-          (.valueFrom.secretKeyRef | (.name | type == "string" and length > 0) and
-            (.key | type == "string" and test("^[1-9][0-9]*$")))))
+        pinned("ROOM_SIGNING_KEY") and pinned("HELIUS_API_KEY") and pinned("BIRDEYE_API_KEY"))
     | .status.traffic
     | select(if $tagUrl == "" then length == 1 else
         length == 2 and any(.tag == "candidate" and .revisionName == $name and

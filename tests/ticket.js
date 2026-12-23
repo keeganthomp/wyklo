@@ -1,14 +1,9 @@
 // Open /app?frame=15m&ticket on a fresh scripts/bench-browser.mjs origin.
 // Synthetic SOL costs $62.50. The test edits drafts only and never submits.
-import { assets, usdc } from '../src/market/assets.ts'
+import { usdc } from '../src/market/assets.ts'
 
 let quotes = 0
 export function ticketResponse({ pathname, searchParams }) {
-  if (pathname === '/price/v3')
-    return Response.json({
-      [usdc]: { usdPrice: 1, blockId: Date.now() },
-      [assets.SOL.mint]: { usdPrice: 62.5, blockId: Date.now() },
-    })
   if (pathname !== '/swap/v2/order') return
   quotes++
   const { inputMint, outputMint, amount } = Object.fromEntries(searchParams)

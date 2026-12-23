@@ -16,7 +16,10 @@ function snapshot(revisionName, tagged = false) {
   const env = [
     { name: 'ROOM_STORE', value: 'firestore' },
     { name: 'LIVE_TRADING', value: 'false' },
-    { name: 'ROOM_SIGNING_KEY', valueFrom: { secretKeyRef: { name: 'example', key: '1' } } },
+    ...['ROOM_SIGNING_KEY', 'HELIUS_API_KEY', 'BIRDEYE_API_KEY'].map((name) => ({
+      name,
+      valueFrom: { secretKeyRef: { name: 'example', key: '1' } },
+    })),
     { name: 'ROOM_HOST_HASHES', value: 'example' },
   ]
   const traffic = [{ revisionName, percent: 100 }]
@@ -26,7 +29,7 @@ function snapshot(revisionName, tagged = false) {
       annotations: { 'run.googleapis.com/maxScale': '2', 'run.googleapis.com/ingress': 'all' },
     },
     spec: {
-      template: { spec: { containerConcurrency: 32, timeoutSeconds: 30, containers: [{ env }] } },
+      template: { spec: { containerConcurrency: 1000, timeoutSeconds: 3600, containers: [{ env }] } },
     },
     status: { url: origin, traffic },
   }
@@ -153,6 +156,9 @@ for (const [name, change] of Object.entries({
   'unexpected timeout': (_, spec) => (spec.timeoutSeconds = 300),
   'mutable signing key': (_, spec) => (spec.containers[0].env[2].valueFrom.secretKeyRef.key = 'latest'),
   'invalid key version': (_, spec) => (spec.containers[0].env[2].valueFrom.secretKeyRef.key = '0'),
+  'exposed market key': (_, spec) =>
+    (spec.containers[0].env[3] = { name: 'HELIUS_API_KEY', value: 'plain' }),
+  'missing market key': (_, spec) => spec.containers[0].env.splice(4, 1),
   'unexpected env': (_, spec) => spec.containers[0].env.push({ name: 'TRUST_EDGE', value: 'true' }),
   'push signing secret': (_, spec) =>
     spec.containers[0].env.push({ name: 'VAPID_PRIVATE_KEY', value: 'invalid' }),

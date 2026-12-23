@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Market, fresh, rememberBars, snapshotPath } from '../src/market/market.ts'
+import { Market, fresh, rememberBars, savedPath } from '../src/market/market.ts'
 
 const time = 1800057600
-const candle = (close) => ({ time, open: 10, high: 12, low: 9, close, volume: 200 })
+const candle = (close) => [time, 10, 12, 9, close, 200]
 
 function setup(t) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: time * 1000 })
-  globalThis.__SNAPSHOTS__ = false
   globalThis.document = { hidden: false }
   const connection = { saveData: false }
   Object.defineProperty(navigator, 'connection', { value: connection, configurable: true })
   t.after(() => {
-    delete globalThis.__SNAPSHOTS__
     delete globalThis.document
     delete navigator.connection
   })
@@ -20,15 +18,14 @@ function setup(t) {
   // Intentionally allow even an aborted fetch to resolve after its replacement.
   t.mock.method(globalThis, 'fetch', (url, { signal, priority }) => {
     const { promise, resolve } = Promise.withResolvers()
-    const interval = new URL(url).searchParams.get('interval')
-    const send = (close) => resolve(Response.json({ candles: [candle(close)] }))
+    const interval = url.split('/').at(-1)
+    const send = (close) => resolve(Response.json({ updated: Date.now(), bars: [candle(close)] }))
     requests.push({ signal, priority, interval, send })
     return promise
   })
   const update = t.mock.fn()
   const tick = t.mock.fn()
   const market = new Market(update, tick)
-  t.mock.method(market, 'latest', () => {})
   market.cache.set('SOL15m', { bars: [[time, 10, 12, 9, 11, 200]], updated: Date.now() })
   market.select('SOL', '15m')
   return { market, requests, update, tick, connection }
@@ -115,7 +112,7 @@ test('a slow disk read cannot overwrite a network response, even on a rapid retu
 test('saved history is bounded, isolated by symbol and interval, expires and fails open to the feed', async (t) => {
   const { market, requests } = setup(t)
   const { responses } = disk(t)
-  const path = '/' + snapshotPath('BTC', '5m')
+  const path = savedPath('BTC', '5m')
   const bars = Array.from({ length: 800 }, (_, i) => [time - 300 * (799 - i), 1, 2, 1, 2, 0])
   await rememberBars('BTC', '5m', bars)
   assert.equal((await responses.get(path).clone().json()).bars.length, 400)
@@ -154,7 +151,7 @@ test('toolbar dwell warms only the final intent and selection reuses its in-flig
   t.mock.timers.tick(89)
   assert.equal(requests.length, 0)
   t.mock.timers.tick(1)
-  assert.equal(requests[0].interval, '1_HOUR')
+  assert.equal(requests[0].interval, '1h')
   assert.equal(requests[0].priority, 'low')
   market.select('SOL', '1h')
   assert.equal(update.mock.callCount(), 2)
@@ -235,7 +232,7 @@ test('watchlist limits sparkline work and promotes only the chosen market on clo
   requests[0].send(12)
   await new Promise(setImmediate)
   assert.equal(requests.length, 3)
-  assert.ok(requests.every((r) => r.interval === '15_MINUTE' && r.priority === 'low'))
+  assert.ok(requests.every((r) => r.interval === '15m' && r.priority === 'low'))
   market.warm('ETH', '15m', true)
   market.select('ETH', '15m')
   market.watch([])
@@ -257,7 +254,7 @@ test('watchlist restores even queued rows before the network without creating li
   market.watch(rows)
   await new Promise(setImmediate)
   assert.deepEqual([...market.pending.keys()], ['BTC15m', 'ETH15m'])
-  assert.deepEqual(market.cache.get('JUP15m'), { bars, updated: 0 })
+  assert.deepEqual(market.cache.get('JUP15m'), { bars, updated: 0, known: 0 })
   assert.equal(market.quotes.JUP, undefined)
 
   requests[0].send(12)
@@ -365,7 +362,7 @@ test('watchlist neighbours respect the speculation budget, privacy settings and 
     market.watch([])
   }
   assert.equal(requests.length, 4)
-  assert.ok(requests.every((r) => r.signal.aborted && r.interval === '5_MINUTE'))
+  assert.ok(requests.every((r) => r.signal.aborted && r.interval === '5m'))
   open()
   assert.deepEqual([...market.pending.keys()], ['BTC15m', 'ETH15m'])
   requests.slice(-2).forEach((r) => r.send(11))
@@ -414,7 +411,7 @@ test('warm history never generates a tick, refreshes a mark or replaces a newer 
   const warming = market.warm('ETH', '15m', true)
   t.mock.timers.tick(100)
   const tickTime = Date.now()
-  market.quotes.ETH = { price: 13, tickTime, slot: 100 }
+  market.quotes.ETH = { price: 13, tickTime }
   t.mock.timers.tick(6000)
   requests[0].send(9)
   await warming

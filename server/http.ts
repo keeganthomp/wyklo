@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import type { RuntimeEnv, Lifetime } from '../worker/env.ts'
 import type { alertApi } from './alert-api.ts'
+import { marketRoutes, type MarketData } from './market/routes.ts'
 
 interface App {
   fetch(request: Request, env: RuntimeEnv, ctx: Lifetime): Promise<Response>
@@ -17,7 +18,7 @@ const security = {
     "default-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' blob:",
-    "connect-src 'self' https://api.jup.ag https://datapi.jup.ag",
+    "connect-src 'self' https://api.jup.ag",
     "base-uri 'none'",
     "object-src 'none'",
     "form-action 'self'",
@@ -78,12 +79,15 @@ export function createAppServer(
     liveTrading: requested = false,
     trustedEdge = false,
     alerts,
+    market,
   }: {
     liveTrading?: boolean
     trustedEdge?: boolean
     alerts?: ReturnType<typeof alertApi>
+    market?: MarketData
   } = {},
 ) {
+  const serveMarket = market && marketRoutes(market)
   const liveTrading = requested && !('rooms' in env)
   // Direct Cloud Run has no trusted client-IP header. Apply the shared
   // admission pool rather than keying quotas by a proxy or a supplied header.
@@ -132,6 +136,7 @@ export function createAppServer(
       res.writeHead(200).end('ok')
       return
     }
+    if (serveMarket?.(req, res, path)) return
     if (!liveTrading && path === '/api/trade') return stop(403)
     const room = locked && path === '/api/room'
     const alert = path === '/api/alerts'

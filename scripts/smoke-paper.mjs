@@ -74,6 +74,15 @@ async function checkSite(origin) {
     assert.ok((await js.text()).length > 0)
   }
   for (const [path, body] of guarded) await (await request(origin, path, 403, body)).body?.cancel()
+  const { bars } = await (await request(origin, '/api/candles/SOL/15m')).json()
+  assert.ok(bars.length > 80)
+  const prices = await request(origin, '/api/prices')
+  let received = ''
+  for await (const chunk of prices.body.pipeThrough(new TextDecoderStream())) {
+    received += chunk
+    if (/data: .*"SOL":\d/.test(received)) break
+  }
+  assert.match(received, /"SOL":\d/)
 }
 
 async function roomCall(origin, data, status = 200) {

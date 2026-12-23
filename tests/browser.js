@@ -1,8 +1,7 @@
 // Loaded only by scripts/bench-browser.mjs, before the compiled app module.
 import { fixtureBars } from './fixtures.js'
-import { assets, symbols } from '../src/market/assets.ts'
-import { frames, frameKeys } from '../src/market/timeline.ts'
-import { chartCache, intervalName, snapshotPath } from '../src/market/market.ts'
+import { frames } from '../src/market/timeline.ts'
+import { chartCache, savedPath } from '../src/market/market.ts'
 import { checkDock } from './dock.js'
 import { checkTicket, ticketResponse } from './ticket.js'
 
@@ -18,29 +17,31 @@ window.fetch = async (input, options) => {
     const response = ticketResponse(url)
     if (response) return response
   }
-  const interval = url.searchParams.get('interval')
-  const key = frameKeys.find((k) => intervalName(k) === interval)
-  if (!key) return Response.json({ candles: [] })
+  const [, symbol, key] = url.pathname.match(/^\/api\/candles\/(\w+)\/(\w+)$/) ?? []
+  if (!key) return new Response(null, { status: 404 })
   reads++
-  const bars = fixtureBars(
-    symbols.find((s) => url.pathname.endsWith(assets[s].mint)),
-    key,
-  )
+  const bars = fixtureBars(symbol, key)
   await sleep(delay)
   options?.signal?.throwIfAborted()
   firstResponse.resolve(performance.now())
   const step = frames[key]
   const end = Math.floor(Date.now() / 1000 / step) * step
   return Response.json({
-    candles: bars.map(([, open, high, low, close, volume], i) => ({
-      time: end - step * (bars.length - 1 - i),
-      open,
-      high,
-      low,
-      close,
-      volume,
-    })),
+    updated: Date.now(),
+    bars: bars.map(([, ...rest], i) => [end - step * (bars.length - 1 - i), ...rest]),
   })
+}
+// Prices stay silent, except that the ticket needs a current one.
+window.EventSource = class {
+  constructor() {
+    if (!params.has('ticket')) return
+    const send = () => this.onmessage?.({ data: '{"SOL":62.5}' })
+    setTimeout(send)
+    this.timer = setInterval(send, 4000)
+  }
+  close() {
+    clearInterval(this.timer)
+  }
 }
 const button = (key) =>
   [...document.querySelectorAll('#intervals button')].find((el) => el.textContent === key)
@@ -176,7 +177,7 @@ async function run() {
   // Keep the cold click and interrupted switch cold on repeated benchmark runs.
   if ('caches' in window) {
     const cache = await caches.open(chartCache)
-    await Promise.all(['5m', '4h'].map((key) => cache.delete('/' + snapshotPath('SOL', key))))
+    await Promise.all(['5m', '4h'].map((key) => cache.delete(savedPath('SOL', key))))
   }
   const cold = await measure('5m')
   button('1h').dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }))

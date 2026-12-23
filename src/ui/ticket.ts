@@ -207,7 +207,7 @@ export function bindTicket(chart: Chart, market: Market) {
         paperPortfolio()
       },
       changed: fillsChanged,
-      mark: (s) => fresh(s === 'USD' ? market.cash : quote(s)),
+      mark: (s) => (s === 'USD' ? 1 : fresh(quote(s))),
     })
   }
   const solPrice = () => fresh(quote('SOL'))

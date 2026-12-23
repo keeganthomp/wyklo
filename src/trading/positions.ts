@@ -22,14 +22,14 @@ function held(position: Basis, symbol: Ticker) {
   return Number.isSafeInteger(amount) && amount >= 0 ? BigInt(amount) : 0n
 }
 export function updateBasis(book: Book, order: Order, result: Receipt) {
-  const { symbol, buy, cash } = order
+  const { symbol, buy } = order
   const input = result.totalInputAmount ?? result.inputAmountResult
   const output = result.totalOutputAmount ?? result.outputAmountResult
   const { realized = 0, cost = 0 } = book[symbol] || {}
   const previous = book[symbol] ? held(book[symbol], symbol) : 0n
   const amounts = validUnits(input) && validUnits(output)
   const units = amounts ? BigInt(buy ? output : input) : 0n
-  const usd = amounts ? usdValue(buy ? input : output, cash, 6) : NaN
+  const usd = amounts ? usdValue(buy ? input : output, 1, 6) : NaN
   if (!units || !(usd > 0 && Number.isFinite(usd)) || (!buy && units > previous)) {
     // Losing coverage must not erase gains from earlier completed sales.
     book[symbol] = { atoms: '0', cost: 0, realized }

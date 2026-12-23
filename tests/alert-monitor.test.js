@@ -4,30 +4,28 @@ import { once } from 'node:events'
 import { test } from 'node:test'
 import { generateVAPIDKeys, setVapidDetails } from 'web-push'
 import { assets, usdc } from '../src/market/assets.ts'
+import { poolReply } from './pools.js'
 import { alertMonitor, deliver, monitorServer } from '../server/alert-monitor.ts'
 
 const rpc = 'https://rpc.invalid'
 const price = () => ({ id: randomUUID(), s: 'SOL', target: 100, above: true, waiting: false })
 const sale = (amount = '123456789') => ({ ...price(), amount })
 const candidate = (...rules) => ({ device: randomBytes(32).toString('hex'), rules })
-const mark = { usdPrice: 101.25, blockId: 499 }
-const cash = { usdPrice: 0.99, blockId: 498 }
+const mark = 101.25
 const mint = assets.SOL.mint
 
 function setup(t, devices) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const pause = async (ms) => t.mock.timers.tick(ms)
   const responses = {
-    prices: { [mint]: mark, [usdc]: cash },
-    rpc: { jsonrpc: '2.0', id: 1, result: 500 },
+    rpc: (id) => poolReply(id, { SOL: mark }),
     quote: { inputMint: mint, outputMint: usdc, outAmount: '12000000' },
   }
   const calls = []
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const { pathname, searchParams } = new URL(url)
     calls.push({ url, options, time: Date.now() })
-    if (url === rpc) return Response.json(responses.rpc)
-    if (pathname === '/price/v3') return Response.json(responses.prices)
+    if (url.startsWith(rpc)) return Response.json(responses.rpc(JSON.parse(options.body).id))
     if (pathname === '/swap/v2/order') {
       return Response.json({ inAmount: searchParams.get('amount'), ...responses.quote })
     }
@@ -45,7 +43,7 @@ function setup(t, devices) {
   return { calls, responses, store, observed, run: alertMonitor(store, rpc, pause) }
 }
 
-test('one price batch and one anonymous fixed-size quote serve multiple devices', async (t) => {
+test('one pool read and one anonymous fixed-size quote serve multiple devices', async (t) => {
   const a = price(),
     b = sale(),
     c = { ...sale(), target: 5, above: false }
@@ -53,24 +51,19 @@ test('one price batch and one anonymous fixed-size quote serve multiple devices'
   const start = Date.now()
   const result = await run()
   assert.equal(result.checked, 2)
-  assert.equal(calls.length, 3)
-  assert.equal(calls[0].url, 'https://api.jup.ag/price/v3?ids=' + mint + ',' + usdc)
-  assert.equal(JSON.parse(calls[1].options.body).method, 'getSlot')
-  assert.equal(calls[1].options.redirect, 'error')
+  assert.equal(calls.length, 2)
+  assert.equal(JSON.parse(calls[0].options.body).method, 'getMultipleAccounts')
   assert.equal(
-    calls[2].url,
+    calls[1].url,
     'https://api.jup.ag/swap/v2/order?inputMint=' + mint + '&outputMint=' + usdc + '&amount=' + b.amount,
   )
-  assert.ok(calls[2].time >= start + 2000)
-  assert.deepEqual(observed[0].refs.get(a.id), {
-    value: 101.25,
-    observedAt: start,
-    validUntil: start + 15000,
-  })
+  const { value, ...times } = observed[0].refs.get(a.id)
+  assert.equal(value.toFixed(6), '101.250000')
+  assert.deepEqual(times, { observedAt: start, validUntil: start + 15000 })
   assert.deepEqual(observed[0].refs.get(b.id), {
-    value: 11.88,
-    observedAt: calls[2].time,
-    validUntil: calls[2].time + 8000,
+    value: 12,
+    observedAt: calls[1].time,
+    validUntil: calls[1].time + 8000,
   })
   assert.deepEqual(observed[0].refs.get(b.id), observed[1].refs.get(c.id))
 })
@@ -79,15 +72,16 @@ test('stale or inconsistent data never substitutes a chart price for a missing e
   const a = price(),
     b = sale()
   const { responses, observed, run } = setup(t, [candidate(a, b)])
-  for (const blockId of [475, 501, 0, null, '499']) {
-    responses.prices[mint] = { ...mark, blockId }
+  const pools = responses.rpc
+  for (const broken of [
+    (id) => ({ jsonrpc: '2.0', id, error: { code: -32005, message: 'Node is behind' } }),
+    (id) => ({ jsonrpc: '2.0', id, result: { context: { slot: 500 }, value: Array(7).fill(null) } }),
+  ]) {
+    responses.rpc = broken
     assert.equal((await run()).unavailable, 2)
     assert.equal(observed.at(-1).refs.size, 0)
   }
-  responses.prices[mint] = mark
-  responses.prices[usdc] = { ...cash, blockId: 400 }
-  assert.equal((await run()).unavailable, 1)
-  responses.prices[usdc] = cash
+  responses.rpc = pools
   const good = responses.quote
   for (const mismatch of [
     { inAmount: '9' },
@@ -99,8 +93,6 @@ test('stale or inconsistent data never substitutes a chart price for a missing e
     assert.equal((await run()).unavailable, 1)
     assert.deepEqual([...observed.at(-1).refs.keys()], [a.id])
   }
-  responses.rpc = { error: 'unavailable' }
-  assert.equal((await run()).unavailable, 2)
 })
 
 test('max-size devices rotate in due order with bounded requests and no partial updates', async (t) => {
@@ -116,8 +108,8 @@ test('max-size devices rotate in due order with bounded requests and no partial 
     devices.push(...devices.splice(0, 3))
     t.mock.timers.tick(60000)
   }
-  const upstream = calls.filter(({ url }) => url !== rpc)
-  assert.equal(upstream.length, 48)
+  const upstream = calls.filter(({ url }) => !url.startsWith(rpc))
+  assert.equal(upstream.length, 36)
   assert.ok(upstream.every(({ time }, i) => !i || time - upstream[i - 1].time >= 2000))
   assert.deepEqual(
     observed.map((o) => o.device.device),
@@ -239,14 +231,13 @@ test(
     await store.sync(device, request)
     const messages = []
     const mock = t.mock.method(globalThis, 'fetch', async (url, init) => {
-      if (url === rpc) return Response.json({ id: 1, result: 500 })
+      if (url.startsWith(rpc)) return Response.json(poolReply(JSON.parse(init.body).id, { SOL: mark }))
       if (url === subscription.endpoint) {
         const topic = init.headers.Topic
         const fail = !messages.length
         messages.push(topic)
         return new Response(null, { status: fail ? 503 : 201 })
       }
-      if (new URL(url).pathname === '/price/v3') return Response.json({ [mint]: mark, [usdc]: cash })
       return Response.json({
         inputMint: mint,
         outputMint: usdc,
@@ -259,8 +250,8 @@ test(
     await Promise.all([run(), alertMonitor(alertStore(replica), rpc, pause)()])
     const { events } = await store.sync(device, request)
     assert.deepEqual(
-      events.map((e) => e.value),
-      [101.25, 11.88, ...Array(23).fill(101.25)],
+      events.map((e) => Number(e.value.toFixed(6))),
+      [101.25, 12, ...Array(23).fill(101.25)],
     )
     assert.equal(messages.length, 1)
     assert.ok(rules.every((r) => r.id.replaceAll('-', '') !== messages[0]))

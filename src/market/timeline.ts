@@ -32,6 +32,30 @@ export const periods = {
   All: ['1W', 400],
 } as const satisfies Record<string, readonly [Frame, number]>
 export const frameKeys = keys(frames)
+// Some feeds publish a close just beyond the wick. Retain both endpoints,
+// reject invalid rows, and keep real gaps instead of synthesizing history.
+export function normalize(bars: unknown, step: number): bars is Candle[] {
+  if (!Array.isArray(bars) || !bars.length) return false
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i]
+    if (!Array.isArray(b) || b.length !== 6 || !b.every(Number.isFinite)) return false
+    const [time, open, high, low, close, volume] = b
+    if (
+      !Number.isSafeInteger(time) ||
+      time <= 0 ||
+      open <= 0 ||
+      close <= 0 ||
+      low <= 0 ||
+      high < low ||
+      volume < 0
+    )
+      return false
+    if (i && (time <= bars[i - 1][0] || (time - bars[i - 1][0]) % step)) return false
+    b[2] = Math.max(high, open, close)
+    b[3] = Math.min(low, open, close)
+  }
+  return true
+}
 export function candleIndex(bars: Candle[], time: number) {
   let lo = -1,
     hi = bars.length

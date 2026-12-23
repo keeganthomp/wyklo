@@ -148,7 +148,6 @@ function schedule() {
       toast('This candle is outside the available history.')
     }
   }
-  if (frame === '1m' && settings.enabled.includes('vwap')) market.extendSession()
   if (dirty) return
   dirty = true
   requestAnimationFrame(() => {
@@ -185,7 +184,7 @@ function clock() {
     ? 'live'
     : market.bars.length
       ? 'snapshot'
-      : market.pending.has(market.key) || market.snapshots.has(market.key)
+      : market.pending.has(market.key) || market.restoring.has(market.key)
         ? 'connecting'
         : 'offline'
   const backdrop = !market.bars.length && chart.backdrop
@@ -442,8 +441,7 @@ on('t-trash', clearDrawings)
 function refreshMarket() {
   market.load(symbol, frame, true)
   if (frame !== '15m') market.load(symbol, '15m', true)
-  market.poll()
-  market.latest()
+  market.reconnect()
   clock()
 }
 on('reloadChart', refreshMarket)
@@ -453,7 +451,7 @@ on('feed', () => {
     t = q?.tickTime || q?.updated
   modal(
     'Market data',
-    `<p>${assets[symbol].name}</p><p>Jupiter prices in USD. Chart times use UTC.</p>
+    `<p>${assets[symbol].name}</p><p>Live prices come from Solana pools through Helius. Candles and volume come from Birdeye. Chart times use UTC.</p>
     <p>${t ? 'Last quote received ' + utc(t) : market.bars.length ? 'Using saved prices.' : 'Waiting for a quote.'}</p>
     <p>Latest chart candle begins ${market.bars.length ? utc(market.bars.at(-1)![0] * 1000) : '—'}.</p>
     <button id="retry" class="primary">Refresh data</button>`,

@@ -19,7 +19,6 @@ id.json
 
 # Local hosting configuration and optional market data
 .openai/
-public/data/
 .npmrc
 
 # Cloud credentials, Terraform state and plans
