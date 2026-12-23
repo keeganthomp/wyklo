@@ -1,4 +1,4 @@
-import { reducedMotion } from '../shared/motion.ts'
+import { ease, reducedMotion } from '../shared/motion.ts'
 import { roomPath } from './invite.ts'
 import { sameStroke, type Drawing } from '../chart/drawings.ts'
 import type { Ticker } from '../market/assets.ts'
@@ -109,7 +109,7 @@ export function attach(
       <div id="roster" role="region" aria-label="Participants" tabindex="0"></div>
       <div class="between roomActions"><button id="sharing" aria-haspopup="dialog">Share my trades</button><button id="leaveRoom">${owner ? 'End room' : 'Leave room'}</button></div>
       </div>
-      <button id="roomLatest">Start the conversation</button>
+      <button id="roomLatest"><span id="latestAuthor"></span> <span id="latestText">Start the conversation</span></button>
       <div id="messages" role="log" aria-label="Room chat" tabindex="0"><small>Start the conversation</small></div>
       <button id="newMessages" aria-controls="messages" hidden>New messages ${icon('down')}</button>
       <button id="attachment" hidden title="Remove price"><span></span>${icon('x')}</button>
@@ -151,7 +151,15 @@ export function attach(
     },
     signal,
   )
-  const direct = links(start.host, start.id, request, overlay.receive, () => wake(8), views.receive)
+  const direct = links(
+    start.host,
+    start.id,
+    request,
+    overlay.receive,
+    () => wake(8),
+    views.receive,
+    wrote,
+  )
   function toggle(show = panel.inert) {
     if (!show) sheet.close()
     changeDock(panel, () => {
@@ -164,6 +172,25 @@ export function attach(
       entry.classList.remove('unread')
       if (following) box.scrollTop = box.scrollHeight
     }
+  }
+  const writing = new Map<string, number>()
+  let writingTimer: number | undefined
+  function wrote(id: string) {
+    if (stopped || !person(id, room)) return
+    writing.set(id, performance.now() + 3000)
+    updateStatus()
+  }
+  function writers() {
+    clearTimeout(writingTimer)
+    const now = performance.now()
+    let next = Infinity
+    for (const [id, until] of writing)
+      if (until <= now || !person(id, room)) writing.delete(id)
+      else next = Math.min(next, until)
+    if (writing.size) writingTimer = setTimeout(updateStatus, next - now + 1)
+    if (writing.size > 1) return 'Several people are typing'
+    const [id] = writing.keys()
+    return id && person(id, room)!.name + ' is typing'
   }
   function updateStatus() {
     const n = room.people.length
@@ -180,6 +207,8 @@ export function attach(
       ? 'Direct connection'
       : 'Server connection'
     if (status.title !== connection) status.title = connection
+    const typing = writers()
+    status.classList.toggle('writing', !errors && !!typing)
     setText(
       status,
       errors
@@ -188,11 +217,13 @@ export function attach(
           ? 'Host offline'
           : n === 1
             ? 'Waiting for guests'
-            : n + ' here',
+            : typing ||
+              (n === 2 ? 'With ' + room.people.find((p) => p.id !== room.me)!.name : n + ' here'),
     )
   }
   function roster(people: Peer[], payload?: Sync) {
     markers.received(people, payload)
+    if (owner && peopleKey) for (const p of people) if (!person(p.id, room)) notify(p.name + ' joined')
     room.people = people
     const me = person(room.me, room)
     if (room.allowed !== !!me?.draw) {
@@ -285,14 +316,32 @@ export function attach(
     node.append(label, body)
     return node
   }
+  // Older messages glide up to make room. Nothing else in the panel moves.
+  function hold() {
+    const anchor = box.lastElementChild
+    if (!anchor?.animate || panel.inert || reducedMotion()) return () => {}
+    const before = anchor.getBoundingClientRect().top
+    return () => {
+      const nodes: Element[] = []
+      for (let n: Element | null = anchor; n && nodes.length < 14; n = n.previousElementSibling)
+        nodes.push(n)
+      for (const n of nodes) for (const a of n.getAnimations()) if (a.id === 'glide') a.cancel()
+      const distance = before - anchor.getBoundingClientRect().top
+      if (distance < 1 || distance > box.clientHeight) return
+      for (const n of nodes)
+        n.animate([{ translate: `0 ${distance}px` }, {}], { id: 'glide', duration: 240, easing: ease })
+    }
+  }
   function chat(messages: Message[], old?: Message[]) {
     const last = messages.at(-1)
     const previous = old?.at(-1)
     const isPrevious = (m: Message) => previous && m.uid === previous.uid && m.id === previous.id
     if (!last || isPrevious(last)) return
-    sheet.latest((last.id === room.me ? 'You' : last.name) + ' · ' + preview(last.text))
+    sheet.latest(last.id === room.me ? 'You' : last.name, preview(last.text))
+    if (writing.delete(last.id)) updateStatus()
     const top = box.scrollTop
     const bottom = nearEnd()
+    const settle = bottom && old ? hold() : undefined
     if (panel.inert && last.id !== room.me) entry.classList.add('unread')
     // The window is append-only. Preserve a reader's place as older rows roll off.
     const retained = previous ? messages.findIndex(isPrevious) + 1 : 0
@@ -321,8 +370,10 @@ export function attach(
       if (node !== current) box.insertBefore(node, current ?? null)
     }
     updateSend()
-    if (bottom) box.scrollTop = box.scrollHeight
-    else if (dropped) box.scrollTop = anchor ? top + anchor.getBoundingClientRect().top - before : 0
+    if (bottom) {
+      box.scrollTop = box.scrollHeight
+      settle?.()
+    } else if (dropped) box.scrollTop = anchor ? top + anchor.getBoundingClientRect().top - before : 0
   }
   function lines() {
     if (!board) return
@@ -643,6 +694,7 @@ export function attach(
     lifecycle.abort()
     clearTimeout(copiedTimer)
     clearTimeout(cooldown)
+    clearTimeout(writingTimer)
     if (!panel.inert) toggle(false)
     clearTimeout(sendTimer)
     clearTimeout(timer)
@@ -843,7 +895,7 @@ export function attach(
       : draft.uncertainAt === undefined
         ? 'You · Not sent'
         : 'You · Delivery unconfirmed'
-    sheet.latest(node.firstElementChild!.textContent)
+    sheet.latest(node.firstElementChild!.textContent, preview(text))
     if (expired) {
       draft.retry = null
     } else {
@@ -866,7 +918,14 @@ export function attach(
     updateSend()
     if (bottom) box.scrollTop = box.scrollHeight
   }
-  input.oninput = updateSend
+  let typed = -Infinity
+  input.oninput = () => {
+    updateSend()
+    const now = performance.now()
+    if (!input.value.trim() || now - typed < 1500) return
+    typed = now
+    direct.typing()
+  }
   send.onpointerdown = (e) => e.preventDefault()
   $('compose').onsubmit = (e) => {
     e.preventDefault()
@@ -877,16 +936,19 @@ export function attach(
     if (pin) clearPin()
     const uid = uuid(),
       node = bubble({ id: room.me, text })
-    sheet.latest('You · ' + preview(text))
+    sheet.latest('You', preview(text))
     node.classList.add('sending')
     node.classList.add('fresh')
     outbox.set(uid, { node })
     updateSend()
     box.querySelector(':scope > small')?.remove()
+    const settle = hold()
     box.append(node)
     following = true
     jump.hidden = true
     box.scrollTop = box.scrollHeight
+    settle()
+    typed = -Infinity
     mutate('chat', { text, uid })
   }
   entry.classList.add('joined')

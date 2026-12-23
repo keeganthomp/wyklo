@@ -1,4 +1,4 @@
-import { $, on } from '../ui/dom.ts'
+import { $, on, setText } from '../ui/dom.ts'
 
 type Size = 'peek' | 'half' | 'full'
 const sizes = ['peek', 'half', 'full'] as const
@@ -105,8 +105,9 @@ export function roomSheet(panel: HTMLElement, signal: AbortSignal) {
       details(false)
       if (size === 'peek') setSize('half')
     },
-    latest(text: string) {
-      $('roomLatest').textContent = text
+    latest(author: string, text: string) {
+      setText($('latestAuthor'), author)
+      setText($('latestText'), text)
     },
   }
 }

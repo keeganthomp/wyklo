@@ -124,7 +124,7 @@ In a room, drag your own drawing handles while you have drawing access. The serv
 
 The unlisted link expires after 24 hours. Keep the host tab open. Reloading that tab restores access via session storage. A link alone gives no host privileges. End room deletes chat and drawings. Rooms support 12 active participants and retain the most recent 80 messages and up to 250 drawings within a shared size limit.
 
-The room module loads on demand. WebRTC data channels carry cursor previews and change notifications through the host. Direct connections can reveal network addresses between guests and the host. The server relays motion when a direct connection is unavailable. The Worker validates access and serializes committed edits with revision checks. A separate canvas interpolates remote motion without repainting candles.
+The room module loads on demand. WebRTC data channels carry cursor previews, typing hints and change notifications through the host. A typing hint says only who is writing, never what, and needs a direct connection. Direct connections can reveal network addresses between guests and the host. The server relays motion when a direct connection is unavailable. The Worker validates access and serializes committed edits with revision checks. A separate canvas interpolates remote motion without repainting candles.
 
 ### Room capacity and abuse controls
 

@@ -25,7 +25,7 @@ function sprite(name: string, dpr: number) {
   c.stroke()
   c.fill()
   c.beginPath()
-  c.roundRect(20, 0, width, 22, 7)
+  c.roundRect(20, 0, width, 22, 11)
   c.fill()
   c.font = font
   c.fillStyle = palette.bg
@@ -107,7 +107,10 @@ export function pointers(chart: Chart, room: Room) {
         states.delete(id)
         continue
       }
-      nextExpiry = Math.min(nextExpiry, s.at + 3210)
+      // A quiet cursor fades instead of blinking out.
+      const alpha = Math.min(1, (3200 - now + s.at) / 400)
+      nextExpiry = Math.min(nextExpiry, s.at + (alpha < 1 ? 3210 : 2810))
+      if (alpha < 1 && !reduced.matches) redraw()
       const x = tx(s.p[0]),
         py = y(s.p[1])
       if (!Number.isFinite(x + py)) continue
@@ -130,8 +133,10 @@ export function pointers(chart: Chart, room: Room) {
         top = s.y + 36 > bottom ? -25 : 11
       const px = Math.round(s.x * dpr) / dpr
       const sy = Math.round(s.y * dpr) / dpr
+      c.globalAlpha = reduced.matches ? 1 : alpha
       c.drawImage(image, 0, 0, 20 * dpr, 20 * dpr, px - 2, sy - 2, 20, 20)
       c.drawImage(image, 20 * dpr, 0, width * dpr, 22 * dpr, px + left, sy + top, width, 22)
+      c.globalAlpha = 1
       dirty.push({
         x: Math.floor(s.x + Math.min(left, 0)) - 4,
         y: Math.floor(s.y) - 28,

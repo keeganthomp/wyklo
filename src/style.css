@@ -2363,7 +2363,7 @@ dialog[open][inert]::backdrop {
 #roomCount {
   font-variant-numeric: tabular-nums;
   font-weight: 500;
-  margin-left: -4px;
+  margin-left: -2px;
 }
 #share.unread:after {
   content: '';
@@ -2688,7 +2688,7 @@ dialog[open][inert]::backdrop {
 }
 #messages p {
   flex: none;
-  max-width: 86%;
+  max-width: 88%;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -2703,21 +2703,40 @@ dialog[open][inert]::backdrop {
   align-items: flex-end;
 }
 #messages p small {
-  font-size: var(--tiny);
+  font-size: var(--small);
   font-weight: 500;
   color: var(--gray);
-  margin: 0 4px 4px;
+  margin: 0 0 4px;
 }
 #messages p span {
   max-width: 100%;
-  padding: 8px 12px;
-  background: var(--raise);
-  border-radius: var(--r1) var(--r2) var(--r2);
   white-space: pre-wrap;
 }
-#messages .mine span {
+/* Your words sit in a bubble. Everyone else's read as plain text on the panel. */
+#messages .mine > span,
+#messages p > .sharedLevel {
+  padding: 8px 12px;
+  border-radius: var(--r3);
+}
+#messages .mine > span {
   background: var(--raise);
-  border-radius: var(--r2) var(--r1) var(--r2) var(--r2);
+}
+#messages p > .sharedLevel {
+  padding: 10px 10px 10px 14px;
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+#roomStatus {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#roomStatus.writing {
+  animation: breathe 0.9s ease-in-out infinite alternate;
+}
+#latestAuthor {
+  color: var(--gray);
+}
+#latestAuthor:not(:empty) {
+  margin-right: 2px;
 }
 #attachment {
   align-self: flex-start;
@@ -2780,11 +2799,11 @@ dialog[open][inert]::backdrop {
 }
 #messages p + .continued,
 #messages .mine + .mine:not(.failed) {
-  margin-top: 3px;
+  margin-top: 4px;
 }
 /* Keep the speaker in the accessible log, even in a run of short replies. */
 #messages p + .continued small,
-#messages .mine + .mine:not(.failed) small {
+#messages .mine:not(.failed) small {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -2849,6 +2868,9 @@ dialog[open][inert]::backdrop {
   color: var(--bg);
   --button-fade: var(--fast);
 }
+#compose button:disabled {
+  transform: scale(0.88);
+}
 #compose button .i {
 }
 @media (max-width: 800px), (pointer: coarse) {
@@ -2861,6 +2883,7 @@ dialog[open][inert]::backdrop {
   }
 }
 #leaveRoom {
+  margin-right: -8px;
   color: var(--gray);
   align-self: center;
 }
@@ -3342,6 +3365,9 @@ dialog[open][inert]::backdrop {
   }
   #leaveRoom:hover {
     color: var(--ink);
+  }
+  #roster button:hover {
+    background: none;
   }
   button:hover .down {
     transform: translateY(2px);

@@ -46,13 +46,15 @@ export function messageBody(
   const time = document.createElement('time')
   const date = new Date(level.time * 1000)
   time.dateTime = date.toISOString()
-  clock ??= new Intl.DateTimeFormat(undefined, {
+  // The chart runs on UTC, so the same candle has to read the same here.
+  clock ??= new Intl.DateTimeFormat('en-GB', {
     month: 'short',
     day: 'numeric',
-    hour: 'numeric',
+    hour: '2-digit',
     minute: '2-digit',
+    timeZone: 'UTC',
   })
-  time.textContent = clock.format(date)
+  time.textContent = clock.format(date) + ' UTC'
   link.append(title, time)
   link.onclick = (event) => {
     // A reference to another market opens independently of the shared board.

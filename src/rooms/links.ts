@@ -22,6 +22,7 @@ export function links(
   receive: (id: string, cursor: Cursor | null) => Cursor | null | undefined,
   wake: () => void,
   onView?: (view: Viewport) => void,
+  onTyping?: (id: string) => void,
 ) {
   const peers = new Map<string, PeerLink>()
   const owner = host === me
@@ -65,6 +66,10 @@ export function links(
     latestView = JSON.stringify({ view: viewport, seq: ++sequence })
     viewRepairs = 3
     broadcast(latestView, undefined, true)
+  }
+  // A hint, never a message. It carries only who is writing, and a lost one is harmless.
+  function typing(from = me, except?: string) {
+    broadcast(JSON.stringify({ typing: from }), except, true)
   }
   function relay(from: string, cursor: Cursor | null) {
     if (!owner || !fast || document.hidden || open(peers.get(from))) return
@@ -182,6 +187,12 @@ export function links(
             }
             return
           }
+          if (typeof m.typing === 'string') {
+            const from = owner ? id : m.typing
+            if (from !== me) onTyping?.(from)
+            if (owner) typing(from, id)
+            return
+          }
           if (m.refresh) return requestRefresh(now)
           if (m.relayed && !bridged()) return
           if (Array.isArray(m)) {
@@ -252,6 +263,7 @@ export function links(
     send,
     sync,
     view,
+    typing,
     relay,
     bridged,
     answered: () => !!peers.get(host)?.accepted,

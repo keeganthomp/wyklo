@@ -34,7 +34,8 @@ function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
   globalThis.document = Object.assign(new EventTarget(), { hidden: false })
   globalThis.RTCPeerConnection = Connection
   const received = [],
-    views = []
+    views = [],
+    typing = []
   const wake = t.mock.fn()
   const direct = links(
     'host',
@@ -46,6 +47,7 @@ function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
     },
     wake,
     (view) => views.push(view),
+    (id) => typing.push(id),
   )
   t.after(() => {
     direct.close()
@@ -58,7 +60,7 @@ function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
     ...Array.from({ length: 11 }, (_, i) => ({ id: String(i), offer: 'sdp' })),
   ]
   direct.sync(people)
-  return { channels, received, direct, people, views, wake }
+  return { channels, received, direct, people, views, wake, typing }
 }
 const sample = (seq, from = 'spoof') => ({ from, seq, cursor: { symbol: 'SOL', p: [seq, 1] } })
 
@@ -294,4 +296,19 @@ test('guests revert to the HTTP relay on a hidden, suspended or disconnected hos
   assert.ok(direct.bridged())
   host.readyState = 'closed'
   assert.equal(direct.bridged(), false)
+})
+
+test('typing hints name the real sender, reach the others and carry no text', (t) => {
+  const { channels, typing } = connect(t, 'host', 'wyklo.motion.2')
+  channels[3].push({ typing: 'someone-else', text: 'private' })
+  assert.deepEqual(typing, ['3'])
+  const heard = channels.map((c) => c.sent.filter((m) => 'typing' in m))
+  assert.deepEqual(heard[3], [])
+  assert.deepEqual(heard[0], [{ typing: '3' }])
+})
+test('a guest never sees its own typing echoed', (t) => {
+  const { channels, typing } = connect(t, '0', 'wyklo.motion.2')
+  channels[0].push({ typing: '0' })
+  channels[0].push({ typing: '4' })
+  assert.deepEqual(typing, ['4'])
 })
