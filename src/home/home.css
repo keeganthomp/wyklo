@@ -282,13 +282,13 @@ footer {
   /* The line draws once, from the noise toward the clear end. */
   .ready #strands {
     mask: linear-gradient(90deg, #000 60%, #0000 80%) 0 0 / 250% 100% no-repeat;
-    animation: reveal 2.6s cubic-bezier(0.45, 0, 0.15, 1) both;
+    animation: reveal 2s cubic-bezier(0.45, 0, 0.15, 1) both;
   }
   .ready .hero :is(h1, .intro) {
-    animation: appear 800ms ease-out both;
+    animation: appear 500ms ease-out both;
   }
   .ready .hero .intro {
-    animation-delay: 0.15s;
+    animation-delay: 0.08s;
   }
   @keyframes reveal {
     from {

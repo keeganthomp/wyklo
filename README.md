@@ -22,6 +22,17 @@ The default build needs no provider credentials, hosting account or data downloa
 
 [MIT](LICENSE) covers Wyklo's original code. See the [Inter font license](public/inter-license.txt) and [bundled package notices](public/third-party.txt). Builds serve these at `/license.txt`, `/inter-license.txt` and `/third-party.txt`. External services and market data have their own terms. Review the [Jupiter API agreement](https://developers.jup.ag/docs/legal/sdk-api-license-agreement) before using or distributing data.
 
+## Font
+
+`public/inter.woff2` is the full Latin font. `public/inter-core.woff2` holds only the characters and weights the interface uses, so pages can show sooner. Rebuild it with [fontTools](https://github.com/fonttools/fonttools) after adding a symbol to the interface, and update the matching ranges in [base.css](src/shared/base.css).
+
+```sh
+fonttools varLib.instancer public/inter.woff2 wght=400:540 -o /tmp/inter.ttf
+pyftsubset /tmp/inter.ttf --flavor=woff2 --output-file=public/inter-core.woff2 \
+  --unicodes="U+20-7E,U+A0,U+B7,U+D7,U+2013,U+2014,U+2018,U+2019,U+201C,U+201D,U+2026,U+2190-2193,U+2212,U+2248,U+2264,U+2265,U+2318" \
+  --layout-features=kern,mark,mkmk,calt,ccmp,tnum,pnum,locl
+```
+
 ## Language choices
 
 | Where                                         | Choice                  | Why                                                                                                                                                                                                                  |

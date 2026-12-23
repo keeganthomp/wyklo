@@ -1,9 +1,24 @@
 /* The homepage, guides and app share these. Canvas code reads the same colors from palette.ts. */
+/* The core file holds the interface's own characters and weights, and is all most visits need.
+   The full file arrives only for the rest, such as an accent in someone's name.
+   Chrome only pairs the two when their weights match. */
 @font-face {
   font-family: Inter;
   src: url(/inter.woff2) format('woff2');
-  font-weight: 100 900;
+  font-weight: 400 540;
   font-display: swap;
+  unicode-range:
+    U+A1-B6, U+B8-D6, U+D8-2012, U+2015-2017, U+201A-201B, U+201E-2025, U+2027-218F, U+2194-2211,
+    U+2213-2247, U+2249-2263, U+2266-2317, U+2319-FFFF;
+}
+@font-face {
+  font-family: Inter;
+  src: url(/inter-core.woff2) format('woff2');
+  font-weight: 400 540;
+  font-display: swap;
+  unicode-range:
+    U+20-7E, U+A0, U+B7, U+D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2190-2193, U+2212,
+    U+2248, U+2264-2265, U+2318;
 }
 /* Arial shaped to Inter's widths and heights, so text never moves when the font arrives. */
 @font-face {

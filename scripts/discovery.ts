@@ -173,7 +173,7 @@ export function discover(
       const sections = page.sections.map(([q, a]) => `<h2>${q}</h2><p>${a}</p>`).join('')
       files[slug] = [
         'text/html',
-        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preload" as="font" href="/inter.woff2" type="font/woff2" crossorigin><script defer src="/ready.js"></script>${head}<link rel="stylesheet" href="/${css}"></head><body>
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preload" as="font" href="/inter-core.woff2" type="font/woff2" crossorigin><script defer src="/ready.js"></script>${head}<link rel="stylesheet" href="/${css}"></head><body>
  <header><a class="brand" href="/">Wyklo</a><a class="open" href="/app">Open app</a></header>
  <main class="guide"><h1>${title}</h1><p>${description}</p>${art}${sections}</main>${footer}</body></html>`,
       ]
