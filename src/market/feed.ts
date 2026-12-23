@@ -1,25 +1,44 @@
 import type { Ticker } from './assets.ts'
-import type { Candle, Frame } from './timeline.ts'
+import { validWarmup, type Candle, type Frame } from './timeline.ts'
 import { apiUrl } from '../shared/hosts.ts'
 
 // Everything the charts read comes from Wyklo's own server. See server/market.
 
+interface ChartHistory {
+  updated: number
+  bars: Candle[]
+  warmup: number[]
+}
+
 // A new visitor starts here. The page requests this history before any script runs.
 export const firstChart: { symbol: Ticker; frame: Frame } = { symbol: 'SOL', frame: '15m' }
 export const historyPath = (symbol: Ticker, frame: Frame) => `/api/candles/${symbol}/${frame}`
+
+// Averages travel beside the candles, so a tab opened before they existed can
+// still read its history.
+export const encodeHistory = ({ updated, bars, warmup }: ChartHistory) =>
+  JSON.stringify({
+    updated,
+    bars: bars.map((b) => b.slice(0, 6)),
+    averages: bars.map((b) => b[6]),
+    warmup,
+  })
 
 export async function candles(
   symbol: Ticker,
   frame: Frame,
   signal: AbortSignal,
   priority: RequestPriority = 'auto',
-): Promise<{ updated: number; bars: Candle[] }> {
+): Promise<ChartHistory> {
   const response = await fetch(apiUrl(historyPath(symbol, frame)), {
     priority,
     signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
   })
   if (!response.ok) throw Error('Market data unavailable')
-  return response.json()
+  const { updated, bars, averages, warmup } = await response.json()
+  if (Array.isArray(averages) && averages.length === bars.length)
+    averages.forEach((v, i) => v && bars[i].push(v))
+  return { updated, bars, warmup: validWarmup(warmup) ? warmup : [] }
 }
 
 // The browser reconnects a dropped stream by itself. It gives up after an HTTP

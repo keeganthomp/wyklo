@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { fixtureBars } from './fixtures.js'
 import { createSeries, studies } from '../src/chart/indicators.ts'
 import { symbols } from '../src/market/assets.ts'
-import { frames, normalize, timeline } from '../src/market/timeline.ts'
+import { frames, normalize, timeline, warmupSize } from '../src/market/timeline.ts'
 
 const enabled = Object.keys(studies)
 const candles = (prices) => prices.map((p, i) => [86400 + i * 60, p, p, p, p, 1])
@@ -15,9 +15,11 @@ const mean = (a) => total(a) / a.length
 function reference(bars) {
   const close = bars.map((b) => b[4])
   const ema = (values, n) => {
-    const result = [values[0]],
+    const first = values.findIndex(Number.isFinite)
+    const result = values.map(() => NaN),
       k = 2 / (n + 1)
-    for (const v of values.slice(1)) result.push(k * v + (1 - k) * result.at(-1))
+    result[first + n - 1] = mean(values.slice(first, first + n))
+    for (let i = first + n; i < values.length; i++) result[i] = k * values[i] + (1 - k) * result[i - 1]
     return result
   }
   const a = ema(close, 12),
@@ -61,7 +63,7 @@ function reference(bars) {
     )
     if (bars[i][0] - (bars[i][0] % 86400) > bars[start][0]) start = i
     const session = bars.slice(start, end)
-    const prices = session.map((bar) => mean(bar.slice(2, 5)))
+    const prices = session.map((bar) => bar[6] ?? mean(bar.slice(2, 5)))
     const weights = session.map((bar, j) => bar[5] / prices[j])
     r.vwap.push(total(prices.map((v, j) => v * weights[j])) / total(weights))
   }
@@ -125,6 +127,46 @@ test('Wilder seed, warmup and flat markets have defined behavior', () => {
     assert.equal(createSeries(bars, ['rsi']).values.rsi.at(-1), expected)
     compare(bars, 'trend ' + slope)
   }
+})
+test('EMA, signal and RSI start on the bar and value that TradingView documents', () => {
+  const { fast, slow, macd, signal, rsi } = createSeries(
+    candles(Array.from({ length: 40 }, (_, i) => (i + 1) ** 2)),
+    enabled,
+  ).values
+  const start = (series) => series.findIndex(Number.isFinite)
+  assert.deepEqual([fast, slow, macd, signal, rsi].map(start), [8, 20, 25, 33, 14])
+  // The mean of the first nine squares, then one step of 2 / 10 toward 100.
+  assert.equal(fast[8], 285 / 9)
+  assert.equal(fast[9], 285 / 9 + 0.2 * (100 - 285 / 9))
+})
+test('warmup makes the first candle on a chart match a much longer history', () => {
+  let seed = 7
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  let p = 0.00001
+  const closes = Array.from({ length: 3000 }, () => (p *= 1 + (random() - 0.5) * 0.02))
+  const bars = candles(closes)
+  const long = createSeries(bars, enabled).values
+  const cut = 2600
+  const short = createSeries(bars.slice(cut), enabled, closes.slice(cut - warmupSize, cut)).values
+  const cold = createSeries(bars.slice(cut), enabled).values
+  assert.ok(Number.isNaN(cold.rsi[0]))
+  for (const [key, series] of Object.entries(short)) {
+    assert.equal(series.length, 400)
+    if (key === 'vwap') continue
+    series.forEach((v, i) => {
+      const scale = key === 'rsi' ? 100 : closes[cut + i]
+      assert.ok(Math.abs(v - long[key][cut + i]) < scale * 1e-8, key + ' ' + i)
+    })
+  }
+})
+test('VWAP weighs the average price paid when history carries it', () => {
+  const bars = [
+    [86400, 10, 20, 10, 10, 100, 10],
+    [86460, 10, 40, 10, 10, 100, 20],
+    [86520, 10, 10, 10, 10, 0],
+  ]
+  // 200 dollars bought 10 + 5 tokens.
+  assert.deepEqual([...createSeries(bars, ['vwap']).values.vwap], [10, 200 / 15, 200 / 15])
 })
 test('zero volume cannot create a VWAP and UTC midnight starts a new sum', () => {
   const bars = [
