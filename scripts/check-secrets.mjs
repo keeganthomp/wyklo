@@ -22,7 +22,10 @@ for (const path of git('ls-files', '-co', '--exclude-standard', '-z').split('\0'
   if (existsSync(path) && !path.endsWith('.woff2')) check(path, readFileSync(path, 'utf8'))
 }
 check('Git history', git('log', '--all', '-p', '--no-ext-diff', '--no-textconv', '--format=%B'))
-check('Worker bundle', readFileSync('dist/server/index.js', 'utf8'))
-check('Cloud Run bundle', readFileSync('dist/start.mjs', 'utf8'))
+// The build draws these images. Megabytes of base64 spell out a key prefix by chance.
+const images = /(\["image\/(?:jpeg|png)",\s*")(?:\/9j\/|iVBORw0KGgo)[A-Za-z0-9+/]+={0,2}(?="\])/g
+const bundle = (path) => readFileSync(path, 'utf8').replace(images, '$1')
+check('Worker bundle', bundle('dist/server/index.js'))
+check('Cloud Run bundle', bundle('dist/start.mjs'))
 check('Private alert monitor', readFileSync('dist/monitor.mjs', 'utf8'))
 console.log('No known credential patterns found in source, history or build.')

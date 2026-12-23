@@ -1,16 +1,32 @@
+import { createHash } from 'node:crypto'
+import { studies } from '../src/chart/indicators.ts'
+import { drawingModes } from '../src/chart/drawings.ts'
 import { symbols } from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 import { siteOrigin } from '../src/shared/hosts.ts'
 import { card, drawings, icon } from './cards.ts'
 
+const repository = 'https://github.com/keeganthomp/wyklo'
+const list = new Intl.ListFormat('en-GB', { type: 'conjunction' })
+const markets = list.format(symbols)
+const indicators = list.format(Object.values(studies).map(([name]) => name))
+const tools = list.format(
+  Object.entries(drawingModes)
+    .filter(([key]) => key !== 'cross')
+    .map(([, name]) => name),
+)
+
+// Change `updated` with a guide's words. Search engines read it as the last meaningful edit.
 const guides = [
   {
     slug: 'charts',
     label: 'Live charts',
-    title: 'How to read a market chart',
+    caption: 'Candles, indicators and drawing tools',
+    title: 'How to read a candlestick chart',
+    updated: '2026-12-23',
     description:
-      'Wyklo charts show market prices in dollars. Choose SOL, BTC or ETH and set an interval from one minute to one week.',
+      'Each candle shows where a price opened, closed and traveled in one interval. See how to read them, compare trends and mark levels on a live chart.',
     sections: [
       [
         'What does one candle show?',
@@ -21,21 +37,47 @@ const guides = [
         'BTC and ETH track wrapped assets on Solana. Their prices can differ from native Bitcoin and Ether. The chart shows market history. The price available for your order also depends on its size.',
       ],
       [
+        'Which markets and intervals are there?',
+        `Wyklo charts ${markets} in US dollars. Candles run from one minute to one week: ${frameKeys.join(', ')}.`,
+      ],
+      [
         'How do I compare trends?',
         'Open Indicators and select EMA 9 and EMA 21. The shorter average reacts more quickly to recent closes. Change the interval to see how the same move looks over a longer period.',
+      ],
+      [
+        'Which indicators can I use?',
+        `Wyklo has ${indicators}. Bollinger Bands sit two standard deviations from a 20-period average. MACD is the 12-period EMA minus the 26-period EMA, with a nine-period signal line. RSI uses Wilder smoothing. VWAP restarts at midnight UTC and shows on intraday charts.`,
+      ],
+      [
+        'How do I mark a level?',
+        `Open Draw and pick a tool: ${tools}. Lines snap to the nearest candle price. Hold Alt or Option to place them freely.`,
+      ],
+      [
+        'Can I get a price alert?',
+        'Yes. Open the bell and set a price. Each alert fires once, and Wyklo needs to be open in a visible tab to check it.',
       ],
     ],
   },
   {
     slug: 'paper-trading',
     label: 'Paper trading',
-    title: 'How to practice trading in dollars',
+    caption: 'Practice with simulated dollars',
+    title: 'How to paper trade crypto',
+    updated: '2026-12-23',
     description:
-      'Paper trading lets you simulate buying and selling at market prices without spending money. Wyklo starts in Paper mode and works without a wallet.',
+      'Paper trading means buying and selling at market prices with simulated money. Wyklo starts you with $10,000 in practice dollars, with no account or wallet.',
     sections: [
       [
         'How do I place a practice order?',
         'Choose a market, tap Buy and check that Paper is selected. Enter a dollar amount and review the order. For example, at $150 per SOL, a $75 purchase represents half a SOL before any costs.',
+      ],
+      [
+        'Can I set a limit order?',
+        'Yes. Choose Limit and enter your price. Drag its marker on the chart to try another price, then confirm the update. Limits fill only while Wyklo is open in an active tab.',
+      ],
+      [
+        'How close is it to real trading?',
+        'Market orders use an estimated fill for your order size when one is available, and the displayed price otherwise. Paper trading leaves out network costs, extra slippage and partial fills, so real results can be worse.',
       ],
       [
         'Where do my trades go?',
@@ -43,14 +85,16 @@ const guides = [
       ],
       [
         'What changes in Live mode?',
-        'A simulated fill does not guarantee a live price. Where Live is available, you connect a Solana wallet, review the estimate for your order size and sign in your wallet. Orders settle in USDC. Fees apply.',
+        'wyklo.com is paper trading only today. A copy of Wyklo with Live turned on trades real money: you connect a Solana wallet, review the estimate for your order size and sign in your wallet. Orders settle in USDC. Fees apply.',
       ],
     ],
   },
   {
     slug: 'chart-rooms',
     label: 'Chart rooms',
+    caption: 'Follow, chat and draw together',
     title: 'How to share a live chart',
+    updated: '2026-12-23',
     description:
       'A Wyklo chart room lets people follow one market, chat and draw together in real time. Anyone with the invite link can join without an account.',
     sections: [
@@ -86,26 +130,64 @@ const pages = [
   {
     slug: '',
     label: 'More chart. Less noise.',
-    title: 'Wyklo — Live charts, paper trading and chart rooms',
+    caption: 'Open source charts and paper trading',
+    title: 'Wyklo — Open source crypto charts and paper trading',
     description:
-      'Follow SOL, BTC and ETH in dollars. Practice trading, share a live chart and draw with friends in your browser. No account required.',
+      'Free, open source charts for SOL, BTC, ETH and more. Draw, use indicators, practice with simulated dollars and share a live chart. No account required.',
   },
   {
     slug: 'app',
-    label: 'Charts and trading',
-    title: 'Live market charts and trading | Wyklo',
+    label: 'Live crypto charts',
+    caption: 'SOL, BTC, ETH and more in dollars',
+    title: 'Live SOL, BTC and ETH charts in USD | Wyklo',
     description:
-      'Open Wyklo to chart markets, buy and sell with simulated dollars or start a live chart room.',
+      'Open a live crypto chart in your browser. Add indicators, draw levels, set alerts and practice trades with simulated dollars. No account required.',
   },
   ...guides,
 ]
 
 export function discover(files: Record<string, [string, string]>, css: string, origin = siteOrigin) {
-  const links = guides.map((g) => `<a href="/${g.slug}">${g.label}</a>`).join('')
-  const footer = `<footer><a class="brand" href="/">Wyklo</a><div class="guides">${links}</div><a class="open" href="/app">Open app</a></footer>`
+  const nav = guides.map((g) => `<a href="/${g.slug}">${g.label}</a>`).join('')
+  const footer = `<footer><a class="brand" href="/">Wyklo</a><div class="guides">${nav}</div><a class="open" href="/app">Open app</a></footer>`
   for (const size of [48, 180, 192, 512])
     files['wyklo-' + size + '.png'] = ['image/png', icon(size).toString('base64')]
-  const site = { '@type': 'WebSite', '@id': origin + '/#site', url: origin + '/', name: 'Wyklo' }
+  const publisher = { '@id': origin + '/#organization' }
+  const site = {
+    '@type': 'WebSite',
+    '@id': origin + '/#site',
+    url: origin + '/',
+    name: 'Wyklo',
+    publisher,
+  }
+  const organization = {
+    '@type': 'Organization',
+    ...publisher,
+    name: 'Wyklo',
+    url: origin + '/',
+    logo: origin + '/wyklo-512.png',
+    sameAs: [repository],
+  }
+  const app = {
+    '@type': 'WebApplication',
+    '@id': origin + '/#app',
+    name: 'Wyklo',
+    url: origin + '/app',
+    description: pages[0].description,
+    applicationCategory: 'FinanceApplication',
+    operatingSystem: 'Any',
+    browserRequirements: 'Requires JavaScript',
+    isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+    license: origin + '/license.txt',
+    featureList: guides.map((g) => `${g.label}: ${g.caption}`),
+    publisher,
+  }
+  // Link previews are cached by address for weeks. A new drawing needs a new one.
+  function addCard(name: string, title: string, style: string, caption: string) {
+    const image = card(title, style, caption)
+    files[name] = ['image/jpeg', image.toString('base64')]
+    return name + '?v=' + createHash('sha256').update(image).digest('hex').slice(0, 8)
+  }
   function metadata(
     path: string,
     title: string,
@@ -116,19 +198,30 @@ export function discover(files: Record<string, [string, string]>, css: string, o
   ) {
     const url = origin + path
     const src = origin + '/' + image
+    const guide = guides.find(({ slug }) => path === '/' + slug)
     const entity = {
-      '@type': path === '/app' ? 'WebApplication' : path === '/' ? 'WebPage' : 'TechArticle',
+      '@type': guide ? 'TechArticle' : 'WebPage',
       name: title,
       url,
       description,
       image: src,
       isPartOf: { '@id': site['@id'] },
       inLanguage: 'en',
-      ...(path === '/app' ? { applicationCategory: 'FinanceApplication', operatingSystem: 'Web' } : {}),
+      ...(guide
+        ? { headline: title, dateModified: guide.updated, author: publisher, publisher }
+        : { mainEntity: { '@id': app['@id'] } }),
     }
+    const trail = guide && {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Wyklo', item: origin + '/' },
+        { '@type': 'ListItem', position: 2, name: guide.label, item: url },
+      ],
+    }
+    const graph = [site, entity, organization, trail ?? app]
     const tags = {
       'og:site_name': 'Wyklo',
-      'og:type': entity['@type'] === 'TechArticle' && !room ? 'article' : 'website',
+      'og:type': guide ? 'article' : 'website',
       'og:title': title,
       'og:description': description,
       'og:url': url,
@@ -146,7 +239,7 @@ export function discover(files: Record<string, [string, string]>, css: string, o
       robots: room ? 'noindex,follow' : 'max-image-preview:large',
     }
     return (
-      `<meta name="color-scheme" content="dark"><title>${title}</title><link rel="canonical" href="${url}"><link rel="icon" href="/wyklo.svg" type="image/svg+xml"><link rel="icon" href="/wyklo-48.png" sizes="48x48"><link rel="apple-touch-icon" href="/wyklo-180.png">` +
+      `<meta name="color-scheme" content="dark"><title>${title}</title><link rel="canonical" href="${url}"><link rel="icon" href="/wyklo.svg" type="image/svg+xml"><link rel="icon" href="/wyklo-48.png" sizes="48x48"><link rel="apple-touch-icon" href="/wyklo-180.png"><link rel="alternate" type="text/plain" href="/llms.txt" title="Wyklo for AI agents">` +
       Object.entries(tags)
         .map(
           ([key, value]) =>
@@ -155,14 +248,13 @@ export function discover(files: Record<string, [string, string]>, css: string, o
         .join('') +
       (room
         ? ''
-        : `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': [site, entity] }, null, 1).replaceAll('<', '\\u003c')}</script>`)
+        : `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }, null, 1).replaceAll('<', '\\u003c')}</script>`)
     )
   }
   for (const page of pages) {
-    const { slug, label, title, description } = page
+    const { slug, label, caption, title, description } = page
     const style = slug || 'home'
-    const image = 'wyklo-' + style + '.jpg'
-    files[image] = ['image/jpeg', card(label, style).toString('base64')]
+    const image = addCard('wyklo-' + style + '.jpg', label, style, caption)
     const head = metadata('/' + slug, title, description, image, 'Wyklo — ' + label)
     if ('sections' in page) {
       const { main, other, dotted, ring } = drawings[slug]
@@ -179,16 +271,23 @@ export function discover(files: Record<string, [string, string]>, css: string, o
       file[1] = file[1]
         .replace('<!-- discovery -->', slug ? '<!--meta-->' + head + '<!--/meta-->' : head)
         .replace('<!-- footer -->', footer)
+        .replace('<!-- markets -->', markets)
+        .replace('<!-- indicators -->', indicators)
+        .replace('<!-- drawing tools -->', tools)
         .replace(/(href|src)="(?!https?:|\/|#)/g, '$1="/')
     }
   }
   // The preview set is bounded by the market catalog. No room state enters the build.
   for (const symbol of symbols)
     for (const frame of frameKeys) {
-      const path = roomPath(symbol, frame),
-        image = 'room-' + symbol + '-' + frame + '.jpg'
+      const path = roomPath(symbol, frame)
       const label = symbol + '/USD · ' + frame
-      files[image] = ['image/jpeg', card(label, 'room').toString('base64')]
+      const image = addCard(
+        'room-' + symbol + '-' + frame + '.jpg',
+        label,
+        'room',
+        'Join the live chart',
+      )
       files[path.slice(1)] = [
         'text/html',
         metadata(
@@ -213,10 +312,48 @@ Sitemap: ${origin}/sitemap.xml
   ]
   files['sitemap.xml'] = [
     'application/xml',
-    `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${pages.map((p) => `<url><loc>${origin}/${p.slug}</loc></url>`).join('')}</urlset>`,
+    `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${pages.map((p) => `<url><loc>${origin}/${p.slug}</loc>${'updated' in p ? `<lastmod>${p.updated}</lastmod>` : ''}</url>`).join('')}</urlset>`,
   ]
+  const links = (entries: { slug: string; title: string; description: string }[]) =>
+    entries.map((p) => `- [${p.title}](${origin}/${p.slug}): ${p.description}`).join('\n')
   files['llms.txt'] = [
     'text/plain',
-    '# Wyklo\n\n' + pages.map((p) => `- [${p.title}](${origin}/${p.slug}): ${p.description}`).join('\n'),
+    `# Wyklo
+
+> Wyklo is a free, open source charting app that runs in the browser. It is for people who want to follow crypto markets, practice trades with simulated dollars or look at a live chart with friends. It is in beta.
+
+## What it does
+
+- Charts ${markets} in US dollars. BTC and ETH follow wrapped tokens on Solana and can differ from native prices.
+- Intervals: ${frameKeys.join(', ')}
+- Indicators: ${indicators}
+- Drawing tools: ${tools}
+- Paper trading: market and limit orders with $10,000 in simulated dollars, saved in the browser.
+- Price alerts: each fires once, and Wyklo must be open in a visible tab.
+- Chart rooms: up to 12 people follow one chart, chat and draw for up to 24 hours. Anyone with the link can join. On wyklo.com, starting a room needs a host code.
+
+## What it does not do
+
+- wyklo.com does not trade real money. The code supports live orders through a Solana wallet for people who run their own copy.
+- It has no accounts, so nothing syncs between devices.
+- It does not cover stocks or forex, run custom indicators or offer a public data API.
+
+## Link to a chart
+
+Use \`${origin}/app#chart=SYMBOL:INTERVAL\` to open one market. For example, ${origin}/app#chart=${symbols[0]}:4h opens ${symbols[0]} with four-hour candles. The app needs JavaScript. The pages below do not.
+
+## Use Wyklo
+
+${links(pages.filter((p) => !('sections' in p)))}
+
+## Guides
+
+${links(guides)}
+
+## Source
+
+- [GitHub repository](${repository}): Code under the MIT license, setup and data sources
+- [AGENTS.md](${repository}/blob/main/AGENTS.md): Commands and conventions for working on the code
+`,
   ]
 }

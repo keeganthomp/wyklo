@@ -224,6 +224,10 @@ summary::after {
 details[open] summary::after {
   transform: rotate(45deg);
 }
+#faq p a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 #faq p {
   max-width: 36rem;
   padding: 2px 40px 26px 0;

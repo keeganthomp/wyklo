@@ -84,6 +84,10 @@ export default {
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 })
     const key =
       url.pathname === '/' ? 'index.html' : url.pathname === '/app' ? 'app.html' : url.pathname.slice(1)
+    // Only known pages redirect, so the target can never leave this site.
+    const bare = key.slice(0, -1)
+    if (key.endsWith('/') && (bare === 'app' || Object.hasOwn(files, bare)))
+      return new Response(null, { status: 301, headers: { location: '/' + bare } })
     if (!Object.hasOwn(files, key)) return new Response('Not found', { status: 404 })
     const [type, data] = files[key]
     const cache = /-[A-Z0-9]{8}\.(css|js)$/.test(key)
