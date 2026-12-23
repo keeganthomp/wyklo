@@ -10,6 +10,7 @@ interface App {
 }
 
 const compress = promisify(gzip)
+const assetBytesPerSecond = 4 * 1024 * 1024
 const security = {
   'content-security-policy': [
     "default-src 'self'",
@@ -28,7 +29,7 @@ const security = {
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 }
 
-function requestFrom(req: IncomingMessage, trustedEdge: boolean, shared: boolean) {
+function requestUrl(req: IncomingMessage) {
   const { host } = req.headers
   if (!host || !/^[a-z0-9.[\]:-]+$/i.test(host) || !req.url?.startsWith('/')) throw Error()
   const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)
@@ -36,6 +37,10 @@ function requestFrom(req: IncomingMessage, trustedEdge: boolean, shared: boolean
   const url = new URL(req.url, origin)
   if (url.origin !== origin.origin) throw Error()
   url.search = url.hash = ''
+  return url
+}
+
+function requestFrom(req: IncomingMessage, url: URL, trustedEdge: boolean, shared: boolean) {
   const headers = new Headers()
   for (const key of ['content-type', 'content-length', 'content-encoding', 'origin', 'sec-fetch-site']) {
     const value = req.headers[key]
@@ -52,7 +57,7 @@ function requestFrom(req: IncomingMessage, trustedEdge: boolean, shared: boolean
   const init: RequestInit & { duplex: 'half' } = { method: req.method, headers, duplex: 'half' }
   if (req.method === 'POST')
     init.body = Readable.toWeb(req, { strategy: { highWaterMark: 1 } }) as ReadableStream<Uint8Array>
-  return { request: new Request(url, init), path: url.pathname }
+  return new Request(url, init)
 }
 
 function acceptsGzip(value = '') {
@@ -80,24 +85,36 @@ export function createAppServer(
     (locked ? '<meta name="wyklo-locked-rooms" content="true">' : '')
   // Limit work before reading a body or compressing a response. Separate API
   // and static budgets keep a room spike from also blocking the chart bundle.
-  const available = { api: 0, assets: 0 }
+  const available = { api: 0, assets: 0, download: 0 }
+  function admit(pool: keyof typeof available, costMs: number, burstMs: number) {
+    const now = Date.now()
+    const next = Math.max(available[pool], now) + costMs
+    if (next > now + burstMs) return false
+    available[pool] = next
+    return true
+  }
+  // Keep headroom for chart loads at the deployed concurrency of 32, even
+  // when rooms are waiting on slow request bodies or storage.
+  let activeRooms = 0
   // Only successful, immutable-in-process static paths can populate this cache.
   const compressed = new Map<string, { origin: string; body: Buffer }>()
-  return createServer({ headersTimeout: 10000, requestTimeout: 15000 }, async (req, res) => {
+  const timeouts = { headersTimeout: 10000, requestTimeout: 15000, connectionsCheckingInterval: 1000 }
+  return createServer(timeouts, async (req, res) => {
     for (const [key, value] of Object.entries(security)) res.setHeader(key, value)
     res.setHeader('cache-control', 'no-store')
     function stop(code: number) {
+      if (code === 429) res.setHeader('retry-after', '1')
       res.shouldKeepAlive = false
       res.writeHead(code).end()
     }
-    let parsed
+    let url
     try {
-      parsed = requestFrom(req, trustedEdge, shared)
+      url = requestUrl(req)
     } catch {
       return stop(400)
     }
-    const { request, path } = parsed
-    if (request.url.startsWith('https:')) res.setHeader('strict-transport-security', 'max-age=31536000')
+    const { pathname: path, origin } = url
+    if (url.protocol === 'https:') res.setHeader('strict-transport-security', 'max-age=31536000')
     const read = req.method === 'GET' || req.method === 'HEAD'
     if (path === '/healthz') {
       if (!read) return stop(405)
@@ -105,21 +122,27 @@ export function createAppServer(
       return
     }
     if (!liveTrading && path === '/api/trade') return stop(403)
-    if (locked) {
-      const room = path === '/api/room'
-      if (room && request.headers.get('origin') !== new URL(request.url).origin) return stop(403)
-      const pool = room ? 'api' : 'assets'
-      const now = Date.now()
-      if (available[pool] >= now + 1000) {
-        res.setHeader('retry-after', '1')
-        return stop(429)
-      }
-      available[pool] = Math.max(available[pool], now) + (room ? 6 : 3)
+    const room = locked && path === '/api/room'
+    if (room) {
+      if (req.headers.origin !== origin) return stop(403)
+      if (req.method !== 'POST') return stop(405)
+      if (activeRooms >= 24 || !admit('api', 6, 1000)) return stop(429)
+    } else if (locked) {
+      if (!read) return stop(405)
+      if (!admit('assets', 3, 1000)) return stop(429)
+    }
+    // Only allocate a streaming request once it has passed admission.
+    let request
+    try {
+      request = requestFrom(req, url, trustedEdge, shared)
+    } catch {
+      return stop(400)
     }
 
     // Request-based Cloud Run can suspend CPU as soon as the response ends.
     const tasks: Promise<unknown>[] = []
     const ctx: Lifetime = { waitUntil: (p) => tasks.push(p.catch(() => undefined)) }
+    if (room) activeRooms++
     try {
       let response
       try {
@@ -138,7 +161,6 @@ export function createAppServer(
         !/^(font|image)\//.test(headers.get('content-type') ?? '')
       if (cacheable) res.setHeader('vary', 'Accept-Encoding')
       const zipped = cacheable && acceptsGzip(req.headers['accept-encoding'])
-      const origin = new URL(request.url).origin
       const entry = zipped ? compressed.get(path) : undefined
       let body = entry?.origin === origin ? entry.body : undefined
       let encoded = !!body
@@ -153,6 +175,11 @@ export function createAppServer(
           encoded = true
         }
       }
+      // Budget the actual static payload after compression. Two seconds of
+      // burst capacity let simultaneous cold page loads through.
+      if (locked && req.method === 'GET' && response.status === 200) {
+        if (!admit('download', (body.length * 1000) / assetBytesPerSecond, 2000)) return stop(429)
+      }
       if (encoded) res.setHeader('content-encoding', 'gzip')
       res.setHeader('content-length', body.length)
       res.writeHead(response.status, Object.fromEntries(headers))
@@ -160,6 +187,8 @@ export function createAppServer(
     } catch {
       if (!res.headersSent) stop(503)
       else res.destroy()
+    } finally {
+      if (room) activeRooms--
     }
   })
 }

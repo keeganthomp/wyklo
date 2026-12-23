@@ -12,8 +12,8 @@ globalThis.__FILES__ = { 'index.html': ['text/html', '<h1>Wyklo</h1>'], 'app.htm
 const { default: worker } = await import('../worker/index.ts')
 delete globalThis.__FILES__
 
-async function serve(t, app = worker, options) {
-  const server = createAppServer(app, { DB: database() }, options)
+async function serve(t, app = worker, options, env = { DB: database() }) {
+  const server = createAppServer(app, env, options)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => server.close())
@@ -151,6 +151,86 @@ test('the Node adapter ignores forwarded identities and accepts only the configu
   assert.equal(await (await post(plain + '/api/room', '{}', headers)).text(), '127.0.0.1')
   assert.equal(await (await post(edge + '/api/room', '{}', headers)).text(), '192.0.2.3')
   assert.equal((await post(edge + '/api/room', '{}', { 'x-wyklo-client-ip': 'invalid' })).status, 400)
+})
+
+test('Paper meters static downloads after compression without blocking rooms or health', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const asset = Buffer.alloc(1024 * 1024)
+  const base = await serve(
+    t,
+    {
+      async fetch(request) {
+        if (request.method === 'POST') return new Response('sync')
+        return new Response(asset, { headers: { 'cache-control': 'public' } })
+      },
+    },
+    {},
+    { rooms: assert.fail },
+  )
+  const load = async (encoding = 'identity', method = 'GET') => {
+    const response = await fetch(base + '/asset.js', {
+      method,
+      headers: { 'accept-encoding': encoding },
+    })
+    await response.arrayBuffer()
+    return response
+  }
+  assert.equal((await load('identity', 'HEAD')).status, 200)
+  for (let i = 0; i < 8; i++) assert.equal((await load()).status, 200)
+  const limited = await load()
+  assert.equal(limited.status, 429)
+  assert.equal(limited.headers.get('cache-control'), 'no-store')
+  assert.equal(limited.headers.get('retry-after'), '1')
+  assert.equal((await fetch(base + '/healthz')).status, 200)
+  assert.equal((await post(base + '/api/room', '{}', { origin: base })).status, 200)
+  now += 250
+  assert.equal((await load()).status, 200)
+  assert.equal((await load()).status, 429)
+  now += 10
+  for (let i = 0; i < 10; i++) assert.equal((await load('gzip')).status, 200)
+})
+
+test('busy Paper rooms leave chart capacity and release slots after success and failure', async (t) => {
+  let full = Promise.withResolvers()
+  const pending = []
+  const app = {
+    async fetch(request) {
+      if (request.method === 'GET') return new Response('chart')
+      await request.text()
+      if (pending.length >= 24) return new Response('unexpected dispatch')
+      const work = Promise.withResolvers()
+      pending.push(work)
+      if (pending.length === 24) full.resolve()
+      return work.promise
+    },
+  }
+  const base = await serve(t, app, {}, { rooms: assert.fail })
+  const send = () => post(base + '/api/room', '{}', { origin: base })
+  const batch = () => Array.from({ length: 24 }, send)
+  const first = batch()
+  await Promise.race([full.promise, ...first])
+  assert.equal(pending.length, 24)
+  const busy = await send()
+  assert.equal(busy.status, 429)
+  assert.equal(busy.headers.get('retry-after'), '1')
+  assert.equal(busy.headers.get('cache-control'), 'no-store')
+  assert.equal(pending.length, 24)
+  assert.equal(await (await fetch(base + '/app')).text(), 'chart')
+  assert.equal(await (await fetch(base + '/healthz')).text(), 'ok')
+  assert.equal((await post(base + '/app', '{}')).status, 405)
+  pending.forEach((task, i) => (i % 2 ? task.reject(Error()) : task.resolve(new Response('ok'))))
+  const results = await Promise.all(first)
+  assert.equal(results.filter((r) => r.status === 503).length, 12)
+  assert.equal(results.filter((r) => r.status === 200).length, 12)
+  // A second full batch must fit even if the previous one had failed calls.
+  pending.length = 0
+  full = Promise.withResolvers()
+  const second = batch()
+  await Promise.race([full.promise, ...second])
+  pending.forEach((task) => task.resolve(new Response('ok')))
+  assert.equal(pending.length, 24)
+  assert.ok((await Promise.all(second)).every((r) => r.status === 200))
 })
 
 test('public charts reject unauthorized room and trade calls before storage', async (t) => {

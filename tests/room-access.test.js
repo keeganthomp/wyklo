@@ -9,6 +9,7 @@ const denied = (status) => (error) =>
   error instanceof Response &&
   error.status === status &&
   error.headers.get('cache-control') === 'no-store'
+const throttled = (seconds) => (e) => denied(429)(e) && e.headers.get('retry-after') === String(seconds)
 const change = (text) => (text[0] === 'a' ? 'b' : 'a') + text.slice(1)
 
 function setup() {
@@ -137,6 +138,72 @@ test('host admission is stable across replicas and independent for each approved
   assert.notEqual(calls[0].client, calls[2].client)
 })
 
+test('approved hosts have independent creation budgets with exact retry delays before storage', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const { first, create, calls, hostCode, fallbackCode } = setup()
+  await Promise.all(Array.from({ length: 4 }, () => create()))
+  const other = (value) => first({ op: 'create', secret: uuid(), hostCode: value }, 'other client')
+  await assert.rejects(other(hostCode), throttled(30))
+  await other(fallbackCode)
+  now += 12500
+  await assert.rejects(create(), throttled(18))
+  now += 17499
+  await assert.rejects(create(), throttled(1))
+  assert.equal(calls.length, 5)
+  now++
+  await create()
+  await assert.rejects(create(), throttled(30))
+  assert.equal(calls.length, 6)
+})
+
+test('Paper sheds excess mutations per signed seat before storage and keeps sync independent', async (t) => {
+  const start = Date.now()
+  let now = start
+  t.mock.method(Date, 'now', () => now)
+  const hostCode = code()
+  const calls = []
+  const { rooms, close } = paperRooms(code(), [hash(hostCode)], async () => ({
+    async store(body) {
+      calls.push(body.op)
+      return body.op === 'create' ? { room: uuid() } : {}
+    },
+    async close() {},
+  }))
+  t.after(close)
+  const host = uuid()
+  const { room, seatToken } = await rooms({ op: 'create', secret: host, hostCode }, 'shared')
+  const send = (op) => rooms({ room, secret: host, seatToken, op }, 'shared')
+  const burst = async (ops, count) => {
+    const before = calls.length
+    for (let i = 0; i < count; i++) await send(ops[i % ops.length])
+    for (const op of ops) await assert.rejects(send(op), throttled(1))
+    assert.equal(calls.length, before + count)
+  }
+  await burst(['chat'], 4)
+  await burst(['add', 'replace', 'undo', 'clear'], 18)
+  await burst(['view', 'access', 'offer', 'answer'], 24)
+  await burst(['sync'], 6)
+  await rooms({ op: 'join', room, secret: host }, 'shared')
+  // A throttled seat cannot consume the shared room allocation by retrying.
+  for (let i = 0; i < 180; i++) await assert.rejects(send('chat'), throttled(1))
+  assert.equal(calls.filter((op) => op === 'chat').length, 4)
+  const secret = uuid()
+  const guest = await rooms({ op: 'join', room, secret }, 'shared')
+  const seat = { room, secret, seatToken: guest.seatToken }
+  await rooms({ ...seat, op: 'chat' }, 'shared')
+  now = start + 75
+  await burst(['sync'], 1)
+  now = start + 167
+  await burst(['add'], 1)
+  now = start + 250
+  await burst(['view'], 1)
+  now = start + 1000
+  await burst(['chat'], 1)
+  await rooms({ ...seat, op: 'leave' }, 'shared')
+  await send('end')
+})
+
 test('invites work across replicas and cannot be forged, extended or reused after expiry', async (t) => {
   let now = Date.now()
   t.mock.method(Date, 'now', () => now)
@@ -200,15 +267,14 @@ test('each signed room limits joins and aggregate traffic before storage', async
   const { room, seatToken } = await create(secret)
   const join = () => first({ op: 'join', room, secret: uuid() })
   const sync = () => first({ op: 'sync', room, secret, seatToken })
-  const throttled = (e) => denied(429)(e) && e.headers.get('retry-after') === '1'
   for (let i = 0; i < 20; i++) await join()
-  await assert.rejects(join(), throttled)
+  await assert.rejects(join(), throttled(1))
   for (let i = 0; i < 160; i++) await sync()
-  await assert.rejects(sync(), throttled)
+  await assert.rejects(sync(), throttled(1))
   assert.equal(calls.length, 181)
   await first({ op: 'join', room: (await create()).room, secret: uuid() })
   now += 1000
   await join()
-  await assert.rejects(join(), throttled)
+  await assert.rejects(join(), throttled(1))
   await sync()
 })

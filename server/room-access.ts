@@ -11,19 +11,19 @@ const token = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.length === 43 &&
   Buffer.from(value, 'base64url').toString('base64url') === value
-const actions = new Set([
-  'sync',
-  'add',
-  'replace',
-  'chat',
-  'view',
-  'access',
-  'undo',
-  'clear',
-  'leave',
-  'end',
-  'offer',
-  'answer',
+// Match the independent per-seat budgets in Firestore.
+const edit = ['edit', 18, 167] as const
+const control = ['control', 24, 250] as const
+const mutations = new Map<unknown, readonly [string, number, number]>([
+  ['chat', ['chat', 4, 1000]],
+  ['add', edit],
+  ['replace', edit],
+  ['undo', edit],
+  ['clear', edit],
+  ['view', control],
+  ['access', control],
+  ['offer', control],
+  ['answer', control],
 ])
 
 function deny(status = 403): never {
@@ -35,21 +35,25 @@ function deny(status = 403): never {
   )
 }
 
-// Only valid signed invitations can allocate counters. The database also enforces
-// join and member quotas across replicas. Reject bursts here before a billable read.
+// Allocate counters only after authentication. Firestore still enforces quotas
+// across replicas. Scale time for rates like 180/s to keep the math integral.
 function roomLimits() {
   const deadlines = new Map<string, number>()
-  return (key: string, burst: number, perSecond: number) => {
-    const now = Date.now() * perSecond
+  return (key: string, burst: number, interval: number, refill = 1) => {
+    const now = Date.now() * refill
     const next = Math.max(now, deadlines.get(key) ?? 0)
-    if (next - now > (burst - 1) * 1000)
+    const wait = next - now - (burst - 1) * interval
+    if (wait > 0)
       throw new Response('Slow down and try again shortly.', {
         status: 429,
-        headers: { 'retry-after': '1', 'cache-control': 'no-store' },
+        headers: {
+          'retry-after': String(Math.ceil(wait / (1000 * refill))),
+          'cache-control': 'no-store',
+        },
       })
     deadlines.delete(key)
     if (deadlines.size >= 4096) deadlines.delete(deadlines.keys().next().value!)
-    deadlines.set(key, next + 1000)
+    deadlines.set(key, next + interval)
   }
 }
 
@@ -76,7 +80,9 @@ export function lockedRooms(rooms: Store, signingKey: string, hostHashes: string
       const expires = Date.now() + day
       // Key the downstream admission budget by approval, independent of
       // client-supplied network headers, seat secrets and replica affinity.
-      const result = (await rooms(data, 'host-' + digest.toString('hex'))) as Input
+      const host = 'host-' + digest.toString('hex')
+      take(host, 4, 30000)
+      const result = (await rooms(data, host)) as Input
       if (!uuid(result.room)) throw Error('Invalid room response.')
       const payload = result.room + '.' + expires
       const invite = payload + '.' + sign('invite:' + payload)
@@ -97,9 +103,18 @@ export function lockedRooms(rooms: Store, signingKey: string, hostHashes: string
     const proof = sign('seat:' + room + ':' + secret)
     if (op === 'join') {
       if (seatToken !== undefined) deny()
-      take('join:' + id, 20, 1)
-    } else if (!actions.has(op) || !matches(seatToken, proof)) deny()
-    take(id, 180, 180)
+      take('join:' + id, 20, 1000)
+    } else {
+      if (!matches(seatToken, proof)) deny()
+      const budget = mutations.get(op)
+      if (budget) {
+        const [group, burst, interval] = budget
+        // A denied mutation must not spend another member's room capacity.
+        const seat = createHash('sha256').update(proof).digest('hex')
+        take(group + ':' + seat, burst, interval)
+      } else if (op !== 'sync' && op !== 'leave' && op !== 'end') deny()
+    }
+    take(id, 180, 1000, 180)
     const result = await rooms({ ...data, room: id }, client)
     return op === 'join' ? { ...(result as Input), seatToken: proof } : result
   }
@@ -116,7 +131,7 @@ export function paperRooms(
   let stopped = false
   const rooms = lockedRooms(
     async (body, client) => {
-      const key = await roomGate(client, body)
+      const key = mutations.has(body.op) ? 'shared' : await roomGate(client, body)
       if (stopped) throw Error()
       pending ??= open().catch((error) => {
         pending = undefined
