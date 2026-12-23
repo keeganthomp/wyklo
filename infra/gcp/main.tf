@@ -1,6 +1,7 @@
 locals {
   name   = "wyklo"
   public = var.domain != null
+
   # Every deployment reads market data. Only Live also holds trading credentials.
   market_keys = ["HELIUS_API_KEY", "BIRDEYE_API_KEY"]
   secrets = {
@@ -49,7 +50,7 @@ resource "google_cloud_run_v2_service" "app" {
   }
 
   template {
-    service_account                  = google_service_account.runtime.email
+    service_account = google_service_account.runtime.email
     # Each viewer holds one price stream open. Browsers reconnect after an hour.
     max_instance_request_concurrency = 1000
     timeout                          = "3600s"

@@ -11,7 +11,7 @@
 !public/*.svg
 !public/*.txt
 !public/*.woff2
-!server/*.ts
+!server/**/*.ts
 !worker/*.ts
 !src/**/*.ts
 !src/**/*.css
