@@ -1,0 +1,49 @@
+name: Bug report
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Do not post keys, recovery phrases, room links, wallet addresses, transaction signatures or balances. Check screenshots and logs for them too.
+
+        Report security problems [privately](https://github.com/keeganthomp/wyklo/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Include what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use Paper mode if you can.
+      placeholder: |
+        1. Open the app
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - wyklo.com
+        - Local preview
+        - My own deployment
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Safari 26 on iPhone
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you post
+      options:
+        - label: This report has no keys, room links or wallet activity.
+          required: true
