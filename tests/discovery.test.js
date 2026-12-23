@@ -74,6 +74,8 @@ test('a reader without JavaScript gets the full list of markets and tools from t
     ])
       assert.ok(page.includes(fact), fact)
   assert.doesNotMatch(built['index.html'][1], /<!--/)
+  // Many agents only see the text and links in the body, never the head.
+  assert.match(built['index.html'][1].split('<body>')[1], /<a href="\/llms\.txt"/)
   const [, link] = guide.match(/For example, \S+#chart=(\S+)/)
   assert.ok(parseChart(link))
 })
