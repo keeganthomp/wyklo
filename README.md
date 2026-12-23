@@ -46,6 +46,8 @@ pyftsubset /tmp/inter.ttf --flavor=woff2 --output-file=public/inter-core.woff2 \
 
 ## Where to make changes
 
+[AGENTS.md](AGENTS.md) has the short version for contributors and coding agents.
+
 - [Homepage](src/home) introduces Wyklo at `/`. One seeded [line drawing](src/home/strands.ts) resolves noise into a single line, settles on scroll and also appears on the social card. A second [figure](src/home/figure.ts) changes shape between the three feature descriptions. The page requests no market data. Reduced motion and Data Saver show a still. Existing room links forward their invite fragment.
 - [App](src/app.ts) wires the chart, current market, shortcuts and settings. [UI](src/ui) owns the order ticket, watchlist, dialogs, alerts and sharing.
 - [Market](src/market) owns price history, intervals and asset metadata. [Chart](src/chart) owns canvas painting, indicators, drawing controls and fill markers.
@@ -62,7 +64,9 @@ Charts have one engine with two parts, both in [server/market](server/market). J
 | Live prices        | Solana pool accounts, streamed through Helius | [One connection](server/market/prices.ts) per server opens with the first viewer, closes after the last and feeds everyone through `/api/prices`, a server-sent event stream.                                             |
 | Candles and volume | Birdeye, across every pool for the token      | [One copy](server/market/history.ts) of each chart is shared through `/api/candles/SYMBOL/INTERVAL`. Refreshes read only the newest candles, within a daily budget. An outage or a spent budget keeps the last good copy. |
 
-To switch a source, implement `LiveSource` or `HistorySource` from [source.ts](server/market/source.ts) and name it in [index.ts](server/market/index.ts). Nothing else changes. To add a token, verify its mint and decimals, add it to [assets.ts](src/market/assets.ts) and give it a deep Orca or Raydium concentrated pool against USDC or SOL in [pools.ts](server/market/pools.ts).
+To switch a source, implement `LiveSource` or `HistorySource` from [source.ts](server/market/source.ts) and name it in [index.ts](server/market/index.ts). Nothing else changes.
+
+To add a market, run `npm run market -- TICKER MINT`. It reads the token from Solana, finds its deepest supported pool, compares that pool with Jupiter's price and adds the entry to [assets.ts](src/market/assets.ts). It stops if the pool is too thin or its price is off. The chart, watchlist, search, alerts, rooms, paper trading and swaps all read from that one list. Then run `npm run check`.
 
 Prices are in USDC, which counts as one dollar, matching how swaps settle. A price expires 15 seconds after the server last vouched for it. The chart follows one deep pool, while Jupiter can route an order through many, so a fill can differ slightly. The ticket always shows Jupiter's own quote.
 

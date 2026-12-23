@@ -7,6 +7,7 @@
     "dev": "node tests/preview.mjs",
     "build": "node build.ts",
     "build:cloud": "node build.ts --cloud",
+    "market": "node scripts/market.ts",
     "test": "node --test tests/*.test.js",
     "typecheck": "tsc && tsc -p tsconfig.node.json",
     "lint": "oxlint --deny-warnings src worker server scripts tests build.ts",

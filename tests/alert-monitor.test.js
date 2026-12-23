@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { test } from 'node:test'
 import { generateVAPIDKeys, setVapidDetails } from 'web-push'
-import { assets, usdc } from '../src/market/assets.ts'
+import { assets, symbols, usdc } from '../src/market/assets.ts'
 import { poolReply } from './pools.js'
 import { alertMonitor, deliver, monitorServer } from '../server/alert-monitor.ts'
 
@@ -75,7 +75,11 @@ test('stale or inconsistent data never substitutes a chart price for a missing e
   const pools = responses.rpc
   for (const broken of [
     (id) => ({ jsonrpc: '2.0', id, error: { code: -32005, message: 'Node is behind' } }),
-    (id) => ({ jsonrpc: '2.0', id, result: { context: { slot: 500 }, value: Array(7).fill(null) } }),
+    (id) => ({
+      jsonrpc: '2.0',
+      id,
+      result: { context: { slot: 500 }, value: Array(symbols.length).fill(null) },
+    }),
   ]) {
     responses.rpc = broken
     assert.equal((await run()).unavailable, 2)

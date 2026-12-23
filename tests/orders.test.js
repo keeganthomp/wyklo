@@ -363,7 +363,7 @@ test('live inputs floor exactly once at the quoted decimal for every asset on bo
       }
     }
   }
-  assert.equal(cases, 280)
+  assert.equal(cases, 40 * Object.keys(assets).length)
   assert.throws(() => liveOrder('SOL', false, '90071992547409.93', 50000))
   assert.throws(() => liveOrder('SOL', null, '1', 1))
 })

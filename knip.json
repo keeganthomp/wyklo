@@ -10,6 +10,7 @@
     "scripts/bench-browser.mjs",
     "scripts/bench-gestures.mjs",
     "scripts/bench-routing.ts",
+    "scripts/market.ts",
     "scripts/smoke-paper.mjs",
     "tests/*.test.js",
     "tests/{browser,pan,render,switch}.js"
