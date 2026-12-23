@@ -63,8 +63,8 @@ variable "secret_versions" {
   nullable    = false
   validation {
     condition = alltrue([for key, version in var.secret_versions :
-      contains(["HELIUS_API_KEY", "BIRDEYE_API_KEY", "JUPITER_API_KEY", "SOLANA_RPC_URL"], key) && version >= 1 && floor(version) == version
+      contains(["HELIUS_API_KEY", "BIRDEYE_API_KEY", "JUPITER_API_KEY"], key) && version >= 1 && floor(version) == version
     ])
-    error_message = "Only positive integer versions of the Helius, Birdeye, Jupiter and Solana RPC secrets are supported."
+    error_message = "Only positive integer versions of the Helius, Birdeye and Jupiter secrets are supported."
   }
 }

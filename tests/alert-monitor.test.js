@@ -7,7 +7,8 @@ import { assets, symbols, usdc } from '../src/market/assets.ts'
 import { poolReply } from './pools.js'
 import { alertMonitor, deliver, monitorServer } from '../server/alert-monitor.ts'
 
-const rpc = 'https://rpc.invalid'
+const heliusKey = 'secret'
+const rpc = 'https://mainnet.helius-rpc.com/'
 const price = () => ({ id: randomUUID(), s: 'SOL', target: 100, above: true, waiting: false })
 const sale = (amount = '123456789') => ({ ...price(), amount })
 const candidate = (...rules) => ({ device: randomBytes(32).toString('hex'), rules })
@@ -40,7 +41,7 @@ function setup(t, devices) {
     },
     delivered: t.mock.fn(),
   }
-  return { calls, responses, store, observed, run: alertMonitor(store, rpc, pause) }
+  return { calls, responses, store, observed, run: alertMonitor(store, heliusKey, pause) }
 }
 
 test('one pool read and one anonymous fixed-size quote serve multiple devices', async (t) => {
@@ -250,8 +251,8 @@ test(
       })
     })
     const pause = async () => {}
-    const run = alertMonitor(store, rpc, pause)
-    await Promise.all([run(), alertMonitor(alertStore(replica), rpc, pause)()])
+    const run = alertMonitor(store, heliusKey, pause)
+    await Promise.all([run(), alertMonitor(alertStore(replica), heliusKey, pause)()])
     const { events } = await store.sync(device, request)
     assert.deepEqual(
       events.map((e) => Number(e.value.toFixed(6))),

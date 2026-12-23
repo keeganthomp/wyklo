@@ -113,9 +113,9 @@ resource "google_cloud_run_v2_service" "app" {
     }
     precondition {
       condition = !var.live_trading || (
-        local.public && var.high_availability && var.alert_email != null && length(local.secrets) == 4
+        local.public && var.high_availability && var.alert_email != null && length(local.secrets) == 3
       )
-      error_message = "Live requires the HTTPS edge, regional HA, alert email and all four pinned provider secret versions."
+      error_message = "Live requires the HTTPS edge, regional HA, alert email and all three pinned provider secret versions."
     }
   }
   depends_on = [google_project_iam_member.sql, google_secret_manager_secret_iam_member.runtime, google_sql_database.app]

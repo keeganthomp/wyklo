@@ -1,9 +1,10 @@
 // Add a market: npm run market -- TICKER MINT
-// Uses public endpoints only. Set SOLANA_RPC_URL to use your own.
+// Reads the chain through a public node, or through Helius if HELIUS_API_KEY is set.
 import { readFile, writeFile } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
 import { createSolanaRpc, isAddress, address } from '@solana/kit'
 import { readPool } from '../server/market/pools.ts'
+import { rpcUrl } from '../worker/env.ts'
 import { assets, isTicker } from '../src/market/assets.ts'
 
 const file = 'src/market/assets.ts'
@@ -39,7 +40,7 @@ const [prices, info, listings] = await Promise.all([
 if (!prices[mint]) throw Error('Jupiter has no price for this token.')
 const { decimals, usdPrice } = prices[mint]
 
-const rpc = createSolanaRpc(process.env.SOLANA_RPC_URL ?? 'https://api.mainnet-beta.solana.com')
+const rpc = createSolanaRpc(rpcUrl(process.env.HELIUS_API_KEY))
 async function read(pool: string) {
   const { value } = await rpc.getAccountInfo(address(pool), { encoding: 'base64' }).send()
   if (!value) throw Error('Missing pool')

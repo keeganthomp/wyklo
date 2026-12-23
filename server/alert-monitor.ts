@@ -14,11 +14,11 @@ type Store = Pick<ReturnType<typeof alertStore>, 'due' | 'record' | 'delivered'>
 type Result = Parameters<Store['delivered']>[1]
 const key = (r: AlertRule) => r.s + ':' + (r.amount ?? '')
 
-// Read the pools at the RPC's newest slot. A failed read leaves every rule armed.
-async function marks(rpc: string) {
+// Read the pools at the newest slot. A failed read leaves every rule armed.
+async function marks(heliusKey: string) {
   const observedAt = Date.now()
   const deadline = validUntil({ tickTime: observedAt })
-  const prices = await heliusPrices({ baseUrl: rpc })
+  const prices = await heliusPrices(heliusKey)
   return new Map<Ticker, Observation>(
     [...prices].map(([symbol, value]) => [symbol, { observedAt, validUntil: deadline, value }]),
   )
@@ -103,13 +103,13 @@ function batch(queue: AlertCandidate[]) {
 
 async function sample(
   { group, sizes }: ReturnType<typeof batch>,
-  rpc: string,
+  heliusKey: string,
   pace: () => Promise<void>,
 ) {
   const rules = group.flatMap((device) => device.rules)
   const values = new Map<string, Observation>()
   if (!rules.length) return values
-  const prices = await marks(rpc).catch(() => undefined)
+  const prices = await marks(heliusKey).catch(() => undefined)
   if (!prices) return values
   for (const rule of rules) {
     const price = prices.get(rule.s)
@@ -125,7 +125,11 @@ async function sample(
   return values
 }
 
-export function alertMonitor(store: Store, rpc: string, pause: (ms: number) => Promise<void> = wait) {
+export function alertMonitor(
+  store: Store,
+  heliusKey: string,
+  pause: (ms: number) => Promise<void> = wait,
+) {
   let nextRequest = 0
   // Quotes use Jupiter's keyless budget. Never burst after a slow call.
   async function pace() {
@@ -141,7 +145,7 @@ export function alertMonitor(store: Store, rpc: string, pause: (ms: number) => P
     const totals = { checked: 0, unavailable: 0, deferred: 0, sent: 0, retry: 0, gone: 0, failed: 0 }
     for (let i = 0; i < 3 && queue.length && Date.now() < start + 30000; i++) {
       const current = batch(queue)
-      const refs = await sample(current, rpc, pace)
+      const refs = await sample(current, heliusKey, pace)
       await Promise.all(
         current.group.map(async (device) => {
           const observations = new Map<string, Observation>()

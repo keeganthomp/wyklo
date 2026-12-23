@@ -49,7 +49,7 @@ test('one RPC call prices every asset', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async (url, { body }) =>
     Response.json(poolReply(JSON.parse(body).id, { SOL: 60, BTC: 800 })),
   )
-  const prices = await heliusPrices({ baseUrl: 'https://rpc.invalid' })
+  const prices = await heliusPrices('secret')
   assert.deepEqual([...prices.keys()].sort(), [...symbols].sort())
   near(prices.get('BTC'), 48000)
   assert.equal(fetch.mock.callCount(), 1)

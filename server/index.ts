@@ -13,7 +13,7 @@ const endStreams = (server: Server) => setTimeout(() => server.closeAllConnectio
 
 async function start() {
   const market = marketData(process.env)
-  const { INSTANCE_CONNECTION_NAME, DB_USER, JUPITER_API_KEY, SOLANA_RPC_URL, LIVE_TRADING, PORT } =
+  const { INSTANCE_CONNECTION_NAME, DB_USER, JUPITER_API_KEY, HELIUS_API_KEY, LIVE_TRADING, PORT } =
     process.env
   const liveTrading = LIVE_TRADING === 'true'
   if (process.env.ROOM_STORE === 'firestore') {
@@ -24,7 +24,6 @@ async function start() {
       INSTANCE_CONNECTION_NAME ||
       DB_USER ||
       JUPITER_API_KEY ||
-      SOLANA_RPC_URL ||
       process.env.VAPID_PRIVATE_KEY ||
       process.env.ALERT_MONITOR ||
       process.env.TRUST_EDGE === 'true' ||
@@ -74,11 +73,7 @@ async function start() {
   }
   if (process.env.ROOM_STORE && process.env.ROOM_STORE !== 'postgres') throw Error()
   if (!INSTANCE_CONNECTION_NAME || !DB_USER) throw Error()
-  if (
-    liveTrading &&
-    (!JUPITER_API_KEY?.trim() || !SOLANA_RPC_URL || new URL(SOLANA_RPC_URL).protocol !== 'https:')
-  )
-    throw Error()
+  if (liveTrading && !JUPITER_API_KEY?.trim()) throw Error()
 
   const [{ AuthTypes, Connector, IpAddressTypes }, { Pool }] = await Promise.all([
     import('@google-cloud/cloud-sql-connector'),
@@ -100,7 +95,7 @@ async function start() {
       '-c search_path=pg_catalog,wyklo -c statement_timeout=5000 -c lock_timeout=2500 -c idle_in_transaction_session_timeout=10000',
   })
   pool.on('error', () => console.error('Idle database connection lost'))
-  const env = { DB: postgres(pool), JUPITER_API_KEY, SOLANA_RPC_URL }
+  const env = { DB: postgres(pool), JUPITER_API_KEY, HELIUS_API_KEY }
   const server = createAppServer(worker, env, {
     liveTrading,
     market,

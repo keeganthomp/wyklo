@@ -4,11 +4,10 @@ Keep credentials in the hosting provider's secret store. Local development uses 
 
 | Server setting    | Purpose                                                                                                                                                             |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HELIUS_API_KEY`  | Server-only Helius key for the live price stream. The Node server needs it to start.                                                                                |
+| `HELIUS_API_KEY`  | Server-only Helius key for the live price stream and every other Solana read. The Node server needs it to start.                                                    |
 | `BIRDEYE_API_KEY` | Server-only Birdeye key for candles and volume. The Node server needs it to start.                                                                                  |
 | `DB`              | D1 binding. Apply all migrations in `drizzle` in order before routing trade requests. A missing database must prevent dispatch.                                     |
 | `JUPITER_API_KEY` | Server-only Jupiter key with Swap and Trigger permissions. Trigger V2 requires authorization. Keyless requests are subject to provider availability and throttling. |
-| `SOLANA_RPC_URL`  | Optional HTTPS mainnet RPC endpoint. The default public endpoint can throttle balance and transaction lookups.                                                      |
 
 For Cloud Run, follow the [Google Cloud runbook](infra/gcp/README.md). Use separate projects and identities per environment. Keep Terraform state, plans and deployment credentials outside Git. Never share credentials across staging and production. The SQL bootstrap is for a dedicated database and revokes default access. The runtime has no schema management privileges.
 

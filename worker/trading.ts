@@ -1,5 +1,5 @@
 import { type Database, guardedWrite } from './database.ts'
-import type { Env, Lifetime } from './env.ts'
+import { rpcUrl, type Env, type Lifetime } from './env.ts'
 import {
   type Receipt,
   type TriggerTerms,
@@ -75,15 +75,12 @@ async function rpc(env: Env, { method, address, signature }: Input) {
             { ...opts, encoding: 'jsonParsed' },
           ]
   }
-  const response = await upstream<{ result: unknown }>(
-    env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com',
-    {
-      jsonrpc: '2.0',
-      id: 1,
-      method,
-      params,
-    },
-  )
+  const response = await upstream<{ result: unknown }>(rpcUrl(env.HELIUS_API_KEY), {
+    jsonrpc: '2.0',
+    id: 1,
+    method,
+    params,
+  })
   if (!response.result) throw new Response(null, { status: 502 })
   return response.result
 }
