@@ -35,7 +35,7 @@ The default build needs no provider credentials, hosting account or data downloa
 
 ## Where to make changes
 
-- [Homepage](src/home) displays a SOL/USD preview at `/`. It requests a Jupiter price every five seconds and refreshes the selected candle history every 30 seconds while near the viewport. Prices expire after 15 seconds. The dollar calculator uses the reference price and never places orders. Existing room links forward their invite fragment.
+- [Homepage](src/home) introduces Wyklo at `/`. One seeded [line drawing](src/home/strands.ts) resolves noise into a single line, settles on scroll and also appears on the social card. A second [figure](src/home/figure.ts) changes shape between the three feature descriptions. The page requests no market data. Reduced motion and Data Saver show a still. Existing room links forward their invite fragment.
 - [App](src/app.ts) wires the chart, current market, shortcuts and settings. [UI](src/ui) owns the order ticket, watchlist, dialogs, alerts and sharing.
 - [Market](src/market) owns price history, intervals and asset metadata. [Chart](src/chart) owns canvas painting, indicators, drawing controls and fill markers.
 - [Trading](src/trading) separates the paper ledger, exact-unit conversions, quote preparation, wallet signing and order recovery. [Rooms](src/rooms) owns synchronization, cursors and opt-in trade sharing.

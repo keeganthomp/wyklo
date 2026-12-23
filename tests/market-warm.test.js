@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Market, fresh, rememberBars, snapshotPath } from '../src/market/market.ts'
-import { SolPreview } from '../src/home/preview.ts'
 
 const time = 1800057600
 const candle = (close) => ({ time, open: 10, high: 12, low: 9, close, volume: 200 })
@@ -46,13 +45,10 @@ function disk(t) {
   return { cache, responses }
 }
 
-test('a preview or previous chart can paint while reloading without repricing anything', async (t) => {
+test('a previously saved chart can paint while reloading without repricing anything', async (t) => {
   const { market, requests, tick } = setup(t)
   const { responses } = disk(t)
-  const preview = new SolPreview()
-  const home = preview.load()
-  requests[0].send(10)
-  await home
+  await rememberBars('SOL', '15m', [[time, 10, 12, 9, 10, 200]])
   market.cache.clear()
   market.select('SOL', '15m')
   const pending = market.load('SOL', '15m')
@@ -61,8 +57,8 @@ test('a preview or previous chart can paint while reloading without repricing an
   assert.equal(market.current.updated, 0)
   assert.deepEqual(market.quotes, {})
   assert.equal(tick.mock.callCount(), 0)
-  assert.equal(requests.length, 2)
-  requests[1].send(12)
+  assert.equal(requests.length, 1)
+  requests[0].send(12)
   await pending
   assert.equal(market.bars[0][4], 12)
   assert.equal(market.current.updated, Date.now())

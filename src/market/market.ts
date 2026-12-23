@@ -117,7 +117,7 @@ export async function candles(
   )
   return data.candles
 }
-export function updateBar(bars: Candle[], step: number, price: number, time: number, range?: Candle) {
+function updateBar(bars: Candle[], step: number, price: number, time: number, range?: Candle) {
   let bar = bars.at(-1)!
   const elapsed = time - bar[0]
   if (elapsed < 0 || elapsed >= 2 * step) return false
@@ -181,7 +181,7 @@ const backgroundAllowed = () => !globalThis.document?.hidden && !navigator.conne
 // Only public candles go here. Keep one small response per supported market and
 // interval, outside the storage used by the paper ledger and private drawings.
 export const chartCache = 'wyklo-charts-v1'
-export function recentHistory(bars: Candle[], step: number, now = Date.now()) {
+function recentHistory(bars: Candle[], step: number, now = Date.now()) {
   if (!normalize(bars, step)) return false
   const age = now / 1000 - bars.at(-1)![0]
   return age >= -1 && age < step + Math.min(120, step)

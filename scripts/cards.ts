@@ -1,5 +1,5 @@
 import { createCanvas, GlobalFonts, type SKRSContext2D } from '@napi-rs/canvas'
-import { random, terrain } from '../src/home/terrain.ts'
+import { random, strands } from '../src/home/strands.ts'
 
 if (!GlobalFonts.registerFromPath('public/inter.woff2', 'Inter')) throw Error('Missing brand font')
 
@@ -72,11 +72,17 @@ export function card(title: string, style: string, seed = 22) {
   }
   if (style === 'home') {
     c.save()
-    c.translate(0, 184)
-    terrain(c, 1200, 496)
+    c.translate(0, -20)
+    strands(c, 1200, 440)
     c.restore()
-    line('Wyklo', 237, 126, 600)
-    line(title, 318, 43, 450, '#ccccd0')
+    c.fillStyle = ink
+    c.font = '400 92px Inter'
+    c.letterSpacing = '-5.4px'
+    title.split(/(?<=\.) /).forEach((text, i) => c.fillText(text, 68, 478 + i * 92))
+    c.font = '540 34px Inter'
+    c.letterSpacing = '-1.7px'
+    c.textAlign = 'right'
+    c.fillText('Wyklo', 1130, 570)
   } else {
     line('Wyklo', 114, 48, 600)
     line(title, 252, title.length > 19 ? 75 : 89, 480)

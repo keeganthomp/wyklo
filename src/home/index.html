@@ -12,65 +12,47 @@
   <body>
     <header>
       <a class="brand" href="/">Wyklo</a>
-      <nav aria-label="Main">
-        <a href="#charts">Charts</a><a href="#trading">Trading</a><a href="#rooms">Rooms</a
-        ><a href="#faq">FAQ</a>
-      </nav>
       <a class="open" href="/app">Open app</a>
     </header>
     <main>
       <section class="hero">
-        <canvas id="terrain" aria-hidden="true"></canvas>
-        <h1>More chart. Less noise.</h1>
-        <p>Follow live prices with friends.<br />Share a level. Draft a trade in private.</p>
-        <a class="start" href="/app">Start charting</a><small>No sign-up needed</small>
-      </section>
-      <section id="preview" aria-label="Interactive preview">
-        <div class="terminal">
-          <div class="bar">
-            <strong>SOL<span>/USD</span></strong
-            ><b>—</b><span class="change" title="24-hour change (15-minute reference)"></span
-            ><small class="feed" role="status">Sync</small>
-            <div id="frames" role="group" aria-label="Chart interval">
-              <button>1m</button><button>5m</button><button aria-pressed="true">15m</button
-              ><button>1h</button><button>4h</button><button>1D</button>
-            </div>
-            <button id="expand" aria-label="Expand chart" aria-pressed="false">
-              <i data-i="expand"></i><i data-i="reduce"></i>
-            </button>
-          </div>
-          <div class="plot">
-            <canvas id="candles" role="img" aria-label="Solana candlestick chart in US dollars"></canvas>
-            <span id="chart-status" class="loading" role="status">Loading chart…</span>
-            <span class="chart-loader" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-            <div id="room-demo" role="group" aria-label="Chart room demo" hidden></div>
-            <div id="quote" hidden>
-              <h3>Buy SOL</h3>
-              <div role="group" aria-label="Sample amount in dollars">
-                <button>$25</button><button aria-pressed="true">$100</button><button>$500</button>
-              </div>
-              <output aria-live="off">—</output><small>Waiting for price</small>
-            </div>
-          </div>
+        <canvas id="strands" aria-hidden="true"></canvas>
+        <h1>More chart.<br />Less noise.</h1>
+        <div class="intro">
+          <p>A quiet place to follow Solana markets, practice a trade and share what you see.</p>
+          <a class="start" href="/app">Start charting</a>
         </div>
-        <div class="features" role="group" aria-label="Choose a feature to preview">
-          <button id="charts" aria-pressed="true">
-            <i data-i="trend"></i><strong>Charts</strong
-            ><span
-              >Keep the chart in view. Bring up drawing tools and indicators when you need them.</span
-            >
-          </button>
-          <button id="trading">
-            <i data-i="buy"></i><strong>Trading</strong
-            ><span>Enter a dollar amount and see what it buys before you place an order.</span>
-          </button>
-          <button id="rooms">
-            <i data-i="people"></i><strong>Chart rooms</strong
-            ><span
-              >Join by invite. Draw together, share a price in chat, and draft a Paper order
-              privately.</span
-            >
-          </button>
+      </section>
+      <section class="story" aria-label="Features">
+        <div class="figure" aria-hidden="true">
+          <svg viewBox="0 0 600 420">
+            <path />
+            <path />
+            <circle r="5" />
+          </svg>
+        </div>
+        <div class="steps">
+          <article class="step active" id="charts">
+            <h2>Find the level.</h2>
+            <p>
+              Draw straight on the chart and let each line snap to the candle. Tools stay out of sight
+              until you need them.
+            </p>
+          </article>
+          <article class="step" id="trading">
+            <h2>Practice the trade.</h2>
+            <p>
+              Wyklo opens in Paper mode. Buy and sell with simulated dollars, without a wallet or an
+              account.
+            </p>
+          </article>
+          <article class="step" id="rooms">
+            <h2>Share the view.</h2>
+            <p>
+              Follow one chart together, talk it through and draw when the host lets you. Your balance
+              and order sizes stay private.
+            </p>
+          </article>
         </div>
       </section>
       <section id="faq">
@@ -81,13 +63,6 @@
             <p>
               Open a chart and start exploring right away. You can practice with simulated dollars and
               join a room without connecting a wallet.
-            </p>
-          </details>
-          <details>
-            <summary>What is Wyklo?</summary>
-            <p>
-              Wyklo is a browser-based charting and trading app for Solana markets. You can follow live
-              prices, practice with simulated dollars and draw together in a shared chart room.
             </p>
           </details>
           <details>
