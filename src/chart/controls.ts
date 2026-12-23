@@ -76,6 +76,7 @@ function inspectKey(chart: Chart, e: KeyboardEvent) {
     e.ctrlKey ||
     e.isComposing ||
     chart.tool !== 'cross' ||
+    chart.selection ||
     chart.awaitingProjection ||
     !chart.bars.length ||
     !chart.x ||
@@ -108,7 +109,6 @@ function inspectKey(chart: Chart, e: KeyboardEvent) {
   }
   if (!levelInput(sym, value)) return
   chart.stopMotion()
-  chart.deselect()
   chart.cursor = null
   // Keep the cursor visible at either edge without disturbing manual zoom.
   const x = chart.x(i)
@@ -242,8 +242,13 @@ export function bindControls(chart: Chart) {
     if (chart.pinned) chart.unpin(false)
     chart.cursor = p
     pointer(e)
-    if (chart.selection) chart.deselect()
-    if (!drawingClick && chart.drawings?.length) {
+    // A gesture that clears a drawing can still pan or select another stroke,
+    // but must not also pin a price on release.
+    if (chart.selection) {
+      chart.deselect()
+      drawingClick = true
+    }
+    if (chart.tool === 'cross' && chart.drawings?.length) {
       const anchor = hitAnchor(chart, p, chart.touching)
       const index = anchor?.index ?? hitStroke(chart, p, chart.touching)
       if (index >= 0) {

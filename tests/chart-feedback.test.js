@@ -239,6 +239,8 @@ function renderedChart(bars = fixtureBars(), w = 780, h = 450) {
     panY: 0,
     events: {},
     latest: {},
+    tool: 'cross',
+    pinned: null,
     points: [],
     legend: { style: { setProperty() {} }, classList: { toggle() {} } },
     values: Array.from({ length: 12 }, () => ({})),
@@ -641,6 +643,18 @@ test('leaving while an interval loads preserves a private pin without detaching 
   assert.equal(chart.offset, 0)
   assert.equal(chart.latest.hidden, true)
   assert.equal(chart.restoringView, false)
+})
+
+test('a pending pin cannot open the price bar over a drawing tool', (t) => {
+  const { chart } = renderedChart()
+  chart.events.tool = () => {}
+  chart.pin([232, 120])
+  chart.changeInterval()
+  chart.setTool('trend')
+  chart.events.level = t.mock.fn()
+  chart.paint()
+  assert.equal(chart.pinned, null)
+  assert.equal(chart.events.level.mock.callCount(), 0)
 })
 
 test('joining a room during projection cancels a pending private pin', () => {
@@ -1079,7 +1093,7 @@ test('one drag moves only the grabbed endpoint, snaps to a wick and undoes in on
   assert.equal(chart.cursor, null)
   assert.deepEqual(chart.drawings[0].points, [[time, high], before[0].points[1]])
   assert.equal(chart.drawings[1], before[1])
-  assert.deepEqual(chart.events.level.mock.calls.at(-1).arguments, [high])
+  assert.equal(chart.events.level.mock.callCount(), 0)
   const changed = chart.drawings
   chart.remove()
   assert.equal(chart.drawings, before)
@@ -1302,7 +1316,31 @@ test('pins never come from interrupted gestures, a paused pan, another pane, or 
   assert.equal(chart.events.level.mock.callCount(), 0)
 })
 
-test('a bare touch hold pins a price, but pens and drawing handles do not', (t) => {
+test('placing, moving and deselecting a horizontal line never offers a trade', (t) => {
+  const { chart, el, pointer } = editableChart(t)
+  chart.snap = false
+  chart.setTool('horizontal')
+  el.onpointerdown(pointer(260, 50))
+  el.onpointerup(pointer(260, 50))
+  assert.equal(chart.selection.line.kind, 'horizontal')
+  el.onkeydown({ key: 'ArrowUp', target: el, preventDefault: assert.fail })
+  el.onpointerdown(pointer(260, 50))
+  el.onpointermove(pointer(260, 90))
+  assert.ok(chart.selection.moving)
+  el.onpointerup(pointer(260, 90))
+  assert.equal(chart.selection.line.points[0][1], chart.value(90))
+  const blank = pointer(300, 44)
+  el.onpointerdown(blank)
+  el.onpointerup(blank)
+  assert.equal(chart.selection, undefined)
+  assert.equal(chart.pinned, null)
+  assert.equal(chart.events.level.mock.callCount(), 0)
+  el.onpointerdown(blank)
+  el.onpointerup(blank)
+  assert.equal(chart.pinned[1], chart.value(44))
+})
+
+test('a fresh touch hold pins a price, but pens, handles and deselection do not', (t) => {
   const { chart, el, pointer } = editableChart(t, 'touch')
   el.onpointerdown(pointer(200, 44, { pointerType: 'pen' }))
   el.onpointerup(pointer(200, 44, { pointerType: 'pen', timeStamp: 500 }))
@@ -1313,8 +1351,11 @@ test('a bare touch hold pins a price, but pens and drawing handles do not', (t) 
   assert.equal(chart.selection.line, chart.drawings[0])
   el.onpointerdown(pointer(200, 44))
   el.onpointerup(pointer(200, 44, { timeStamp: 500 }))
-  assert.ok(chart.pinned)
   assert.equal(chart.selection, undefined)
+  assert.equal(chart.events.level.mock.callCount(), 0)
+  el.onpointerdown(pointer(200, 44))
+  el.onpointerup(pointer(200, 44, { timeStamp: 500 }))
+  assert.ok(chart.pinned)
   chart.setTool('trend')
   assert.equal(chart.pinned, null)
   assert.equal(chart.cross, null)

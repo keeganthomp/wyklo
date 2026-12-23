@@ -404,7 +404,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   )
 
   await t.test(
-    'drawing handles, shortcuts and tray actions share a single exact draft price',
+    'drawing handles support explicit alerts without opening or pricing an order',
     async () => {
       const level = 0.000012345
       chart.selection = {
@@ -418,26 +418,30 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
         anchor: { x: 0, y: 1 },
         moving: false,
       }
-      const pending = get('levelAlert').onclick()
+      const pending = get('alerts').onclick()
       chart.selection = { ...chart.selection }
       await pending
       assert.ok(!get('dialog').open, 'a replacement selection cancels the pending alert')
-      for (const button of ['alerts', 'levelAlert']) {
+      await get('alerts').onclick()
+      assert.equal(get('dialog').dataset.sheet, 'alert')
+      assert.equal(get('target').value, '0.000012345')
+      get('dialog').close()
+      for (const button of ['levelBuy', 'levelSell', 'levelAlert']) {
         await get(button).onclick()
-        assert.equal(get('dialog').dataset.sheet, 'alert')
-        assert.equal(get('target').value, '0.000012345')
-        get('dialog').close()
+        assert.ok(!get('dialog').open)
+        assert.ok(!get('tradePanel').open)
       }
-      for (const button of ['buyNow', 'sellNow', 'levelBuy', 'levelSell']) {
+      for (const button of ['buyNow', 'sellNow', 'mobileBuy', 'mobileSell']) {
         get(button).onclick()
         assert.ok(get('tradePanel').open)
         assert.equal(get('amount').value, '')
-        assert.equal(get('limit').value, '0.000012345')
+        assert.equal(get('limit').value, '')
+        assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')
         const buy = /buy/i.test(button)
         assert.equal(get(buy ? 'side-0' : 'side-1').getAttribute('aria-pressed'), 'true')
         get('mode-1').onclick()
-        assert.equal(get('kind').getAttribute('aria-label'), 'Price trigger order type')
-        assert.equal(get('limit').value, '0.000012345')
+        assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')
+        assert.equal(get('limit').value, '')
         get('mode-0').onclick()
         get('tradePanel').close()
         assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')

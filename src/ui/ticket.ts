@@ -20,7 +20,6 @@ import { paperTicket, rollAmount } from './paper-ticket.ts'
 import { holdingRows, paperHoldings, updateHoldings } from './holdings.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
 import { orderKeypad } from './keypad.ts'
-import { selectedLevel } from './levels.ts'
 import {
   dialog,
   tradePanel,
@@ -156,8 +155,7 @@ export function bindTicket(chart: Chart, market: Market) {
     const text = chartLevel(level)
     if (!text) return
     restoreTicket()
-    if (!shared && level === selectedLevel(chart))
-      beforeLevel = { limit, target: $('limit').value, paper }
+    if (!shared && level === chart.pinned?.[1]) beforeLevel = { limit, target: $('limit').value, paper }
     live?.stopQuick()
     orderType('limit', text)
     openOrder(isBuy)
@@ -174,7 +172,7 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   function openSide(isBuy: boolean) {
     if (tradePanel.open || dialog.open || watchPanel.open) return
-    const level = selectedLevel(chart)
+    const level = chart.pinned?.[1]
     if (level !== undefined) return orderAt(level, isBuy)
     restoreTicket()
     if (paper) {
@@ -595,7 +593,7 @@ export function bindTicket(chart: Chart, market: Market) {
     // Clear the draft before any live quote can start.
     $('limit').value = ''
     resetAmount()
-    const level = selectedLevel(chart)
+    const level = chart.pinned?.[1]
     if (limit && beforeLevel && level !== undefined) {
       orderType('limit', chartLevel(level))
       selectField($('amount'))
@@ -738,14 +736,20 @@ export function bindTicket(chart: Chart, market: Market) {
     }
   }
   if (read('alerts', []).length) loadAlerts()
+  // The explicit Alert command can use a handle without opening the order tray.
+  function alertLevel() {
+    if (chart.pinned) return chart.pinned[1]
+    const selected = chart.selection
+    if (selected?.anchor && !selected.moving) return selected.line.points[selected.anchor.y][1]
+    return undefined
+  }
   async function alertAt(level?: number) {
     const s = market.symbol
     const source = level === undefined ? undefined : (chart.pinned ?? chart.selection)
     const target = level === undefined ? undefined : chartLevel(level)
     if (target === '') return
     const panel = await loadAlerts()
-    if (source && (source !== (chart.pinned ?? chart.selection) || selectedLevel(chart) !== level))
-      return
+    if (source && (source !== (chart.pinned ?? chart.selection) || alertLevel() !== level)) return
     if (s === market.symbol && !dialog.open && !tradePanel.open && !watchPanel.open)
       panel?.open(
         s,
@@ -755,7 +759,7 @@ export function bindTicket(chart: Chart, market: Market) {
         source ? 'alert' : undefined,
       )
   }
-  on('alerts', () => alertAt(selectedLevel(chart)))
+  on('alerts', () => alertAt(alertLevel()))
   on('proceedsAlert', async () => {
     closeDetails()
     const panel = await loadAlerts()

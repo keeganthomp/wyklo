@@ -19,7 +19,7 @@ Reviewed the hosted v28 build and GitHub `cd7dd56`. The fastest route to a bette
 
 - **Correct a drawing.** Tap a stroke to reveal its handles or drag an endpoint directly. Check the magnet and Alt override, corner crossings, touch readout, pinch cancellation and single-step undo in [chart interactions](../tests/chart-feedback.test.js). [Room editing tests](../tests/room-edits.test.js) cover competing writes, permission changes and stale revisions.
 - **Recover chat messages.** Failed sends remain in the current room with their own retry buttons while a new draft stays untouched. Retry uses the original ID and checks the sender. The client disables retry if delivery can no longer be verified after the history rolls over. See [room sessions](../tests/room-session.test.js) and [PostgreSQL races](../tests/postgres.test.js). Leaving or reloading clears unsent text.
-- **Use the selected level.** A horizontal line or selected handle offers an alert or a prefilled ticket in the existing mode. A user must choose the side and enter the amount. [Level tests](../tests/price-level.test.js) exercise precision, stale references, pending orders and provider minimums. Sell estimates show the quoted minimum before network costs when available.
+- **Use a pinned price.** Pinning a price offers an alert or a prefilled ticket in the existing mode. Drawing handles support explicit alerts and leave the order controls hidden. A user must choose the side and enter the amount. [Level tests](../tests/price-level.test.js) exercise precision, stale references, pending orders and provider minimums. Sell estimates show the quoted minimum before network costs when available.
 
 ## What to build next
 

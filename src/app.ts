@@ -77,7 +77,7 @@ const chart: Chart = new Chart(settings, {
   },
   paint: () => {
     ticket.paint()
-    if (chart.pinned || chart.selection?.anchor) levels.position()
+    if (chart.pinned) levels.position()
     const auto = chart.scale === 1 && !chart.panY
     if (auto !== automatic) {
       automatic = auto
@@ -523,7 +523,7 @@ on('help', () =>
       ['Adjust pinned price', '↑ / ↓ (Shift ×10)'],
       ['Read candle', 'Enter'],
       ['Adjust a drawing', 'Drag an endpoint'],
-      ['Alert or prepare order', 'Select a level'],
+      ['Alert or prepare order', 'Pin a price'],
       ['Free placement', 'Hold Alt / Option'],
       ['Undo drawing', modifier + ' Z'],
       ['Redo private drawing', modifier + ' Shift Z'],

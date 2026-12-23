@@ -162,10 +162,10 @@ Draw a line with two taps or one drag. The magnet starts on and remembers your c
 
 In crosshair mode, tap a drawing to see its handles or drag an endpoint directly. Adjust a horizontal line anywhere along its length. Move any corner of a rectangle or measurement. Freehand strokes have no handles. Release to save one edit, or cancel with Escape, a pinch or a release outside the price pane. Undo restores the previous position.
 
-Click in the price pane to pin a price. On touchscreens, hold, drag to a price, then lift. To clear the pin, press Escape, tap the chart on touch, or use **×**. Pins stay local in shared charts.
+Click in the price pane to pin a price. On touchscreens, hold, drag to a price, then lift. If a drawing is selected, click or tap away once to deselect it before pinning a price. To clear the pin, press Escape, tap the chart on touch, or use **×**. Pins stay local in shared charts.
 
 With the chart focused, press Left or Right to step between candles, Up or Down to adjust the price by one tick, or Shift plus Up or Down for ten ticks. Enter reads the time, selected price and candle details. Switch intervals to keep inspecting the same time at the current zoom. When the requested time is missing, the chart shows the nearest history and hides the pin. **Latest** resumes following new candles.
 
 Drag a mobile sheet down by its handle or header. A quick downward flick or a longer pull dismisses it. Short, slow pulls return it to its open position. The body scrolls independently.
 
-Select a pinned price, horizontal line or endpoint to open **Buy** (B), **Sell** (S) or **Alert** (A) at the displayed price. Alerts wait for a fresh market price. Price-based order drafts start with a blank amount in the current mode, with a Paper limit or Live price trigger. They turn off Quick trade and never submit an order.
+Pin a price to open **Buy** (B), **Sell** (S) or **Alert** (A) at that price. You can also press A on a selected horizontal line or endpoint to set an alert. Alerts wait for a fresh market price. Price-based order drafts start with a blank amount in the current mode, with a Paper limit or Live price trigger. They turn off Quick trade and never submit an order.

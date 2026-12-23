@@ -3,20 +3,11 @@ import type { bindTicket } from './ticket.ts'
 import { price, levelInput } from '../shared/format.ts'
 import { $, on, setText } from './dom.ts'
 
-// Pins and explicit handles carry a price. Selecting the body of a trend
-// line or dragging a handle does not identify a committed level.
-export function selectedLevel(chart: Chart) {
-  if (chart.pinned) return chart.pinned[1]
-  const selected = chart.selection
-  if (selected?.anchor && !selected.moving) return selected.line.points[selected.anchor.y][1]
-  return undefined
-}
-
 export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) {
   const actions = $('levelActions')
   let high = false
   function position() {
-    const level = selectedLevel(chart)
+    const level = chart.pinned?.[1]
     if (!level) return
     const y = chart.y(level)
     // Switch edges only when the current tray would cover the selected price.
@@ -45,7 +36,7 @@ export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) 
   }
   function show(value?: number) {
     setText($('chartReadout'), '')
-    if (value === undefined || !levelInput(chart.sym, value)) {
+    if (value === undefined || !chart.pinned || !levelInput(chart.sym, value)) {
       if (document.activeElement && actions.contains(document.activeElement))
         chart.el.focus({ preventScroll: true })
       // A visual exit can outlive the pin. Disable every action immediately.
@@ -54,23 +45,19 @@ export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) 
       return
     }
     position()
-    $('roomPin').hidden = !chart.room || !chart.pinned
-    $('levelClose').setAttribute('aria-label', chart.pinned ? 'Unpin price' : 'Deselect drawing')
+    $('roomPin').hidden = !chart.room
     setText($('levelPrice'), price(chart.sym, value))
     actions.inert = false
     actions.hidden = false
   }
-  on('levelClose', () => {
-    if (chart.pinned) chart.unpin()
-    else chart.setTool('cross')
-  })
+  on('levelClose', () => chart.unpin())
   on('levelAlert', () => {
-    const level = selectedLevel(chart)
+    const level = chart.pinned?.[1]
     return level ? ticket.alertAt(level) : undefined
   })
   for (const id of ['levelBuy', 'levelSell'])
     on(id, () => {
-      const level = selectedLevel(chart)
+      const level = chart.pinned?.[1]
       if (level) ticket.orderAt(level, id === 'levelBuy')
     })
   return { position, show }

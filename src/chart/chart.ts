@@ -718,6 +718,8 @@ export class Chart {
     this.pinPrice(Math.round(this.timeAt(this.x(i))), value)
   }
   pinPrice(time: number, value: number) {
+    // A pending view restoration can finish after a drawing tool was picked.
+    if (this.tool !== 'cross' || this.selection) return
     this.pinned = [time, value]
     this.events.level?.(value)
   }
@@ -907,7 +909,6 @@ export class Chart {
     const previous = this.selection
     if (!previous) return
     this.selection = undefined
-    this.events.level?.()
     if (previous.moving) this.updateDrawings()
   }
   // Commit once, against the stroke that was grabbed, never a replacement
@@ -934,7 +935,6 @@ export class Chart {
       }
     }
     if (moving && next === original) this.updateDrawings()
-    this.events.level?.(selected.line.points[anchor.y][1])
   }
   // Allocate only on the first drawing. Pending strokes and their server
   // acknowledgements share a uid, so confirming a stroke costs no canvas work.
@@ -947,7 +947,6 @@ export class Chart {
         (this.room && !this.room.allowed))
     ) {
       this.selection = undefined
-      this.events.level?.()
       this.hover()
     }
     this.historyChanged()
@@ -1118,7 +1117,6 @@ export class Chart {
         anchor: { index: this.drawings.length - 1, x: 0, y: 0 },
         moving: false,
       }
-      this.events.level?.(obj.points[0][1])
       this.hover()
     }
   }
