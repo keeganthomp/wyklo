@@ -65,11 +65,9 @@ function requestFrom(req: IncomingMessage, url: URL, trustedEdge: boolean, share
 
 function acceptsGzip(value = '') {
   return value.split(',').some((part) => {
-    const [name, quality = '1'] = part
-      .trim()
-      .toLowerCase()
-      .split(/\s*;\s*q\s*=\s*/)
-    return name === 'gzip' && Number(quality) > 0
+    const [name, weight = 'q=1'] = part.toLowerCase().split(';')
+    const [key, quality] = weight.split('=')
+    return name.trim() === 'gzip' && key.trim() === 'q' && Number(quality) > 0
   })
 }
 
