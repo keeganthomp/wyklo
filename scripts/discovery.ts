@@ -1,6 +1,7 @@
 import { symbols } from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
+import { siteOrigin } from '../src/shared/hosts.ts'
 import { card, drawings, icon } from './cards.ts'
 
 const guides = [
@@ -99,11 +100,7 @@ const pages = [
   ...guides,
 ]
 
-export function discover(
-  files: Record<string, [string, string]>,
-  css: string,
-  origin = '__WYKLO_ORIGIN__',
-) {
+export function discover(files: Record<string, [string, string]>, css: string, origin = siteOrigin) {
   const links = guides.map((g) => `<a href="/${g.slug}">${g.label}</a>`).join('')
   const footer = `<footer><a class="brand" href="/">Wyklo</a><div class="guides">${links}</div><a class="open" href="/app">Open app</a></footer>`
   for (const size of [48, 180, 192, 512])

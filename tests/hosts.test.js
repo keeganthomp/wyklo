@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { request } from 'node:http'
 import { test } from 'node:test'
+import { discover } from '../scripts/discovery.ts'
 import { createAppServer } from '../server/http.ts'
 import { apiOrigin, apiUrl, siteOrigin } from '../src/shared/hosts.ts'
 import { demoMarket } from './demo-market.mjs'
@@ -38,6 +39,18 @@ async function serve(t) {
   }
   return { send, seen }
 }
+
+test('canonical links, previews and the sitemap name the production site wherever they are served', () => {
+  const files = {
+    'app.html': ['text/html', '<head><!-- discovery --></head>'],
+    'index.html': ['text/html', '<head><!-- discovery --></head><!-- footer -->'],
+  }
+  discover(files, 'home.css')
+  assert.ok(files['app.html'][1].includes(`rel="canonical" href="${siteOrigin}/app"`))
+  assert.ok(files['index.html'][1].includes(`property="og:image" content="${siteOrigin}/`))
+  assert.ok(files['sitemap.xml'][1].includes(`<loc>${siteOrigin}/app</loc>`))
+  assert.ok(files['robots.txt'][1].includes(`Sitemap: ${siteOrigin}/sitemap.xml`))
+})
 
 test('only production pages call the API host', (t) => {
   assert.equal(apiUrl('/api/room'), '/api/room')

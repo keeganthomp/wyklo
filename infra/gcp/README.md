@@ -33,7 +33,7 @@ Unchanged sync reads one header and up to twelve seat documents, skipping the bo
 
 ### Production hostnames
 
-`wyklo.com` serves the pages and `api.wyklo.com` serves `/api/*`. Both are Cloud Run domain mappings to the `wyklo` service, with DNS in the `wyklo-com` Cloud DNS zone. [hosts.ts](../../src/shared/hosts.ts) is the only place that names them. The API host accepts browser requests from `https://wyklo.com` only and serves no pages. The `run.app` address still serves both from one origin, which the release checks use. Domain mappings are in preview. Move both names to the load balancer before Live.
+`wyklo.com` serves the pages and `api.wyklo.com` serves `/api/*`. Both are Cloud Run domain mappings to the `wyklo` service, with DNS in the `wyklo-com` Cloud DNS zone. [hosts.ts](../../src/shared/hosts.ts) is the only place that names them. The API host accepts browser requests from `https://wyklo.com` only and serves no pages. The `run.app` address still serves both from one origin. Keep `GCP_SERVICE_URL` set to it, because the release checks use it. Canonical links, previews and the sitemap always name `wyklo.com`. Domain mappings are in preview. Move both names to the load balancer before Live.
 
 ### Keyless delivery
 
