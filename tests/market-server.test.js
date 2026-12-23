@@ -165,15 +165,18 @@ test('a thousand simultaneous readers cost one request, and a refresh only reads
   assert.equal(calls.length, 1)
   assert.ok(all.every((h) => h === all[0]))
   assert.equal(all[0].bars.length, 400)
+  assert.equal(all[0].warmup.length, 250)
   assert.equal(all[0].bars[0][1], 1.23456789)
   t.mock.timers.tick(299999)
   assert.equal(await read('SOL', '1h'), all[0])
   t.mock.timers.tick(1)
   const next = await read('SOL', '1h')
   assert.equal(calls.length, 2)
-  assert.ok(calls[1] < 3600)
+  assert.equal(calls[1], 99 * 3600)
   assert.equal(next.bars.length, 400)
-  assert.deepEqual([next.bars.at(-2)[5], next.bars.at(-1)[5]], [1, 2])
+  assert.equal(next.warmup.length, 250)
+  // The whole tail is reread, so trades indexed late still reach closed candles.
+  assert.deepEqual([next.bars.at(-100)[5], next.bars.at(-2)[5], next.bars.at(-1)[5]], [1, 2, 2])
 })
 
 test('one-minute history covers a whole UTC day and settles just after each candle closes', async (t) => {
@@ -202,7 +205,7 @@ test('an outage or a spent budget keeps the last good history', async (t) => {
     t.mock.timers.tick(300000)
     await read('SOL', '1h')
   }
-  // 400 for the first read, then tails of 100 until only the reserve is left.
+  // 650 for the first read, then tails of 100 until only the reserve is left.
   assert.ok(calls.length <= 6)
   t.mock.timers.tick(86400000)
   assert.ok((await read('SOL', '1h')).updated > good.updated)
@@ -213,7 +216,12 @@ test('Birdeye requests exact ranges, keeps the key in a header and reports dolla
   const reply = { success: true, data: { items: [item] } }
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(reply))
   const source = birdeye('secret')
-  assert.deepEqual(await source.candles('WIF', '4h', now - 60, now), [[now, 1, 3, 1, 2, 10]])
+  assert.deepEqual(await source.candles('WIF', '4h', now - 60, now), [[now, 1, 3, 1, 2, 10, 2]])
+  // Volumes that disagree with the candle fall back to its typical price.
+  for (const v of [0, 0.5, 50]) {
+    reply.data.items = [{ ...item, v }]
+    assert.equal((await source.candles('WIF', '4h', now - 60, now))[0][6], 2)
+  }
   const [url, { headers }] = fetch.mock.calls[0].arguments
   assert.equal(new URL(url).searchParams.get('type'), '4H')
   assert.equal(new URL(url).searchParams.get('address'), assets.WIF.mint)
@@ -261,7 +269,10 @@ test('the server streams prices and serves compressed, revalidated history to it
   const path = base + '/api/candles/SOL/15m'
   const first = await fetch(path, { headers: own })
   assert.equal(first.headers.get('content-encoding'), 'gzip')
-  const { bars, updated } = await first.json()
+  const { bars, averages, warmup, updated } = await first.json()
+  assert.ok(bars.every((b) => b.length === 6))
+  assert.equal(averages.length, 400)
+  assert.deepEqual(warmup, [])
   assert.equal(bars.length, 400)
   assert.ok(Date.now() - updated < 5000)
   const headers = { ...own, 'if-none-match': first.headers.get('etag') }

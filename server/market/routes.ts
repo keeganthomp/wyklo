@@ -3,6 +3,7 @@ import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import { isTicker } from '../../src/market/assets.ts'
 import { isFrame } from '../../src/market/timeline.ts'
+import { encodeHistory } from '../../src/market/feed.ts'
 import type { History, historyCache } from './history.ts'
 import type { priceHub } from './prices.ts'
 
@@ -40,8 +41,7 @@ export function marketRoutes({ prices, history }: MarketData) {
     res.setHeader('etag', etag)
     res.setHeader('cache-control', 'no-cache')
     if (req.headers['if-none-match'] === etag) return void res.writeHead(304).end()
-    const body =
-      bodies.get(entry) ?? compress(JSON.stringify({ updated: entry.updated, bars: entry.bars }))
+    const body = bodies.get(entry) ?? compress(encodeHistory(entry))
     bodies.set(entry, body)
     const data = await body
     res

@@ -1,10 +1,18 @@
 import type { Ticker } from '../../src/market/assets.ts'
-import { frames, normalize, type Candle, type Frame } from '../../src/market/timeline.ts'
+import {
+  frames,
+  normalize,
+  trim,
+  warmupSize,
+  type Candle,
+  type Frame,
+} from '../../src/market/timeline.ts'
 import type { HistorySource } from './source.ts'
 
 export interface History {
   updated: number
   bars: Candle[]
+  warmup: number[]
 }
 
 // Live prices keep the newest candle moving in the browser. A refresh brings its
@@ -16,7 +24,7 @@ const tailSize = 100
 const settleMs = 2000
 const day = 86400000
 
-const round = (b: Candle) => b.map((n, i) => (i ? Number(n.toPrecision(9)) : n)) as Candle
+const round = (b: Candle) => b.map((n, i) => (i ? Number(n!.toPrecision(9)) : n)) as Candle
 
 // Every viewer of a chart shares one copy, and simultaneous readers share one request.
 export function historyCache(source: HistorySource) {
@@ -41,24 +49,26 @@ export function historyCache(source: HistorySource) {
     const step = frames[frame]
     const size = sizes[frame] ?? 400
     const now = Math.floor(Date.now() / 1000)
-    // Usually only the last candle or two changed.
+    // Usually only the last candle or two changed. A tail costs the same at any
+    // length, so reread all of it to pick up trades indexed after a candle closed.
     const last = old?.bars.at(-1)?.[0] ?? 0
     const tail = now - last < step * (tailSize - 1)
-    const from = tail ? last : now - step * size
-    if (!spend(tail ? tailSize : size, !old)) {
+    const count = tail ? tailSize - 1 : size + warmupSize
+    const from = now - step * count
+    if (!spend(count, !old)) {
       if (old) return old
       throw Error('History budget reached')
     }
     const next = await source.candles(symbol, frame, from, now)
     const start = next[0]?.[0] ?? Infinity
     const kept = tail && old ? old.bars.filter((b) => b[0] < start) : []
-    const bars = kept.concat(next.map(round)).slice(-size)
-    if (!normalize(bars, step)) throw Error('Invalid history for ' + symbol + ' ' + frame)
+    const all = kept.concat(next.map(round))
+    if (!normalize(all, step)) throw Error('Invalid history for ' + symbol + ' ' + frame)
     const updated = Date.now()
     // Refresh soon after a candle closes, so it settles at its final values.
     const close = (Math.floor(updated / 1000 / step) + 1) * step * 1000 + settleMs
     const expires = Math.min(updated + refreshSeconds[frame] * 1000, close)
-    const entry = { updated, bars, expires }
+    const entry = { updated, expires, ...trim(all, tail && old ? old.warmup : [], size) }
     saved.set(symbol + frame, entry)
     return entry
   }

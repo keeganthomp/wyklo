@@ -46,7 +46,7 @@ function setup(t, seconds, reply = () => []) {
   const market = new Market(update, tick)
   Object.assign(market, { symbol: 'SOL', frame: '1m', key: 'SOL1m' })
   const bars = [row(seconds - 60)]
-  market.cache.set('SOL1m', { bars, updated: Date.now(), known: seconds })
+  market.cache.set('SOL1m', { bars, warmup: [], updated: Date.now(), known: seconds })
   return { market, fetch, tick, update }
 }
 
@@ -55,6 +55,7 @@ test('bad feed inputs cannot produce synthetic or unordered bars', () => {
     [1, 0, 1, 1, 1, 0],
     [1, 1, 1, 2, 1, 0],
     [1, 1, 1, 1, 1, -1],
+    [1, 10, 12, 9, 11, 1, 13],
     row(NaN),
     row(1.5),
     [],
@@ -182,7 +183,7 @@ test('history from a provider outage is shown as saved, and never replaces a goo
 
 test('returning to the tab reuses fresh history and reloads it after fifteen seconds', async (t) => {
   const { market, fetch } = setup(t, midnight, () => [row(midnight)])
-  market.cache.set('SOL15m', { bars: [row(midnight)], updated: Date.now(), known: midnight })
+  market.cache.set('SOL15m', { bars: [row(midnight)], warmup: [], updated: Date.now(), known: midnight })
   market.start(() => [])
   async function resume() {
     fetch.mock.resetCalls()
@@ -205,6 +206,7 @@ test('background rollovers retain a VWAP session without trimming the active cha
   const seed = (key, step, count) =>
     market.cache.set(key, {
       bars: Array.from({ length: count }, (_, i) => row(now - (count - i) * step)),
+      warmup: [7, 8],
       updated: Date.now(),
       known: now,
     })
@@ -216,7 +218,9 @@ test('background rollovers retain a VWAP session without trimming the active cha
   market.applyPrice('BTC', 11)
   assert.equal(market.bars, visible)
   assert.equal(market.bars[0][0], midnight - 60)
-  const bars = market.cache.get('BTC1m').bars
+  assert.deepEqual(market.warmup, [7, 8])
+  const { bars, warmup } = market.cache.get('BTC1m')
+  assert.deepEqual(warmup, [7, 8, 11])
   assert.equal(bars.length, 1440)
   assert.equal(bars[0][0], midnight)
   assert.equal(market.cache.get('BTC15m').bars.length, 400)

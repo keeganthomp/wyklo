@@ -115,7 +115,9 @@ test('saved history is bounded, isolated by symbol and interval, expires and fai
   const path = savedPath('BTC', '5m')
   const bars = Array.from({ length: 800 }, (_, i) => [time - 300 * (799 - i), 1, 2, 1, 2, 0])
   await rememberBars('BTC', '5m', bars)
-  assert.equal((await responses.get(path).clone().json()).bars.length, 400)
+  const kept = await responses.get(path).clone().json()
+  assert.equal(kept.bars.length, 400)
+  assert.deepEqual(kept.warmup, Array(250).fill(2))
   for (const data of [
     { saved: Date.now() - 3600000, bars: bars.slice(-1) },
     { saved: Date.now() + 1, bars: bars.slice(-1) },
@@ -254,7 +256,7 @@ test('watchlist restores even queued rows before the network without creating li
   market.watch(rows)
   await new Promise(setImmediate)
   assert.deepEqual([...market.pending.keys()], ['BTC15m', 'ETH15m'])
-  assert.deepEqual(market.cache.get('JUP15m'), { bars, updated: 0, known: 0 })
+  assert.deepEqual(market.cache.get('JUP15m'), { bars, warmup: [], updated: 0, known: 0 })
   assert.equal(market.quotes.JUP, undefined)
 
   requests[0].send(12)

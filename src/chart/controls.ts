@@ -24,7 +24,7 @@ function nearestLevel(
   let best = 0
   let distance = chart ? (chart.touching ? 14 : 8) ** 2 : Infinity
   for (let i = candles ? 1 : 4; i <= 4; i++) {
-    const py = project(bar[i])
+    const py = project(bar[i]!)
     if (chart && (py < 0 || py >= chart.bottom)) continue
     const d = (py - y) ** 2 + (i === 1 || i === 4 ? body : dx) ** 2
     if (d < distance || (!best && d === distance)) {
@@ -62,7 +62,7 @@ export function snapTarget(chart: Chart, [x, y]: Pixel) {
   if (!b || center < 0 || center >= chart.W) return null
   const index = nearestLevel(b, y, chart.y, chart, Math.abs(center - x))
   if (!index) return null
-  const value = b[index]
+  const value = b[index]!
   return { point: [b[0], value] as Point, level: levels[index], x: center, y: chart.y(value) }
 }
 
