@@ -12,7 +12,13 @@ For Cloud Run, follow the [Google Cloud runbook](infra/gcp/README.md). Use separ
 
 Stage Firestore Paper privately. Before allowing public charts, verify that every serving revision requires host codes and signed invitations. Never allow direct client access to Firestore. Origin checks and throttles alone cannot authenticate a client. The room handler verifies credentials before storage. Anyone who obtains a host code can start rooms. Issue independent random codes, keep them out of links, and revoke compromised hashes. Anyone with a valid guest link can join and chat. End a room if its link leaks. A separate session secret and signed seat token protect member operations. Paper refuses trading credentials and blocks trade requests even with a valid service identity.
 
-Treat workflow, release script, test and dependency changes like production changes. Protect the main branch and review changes before merging. Use a dedicated Workload Identity provider restricted by numeric owner and repository, workflow, event, ref and environment. Never give a pull request or fork the production environment. To freeze releases, disable the repository opt-in and revoke the provider's impersonation binding.
+## Public contributions and releases
+
+Pull requests run checks on GitHub-hosted runners with a read-only token and disposable databases. Require approval for workflows from all outside contributors. Review the proposed workflow, build scripts, tests and dependencies before approving a run. Keep production credentials out of repository secrets, CI caches and artifacts.
+
+Only the repository owner can trigger the production job, including reruns. It requires a push to `main`, successful checks, a non-fork repository and an explicit deployment opt-in. A merge by the owner is a trusted push. Review all code that will run during the release, especially the workflow and release scripts, before merging. Organization-owned deployments need a separate trusted release policy.
+
+Protect `main` and restrict the production environment to that branch. Use a dedicated Workload Identity provider restricted by numeric owner and repository, workflow, event, ref and environment. Never give a pull request or fork the production environment. To freeze releases, disable the repository opt-in and revoke the provider's impersonation binding.
 
 Never configure a wallet seed, private key or signing service. The user's wallet signs the original transaction. The Worker receives signed bytes in transit. Never log request bodies, authorization headers, RPC URLs, signed transactions or room links. A public Solana transaction signature can reveal on-chain financial activity. Protect database access and backups accordingly.
 

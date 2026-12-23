@@ -80,8 +80,11 @@ jobs:
 
   release:
     needs: [check, infrastructure]
+    # Require the owner for the original push and for any subsequent rerun.
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.actor_id == github.repository_owner_id &&
+      github.triggering_actor == github.repository_owner &&
       !github.event.repository.fork && vars.WYKLO_PAPER_CD == 'enabled'
     runs-on: ubuntu-latest
     timeout-minutes: 15
