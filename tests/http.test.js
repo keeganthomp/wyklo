@@ -304,3 +304,17 @@ test('public charts reject unauthorized room and trade calls before storage', as
   assert.equal(calls.length, 1)
   assert.equal((await fetch(base + '/app')).status, 200)
 })
+
+test('other sites can embed link previews but not pages', async (t) => {
+  const base = await serve(t, {
+    async fetch(request) {
+      const type = request.url.endsWith('.jpg') ? 'image/jpeg' : 'text/html'
+      return new Response('x', { headers: { 'content-type': type } })
+    },
+  })
+  for (const [path, policy] of [
+    ['/wyklo-home.jpg', 'cross-origin'],
+    ['/', 'same-origin'],
+  ])
+    assert.equal((await fetch(base + path)).headers.get('cross-origin-resource-policy'), policy)
+})

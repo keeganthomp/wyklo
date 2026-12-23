@@ -51,6 +51,7 @@ pyftsubset /tmp/inter.ttf --flavor=woff2 --output-file=public/inter-core.woff2 \
 [AGENTS.md](AGENTS.md) has the short version for contributors and coding agents.
 
 - [Homepage](src/home) introduces Wyklo at `/`. One seeded [line drawing](src/home/strands.ts) resolves noise into a single line, settles on scroll and also appears on the social card. A second [figure](src/home/figure.ts) changes shape between the three feature descriptions. The page requests no market data. Reduced motion and Data Saver show a still. Existing room links forward their invite fragment.
+- [Discovery](scripts/discovery.ts) writes the guides, page titles, structured data, sitemap and `/llms.txt` during the build. Market, indicator and tool lists come from the app's own code. [Cards](scripts/cards.ts) draws the link previews.
 - [App](src/app.ts) wires the chart, current market, shortcuts and settings. [UI](src/ui) owns the order ticket, watchlist, dialogs, alerts and sharing.
 - [Market](src/market) owns price history, intervals and asset metadata. [Chart](src/chart) owns canvas painting, indicators, drawing controls and fill markers.
 - [Trading](src/trading) separates the paper ledger, exact-unit conversions, quote preparation, wallet signing and order recovery. [Rooms](src/rooms) owns synchronization, cursors and opt-in trade sharing.

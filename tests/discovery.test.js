@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { discover } from '../scripts/discovery.ts'
+import { studies } from '../src/chart/indicators.ts'
+import { parseChart } from '../src/chart/location.ts'
 import { symbols } from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
@@ -43,11 +45,37 @@ test('only public pages appear in the sitemap and have readable metadata', async
     assert.ok(page.includes('rel="canonical" href="' + url + '"'))
     const schema = JSON.parse(page.match(/application\/ld\+json">([^<]+)/)[1])
     assert.equal(schema['@graph'][1].url, url)
+    // Every reference inside the graph has to resolve on the same page.
+    const ids = new Set(schema['@graph'].map((entry) => entry['@id']))
+    for (const [, id] of JSON.stringify(schema['@graph']).matchAll(/\{"@id":"([^"]+)"\}/g))
+      assert.ok(ids.has(id), url + ' ' + id)
+    assert.match(schema['@graph'][1].image, /\.jpg\?v=[0-9a-f]{8}$/)
+    assert.match(page, /rel="alternate"[^>]+href="\/llms.txt"/)
+    assert.equal((await get(new URL(url).pathname + '/')).status, url === origin + '/' ? 404 : 301)
     assert.equal(
       (await get(new URL(schema['@graph'][1].image).pathname)).headers.get('content-type'),
       'image/jpeg',
     )
   }
+})
+
+test('a reader without JavaScript gets the full list of markets and tools from the homepage and llms.txt', async () => {
+  const source = await readFile('src/home/index.html', 'utf8')
+  const built = { 'app.html': ['', ''], 'index.html': ['text/html', source] }
+  discover(built, 'home.css', origin)
+  const guide = built['llms.txt'][1]
+  for (const page of [built['index.html'][1], guide])
+    for (const fact of [
+      ...symbols,
+      ...Object.values(studies).map(([name]) => name),
+      'MIT',
+      'beta',
+      '$10,000',
+    ])
+      assert.ok(page.includes(fact), fact)
+  assert.doesNotMatch(built['index.html'][1], /<!--/)
+  const [, link] = guide.match(/For example, \S+#chart=(\S+)/)
+  assert.ok(parseChart(link))
 })
 
 test('public copy says markets without naming a chain', async () => {

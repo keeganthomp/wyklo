@@ -192,6 +192,9 @@ export function createAppServer(
       if (!req.complete) res.shouldKeepAlive = false
       if (res.destroyed) return
       const headers = response.headers
+      // Chat apps and sites embed link previews from their own pages.
+      if (headers.get('content-type')?.startsWith('image/'))
+        res.setHeader('cross-origin-resource-policy', 'cross-origin')
       const cacheable =
         read &&
         response.status === 200 &&
