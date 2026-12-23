@@ -225,6 +225,22 @@ test('Birdeye requests exact ranges, keeps the key in a header and reports dolla
   assert.throws(() => marketData({ HELIUS_API_KEY: 'only one' }))
 })
 
+test('a burst over the Birdeye rate limit waits its turn instead of failing', async (t) => {
+  let last = -Infinity
+  const sent = []
+  t.mock.method(globalThis, 'fetch', async () => {
+    const time = performance.now()
+    sent.push(time)
+    if (time - last < 1000) return new Response(null, { status: 429 })
+    last = time
+    return Response.json({ success: true, data: { items: [] } })
+  })
+  const source = birdeye('secret')
+  await Promise.all(['SOL', 'BTC', 'ETH', 'JUP'].map((s) => source.candles(s, '15m', 1, 2)))
+  // One got through, three were refused, then each of those took a separate turn.
+  assert.equal(sent.length, 7)
+})
+
 test('the server streams prices and serves compressed, revalidated history to its own pages only', async (t) => {
   const server = createAppServer({ fetch: () => new Response('app') }, {}, { market: demoMarket() })
   server.listen(0, '127.0.0.1')
