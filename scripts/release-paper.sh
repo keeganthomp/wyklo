@@ -8,6 +8,8 @@ image="$registry/$PROJECT/releases/wyklo"
 tag="$image:$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
 suffix="g$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 revision="wyklo-$suffix"
+[[ "$SERVICE_URL" =~ ^https://[a-z0-9][a-z0-9.-]*\.run\.app$ ]]
+candidate="https://candidate---${SERVICE_URL#https://}"
 
 current_main() {
   local latest
@@ -20,27 +22,38 @@ service() {
   gcloud run services "$action" wyklo --project="$PROJECT" --region="$region" --quiet "$@"
 }
 snapshot() {
-  service describe --format=json | jq -ce --arg url "$SERVICE_URL" '
-    select(.status.url == $url and .metadata.annotations["run.googleapis.com/maxScale"] == "2")
-    | select(.spec.template.spec.containers | length == 1)
+  # Return only the serving revision. The sole allowed tag is our zero-traffic candidate during staging.
+  service describe --format=json | jq -er --arg url "$SERVICE_URL" --arg tagUrl "${1:-}" --arg name "$revision" '
+    select(.status.url == $url)
+    | select(.metadata.annotations |
+        .["run.googleapis.com/maxScale"] == "2" and
+        .["run.googleapis.com/ingress"] == "all" and
+        (.["run.googleapis.com/invoker-iam-disabled"] // "false") == "false")
+    | select(.spec.template.spec |
+        .containerConcurrency == 32 and .timeoutSeconds == 30 and (.containers | length) == 1)
     | select(.spec.template.spec.containers[0].env |
-        any(.name == "ROOM_SIGNING_KEY" and .valueFrom.secretKeyRef.name != null) and
-        any(.name == "ROOM_HOST_HASHES" and (.value | length) > 0))
-    | select(.spec.template.spec.containers[0].env | from_entries |
-        .ROOM_STORE == "firestore" and .LIVE_TRADING == "false")
-    | .status.traffic'
-}
-serving() {
-  jq -er '[.[] | select(.percent == 100)] | select(length == 1) | .[0].revisionName'
+        length == 4 and
+        any(.name == "ROOM_STORE" and .value == "firestore") and
+        any(.name == "LIVE_TRADING" and .value == "false") and
+        any(.name == "ROOM_HOST_HASHES" and (.value | type == "string" and length > 0)) and
+        any(.name == "ROOM_SIGNING_KEY" and .value == null and
+          (.valueFrom.secretKeyRef | (.name | type == "string" and length > 0) and
+            (.key | type == "string" and test("^[1-9][0-9]*$")))))
+    | .status.traffic
+    | select(if $tagUrl == "" then length == 1 else
+        length == 2 and any(.tag == "candidate" and .revisionName == $name and
+          (.percent // 0) == 0 and .url == $tagUrl) end)
+    | .[] | select(.percent == 100 and .tag == null) | .revisionName' ||
+    { echo "Unexpected Paper service settings or traffic. Stopping release." >&2; return 1; }
 }
 verify() {
   local actual
-  actual=$(snapshot | serving) || return 1
+  actual=$(snapshot "${2:-}") || return 1
   [[ "$actual" == "$1" ]]
 }
 
 current_main
-previous=$(snapshot | serving)
+previous=$(snapshot)
 [[ "$previous" =~ ^wyklo-[a-z0-9-]+$ && "$previous" != "$revision" ]]
 gcloud auth configure-docker "$registry" --quiet
 docker tag wyklo:release "$tag"
@@ -62,12 +75,10 @@ recover() {
 }
 trap recover EXIT
 service update --image="$image@$digest" --no-traffic --tag=candidate --revision-suffix="$suffix"
-traffic=$(snapshot)
-[[ "$(serving <<< "$traffic")" == "$previous" ]]
-candidate=$(jq -er --arg name "$revision" '.[] | select(.tag == "candidate" and .revisionName == $name) | .url' <<< "$traffic")
+verify "$previous" "$candidate"
 node scripts/smoke-paper.mjs "$SERVICE_URL" "$candidate"
 current_main
-verify "$previous"
+verify "$previous" "$candidate"
 promoting=true
 service update-traffic --to-revisions="$revision=100" --remove-tags=candidate
 verify "$revision"

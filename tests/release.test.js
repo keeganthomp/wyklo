@@ -16,31 +16,39 @@ function snapshot(revisionName, tagged = false) {
   const env = [
     { name: 'ROOM_STORE', value: 'firestore' },
     { name: 'LIVE_TRADING', value: 'false' },
-    { name: 'ROOM_SIGNING_KEY', valueFrom: { secretKeyRef: { name: 'example' } } },
+    { name: 'ROOM_SIGNING_KEY', valueFrom: { secretKeyRef: { name: 'example', key: '1' } } },
     { name: 'ROOM_HOST_HASHES', value: 'example' },
   ]
   const traffic = [{ revisionName, percent: 100 }]
   if (tagged) traffic.push({ revisionName: next, tag: 'candidate', url: candidate })
-  return JSON.stringify({
-    metadata: { annotations: { 'run.googleapis.com/maxScale': '2' } },
-    spec: { template: { spec: { containers: [{ env }] } } },
+  return {
+    metadata: {
+      annotations: { 'run.googleapis.com/maxScale': '2', 'run.googleapis.com/ingress': 'all' },
+    },
+    spec: {
+      template: { spec: { containerConcurrency: 32, timeoutSeconds: 30, containers: [{ env }] } },
+    },
     status: { url: origin, traffic },
-  })
+  }
 }
 
 // Use real Bash and jq, with disposable CLI stand-ins and no inherited credentials.
-function run(t, fault = '') {
+function run(t, fault = '', adjust) {
   const dir = mkdtempSync(join(tmpdir(), 'wyklo-release-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const stub = (name, body) =>
     writeFileSync(join(dir, name), '#!/bin/bash\nset -eu\n' + body, { mode: 0o700 })
-  writeFileSync(join(dir, 'state'), snapshot(previous))
+  const initial = snapshot(previous)
+  const staged = snapshot(previous, true)
+  const promoted = snapshot(next)
+  adjust?.({ initial, staged, promoted })
+  writeFileSync(join(dir, 'state'), JSON.stringify(initial))
   writeFileSync(join(dir, 'events'), '')
   stub(
     'docker',
     `case "$1" in
     tag) ;;
-    push) echo "release: digest: ${digest} size: 1234" ;;
+    push) echo push >> events; echo "release: digest: ${digest} size: 1234" ;;
     *) exit 1 ;;
   esac`,
   )
@@ -55,11 +63,11 @@ function run(t, fault = '') {
     *"services describe "*) cat state ;;
     *"services update "*)
       [[ $* == *"@${digest}"* && $* == *"--no-traffic"* && $* == *"--tag=candidate"* ]]
-      echo '${snapshot(previous, true)}' > state ;;
+      echo '${JSON.stringify(staged)}' > state ;;
     *"services update-traffic "*)
       case "$*" in
-        *"--to-revisions=${next}=100"*"--remove-tags=candidate"*) echo promote >> events; echo '${snapshot(next)}' > state ;;
-        *"--to-revisions=${previous}=100"*) echo rollback >> events; echo '${snapshot(previous)}' > state ;;
+        *"--to-revisions=${next}=100"*"--remove-tags=candidate"*) echo promote >> events; echo '${JSON.stringify(promoted)}' > state ;;
+        *"--to-revisions=${previous}=100"*) echo rollback >> events; echo '${JSON.stringify(initial)}' > state ;;
         *"--remove-tags=candidate"*) jq -c 'del(.status.traffic[] | select(.tag == "candidate"))' state > clean; mv clean state ;;
         *) exit 1 ;;
       esac ;;
@@ -96,17 +104,19 @@ function run(t, fault = '') {
   })
   assert.ifError(result.error)
   assert.equal(result.status === 0, !fault, result.stdout + result.stderr)
-  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'state'), 'utf8')).status.traffic, [
-    { revisionName: fault ? previous : next, percent: 100 },
-  ])
-  return readFileSync(join(dir, 'events'), 'utf8').trim().split('\n')
+  if (adjust) assert.match(result.stderr, /Unexpected Paper service settings or traffic/)
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(dir, 'state'), 'utf8')).status.traffic,
+    (fault ? initial : promoted).status.traffic,
+  )
+  return readFileSync(join(dir, 'events'), 'utf8').trim().split('\n').filter(Boolean)
 }
 
 test(
   'release verifies both revisions before promotion and checks the live endpoint again',
   { skip },
   (t) => {
-    assert.deepEqual(run(t), ['candidate', 'promote', 'live'])
+    assert.deepEqual(run(t), ['push', 'candidate', 'promote', 'live'])
   },
 )
 
@@ -115,11 +125,44 @@ for (const fault of ['candidate', 'stale']) {
     'release blocks promotion on ' + (fault === 'stale' ? 'a newer main' : 'failed candidate smoke'),
     { skip },
     (t) => {
-      assert.deepEqual(run(t, fault), ['candidate'])
+      assert.deepEqual(run(t, fault), ['push', 'candidate'])
     },
   )
 }
 
 test('release restores the previous revision when the live smoke fails', { skip }, (t) => {
-  assert.deepEqual(run(t, 'live'), ['candidate', 'promote', 'live', 'rollback'])
+  assert.deepEqual(run(t, 'live'), ['push', 'candidate', 'promote', 'live', 'rollback'])
+})
+
+for (const [name, change] of Object.entries({
+  'disabled IAM checks': (a) => (a['run.googleapis.com/invoker-iam-disabled'] = 'true'),
+  'unexpected ingress': (a) => (a['run.googleapis.com/ingress'] = 'internal'),
+  'unexpected scaling': (a) => (a['run.googleapis.com/maxScale'] = '20'),
+  'unexpected concurrency': (_, spec) => (spec.containerConcurrency = 80),
+  'unexpected timeout': (_, spec) => (spec.timeoutSeconds = 300),
+  'mutable signing key': (_, spec) => (spec.containers[0].env[2].valueFrom.secretKeyRef.key = 'latest'),
+  'invalid key version': (_, spec) => (spec.containers[0].env[2].valueFrom.secretKeyRef.key = '0'),
+  'unexpected env': (_, spec) => spec.containers[0].env.push({ name: 'TRUST_EDGE', value: 'true' }),
+  'stale tag': (_, __, traffic) => traffic.push({ tag: 'old', revisionName: previous }),
+})) {
+  test('release stops before pushing an image for ' + name, { skip }, (t) => {
+    const events = run(t, 'preflight', ({ initial }) =>
+      change(initial.metadata.annotations, initial.spec.template.spec, initial.status.traffic),
+    )
+    assert.deepEqual(events, [])
+  })
+}
+
+for (const change of [{ url: origin }, { revisionName: previous }, { percent: 1 }]) {
+  test('release rejects the wrong candidate ' + Object.keys(change)[0], { skip }, (t) => {
+    const events = run(t, 'invalid-tag', ({ staged }) => Object.assign(staged.status.traffic[1], change))
+    assert.deepEqual(events, ['push'])
+  })
+}
+
+test('release rolls back if a tag survives promotion', { skip }, (t) => {
+  const events = run(t, 'leftover-tag', ({ staged, promoted }) =>
+    promoted.status.traffic.push(staged.status.traffic[1]),
+  )
+  assert.deepEqual(events, ['push', 'candidate', 'promote', 'rollback'])
 })

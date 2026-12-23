@@ -13,7 +13,21 @@ Use this path for shared charts without a continuously running SQL instance. The
 5. Set `WYKLO_ID_TOKEN` privately to a short-lived identity token and `WYKLO_SMOKE_HOST` to an approved code. Run `node scripts/smoke-paper.mjs "$SERVICE_URL"` from the repo root. Use the exact HTTPS origin from `status.url`. The check covers both HTML pages, scripts, unsigned and tampered requests, the Paper guard, permissions, persistence, chat and room cleanup. Clear credentials afterwards.
 6. Verify the fallback revision has the same protections. Remove all test traffic tags. For public charts, grant Cloud Run Invoker to `allUsers` on this service only and repeat the smoke test without an identity token. Revoke public invocation if the check fails. Never route public traffic or a public tag to an earlier build without the room checks.
 
-Direct Cloud Run ignores forwarded IPs. The app limits API and chart traffic separately before parsing a body. Unauthorized room calls are rejected before Firestore. Valid hosts can create four rooms initially, then one every 30 seconds. Guest links have a signed 24-hour expiry. Each room admits 20 join attempts initially, then one per second. Guests can chat four times initially, then once per second. Excess requests return 429 with a retry delay. These controls cannot guarantee uptime or cap costs under a flood. There is no dedicated edge firewall in this configuration.
+### Paper traffic limits
+
+On direct Cloud Run the app ignores forwarded IPs. Each process limits room and static requests separately before reading bodies. At concurrency 32, at most 24 room handlers can run at once. Static GET responses share a 4 MiB/s payload budget with an 8 MiB burst, measured after compression. Health checks stay independent. These limits are shared across visitors to one instance, so heavy traffic can affect other users.
+
+The server checks credentials and throttles requests before opening Firestore. Firestore also enforces quotas across replicas. Invites expire after 24 hours. Clients receiving HTTP 429 should wait for `Retry-After` before retrying.
+
+| Operation                 | Budget per    | Burst | Refill one request every |
+| ------------------------- | ------------- | ----: | ------------------------ |
+| Create a room             | Approved host |     4 | 30 seconds               |
+| Join a room               | Room          |    20 | 1 second                 |
+| Send a chat message       | Seat          |     4 | 1 second                 |
+| Edit drawings             | Seat          |    18 | 167 ms                   |
+| Change controls or signal | Seat          |    24 | 250 ms                   |
+
+Public traffic reaches Cloud Run before these limits apply. For per-IP filtering at the edge, put the service behind an external Application Load Balancer with Cloud Armor and restrict direct ingress. Plan a trusted hostname and a private way to smoke-test candidate revisions before changing ingress. The direct release workflow expects public ingress and tagged Cloud Run URLs. Keep `TRUST_EDGE` off. The Cloud SQL stack below manages its own service.
 
 Unchanged sync reads one header and up to twelve seat documents, skipping the board. Active cursor relays, retries, larger rooms and additional clients increase costs. Check actual usage, denied requests, CPU, database operations, image storage and egress. The instance target can be exceeded briefly. A budget sends alerts and cannot stop charges.
 
@@ -25,7 +39,9 @@ Create a dedicated Workload Identity pool using the GitHub Actions OIDC issuer. 
 
 Restrict the GitHub `production` environment to the `main` branch. Store `GCP_PROJECT`, `GCP_RELEASE_ACCOUNT`, `GCP_WORKLOAD_PROVIDER` (full resource name), `GCP_SERVICE_URL` and the separate `WYKLO_SMOKE_HOST` code in its secrets. Set the repository variable `WYKLO_PAPER_CD` to `enabled` only after testing the initial private revision. Forks and pull requests skip release. CI runs the Firestore emulator on loopback with a disposable project. To reproduce locally, start that emulator and set `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765` for `npm run check`.
 
-After both checks pass, CD builds before cloud authentication, stages a digest with zero traffic, tests a room across both revisions, rechecks main, then shifts traffic and repeats the smoke test. On a failed promotion the script attempts to restore the previous revision. If a job is interrupted, inspect traffic manually. To restore a known good revision run `gcloud run services update-traffic wyklo --project="$PROJECT" --region=us-central1 --to-revisions="$PREVIOUS=100"`. Remove any leftover candidate tag and repeat the private smoke test. Rollback leaves Firestore data in place. Keep schema changes compatible with both revisions.
+After both checks pass, CD builds before cloud authentication. The release script checks service limits, ingress, Invoker IAM enforcement, the four expected environment variables, the pinned signing key version and traffic tags. If settings have drifted, inspect the service before retrying. Only the current candidate may have a tag during staging.
+
+CD stages a digest with zero traffic, tests a room across both revisions, rechecks main, then shifts traffic and repeats the smoke test. On a failed promotion the script attempts to restore the previous revision. If a job is interrupted, inspect traffic manually. To restore a known good revision run `gcloud run services update-traffic wyklo --project="$PROJECT" --region=us-central1 --to-revisions="$PREVIOUS=100"`. Remove any leftover candidate tag and repeat the private smoke test. Rollback leaves Firestore data in place. Keep schema changes compatible with both revisions.
 
 ## Cloud SQL with Terraform
 
