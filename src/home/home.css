@@ -280,24 +280,19 @@ footer {
     scroll-behavior: smooth;
   }
   /* The line draws once, from the noise toward the clear end. */
-  #strands {
+  .ready #strands {
     mask: linear-gradient(90deg, #000 60%, #0000 80%) 0 0 / 250% 100% no-repeat;
     animation: reveal 2.6s cubic-bezier(0.45, 0, 0.15, 1) both;
   }
-  .hero :is(h1, .intro) {
+  .ready .hero :is(h1, .intro) {
     animation: appear 800ms ease-out both;
   }
-  .hero .intro {
+  .ready .hero .intro {
     animation-delay: 0.15s;
   }
   @keyframes reveal {
     from {
       mask-position: 100% 0;
-    }
-  }
-  @keyframes appear {
-    from {
-      opacity: 0;
     }
   }
 }

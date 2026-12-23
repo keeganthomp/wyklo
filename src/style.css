@@ -279,13 +279,8 @@ main {
   color: var(--gray);
 }
 .summary:has(#feed[data-state='connecting']) :is(#price, #stats span):empty::before {
-  content: '';
-  display: inline-block;
-  vertical-align: middle;
-  width: 3.5em;
-  height: 1.5px;
-  background: var(--edge);
-  animation: breathe 1.4s ease-in-out infinite alternate;
+  /* Hold the line's height so nothing moves when the price arrives. */
+  content: '\a0';
 }
 /* Nothing shows a guess or shifts while the saved market loads. Values fade in where they belong. */
 #pair:empty {
@@ -303,15 +298,10 @@ main {
 }
 /* The loading line gives way to the chart, drawn once from the same side. */
 .arrived > #base {
-  animation: draw-chart 800ms cubic-bezier(0.3, 0, 0.1, 1);
+  animation: draw-chart 800ms cubic-bezier(0.3, 0, 0.1, 1) var(--fast) backwards;
 }
 .arrived > #legend {
-  animation: appear 600ms ease-out;
-}
-@keyframes appear {
-  from {
-    opacity: 0;
-  }
+  animation: appear 600ms ease-out 400ms backwards;
 }
 @keyframes draw-chart {
   from,
