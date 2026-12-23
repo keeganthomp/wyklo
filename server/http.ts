@@ -6,6 +6,7 @@ import { gzip } from 'node:zlib'
 import type { RuntimeEnv, Lifetime } from '../worker/env.ts'
 import type { alertApi } from './alert-api.ts'
 import { marketRoutes, type MarketData } from './market/routes.ts'
+import { apiOrigin, siteOrigin } from '../src/shared/hosts.ts'
 
 interface App {
   fetch(request: Request, env: RuntimeEnv, ctx: Lifetime): Promise<Response>
@@ -18,7 +19,7 @@ const security = {
     "default-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' blob:",
-    "connect-src 'self' https://api.jup.ag",
+    `connect-src 'self' ${apiOrigin} https://api.jup.ag`,
     "base-uri 'none'",
     "object-src 'none'",
     "form-action 'self'",
@@ -128,8 +129,27 @@ export function createAppServer(
     } catch {
       return stop(400)
     }
-    const { pathname: path, origin } = url
+    const path = url.pathname
     if (url.protocol === 'https:') res.setHeader('strict-transport-security', 'max-age=31536000')
+    if (url.origin === apiOrigin && path !== '/healthz') {
+      if (!path.startsWith('/api/')) return stop(404)
+      res.setHeader('vary', 'Origin')
+      if (req.headers.origin !== siteOrigin) return stop(403)
+      res.setHeader('access-control-allow-origin', siteOrigin)
+      res.setHeader('access-control-expose-headers', 'Retry-After')
+      res.setHeader('cross-origin-resource-policy', 'same-site')
+      if (req.method === 'OPTIONS') {
+        res.setHeader('access-control-allow-methods', 'GET, POST')
+        res.setHeader('access-control-allow-headers', 'Authorization, Content-Type')
+        res.setHeader('access-control-max-age', '7200')
+        res.writeHead(204).end()
+        return
+      }
+      // Our own pages passed the only cross-origin check. Later guards see one origin.
+      url = new URL(path, siteOrigin)
+      req.headers['sec-fetch-site'] = 'same-origin'
+    }
+    const { origin } = url
     const read = req.method === 'GET' || req.method === 'HEAD'
     if (path === '/healthz') {
       if (!read) return stop(405)
@@ -186,9 +206,12 @@ export function createAppServer(
       let body = entry?.origin === origin ? entry.body : undefined
       let encoded = !!body
       if (!body) {
-        if (!liveTrading && (path === '/app' || path === '/app.html' || path.startsWith('/room/'))) {
-          const page = await response.text()
-          body = Buffer.from(page.replace('<head>', '<head>' + meta))
+        if (path === '/app' || path === '/app.html' || path.startsWith('/room/')) {
+          let page = await response.text()
+          if (!liveTrading) page = page.replace('<head>', '<head>' + meta)
+          // The early history request must match the URL the script asks for.
+          if (origin === siteOrigin) page = page.replace('href="/api/', `href="${apiOrigin}/api/`)
+          body = Buffer.from(page)
         } else body = Buffer.from(await response.arrayBuffer())
         if (zipped && body.length >= 1024) {
           body = await compress(body)

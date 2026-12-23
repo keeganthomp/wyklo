@@ -9,11 +9,12 @@ import {
   type RpcValues,
   quoteHeadroomMs,
 } from './contracts.ts'
+import { apiUrl } from '../shared/hosts.ts'
 
 export async function api<T>(body: object, token?: string, timeout = 10000): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (token) headers.Authorization = 'Bearer ' + token
-  const res = await fetch('/api/trade', {
+  const res = await fetch(apiUrl('/api/trade'), {
     method: 'POST',
     headers,
     priority: 'high',

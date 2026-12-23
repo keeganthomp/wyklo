@@ -6,12 +6,13 @@ import { $, on } from './dom.ts'
 import { dialog, item, modal, close, notify } from './dialogs.ts'
 import { icon } from './icons.ts'
 import { read, save } from '../shared/storage.ts'
+import { apiUrl } from '../shared/hosts.ts'
 
 const signedLink = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.\d{13}\.[\w-]{43}$/
 const codeFormat = /^[\w-]{43}$/
 
 async function post<T>(data: object): Promise<T> {
-  const res = await fetch('/api/room', {
+  const res = await fetch(apiUrl('/api/room'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),

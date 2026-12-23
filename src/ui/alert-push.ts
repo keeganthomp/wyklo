@@ -1,3 +1,4 @@
+import { apiUrl } from '../shared/hosts.ts'
 import {
   type AlertRule,
   type AlertSync,
@@ -132,12 +133,11 @@ async function post(
   token: string,
   body: { op: 'sync' | 'remove'; [name: string]: unknown },
 ): Promise<unknown> {
-  const res = await fetch('/api/alerts', {
+  const res = await fetch(apiUrl('/api/alerts'), {
     method: 'POST',
-    mode: 'same-origin',
     credentials: 'omit',
     redirect: 'error',
-    // Keep the Origin header for same-origin validation without leaking chart URLs.
+    // Keep the Origin header for server validation without leaking chart URLs.
     referrerPolicy: 'origin',
     cache: 'no-store',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },

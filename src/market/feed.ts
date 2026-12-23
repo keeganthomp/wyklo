@@ -1,5 +1,6 @@
 import type { Ticker } from './assets.ts'
 import type { Candle, Frame } from './timeline.ts'
+import { apiUrl } from '../shared/hosts.ts'
 
 // Everything the charts read comes from Wyklo's own server. See server/market.
 
@@ -13,7 +14,7 @@ export async function candles(
   signal: AbortSignal,
   priority: RequestPriority = 'auto',
 ): Promise<{ updated: number; bars: Candle[] }> {
-  const response = await fetch(historyPath(symbol, frame), {
+  const response = await fetch(apiUrl(historyPath(symbol, frame)), {
     priority,
     signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
   })
@@ -33,7 +34,7 @@ export function livePrices(on: (prices: Partial<Record<Ticker, number>>) => void
   }
   function open() {
     close()
-    const next = (source = new EventSource('/api/prices'))
+    const next = (source = new EventSource(apiUrl('/api/prices')))
     next.onmessage = (event) => on(JSON.parse(event.data))
     next.onerror = () => {
       if (next.readyState === EventSource.CLOSED) retry = setTimeout(open, 3000 + Math.random() * 4000)
