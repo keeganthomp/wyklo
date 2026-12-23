@@ -1,3 +1,4 @@
+import { reducedMotion } from '../shared/motion.ts'
 import type { Chart } from '../chart/chart.ts'
 import { chartImage } from '../chart/chart-image.ts'
 import { dialog, dismiss, modal, toast } from './dialogs.ts'
@@ -100,7 +101,7 @@ function confirmImage(chart: Chart, file: File, image: HTMLImageElement) {
   }
   document.body.append(notice)
   notice.showPopover?.()
-  if (image.naturalWidth && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (image.naturalWidth && !reducedMotion()) {
     snap(chart.el, image, notice)
   }
   let timer = setTimeout(expire, 7000)

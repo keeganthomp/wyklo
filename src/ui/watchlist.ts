@@ -1,3 +1,4 @@
+import { showPrice } from '../shared/motion.ts'
 import { assets, isTicker, symbols, type Ticker } from '../market/assets.ts'
 import { fresh, stats, windowStart, type Market, type Quote } from '../market/market.ts'
 import type { Candle, Frame } from '../market/timeline.ts'
@@ -152,7 +153,7 @@ export function bindWatchlist(
       const color = 'spark ' + tone(delta)
       if (graph.className !== color) graph.className = color
       if (history?.bars.length) drawSpark(graph, history.bars, history.updated)
-      setText(last, price(s, q.price))
+      showPrice(last, price(s, q.price))
       showChange(pct, q, delta)
       const size = last.textContent.length > 10 ? '11px' : ''
       if (last.style.fontSize !== size) last.style.fontSize = size

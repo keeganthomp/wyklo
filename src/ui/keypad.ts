@@ -1,3 +1,4 @@
+import { ease, reducedMotion } from '../shared/motion.ts'
 import { ungroupDecimal } from './decimal.ts'
 
 // Keep decimal text intact until validation, including trailing zeros.
@@ -45,17 +46,16 @@ export function orderKeypad(
   }
 
   // A fast tap can finish before the first frame of a CSS :active transition.
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   function press(button: HTMLButtonElement | null) {
-    if (!button || reduced.matches) return
+    if (!button || reducedMotion()) return
     button.getAnimations().forEach((a) => a.cancel())
     button.animate(
       [
         {
           transform: 'scale(.91)',
-          backgroundColor: 'rgb(255 255 255 / 12%)',
+          backgroundColor: 'rgb(255 255 255 / 10%)',
           offset: 0.24,
-          easing: 'cubic-bezier(.18,.75,.25,1)',
+          easing: ease,
         },
       ],
       230,

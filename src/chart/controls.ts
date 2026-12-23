@@ -1,3 +1,4 @@
+import { reducedMotion } from '../shared/motion.ts'
 import { hitAnchor, hitStroke } from './anchors.ts'
 import type { Chart, Pixel } from './chart.ts'
 import { candleIndex, type Candle } from '../market/timeline.ts'
@@ -408,7 +409,7 @@ export function bindControls(chart: Chart) {
       drag.p[0] < chart.W &&
       e.timeStamp - drag.time < 64 &&
       Math.abs(drag.velocity) > 0.18 &&
-      !matchMedia('(prefers-reduced-motion: reduce)').matches
+      !reducedMotion()
     ) {
       chart.glide = {
         start: performance.now(),

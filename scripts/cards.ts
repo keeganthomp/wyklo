@@ -1,10 +1,11 @@
 import { createCanvas, GlobalFonts, type SKRSContext2D } from '@napi-rs/canvas'
 import { palette } from '../src/shared/palette.ts'
-import { random, strands } from '../src/home/strands.ts'
+import { poses, type Pose } from '../src/home/figure.ts'
+import { strands } from '../src/home/strands.ts'
 
 if (!GlobalFonts.registerFromPath('public/inter.woff2', 'Inter')) throw Error('Missing brand font')
 
-const { ink, bg, up, down } = palette
+const { ink, bg, quiet } = palette
 
 export function icon(size: number) {
   const canvas = createCanvas(size, size)
@@ -25,79 +26,57 @@ export function icon(size: number) {
   return canvas.toBuffer('image/png')
 }
 
-// A schematic, never a room screenshot or historical price series.
-function candles(c: SKRSContext2D, seed: number) {
-  const rand = random(seed)
-  let previous = 526
-  for (let x = 2; x < 1200; x += 16) {
-    const end = 535 - 0.12 * x + 29 * Math.sin(x / 63) + 14 * Math.sin(x / 27) + rand() * 56
-    const top = Math.min(end, previous),
-      height = Math.abs(previous - end)
-    c.fillStyle = end < previous ? up : down
-    c.fillRect(x, top, 10, Math.max(3, height))
-    c.fillRect(x + 4, top - 12, 2, height + 20 + rand() * 13)
-    previous = end
+function figure(c: SKRSContext2D, { main, mainRange, other, otherRange, dotted, ring }: Pose) {
+  const [left, top, width, height] = [500, 24, 632, 400]
+  const place = (x: number, y: number) => [left + x * width, top + y * height] as const
+  const stroke = (curve: Pose['main'], [from, to]: Pose['mainRange'], color: string) => {
+    c.beginPath()
+    for (let i = 0; i <= 96; i++) {
+      const x = from + ((to - from) * i) / 96
+      c.lineTo(...place(x, curve(x)))
+    }
+    c.strokeStyle = color
+    c.stroke()
   }
-}
-
-function cursor(c: SKRSContext2D, x: number, y: number, color: string) {
-  c.save()
-  c.translate(x, y)
-  c.fillStyle = color
-  c.strokeStyle = bg
-  c.lineWidth = 4
-  c.lineJoin = 'round'
+  c.lineWidth = 2
+  c.lineCap = 'round'
+  if (dotted) c.setLineDash([0.1, 10])
+  stroke(other, otherRange, quiet)
+  c.setLineDash([])
+  stroke(main, mainRange, ink)
   c.beginPath()
-  c.moveTo(0, 0)
-  c.lineTo(55, 34)
-  c.lineTo(26, 40)
-  c.lineTo(12, 65)
-  c.closePath()
-  c.stroke()
+  c.arc(...place(ring, main(ring)), 8, 0, 2 * Math.PI)
+  c.fillStyle = bg
   c.fill()
-  c.restore()
+  c.stroke()
 }
 
-export function card(title: string, style: string, seed = 22) {
+const drawings: Record<string, Pose> = {
+  charts: poses[0],
+  'paper-trading': poses[1],
+  'chart-rooms': poses[2],
+  room: poses[2],
+}
+
+export function card(title: string, style: string) {
   const canvas = createCanvas(1200, 630)
   const c = canvas.getContext('2d')
   c.fillStyle = bg
   c.fillRect(0, 0, 1200, 630)
-  function line(content: string, y: number, px: number, weight: number, color = ink) {
-    c.textAlign = 'center'
-    c.fillStyle = color
-    c.font = weight + ' ' + px + 'px Inter'
-    c.letterSpacing = -px * 0.052 + 'px'
-    c.fillText(content, 600, y, 1080)
-  }
-  if (style === 'home') {
-    c.save()
+  if (drawings[style]) figure(c, drawings[style])
+  else {
     c.translate(0, -20)
     strands(c, 1200, 440)
-    c.restore()
-    c.fillStyle = ink
-    c.font = '400 92px Inter'
-    c.letterSpacing = '-5.4px'
-    title.split(/(?<=\.) /).forEach((text, i) => c.fillText(text, 68, 478 + i * 92))
-    c.font = '540 34px Inter'
-    c.letterSpacing = '-1.7px'
-    c.textAlign = 'right'
-    c.fillText('Wyklo', 1130, 570)
-  } else {
-    line('Wyklo', 114, 48, 600)
-    line(title, 252, title.length > 19 ? 75 : 89, 480)
-    if (style === 'room') line('Chart room', 327, 38, 450, '#aaaab0')
-    else candles(c, seed)
-    if (style === 'room' || style === 'chart-rooms') {
-      c.strokeStyle = ink
-      c.lineWidth = 3
-      c.beginPath()
-      c.moveTo(315, 543)
-      c.lineTo(908, 427)
-      c.stroke()
-      cursor(c, 365, 409, ink)
-      cursor(c, 856, 450, '#b6b6bf')
-    }
+    c.translate(0, 20)
   }
-  return canvas.toBuffer('image/jpeg', style === 'home' ? 91 : style === 'room' ? 79 : 86)
+  c.fillStyle = ink
+  c.font = '400 92px Inter'
+  c.letterSpacing = '-5.4px'
+  const lines = title.split(/(?<=\.) /)
+  lines.forEach((text, i) => c.fillText(text, 68, 570 - (lines.length - 1 - i) * 92))
+  c.font = '540 34px Inter'
+  c.letterSpacing = '-1.7px'
+  c.textAlign = 'right'
+  c.fillText('Wyklo', 1130, 570)
+  return canvas.toBuffer('image/jpeg', style === 'room' ? 79 : 90)
 }

@@ -161,11 +161,11 @@ export function discover(
         : `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': [site, entity] }, null, 1).replaceAll('<', '\\u003c')}</script>`)
     )
   }
-  for (const [index, page] of pages.entries()) {
+  for (const page of pages) {
     const { slug, label, title, description } = page
     const style = slug || 'home'
     const image = 'wyklo-' + style + '.jpg'
-    files[image] = ['image/jpeg', card(label, style, index + 22).toString('base64')]
+    files[image] = ['image/jpeg', card(label, style).toString('base64')]
     const head = metadata('/' + slug, title, description, image, 'Wyklo — ' + label)
     if ('sections' in page) {
       const sections = page.sections.map(([q, a]) => `<h2>${q}</h2><p>${a}</p>`).join('')

@@ -2,7 +2,7 @@ import { smooth } from './strands.ts'
 
 type Curve = (x: number) => number
 type Range = [from: number, to: number]
-interface Pose {
+export interface Pose {
   main: Curve
   mainRange: Range
   other: Curve
@@ -25,7 +25,7 @@ const join = (from: number, phase: number): Curve => {
     return (from + 0.05 * Math.sin(9 * x + phase)) * (1 - near) + together(x) * near
   }
 }
-const poses: Pose[] = [
+export const poses: Pose[] = [
   // A level resting on the low, a path not taken yet, then two people on one line.
   {
     main: market,

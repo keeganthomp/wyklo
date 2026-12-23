@@ -1,3 +1,4 @@
+import { reducedMotion } from '../shared/motion.ts'
 import { $ } from './dom.ts'
 
 let stretch: Animation | undefined
@@ -6,7 +7,7 @@ let stretch: Animation | undefined
 // displayed width on the same clock as the panel, including shortened reversals.
 export function changeDock(panel: HTMLElement, change: () => void) {
   const plot = $('plot')
-  if (!plot.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (!plot.animate || reducedMotion()) {
     stretch?.cancel()
     change()
     return

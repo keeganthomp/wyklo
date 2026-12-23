@@ -1,3 +1,4 @@
+import { ease, reducedMotion } from '../shared/motion.ts'
 import { groupDecimal } from './decimal.ts'
 import type { paperDraft } from '../trading/draft.ts'
 import { money, number, price, quantity } from '../shared/format.ts'
@@ -14,7 +15,7 @@ export function rollAmount(from: string, to: string) {
     from === to ||
     !/^[\d,.]{1,16}$/.test(from) ||
     !/^[\d,.]{1,16}$/.test(to) ||
-    matchMedia('(prefers-reduced-motion: reduce)').matches
+    reducedMotion()
   )
     return
   const reverse = to.length < from.length || (to.length === from.length && to < from)
@@ -43,8 +44,7 @@ export function rollAmount(from: string, to: string) {
   layer.replaceChildren(...digits)
   let last: Animation | undefined
   for (const cell of digits)
-    if (cell.dataset.from !== undefined)
-      last = cell.animate(frames, { duration: 145, easing: 'cubic-bezier(0.2, 0.78, 0.25, 1)' })
+    if (cell.dataset.from !== undefined) last = cell.animate(frames, { duration: 145, easing: ease })
   if (!last) layer.replaceChildren()
   else
     last.onfinish = () => {

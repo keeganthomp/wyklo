@@ -1,3 +1,4 @@
+import { reducedMotion } from '../shared/motion.ts'
 import type { Chart } from './chart.ts'
 import { isTicker, type Ticker } from '../market/assets.ts'
 import { candleIndex, isFrame, type Frame } from '../market/timeline.ts'
@@ -59,7 +60,7 @@ function moveView(chart: Chart, count: number, offset: number) {
   const fromCount = chart.visible
   if (
     typeof matchMedia === 'function' &&
-    !matchMedia('(prefers-reduced-motion: reduce)').matches &&
+    !reducedMotion() &&
     Math.abs(offset - chart.offset) < fromCount * 2
   ) {
     const start = performance.now()

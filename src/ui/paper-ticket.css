@@ -222,7 +222,6 @@
 #amountInfo .i {
   width: 14px;
   height: 14px;
-  stroke-width: 2;
 }
 #tradePanel.paper #amountBlock:has(#orderError:not([hidden])) #amountInfo {
   display: none;

@@ -1,3 +1,4 @@
+import { reducedMotion } from '../shared/motion.ts'
 import { roomPath } from './invite.ts'
 import { sameStroke, type Drawing } from '../chart/drawings.ts'
 import type { Ticker } from '../market/assets.ts'
@@ -262,7 +263,7 @@ export function attach(
     box.focus({ preventScroll: true })
     box.scrollTo({
       top: box.scrollHeight,
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      behavior: reducedMotion() ? 'instant' : 'smooth',
     })
   }
   if (typeof ResizeObserver !== 'undefined') {

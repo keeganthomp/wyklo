@@ -1,3 +1,4 @@
+import { showPrice } from './shared/motion.ts'
 import type { Tool } from './chart/drawings.ts'
 import { assets, isTicker, type Ticker } from './market/assets.ts'
 import { Market, fresh, windowStart } from './market/market.ts'
@@ -47,7 +48,7 @@ function drawingTools(open: boolean) {
   if (open && chart.room && !chart.room.allowed) return toast('Ask the host for drawing access')
   chart.unpin()
   $('tools').inert = !open
-  chart.panelLeft = open ? 62 : 12
+  chart.panelLeft = open ? 66 : 16
   if (chart.panels?.length) chart.render()
   $('draw').setAttribute('aria-expanded', String(open))
   active($('draw'), open)
@@ -159,7 +160,7 @@ function schedule() {
     } else if (summaryKey !== key) {
       summaryKey = key ?? ''
       const last = price(symbol, q.price)
-      setText($('price'), last)
+      showPrice($('price'), last)
       showChange($('change'), q)
       setText($('high'), price(symbol, q.high))
       setText($('low'), price(symbol, q.low))

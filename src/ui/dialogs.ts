@@ -1,3 +1,4 @@
+import { ease, reducedMotion } from '../shared/motion.ts'
 import { $, on, html, rows } from './dom.ts'
 import { icon } from './icons.ts'
 import { sheetDrag } from './sheet.ts'
@@ -62,7 +63,7 @@ export function modal(title: string, contents: string, sheet?: ContentSheet) {
     !dialog.inert &&
     dialog.dataset.sheet === sheet &&
     dialog.dataset.view !== view &&
-    !matchMedia('(prefers-reduced-motion: reduce)').matches
+    !reducedMotion()
   const height = resize ? dialog.offsetHeight : 0
   orderResize?.cancel()
   dialog.dataset.view = view
@@ -73,7 +74,7 @@ export function modal(title: string, contents: string, sheet?: ContentSheet) {
   if (height) {
     orderResize = dialog.animate([{ height: height + 'px' }, { height: dialog.offsetHeight + 'px' }], {
       duration: 180,
-      easing: 'cubic-bezier(0.22, 0.85, 0.25, 1)',
+      easing: ease,
     })
   }
 }

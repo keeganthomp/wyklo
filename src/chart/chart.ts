@@ -229,7 +229,7 @@ export class Chart {
   declare visible: number
   declare axis: number
   declare panelHeight: number
-  panelLeft = 12
+  panelLeft = 16
   declare size: number
   declare inkFrame: number
   declare queued: number
@@ -663,7 +663,7 @@ export class Chart {
         c.fillRect(0, pos(70), W, ph * 0.4)
         for (const level of [30, 70]) {
           line(c, 0, pos(level), W, pos(level), raise, 1, dash)
-          label(c, level, W + 10, pos(level))
+          label(c, level, w - 9, pos(level), quiet, 'right')
         }
       } else {
         line(c, 0, pos(0), W, pos(0), grid)

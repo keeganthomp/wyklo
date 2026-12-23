@@ -1,3 +1,4 @@
+import { reducedMotion } from '../shared/motion.ts'
 import type { Chart } from '../chart/chart.ts'
 import type { bindTicket } from './ticket.ts'
 import { price, levelInput } from '../shared/format.ts'
@@ -14,7 +15,7 @@ export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) 
     const next = high ? y > Math.min(98, chart.h / 2) : y > Math.max(chart.h - 105, chart.h / 2)
     if (high !== next) {
       // An open tray switches edges while transparent, without crossing candles.
-      if (actions.offsetWidth && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (actions.offsetWidth && !reducedMotion()) {
         const top = { top: 'var(--tray-top)', bottom: 'auto' }
         const bottom = { top: 'auto', bottom: 'var(--tray-bottom)' }
         const from = high ? top : bottom

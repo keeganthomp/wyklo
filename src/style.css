@@ -60,10 +60,6 @@ button {
     transform var(--fast) var(--ease);
   touch-action: manipulation;
 }
-button:hover {
-  color: var(--ink);
-  background: var(--tint);
-}
 button:active {
   transform: scale(0.975);
 }
@@ -77,9 +73,12 @@ button:active {
   flex: none;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.4;
+  stroke-width: 1.3;
   stroke-linecap: round;
   stroke-linejoin: round;
+  path {
+    vector-effect: non-scaling-stroke;
+  }
 }
 .i.down {
   height: 15px;
@@ -98,10 +97,6 @@ button:active {
   font-weight: 500;
   color: var(--bg);
   background: var(--ink);
-}
-.primary:hover {
-  color: var(--bg);
-  background: var(--ink-hover);
 }
 .positive {
   color: var(--up);
@@ -149,9 +144,6 @@ header {
   box-shadow: inset 0 -1px var(--hair);
 }
 
-#pair:hover {
-  background: transparent;
-}
 nav {
   --chart: var(--ink);
   position: relative;
@@ -165,11 +157,6 @@ nav button {
 }
 #chartTab {
   color: var(--chart);
-}
-nav button:hover,
-#chartTab:hover {
-  color: var(--ink);
-  background: none;
 }
 /* One highlight follows the open surface and returns as dismissal starts. */
 nav::before {
@@ -207,29 +194,17 @@ body:has(> #dialog[open][data-sheet='portfolio']:not([inert])) nav {
   padding: 0 8px;
   height: 32px;
 }
-#search:hover {
-  color: var(--ink);
-}
 #search .i {
   width: 16px;
 }
 #search kbd {
   margin-left: 12px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
+  font-size: var(--small);
 }
 kbd {
-  border: 1px solid var(--hair);
-  font:
-    var(--small) Inter,
-    sans-serif;
-  padding: 2px 6px;
-  border-radius: var(--r1);
+  font: inherit;
   color: var(--gray);
-  margin-left: 20px;
-  min-width: 48px;
-  text-align: center;
+  text-align: right;
 }
 main {
   height: calc(100dvh - var(--head) - var(--foot));
@@ -284,7 +259,7 @@ main {
   font-weight: 500;
 }
 #stats {
-  padding: 9px 0 0 clamp(16px, 3vw, 42px);
+  padding: 24px 0 0 clamp(16px, 3vw, 42px);
   color: var(--ink);
   font-size: var(--body);
   gap: clamp(20px, 3.6vw, 68px);
@@ -306,10 +281,16 @@ main {
 .summary:has(#feed[data-state='connecting']) :is(#price, #stats span):empty::before {
   content: '';
   display: inline-block;
+  vertical-align: middle;
   width: 3.5em;
-  height: 0.66em;
-  background: var(--raise);
-  border-radius: var(--r1);
+  height: 1.5px;
+  background: var(--edge);
+  animation: breathe 1.4s ease-in-out infinite alternate;
+}
+@keyframes breathe {
+  to {
+    opacity: 0.35;
+  }
 }
 @media (min-width: 941px) and (min-height: 481px) {
   #instrument {
@@ -349,10 +330,6 @@ main {
   padding: 0 8px;
   color: var(--quiet);
   font-size: var(--body);
-}
-.toolbar button:hover,
-#rangebar button:hover {
-  color: var(--ink);
 }
 /* Press immediately. Ease only the release, leaving click and scroll semantics intact. */
 :is(.toolbar, #rangebar, #tools) button:is(:active, [aria-pressed='true']) {
@@ -450,10 +427,6 @@ dialog {
   opacity: 0.42;
   pointer-events: none;
 }
-#tools button:hover {
-  color: var(--ink);
-  background: var(--tint);
-}
 #tools .active {
   color: var(--ink);
   background: var(--press);
@@ -529,9 +502,6 @@ dialog {
   width: 48px;
   background: var(--tint);
 }
-#levelActions :is(#levelBuy, #levelSell):hover {
-  background: color-mix(in srgb, currentColor 13%, var(--tint));
-}
 #levelBuy {
   --tint: color-mix(in srgb, var(--up) 16%, transparent);
   color: var(--up);
@@ -551,7 +521,6 @@ dialog {
 #levelActions .i {
   width: 16px;
   height: 16px;
-  stroke-width: 1.75;
 }
 @media (pointer: coarse), (max-width: 800px) {
   #levelActions {
@@ -697,8 +666,11 @@ canvas {
   font-size: var(--body);
 }
 #chartState button {
-  background: var(--tint);
-  padding: 12px 20px;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  padding: 0 20px;
+  height: 40px;
+  border-radius: 99px;
   color: var(--ink);
 }
 #chartState.switching {
@@ -937,10 +909,6 @@ h2 {
   font-size: var(--small);
   height: 32px;
 }
-#presets button:hover {
-  color: var(--ink);
-  background: var(--press);
-}
 #submit {
   height: 46px;
   font-size: var(--body);
@@ -991,7 +959,6 @@ dialog .sectionhead {
 #close .i {
   width: 15px;
   height: 15px;
-  stroke-width: 2;
 }
 
 dialog .field {
@@ -1050,10 +1017,6 @@ dialog[data-view='edit'] .field {
   padding: 22px;
   text-align: center;
 }
-#content .lineitem:hover,
-#content .lineitem.active {
-  background: var(--tint);
-}
 #content .lineitem:focus-visible {
   outline: 1px solid var(--quiet);
   outline-offset: -2px;
@@ -1080,6 +1043,7 @@ dialog[data-view='edit'] .field {
   background: var(--ink);
   border-radius: 50%;
   transition:
+    width var(--fast) ease-out,
     transform var(--base) var(--ease),
     background var(--base);
 }
@@ -1090,13 +1054,38 @@ dialog[data-view='edit'] .field {
   transform: translateX(14px);
   background: var(--raise);
 }
+:is(button, label):active .toggle:before {
+  width: 18px;
+}
+[aria-checked='true']:active .toggle:before {
+  transform: translateX(10px);
+}
+.check path {
+  stroke-dasharray: 24;
+  animation: draw 320ms var(--ease) backwards;
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
 dialog:is(:has([data-id]), [data-view='share']) #content {
   padding: 0 10px 12px;
   gap: 1px;
 }
 dialog[data-view='keyboard'] #content {
-  gap: 16px;
   padding-top: 8px;
+  gap: 16px 48px;
+}
+@media (width > 800px) {
+  dialog[data-view='keyboard'] {
+    width: 760px;
+  }
+  dialog[data-view='keyboard'] #content {
+    grid-auto-flow: column;
+    grid-template-rows: repeat(10, auto);
+    grid-template-columns: 1fr 1fr;
+  }
 }
 dialog[data-view='chart'] #content button {
   padding-block: 12px;
@@ -1107,14 +1096,21 @@ dialog[data-view='chart'] #content button {
   padding-bottom: 3px;
 }
 #content summary {
-  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: max-content;
+  list-style: none;
+  cursor: pointer;
   transition: color var(--fast) ease-out;
-  &:hover {
-    color: var(--ink);
+  &::-webkit-details-marker {
+    display: none;
   }
-  &::marker {
-    color: var(--quiet);
+  &::after {
+    transition: rotate var(--base) var(--ease);
+  }
+  [open] > &::after {
+    rotate: 90deg;
   }
 }
 #content details p {
@@ -1147,9 +1143,6 @@ dialog[data-view='chart'] #content button {
   background: var(--tint);
   text-decoration: none;
   font-weight: 500;
-}
-#content .receipt :is(a, .lineitem):hover {
-  background: var(--press);
 }
 .receipt .wallet {
   justify-self: start;
@@ -1352,9 +1345,6 @@ dialog[data-view='chart'] #content button {
   margin-top: 3px;
   padding: 12px;
 }
-#content #reset:hover {
-  background: var(--tint);
-}
 #content .between span {
   overflow-wrap: anywhere;
 }
@@ -1416,7 +1406,6 @@ dialog[data-view='chart'] #content button {
   width: 12px;
   height: 12px;
   color: var(--gray);
-  stroke-width: 2;
 }
 #feed[data-state='snapshot'] .dot,
 #feed:not([data-state='snapshot']) .clock,
@@ -1428,9 +1417,6 @@ dialog[data-view='chart'] #content button {
   cursor: pointer;
   padding: 8px 4px;
   font-size: var(--small);
-}
-#status:hover {
-  color: var(--ink);
 }
 #help {
   margin-right: 14px;
@@ -1461,7 +1447,8 @@ dialog[data-view='chart'] #content button {
 }
 #openOrders::after,
 #orders::after,
-.manageOrder::after {
+.manageOrder::after,
+#content summary::after {
   content: '';
   flex: none;
   width: 5px;
@@ -1510,10 +1497,6 @@ dialog[data-view='chart'] #content button {
 .switch .active {
   color: var(--ink);
 }
-.switch button:hover {
-  background: none;
-  color: var(--ink);
-}
 #stats small,
 .watchrow.labels,
 .watchrow.labels span {
@@ -1527,11 +1510,8 @@ dialog[data-view='chart'] #content button {
 .watchrow:active {
   transform: scale(0.992);
 }
-#pair:hover .down {
-  transform: translateY(2px);
-}
 .down {
-  transition: transform var(--base);
+  transition: transform var(--base) var(--ease);
 }
 /* Mobile sheets share one surface and motion. Desktop panels enter from the side. */
 @media (width > 800px) and ((height > 540px) or (not (pointer: coarse))) {
@@ -1639,9 +1619,6 @@ dialog[open][inert]::backdrop {
   box-shadow: inset 0 0 0 1px var(--edge);
   color: var(--ink);
 }
-#sellNow:hover {
-  background: var(--tint);
-}
 
 #star {
   height: 32px;
@@ -1655,9 +1632,6 @@ dialog[open][inert]::backdrop {
   display: block;
   margin-top: 3px;
 }
-.dismiss:hover {
-  background: var(--tint);
-}
 #orderError {
   font-size: var(--body);
   color: var(--down);
@@ -1670,9 +1644,6 @@ dialog[open][inert]::backdrop {
 
 #rows .watchrow.selected {
   background: var(--tint);
-}
-#rows .watchrow:hover {
-  background: var(--press);
 }
 #empty {
   height: 44px;
@@ -1841,7 +1812,6 @@ dialog[open][inert]::backdrop {
   #mobile .i {
     width: 22px;
     height: 22px;
-    stroke-width: 1.6;
   }
   #mobileBuy .i,
   #mobileSell .i {
@@ -2173,7 +2143,6 @@ dialog[open][inert]::backdrop {
 #keypad .i {
   width: 23px;
   height: 23px;
-  stroke-width: 1.65;
 }
 
 #keypad button:active {
@@ -2367,9 +2336,6 @@ dialog[open][inert]::backdrop {
   width: 16px;
   height: 16px;
 }
-#share:hover {
-  background: var(--tint);
-}
 #share.joined {
   background: var(--tint);
 }
@@ -2483,9 +2449,6 @@ dialog[open][inert]::backdrop {
   border-radius: var(--r3);
   background: var(--tint);
   font-weight: 500;
-}
-#capture button:hover b {
-  background: var(--press);
 }
 #dialog[open][data-view='image'] ~ #toast {
   bottom: 45%;
@@ -2621,9 +2584,6 @@ dialog[open][inert]::backdrop {
   font-size: var(--body);
   gap: 8px;
 }
-.roomLinks button:hover {
-  background: var(--press);
-}
 .roomLinks .i {
   width: 16px;
   height: 16px;
@@ -2642,9 +2602,6 @@ dialog[open][inert]::backdrop {
   font-size: var(--small);
 
   color: var(--ink);
-}
-#newMessages:hover {
-  background: var(--raise);
 }
 #newMessages .i {
   width: 14px;
@@ -2805,10 +2762,6 @@ dialog[open][inert]::backdrop {
   font-size: var(--small);
   color: var(--ink);
 }
-#messages a:hover strong {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 #messages p + .continued,
 #messages .mine + .mine:not(.failed) {
   margin-top: 3px;
@@ -2881,7 +2834,6 @@ dialog[open][inert]::backdrop {
   --button-fade: var(--fast);
 }
 #compose button .i {
-  stroke-width: 2;
 }
 @media (max-width: 800px), (pointer: coarse) {
   #roomPanel {
@@ -2900,13 +2852,10 @@ dialog[open][inert]::backdrop {
   min-height: 36px;
 }
 #sharing {
-  padding-inline: 12px;
+  margin-left: -8px;
 }
 #content .tradeNote {
   padding: 2px 12px 8px;
-}
-#leaveRoom:hover {
-  color: var(--ink);
 }
 @media (max-width: 800px) {
   #share {
@@ -3297,6 +3246,91 @@ dialog[open][inert]::backdrop {
   }
 }
 
+/* A tap should never leave a hover state behind. */
+@media (hover: hover) {
+  button:hover {
+    color: var(--ink);
+    background: var(--tint);
+  }
+  .primary:hover {
+    color: var(--bg);
+    background: var(--ink-hover);
+  }
+  #pair:hover {
+    background: transparent;
+  }
+  nav button:hover,
+  #chartTab:hover {
+    color: var(--ink);
+    background: none;
+  }
+  #search:hover {
+    color: var(--ink);
+  }
+  .toolbar button:hover,
+  #rangebar button:hover {
+    color: var(--ink);
+  }
+  #tools button:hover {
+    color: var(--ink);
+    background: var(--tint);
+  }
+  #levelActions :is(#levelBuy, #levelSell):hover {
+    background: color-mix(in srgb, currentColor 13%, var(--tint));
+  }
+  #presets button:hover {
+    color: var(--ink);
+    background: var(--press);
+  }
+  #content .lineitem:hover,
+  #content .lineitem.active {
+    background: var(--tint);
+  }
+  #content .receipt :is(a, .lineitem):hover {
+    background: var(--press);
+  }
+  #content #reset:hover {
+    background: var(--tint);
+  }
+  #status:hover {
+    color: var(--ink);
+  }
+  .switch button:hover {
+    background: none;
+    color: var(--ink);
+  }
+  #sellNow:hover {
+    background: var(--tint);
+  }
+  .dismiss:hover {
+    background: var(--tint);
+  }
+  #rows .watchrow:hover {
+    background: var(--press);
+  }
+  #share:hover {
+    background: var(--tint);
+  }
+  #capture button:hover b {
+    background: var(--press);
+  }
+  .roomLinks button:hover {
+    background: var(--press);
+  }
+  #newMessages:hover {
+    background: var(--raise);
+  }
+  #messages a:hover strong {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  #leaveRoom:hover {
+    color: var(--ink);
+  }
+  button:hover .down {
+    transform: translateY(2px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   #keypad button:active {
     background: var(--press);
