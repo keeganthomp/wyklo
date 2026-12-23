@@ -1,0 +1,51 @@
+/* The homepage, guides and app share these. Canvas code reads the same colors from palette.ts. */
+@font-face {
+  font-family: Inter;
+  src: url(inter.woff2) format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --bg: #080809;
+  --soft: #111113;
+  --raise: #1c1c1f;
+  --ink: #f5f5f6;
+  --ink-hover: #d9d9dd;
+  --gray: #a4a4aa;
+  --quiet: #7e7e86;
+  --up: #54c59c;
+  --down: #eb7981;
+  --tint: #ffffff0d;
+  --press: #ffffff1a;
+  --hair: #ffffff14;
+  --edge: #ffffff38;
+  --fast: 120ms;
+  --base: 200ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  background: var(--bg);
+  color: var(--ink);
+}
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1,
+h2 {
+  font-weight: 400;
+}
+:focus-visible {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 2px;
+}
+.brand {
+  font-size: 1.3rem;
+  font-weight: 540;
+  letter-spacing: -0.05em;
+  line-height: 1;
+}

@@ -5,8 +5,8 @@
   left: 0;
   z-index: 1;
   pointer-events: none;
-  transition: opacity 145ms;
-  --accent: #d4d4db;
+  transition: opacity var(--base);
+  --accent: var(--ink);
 }
 #tools:not([inert]) + #plot #paperLevels,
 body:has(#tradePanel[open]:not([inert])) #paperLevels {
@@ -19,7 +19,7 @@ body:has(#tradePanel[open]:not([inert])) #paperLevels {
   display: flex;
   align-items: center;
   height: 1px;
-  gap: 5px;
+  gap: 4px;
   padding-left: 12px;
 }
 #paperLevels > div:not(.outside, .group)::after {
@@ -31,19 +31,18 @@ body:has(#tradePanel[open]:not([inert])) #paperLevels {
   position: relative;
   pointer-events: auto;
   touch-action: none;
-  font-size: 12px;
+  font-size: var(--small);
   color: var(--accent);
-  background: #1b1b1e;
-  border: 1px solid #ffffff14;
-  padding: 5px 8px;
-  border-radius: 6px;
-  gap: 7px;
+  background: var(--raise);
+  border: 1px solid var(--hair);
+  padding: 4px 8px;
+  border-radius: var(--r1);
+  gap: 8px;
   line-height: 16px;
-  box-shadow: 0 1px 4px #0003;
 }
 @media (hover: hover) {
   #paperLevels button:hover {
-    background-color: #2b2b2f;
+    background-color: var(--raise);
   }
 }
 #paperLevels button::after {
@@ -64,7 +63,7 @@ body:has(#tradePanel[open]:not([inert])) #paperLevels {
   z-index: 2;
 }
 #paperLevels .moving button {
-  color: #171613;
+  color: var(--bg);
   background: var(--accent);
   transform: scale(1.04);
 }
@@ -72,27 +71,27 @@ body:has(#tradePanel[open]:not([inert])) #paperLevels {
   display: none;
 }
 #paperLevels .entryLevel strong {
-  padding-left: 7px;
-  border-left: 1px solid #ffffff21;
+  padding-left: 8px;
+  border-left: 1px solid var(--hair);
 }
 #paperLevels strong {
-  font-weight: 550;
+  font-weight: 500;
 }
 #paperLevels .gain,
 #paperLevels [data-side='buy'],
 #fillGuide {
-  --accent: #89e3c2;
+  --accent: var(--up);
   color: var(--accent);
 }
 #paperLevels .loss,
 #paperLevels [data-side='sell'],
 #fillGuide.sale {
-  --accent: #ffadb2;
+  --accent: var(--down);
   color: var(--accent);
 }
 #paperLevels .fillLevel {
   z-index: 1;
-  animation: paper-fill 2.4s var(--glide) both;
+  animation: paper-fill 2.4s var(--ease) both;
 }
 #paperLevels output {
   display: flex;
@@ -115,7 +114,7 @@ body:has(#tradePanel[open]:not([inert])) #paperLevels {
   }
 }
 #cancelLimit {
-  color: #ffadb2;
+  color: var(--down);
   min-height: 40px;
 }
 #limitNote {
@@ -126,8 +125,8 @@ body:has(#tradePanel[open]:not([inert])) #paperLevels {
     padding-left: 6px;
   }
   #paperLevels :is(button, output) {
-    font-size: 11px;
-    padding: 5px 7px;
-    gap: 5px;
+    font-size: var(--tiny);
+    padding: 4px 8px;
+    gap: 4px;
   }
 }

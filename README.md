@@ -39,7 +39,7 @@ The default build needs no provider credentials, hosting account or data downloa
 - [App](src/app.ts) wires the chart, current market, shortcuts and settings. [UI](src/ui) owns the order ticket, watchlist, dialogs, alerts and sharing.
 - [Market](src/market) owns price history, intervals and asset metadata. [Chart](src/chart) owns canvas painting, indicators, drawing controls and fill markers.
 - [Trading](src/trading) separates the paper ledger, exact-unit conversions, quote preparation, wallet signing and order recovery. [Rooms](src/rooms) owns synchronization, cursors and opt-in trade sharing.
-- [Worker](worker) serves the bundle and handles room and trading requests. [Shared](src/shared) holds formatting and local storage helpers.
+- [Worker](worker) serves the bundle and handles room and trading requests. [Shared](src/shared) holds formatting and local storage helpers. [base.css](src/shared/base.css) defines the colors and motion for every page, and [palette.ts](src/shared/palette.ts) gives canvas code the same colors. Text sizes, corners and panel motion for the app sit at the top of [style.css](src/style.css). Use those tokens instead of new values.
 - [Server](server) adapts the Worker to Node HTTP, Firestore and PostgreSQL. [Infrastructure](infra/gcp) covers keyless Paper releases and the separate Cloud SQL Terraform stack.
 
 To add a market, verify its Solana mint and decimal precision, update [assets.ts](src/market/assets.ts), then run `npm run check`.

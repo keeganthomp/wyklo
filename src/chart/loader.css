@@ -1,0 +1,49 @@
+/* One line sweeps the pane while history loads. The plot keeps its final dimensions. */
+.chart-loader {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 120px;
+  height: 1.5px;
+  overflow: hidden;
+  background: var(--hair);
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--fast) ease-out,
+    visibility 0s var(--fast);
+}
+.chart-loader::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--ink), transparent);
+}
+.loading:not([hidden]) + .chart-loader {
+  visibility: visible;
+  opacity: 1;
+  transition:
+    opacity var(--base) var(--fast),
+    visibility 0s var(--fast);
+  @starting-style {
+    visibility: hidden;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chart-loader::after {
+    animation: sweep 1.4s cubic-bezier(0.5, 0, 0.3, 1) infinite paused;
+  }
+  .loading:not([hidden]) + .chart-loader::after {
+    animation-play-state: running;
+  }
+  @keyframes sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+}

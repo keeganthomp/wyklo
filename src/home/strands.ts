@@ -1,3 +1,5 @@
+import { palette } from '../shared/palette.ts'
+
 export function random(seed: number) {
   return () => {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
@@ -66,12 +68,12 @@ export function strands(ctx: Surface, w: number, h: number, mood: Mood = {}) {
     spread[i] = noise(u, mood) * h
   }
   const fade = ctx.createLinearGradient(0, 0, w, 0)
-  fade.addColorStop(0, '#f5f5f638')
-  fade.addColorStop(0.36, '#f5f5f62b')
-  fade.addColorStop(0.68, '#f5f5f600')
+  fade.addColorStop(0, palette.ink + '38')
+  fade.addColorStop(0.36, palette.ink + '2b')
+  fade.addColorStop(0.68, palette.ink + '00')
   const clear = ctx.createLinearGradient(0, 0, w, 0)
-  clear.addColorStop(0, '#f5f5f640')
-  clear.addColorStop(0.62, '#f5f5f6')
+  clear.addColorStop(0, palette.ink + '40')
+  clear.addColorStop(0.62, palette.ink)
   ctx.globalAlpha = 1
   const line = (offset?: number) => {
     ctx.beginPath()

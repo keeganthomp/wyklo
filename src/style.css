@@ -1,47 +1,36 @@
-@import './shared/chart-loading.css';
+@import './shared/base.css';
+@import './chart/loader.css';
 @import './ui/paper-ticket.css';
 @import './ui/paper-chart.css';
 @import './ui/alerts.css';
-@font-face {
-  font-family: Inter;
-  src: url(inter.woff2) format('woff2');
-  font-weight: 100 900;
-  font-display: optional;
-}
 :root {
-  color-scheme: dark;
-  --bg: #0c0c0d;
-  --line: #252526;
-  --soft: #19191a;
-  --ink: #f4f4f4;
-  --gray: #99999d;
-  --up: #54c59c;
-  --down: #eb7981;
   --head: 56px;
   --foot: 0px;
-  --glide: cubic-bezier(0.22, 0.85, 0.25, 1);
-  --slide-in: 235ms var(--glide);
-  --slide-out: 160ms cubic-bezier(0.32, 0, 0.75, 0.36);
-  --dock-in: 245ms cubic-bezier(0.22, 0.76, 0.25, 1);
-  --dock-out: 210ms cubic-bezier(0.32, 0.12, 0.24, 1);
-  --dock-motion: var(--dock-out);
   --pad: 36px;
-  font:
-    14px Inter,
-    Arial,
-    sans-serif;
-}
-* {
-  box-sizing: border-box;
-}
-body,
-h2,
-p {
-  margin: 0;
+  /* Six text sizes, two weights (400 and 500) and three corners cover the whole app. */
+  --tiny: 11px;
+  --small: 12px;
+  --body: 13px;
+  --lead: 16px;
+  --title: 20px;
+  --figure: 28px;
+  --display: 34px;
+  --r1: 6px;
+  --r2: 10px;
+  --r3: 16px;
+  --slide-in: 260ms var(--ease);
+  --slide-out: 180ms cubic-bezier(0.4, 0, 0.8, 0.4);
+  --dock-out: 220ms var(--ease);
+  --dock-motion: var(--dock-out);
+  --shadow: 0 0 0 1px var(--hair), 0 24px 64px #0009;
+  --scrim: #050506b3;
+  --veil: #05050666;
 }
 body {
-  background: var(--bg);
-  color: var(--ink);
+  font:
+    400 var(--body) Inter,
+    Arial,
+    sans-serif;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.015em;
   overflow: hidden;
@@ -54,7 +43,6 @@ input {
   font: inherit;
   font-variant-numeric: inherit;
   letter-spacing: inherit;
-  outline: none;
   padding: 0;
 }
 button {
@@ -63,30 +51,23 @@ button {
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  font-weight: 500;
   white-space: nowrap;
-  border-radius: 8px;
+  border-radius: var(--r1);
   transition:
-    color 0.14s,
-    background-color 0.14s,
-    filter 0.14s,
+    color var(--fast) ease-out,
+    background-color var(--fast) ease-out,
     opacity var(--button-fade, 0s),
-    transform 0.14s cubic-bezier(0.2, 0.75, 0.3, 1);
+    transform var(--fast) var(--ease);
   touch-action: manipulation;
 }
 button:hover {
-  color: white;
-  background: #ffffff0a;
+  color: var(--ink);
+  background: var(--tint);
 }
 button:active {
-  filter: brightness(0.88);
   transform: scale(0.975);
 }
-button:focus-visible,
-input:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
+
 [hidden] {
   display: none !important;
 }
@@ -96,7 +77,7 @@ input:focus-visible {
   flex: none;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.55;
+  stroke-width: 1.4;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -108,22 +89,19 @@ input:focus-visible {
   width: 34px;
   height: 34px;
   flex: none;
-  color: #a4a4a8;
+  color: var(--gray);
 }
 .primary {
-  padding: 0 17px;
-  height: 38px;
-  border-radius: 12px;
-  box-shadow: 0 1px 3px #0002;
-  font-weight: 580;
-  color: #111112;
+  padding: 0 18px;
+  height: 40px;
+  border-radius: 99px;
+  font-weight: 500;
+  color: var(--bg);
   background: var(--ink);
-  gap: 9px;
 }
 .primary:hover {
-  background: var(--ink);
-  color: #111112;
-  filter: brightness(1.09);
+  color: var(--bg);
+  background: var(--ink-hover);
 }
 .positive {
   color: var(--up);
@@ -135,7 +113,7 @@ input:focus-visible {
 .labels,
 small {
   color: var(--gray);
-  font-size: 13px;
+  font-size: var(--body);
 }
 .row,
 .sectionhead,
@@ -162,37 +140,28 @@ nav,
   width: 22px;
   height: 1px;
   margin: 4px 0;
-  background: #ffffff17;
+  background: var(--press);
 }
 header {
   padding: 0 var(--pad);
   height: var(--head);
-  gap: 5px;
-  box-shadow: inset 0 -1px #ffffff0e;
+  gap: 4px;
+  box-shadow: inset 0 -1px var(--hair);
 }
-.brand {
-  font-size: 21px;
-  font-weight: 635;
-  letter-spacing: -0.06em;
-  line-height: 1;
-}
+
 #pair:hover {
   background: transparent;
 }
 nav {
   --chart: var(--ink);
   position: relative;
-  isolation: isolate;
-  margin-left: 25px;
-  height: 32px;
-  font-size: 13px;
+  margin-left: 28px;
+  height: 100%;
 }
 nav button {
   width: 82px;
-  font-weight: 530;
-  color: #a6a6ad;
   height: 100%;
-  border-radius: 9px;
+  color: var(--quiet);
 }
 #chartTab {
   color: var(--chart);
@@ -200,23 +169,21 @@ nav button {
 nav button:hover,
 #chartTab:hover {
   color: var(--ink);
+  background: none;
 }
 /* One highlight follows the open surface and returns as dismissal starts. */
 nav::before {
   content: '';
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: auto auto 0 0;
   width: calc(100% / 3);
-  z-index: -1;
-  border-radius: 9px;
-  background: #242426;
-  box-shadow:
-    inset 0 0 0 1px #ffffff08,
-    0 1px 3px #0002;
+  height: 1.5px;
+  background: var(--ink);
+  clip-path: inset(0 16px);
   transition: transform var(--dock-out);
 }
 body:has(> #watchPanel[open]:not([inert])) nav {
-  --chart: #a6a6ad;
+  --chart: var(--quiet);
   &::before {
     transform: translateX(100%);
     transition: transform var(--slide-in);
@@ -226,7 +193,7 @@ body:has(> #watchPanel[open]:not([inert])) nav {
   }
 }
 body:has(> #dialog[open][data-sheet='portfolio']:not([inert])) nav {
-  --chart: #a6a6ad;
+  --chart: var(--quiet);
   &::before {
     transform: translateX(200%);
     transition: transform var(--slide-in);
@@ -236,42 +203,31 @@ body:has(> #dialog[open][data-sheet='portfolio']:not([inert])) nav {
   }
 }
 #search {
-  color: #a3a3aa;
-  font-size: 12.5px;
-  gap: 8px;
-  padding: 0 8px 0 11px;
+  color: var(--quiet);
+  padding: 0 8px;
   height: 32px;
-  margin-right: 10px;
-  border-radius: 9px;
-  background: #18181a;
-  box-shadow: inset 0 0 0 1px #ffffff0a;
-  font-weight: 450;
 }
 #search:hover {
-  background: #222225;
   color: var(--ink);
 }
 #search .i {
   width: 16px;
 }
 #search kbd {
-  margin-left: 26px;
-  min-width: 31px;
-  padding: 2px 4px;
-  border-radius: 5px;
+  margin-left: 12px;
+  min-width: 0;
+  padding: 0;
   border: 0;
-  background: #ffffff0a;
-  font-size: 11px;
 }
 kbd {
-  border: 1px solid #272728;
+  border: 1px solid var(--hair);
   font:
-    12px Inter,
+    var(--small) Inter,
     sans-serif;
-  padding: 2px 5px;
-  border-radius: 8px;
-  color: #9e9ea1;
-  margin-left: 21px;
+  padding: 2px 6px;
+  border-radius: var(--r1);
+  color: var(--gray);
+  margin-left: 20px;
   min-width: 48px;
   text-align: center;
 }
@@ -303,13 +259,12 @@ main {
   min-width: 0;
 }
 #pair {
-  color: #c9c9cd;
+  color: var(--ink);
   min-height: 32px;
   justify-content: flex-start;
-  font-size: 16px;
-  font-weight: 540;
+  font-size: var(--lead);
+  font-weight: 500;
   gap: 4px;
-  letter-spacing: -0.015em;
 }
 #pair .down {
   color: var(--gray);
@@ -320,20 +275,20 @@ main {
   line-height: 1.1;
 }
 #price {
-  font-weight: 465;
-  font-size: 34px;
+  font-weight: 400;
+  font-size: var(--display);
   letter-spacing: -0.045em;
 }
 #change {
-  font-size: 13px;
-  font-weight: 550;
+  font-size: var(--body);
+  font-weight: 500;
 }
 #stats {
   padding: 9px 0 0 clamp(16px, 3vw, 42px);
-  color: #cbcbcd;
-  font-size: 14px;
+  color: var(--ink);
+  font-size: var(--body);
   gap: clamp(20px, 3.6vw, 68px);
-  font-weight: 480;
+  font-weight: 400;
 }
 #stats > div {
   min-width: 98px;
@@ -353,8 +308,8 @@ main {
   display: inline-block;
   width: 3.5em;
   height: 0.66em;
-  background: #202022;
-  border-radius: 4px;
+  background: var(--raise);
+  border-radius: var(--r1);
 }
 @media (min-width: 941px) and (min-height: 481px) {
   #instrument {
@@ -363,9 +318,9 @@ main {
 }
 #stats small {
   display: block;
-  font-weight: 430;
-  font-size: 12px;
-  margin-bottom: 7px;
+  font-weight: 400;
+  font-size: var(--small);
+  margin-bottom: 8px;
 }
 .star {
   width: 18px;
@@ -374,14 +329,14 @@ main {
 #star.toggled .star,
 #matches .star {
   transition:
-    fill 150ms ease-out,
-    stroke 150ms ease-out,
-    transform 210ms cubic-bezier(0.24, 1.55, 0.44, 1);
+    fill var(--base) ease-out,
+    stroke var(--base) ease-out,
+    transform var(--base) var(--ease);
 }
 #star[aria-pressed='true'] .star,
 #matches [aria-selected='true'] .star {
-  fill: #c5c5c8;
-  stroke: #c5c5c8;
+  fill: var(--ink);
+  stroke: var(--ink);
   transform: scale(1.07);
 }
 .toolbar {
@@ -391,20 +346,20 @@ main {
 .toolbar button,
 #rangebar button {
   height: 32px;
-  padding: 0 9px;
-  color: #adadb1;
-  font-size: 13px;
+  padding: 0 8px;
+  color: var(--quiet);
+  font-size: var(--body);
 }
 .toolbar button:hover,
 #rangebar button:hover {
-  color: white;
+  color: var(--ink);
 }
 /* Press immediately. Ease only the release, leaving click and scroll semantics intact. */
 :is(.toolbar, #rangebar, #tools) button:is(:active, [aria-pressed='true']) {
   transition: opacity var(--button-fade, 0s);
 }
 :is(.toolbar, #rangebar, #tools) button:active {
-  background-color: #ffffff20;
+  background-color: var(--press);
   transform: scale(0.94);
 }
 .toolbar .i {
@@ -419,13 +374,12 @@ main {
   width: 13px;
   color: var(--gray);
 }
-#interval {
-  display: none;
-}
+
 #type {
   min-width: 85px;
 }
 #interval {
+  display: none;
   min-width: 57px;
 }
 #intervals {
@@ -437,14 +391,13 @@ main {
 }
 #intervals .active {
   color: var(--ink);
-  background: #1e1e20;
 }
 .view {
   --rail: 50px;
-  --rail-in: 145ms var(--glide);
-  --rail-out: 105ms ease-in;
+  --rail-in: var(--base) var(--ease);
+  --rail-out: var(--fast) ease-in;
   padding: 0 18px 0 16px;
-  margin-top: 7px;
+  margin-top: 8px;
   --rail-inset: 12px;
   min-height: 0;
   display: flex;
@@ -456,9 +409,8 @@ main {
 #toast,
 #capture button,
 dialog {
-  background: rgb(30 30 33 / 62%);
-  -webkit-backdrop-filter: blur(12px) saturate(85%);
-  backdrop-filter: blur(12px) saturate(85%);
+  background: var(--soft);
+  box-shadow: var(--shadow);
 }
 #tools {
   position: absolute;
@@ -468,10 +420,7 @@ dialog {
   width: var(--rail);
   height: 590px;
   max-height: calc(100% - 2 * var(--rail-inset));
-  box-shadow:
-    0 4px 14px #0003,
-    0 1px 4px #0002;
-  border-radius: 16px;
+  border-radius: var(--r3);
   transition: transform var(--rail-in);
   display: flex;
   flex-direction: column;
@@ -493,8 +442,8 @@ dialog {
 #tools button {
   width: 34px;
   min-height: 34px;
-  color: #c1c1c4;
-  border-radius: 10px;
+  color: var(--ink);
+  border-radius: var(--r2);
 }
 #tools button:disabled,
 #content .lineitem:disabled {
@@ -503,17 +452,17 @@ dialog {
 }
 #tools button:hover {
   color: var(--ink);
-  background: #ffffff12;
+  background: var(--tint);
 }
 #tools .active {
   color: var(--ink);
-  background: #ffffff1c;
+  background: var(--press);
 }
 #levelActions {
   --tray-top: 40px;
   --tray-bottom: 42px;
   --lift: 6px;
-  --reveal: 165ms var(--glide);
+  --reveal: 165ms var(--ease);
   --target: 30px;
   position: absolute;
   left: 50%;
@@ -525,12 +474,9 @@ dialog {
   align-items: center;
   gap: 4px;
   padding: 4px 4px 4px 12px;
-  background: rgb(28 28 31 / 94%);
-  border-radius: 13px;
-  box-shadow:
-    inset 0 0 0 1px #ffffff19,
-    0 2px 4px #0003,
-    0 6px 20px #0005;
+  background: var(--soft);
+  border-radius: 99px;
+  box-shadow: 0 0 0 1px var(--hair);
   transition:
     translate var(--dock-motion),
     transform var(--reveal),
@@ -559,25 +505,25 @@ dialog {
   bottom: auto;
 }
 #levelActions strong {
-  color: #f1f1f3;
-  font-weight: 560;
+  color: var(--ink);
+  font-weight: 500;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--body);
   min-width: 7ch;
   text-align: center;
-  margin-right: 7px;
+  margin-right: 8px;
 }
 #levelActions button {
   width: var(--target);
   height: var(--target);
-  border-radius: 9px;
-  font-size: 13px;
-  font-weight: 590;
+  border-radius: 99px;
+  font-size: var(--body);
+  font-weight: 500;
   outline-offset: 0;
 }
 #levelActions button:active {
   transform: scale(0.95);
-  transition-duration: 45ms;
+  transition-duration: var(--fast);
 }
 #levelActions :is(#levelBuy, #levelSell) {
   width: 48px;
@@ -587,16 +533,16 @@ dialog {
   background: color-mix(in srgb, currentColor 13%, var(--tint));
 }
 #levelBuy {
-  --tint: #54c59c26;
-  color: #79e1ba;
+  --tint: color-mix(in srgb, var(--up) 16%, transparent);
+  color: var(--up);
 }
 #levelSell {
-  --tint: #eb798126;
-  color: #ff9da3;
+  --tint: color-mix(in srgb, var(--down) 16%, transparent);
+  color: var(--down);
 }
 #roomPin,
 #levelAlert {
-  color: #d6d6da;
+  color: var(--ink);
   margin-left: 2px;
 }
 #levelActions #levelClose {
@@ -612,11 +558,10 @@ dialog {
     --target: 42px;
     gap: 3px;
     padding: 3px 3px 3px 10px;
-    border-radius: 15px;
+    border-radius: var(--r2);
   }
   #levelActions button {
-    border-radius: 12px;
-    font-size: 14px;
+    font-size: var(--body);
   }
   #levelActions #levelClose {
     margin-left: -3px;
@@ -635,15 +580,15 @@ dialog {
   #tools:not([inert]) ~ #levelActions,
   #levelActions:has(#roomPin:not([hidden])) {
     gap: 0;
-    padding-inline: 5px 1px;
+    padding-inline: 4px 1px;
   }
   #tools:not([inert]) ~ #levelActions button {
     width: 42px;
     margin: 0;
   }
   #tools:not([inert]) ~ #levelActions strong {
-    margin-right: 5px;
-    font-size: 11px;
+    margin-right: 4px;
+    font-size: var(--tiny);
   }
 }
 @media (max-height: 480px) {
@@ -663,7 +608,7 @@ dialog {
   cursor: crosshair;
 }
 #plot:focus-visible {
-  outline: 2px solid #bcf4df;
+  outline: 2px solid var(--up);
   outline-offset: -2px;
 }
 #chartReadout,
@@ -694,10 +639,10 @@ canvas {
   height: 16px;
   border-radius: 50%;
   background: var(--up);
-  color: #0c0c0d;
+  color: var(--bg);
   text-align: center;
   font:
-    650 10px/16px Inter,
+    500 10px/16px Inter,
     sans-serif;
   box-shadow: 0 0 0 2px var(--bg);
 }
@@ -722,10 +667,10 @@ canvas {
   top: 12px;
   pointer-events: none;
   color: var(--gray);
-  font-size: 12px;
+  font-size: var(--small);
   line-height: 21px;
   letter-spacing: 0;
-  text-shadow: 0 1px 3px #090909fe;
+  text-shadow: 0 1px 3px var(--bg);
 }
 #legend span {
   margin: 0 10px 0 4px;
@@ -749,43 +694,43 @@ canvas {
   gap: 10px;
   color: var(--gray);
   cursor: default;
-  font-size: 14px;
+  font-size: var(--body);
 }
 #chartState button {
-  background: #ffffff12;
+  background: var(--tint);
   padding: 12px 20px;
   color: var(--ink);
 }
 #chartState.switching {
-  background: #0c0c0d59;
+  background: #08080966;
   color: var(--ink);
   cursor: progress;
 }
 #chartState.switching:has(button[hidden]) {
   place-content: start;
   padding: 12px 16px;
-  color: #bbbcc0;
-  font-size: 12px;
+  color: var(--ink);
+  font-size: var(--small);
   line-height: 21px;
-  transition: opacity 110ms ease-out;
+  transition: opacity var(--fast) ease-out;
   @starting-style {
     opacity: 0;
   }
 }
 #chartState.switching:has(button:not([hidden])) {
-  background: #0c0c0dcc;
+  background: #080809cc;
 }
 #return {
   position: absolute;
   bottom: 46px;
   right: 95px;
   color: var(--ink);
-  background: #212123;
+  background: var(--raise);
   padding: 6px;
-  font-size: 12px;
+  font-size: var(--small);
   transition:
     opacity var(--dock-motion),
-    translate 155ms var(--glide);
+    translate var(--base) var(--ease);
 }
 /* Leave the tray clear and keep Latest in the corner between the axes. */
 #plot:has(+ #levelActions:not([hidden])) #return {
@@ -796,7 +741,7 @@ canvas {
 }
 #rangebar {
   padding: 0 calc(var(--pad) - 8px);
-  font-size: 12px;
+  font-size: var(--small);
   color: var(--gray);
 }
 #time {
@@ -806,12 +751,7 @@ canvas {
 #rangebar .active {
   color: var(--ink);
 }
-/* Keep the moving chart out of the rows without a second layer of blur. */
-#watchPanel {
-  background-color: var(--soft);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
+
 #watch {
   display: flex;
   flex-direction: column;
@@ -822,28 +762,27 @@ canvas {
   flex: none;
 }
 h2 {
-  font-size: 18px;
-  font-weight: 590;
-  letter-spacing: -0.035em;
+  font-size: var(--title);
+  letter-spacing: -0.04em;
 }
 .watchrow {
   display: grid;
   align-items: center;
   grid-template-columns: minmax(56px, 0.72fr) minmax(44px, 1fr) 1.2fr 0.85fr;
-  gap: 7px;
+  gap: 8px;
   padding: 0 12px;
   text-align: right;
   width: 100%;
-  border-radius: 11px;
-  font-size: 14px;
+  border-radius: var(--r2);
+  font-size: var(--body);
   min-height: 56px;
   flex: 1;
   max-height: 79px;
 }
 .watchrow > :first-child {
   text-align: left;
-  font-size: 14px;
-  font-weight: 570;
+  font-size: var(--body);
+  font-weight: 500;
 }
 .watchrow .clock {
   vertical-align: -1px;
@@ -851,13 +790,13 @@ h2 {
 }
 .watchrow.labels,
 .labels > :first-child {
-  font-size: 12px;
-  font-weight: 450;
+  font-size: var(--small);
+  font-weight: 400;
 }
 .labels {
   min-height: 26px;
   flex: none;
-  padding-bottom: 7px;
+  padding-bottom: 8px;
 }
 .spark {
   position: relative;
@@ -867,15 +806,15 @@ h2 {
   content: '';
   position: absolute;
   inset: 14px 20%;
-  border-radius: 4px;
-  background: #ffffff12;
-  transition: opacity 90ms;
+  border-radius: var(--r1);
+  background: var(--tint);
+  transition: opacity var(--fast);
 }
 .spark svg {
   width: 100%;
   height: 100%;
   overflow: visible;
-  transition: opacity 140ms ease-out;
+  transition: opacity var(--base) ease-out;
 }
 .spark:not([data-v]) svg,
 .spark[data-v]::before {
@@ -899,8 +838,8 @@ h2 {
 #ticket .sectionhead {
   padding: 0;
   height: auto;
-  margin-top: 23px;
-  gap: 11px;
+  margin-top: 24px;
+  gap: 12px;
 }
 .orderOptions {
   display: flex;
@@ -914,8 +853,8 @@ h2 {
   height: 40px;
   min-width: 86px;
   gap: 4px;
-  font-size: 14px;
-  color: #dbdbdd;
+  font-size: var(--body);
+  color: var(--ink);
 }
 #kind .i {
   color: var(--gray);
@@ -924,7 +863,7 @@ h2 {
   margin-left: auto;
   flex: none;
   width: 124px;
-  font-size: 14px;
+  font-size: var(--body);
 }
 #mode button {
   height: 32px;
@@ -939,9 +878,9 @@ h2 {
   overflow: hidden;
 }
 .switch {
-  border-radius: 11px;
+  border-radius: var(--r2);
   padding: 3px;
-  background: #0004;
+  background: var(--tint);
   position: relative;
   isolation: isolate;
   display: grid;
@@ -950,25 +889,25 @@ h2 {
 .switch button {
   height: 35px;
   color: var(--gray);
-  font-weight: 540;
+  font-weight: 500;
 }
 #balance,
 #get {
-  font-weight: 510;
-  color: #dadadc;
+  font-weight: 500;
+  color: var(--ink);
 }
 #ticket label,
 .field {
   display: flex;
   align-items: center;
-  gap: 9px;
-  border-radius: 11px;
-  border: 1px solid #ffffff10;
-  background: #0003;
-  transition: border-color 0.18s;
+  gap: 8px;
+  border-radius: var(--r2);
+  border: 1px solid var(--hair);
+  background: none;
+  transition: border-color var(--base);
   color: var(--gray);
-  font-size: 13px;
-  padding: 0 13px;
+  font-size: var(--body);
+  padding: 0 12px;
   height: 50px;
 }
 #ticket input,
@@ -978,40 +917,40 @@ h2 {
   flex: 1;
   text-align: right;
   outline: none;
-  font-weight: 520;
-  font-size: 16px;
-  color: white;
+  font-weight: 500;
+  font-size: var(--lead);
+  color: var(--ink);
 }
 #ticket strong {
-  color: #d6d6da;
-  font-weight: 550;
+  color: var(--ink);
+  font-weight: 500;
 }
 #presets {
   display: flex;
-  gap: 7px;
+  gap: 8px;
   margin-top: -4px;
 }
 #presets button {
   flex: 1;
-  background: #ffffff10;
-  color: #c5c5c7;
-  font-size: 12px;
+  background: var(--tint);
+  color: var(--ink);
+  font-size: var(--small);
   height: 32px;
 }
 #presets button:hover {
   color: var(--ink);
-  background: #ffffff1c;
+  background: var(--press);
 }
 #submit {
   height: 46px;
-  font-size: 15px;
+  font-size: var(--body);
 }
 
 .dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #858589;
+  background: var(--ink);
 }
 #feed[data-state='live'] .dot {
   background: var(--up);
@@ -1030,54 +969,40 @@ body.focus #workspace {
 }
 dialog {
   --away: translateY(14px);
-  --in: 185ms var(--glide);
-  --out: 130ms ease-in;
+  --in: var(--base) var(--ease);
+  --out: var(--base) ease-in;
   color: var(--ink);
   border: 0;
-  background-image: linear-gradient(155deg, #ffffff09, transparent 62%);
-  box-shadow:
-    0 12px 42px #0004,
-    0 3px 10px #0002;
-  border-radius: 21px;
+  border-radius: var(--r3);
   padding: 0;
   width: min(404px, calc(100vw - 28px));
   max-height: 90dvh;
   scrollbar-width: none;
 }
 dialog::backdrop {
-  background: rgb(4 4 6 / 34%);
-  -webkit-backdrop-filter: blur(9px) saturate(85%);
-  backdrop-filter: blur(9px) saturate(85%);
+  background: var(--scrim);
 }
 dialog .sectionhead {
   height: auto;
   padding: 20px 22px 12px;
   z-index: 1;
 }
-dialog #close {
-  color: #ccc;
-  margin-right: -3px;
-}
-dialog #close:hover {
-  background: #ffffff1c;
-}
+
 #close .i {
   width: 15px;
   height: 15px;
   stroke-width: 2;
 }
-dialog .primary {
-  background: #f8f8f8;
-}
+
 dialog .field {
-  background: #ffffff0b;
-  border-color: #ffffff14;
-  border-radius: 12px;
+  background: var(--tint);
+  border-color: var(--hair);
+  border-radius: var(--r2);
   height: 45px;
 }
 dialog:is([data-view='interval'], [data-view='chart'], [data-view='indicators']) {
-  --in: 125ms var(--glide);
-  --out: 75ms ease-in;
+  --in: var(--fast) var(--ease);
+  --out: var(--fast) ease-in;
 }
 dialog[data-view='markets'] {
   width: min(480px, calc(100vw - 24px));
@@ -1103,7 +1028,7 @@ dialog:is([data-view='markets'], [data-view='edit']) .field {
   background: transparent;
   border: 0;
   height: 58px;
-  padding: 0 43px 0 11px;
+  padding: 0 43px 0 12px;
   gap: 10px;
 }
 dialog[data-view='edit'] .field {
@@ -1118,8 +1043,8 @@ dialog[data-view='edit'] .field {
   min-width: 44px;
 }
 #content .list button {
-  padding: 13px 12px;
-  gap: 13px;
+  padding: 12px 12px;
+  gap: 12px;
 }
 #content .list > p {
   padding: 22px;
@@ -1127,10 +1052,10 @@ dialog[data-view='edit'] .field {
 }
 #content .lineitem:hover,
 #content .lineitem.active {
-  background: #ffffff0b;
+  background: var(--tint);
 }
 #content .lineitem:focus-visible {
-  outline: 1px solid #777;
+  outline: 1px solid var(--quiet);
   outline-offset: -2px;
 }
 #content .lineitem:active {
@@ -1139,11 +1064,11 @@ dialog[data-view='edit'] .field {
 .toggle {
   width: 34px;
   height: 20px;
-  background: #444447;
-  border-radius: 13px;
+  background: var(--press);
+  border-radius: 99px;
   flex: none;
   position: relative;
-  transition: background 0.16s;
+  transition: background var(--base);
 }
 .toggle:before {
   content: '';
@@ -1152,40 +1077,48 @@ dialog[data-view='edit'] .field {
   top: 3px;
   width: 14px;
   height: 14px;
-  background: #e5e5e8;
+  background: var(--ink);
   border-radius: 50%;
   transition:
-    transform 0.18s cubic-bezier(0.22, 0.77, 0.23, 1),
-    background 0.18s;
+    transform var(--base) var(--ease),
+    background var(--base);
 }
 [aria-checked='true'] .toggle {
-  background: #f0f0f1;
+  background: var(--ink);
 }
 [aria-checked='true'] .toggle:before {
   transform: translateX(14px);
-  background: #212123;
+  background: var(--raise);
 }
-dialog:has([data-id]) #content {
+dialog:is(:has([data-id]), [data-view='share']) #content {
   padding: 0 10px 12px;
   gap: 1px;
 }
 dialog[data-view='keyboard'] #content {
-  gap: 15px;
-  padding-top: 7px;
+  gap: 16px;
+  padding-top: 8px;
 }
 dialog[data-view='chart'] #content button {
-  padding-block: 13px;
+  padding-block: 12px;
 }
 #content details {
-  font-size: 13px;
-  color: #a3a3a6;
+  font-size: var(--body);
+  color: var(--gray);
   padding-bottom: 3px;
 }
 #content summary {
   cursor: pointer;
+  width: max-content;
+  transition: color var(--fast) ease-out;
+  &:hover {
+    color: var(--ink);
+  }
+  &::marker {
+    color: var(--quiet);
+  }
 }
 #content details p {
-  padding: 7px 0 0;
+  padding: 8px 0 0;
 }
 #content .negative {
   color: var(--down);
@@ -1210,21 +1143,21 @@ dialog[data-view='chart'] #content button {
   align-items: center;
   justify-content: center;
   height: 46px;
-  border-radius: 12px;
-  background: #ffffff0e;
+  border-radius: var(--r2);
+  background: var(--tint);
   text-decoration: none;
-  font-weight: 520;
+  font-weight: 500;
 }
 #content .receipt :is(a, .lineitem):hover {
-  background: #ffffff18;
+  background: var(--press);
 }
 .receipt .wallet {
   justify-self: start;
-  font-size: 14px;
+  font-size: var(--body);
   color: var(--gray);
 }
 .receipt h2 {
-  font-size: 30px;
+  font-size: var(--figure);
   letter-spacing: -0.04em;
 }
 
@@ -1254,14 +1187,14 @@ dialog[data-view='chart'] #content button {
   text-align: left;
   white-space: normal;
   padding: 10px 12px;
-  border-radius: 11px;
+  border-radius: var(--r2);
 }
 #content p,
 .lineitem small {
   color: var(--gray);
   line-height: 1.45;
-  font-size: 13px;
-  font-weight: 420;
+  font-size: var(--body);
+  font-weight: 400;
   display: block;
   overflow-wrap: anywhere;
 }
@@ -1275,7 +1208,7 @@ dialog[data-view='chart'] #content button {
 }
 #content .field input {
   text-align: left;
-  font-size: 15px;
+  font-size: var(--body);
 }
 #content .list {
   overflow: auto;
@@ -1285,15 +1218,15 @@ dialog[data-view='chart'] #content button {
 }
 .entry {
   border-radius: 0;
-  border-top: 1px solid var(--line);
-  padding: 13px 0;
+  border-top: 1px solid var(--hair);
+  padding: 12px 0;
 }
 #content .minor {
-  color: #d8d8dc;
+  color: var(--ink);
   padding: 8px 10px;
-  font-size: 13px;
-  border-radius: 10px;
-  background: #ffffff08;
+  font-size: var(--body);
+  border-radius: var(--r2);
+  background: var(--tint);
 }
 #toast {
   position: fixed;
@@ -1306,32 +1239,28 @@ dialog[data-view='chart'] #content button {
   pointer-events: none;
   width: max-content;
   max-width: min(380px, calc(100vw - 40px));
-  padding: 12px 19px;
-  color: #f6f6f7;
-  font-size: 13px;
-  font-weight: 490;
+  padding: 12px 20px;
+  color: var(--ink);
+  font-size: var(--body);
+  font-weight: 500;
   line-height: 1.45;
   text-align: center;
-  border-radius: 22px;
-  background-color: rgb(41 41 45 / 66%);
-  box-shadow:
-    0 6px 24px #0003,
-    inset 0 1px #ffffff0b;
+  border-radius: 99px;
   visibility: hidden;
   opacity: 0;
   transform: translate(-50%, 9px) scale(0.98);
   transition:
-    transform 190ms ease-in,
-    opacity 170ms ease-in,
-    visibility 0s 190ms;
+    transform var(--base) ease-in,
+    opacity var(--base) ease-in,
+    visibility 0s var(--base);
 }
 #toast.visible {
   visibility: visible;
   transform: translate(-50%, 0);
   opacity: 1;
   transition:
-    transform 270ms var(--glide),
-    opacity 170ms ease-out;
+    transform var(--base) var(--ease),
+    opacity var(--base) ease-out;
 }
 @starting-style {
   #toast.visible {
@@ -1345,7 +1274,7 @@ dialog[data-view='chart'] #content button {
 #content .between small {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--small);
 }
 .orderList {
   margin: -8px -10px;
@@ -1359,74 +1288,72 @@ dialog[data-view='chart'] #content button {
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
-  font-weight: 530;
-  border-radius: 10px;
+  font-weight: 500;
+  border-radius: var(--r2);
 }
 .manageOrder > :last-child {
   text-align: right;
 }
 .manageOrder[data-side='buy'] > :first-child {
-  color: #89e3c2;
+  color: var(--up);
 }
 .manageOrder[data-side='sell'] > :first-child {
-  color: #ffadb2;
+  color: var(--down);
 }
 .manageOrder small {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
-  font-weight: 450;
-  color: #aaaab0;
+  font-size: var(--small);
+  font-weight: 400;
+  color: var(--gray);
 }
 .manageOrder:active {
-  background: #ffffff12;
+  background: var(--tint);
   transform: scale(0.99);
 }
-#dialog[data-sheet='orders'] {
-  background-color: rgb(28 28 30 / 90%);
-}
+
 #dialog[data-sheet='orders'] [data-id='confirm'] {
-  color: #ffadb2;
+  color: var(--down);
 }
 #dialog[data-sheet='orders'] .between strong {
   color: var(--ink);
-  font-weight: 520;
+  font-weight: 500;
 }
 #content #applyLimit:disabled,
 #content .minor:disabled {
   cursor: default;
   transform: none;
   filter: none;
-  color: #99999e;
-  background: #ffffff10;
+  color: var(--gray);
+  background: var(--tint);
   box-shadow: none;
 }
 #content .field #newLimit {
   text-align: right;
-  font-size: 16px;
+  font-size: var(--lead);
 }
 #content h3 {
   margin: 2px 0 0;
-  padding-top: 17px;
-  border-top: 1px solid #303033;
-  font-weight: 550;
-  font-size: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hair);
+  font-weight: 500;
+  font-size: var(--body);
 }
 #content .total h2 {
-  font-size: 28px;
-  letter-spacing: -0.04em;
-  font-weight: 520;
+  font-size: var(--figure);
+  letter-spacing: -0.045em;
+  font-weight: 400;
   margin: 4px 0;
 }
 #content .total {
-  padding-bottom: 5px;
+  padding-bottom: 4px;
 }
 #content #reset {
   margin-top: 3px;
   padding: 12px;
 }
 #content #reset:hover {
-  background: #ffffff0e;
+  background: var(--tint);
 }
 #content .between span {
   overflow-wrap: anywhere;
@@ -1447,7 +1374,7 @@ dialog[data-view='chart'] #content button {
 }
 @media (max-width: 840px) {
   #content .field input {
-    font-size: 16px;
+    font-size: var(--lead);
   }
 }
 @media (max-width: 365px) {
@@ -1488,7 +1415,7 @@ dialog[data-view='chart'] #content button {
 .watchrow .clock {
   width: 12px;
   height: 12px;
-  color: #b0b0b5;
+  color: var(--gray);
   stroke-width: 2;
 }
 #feed[data-state='snapshot'] .dot,
@@ -1497,10 +1424,10 @@ dialog[data-view='chart'] #content button {
   display: none;
 }
 #status {
-  color: #b0b0b5;
+  color: var(--gray);
   cursor: pointer;
-  padding: 8px 5px;
-  font-size: 12px;
+  padding: 8px 4px;
+  font-size: var(--small);
 }
 #status:hover {
   color: var(--ink);
@@ -1516,7 +1443,7 @@ dialog[data-view='chart'] #content button {
   display: inline-block;
 }
 #legend.reading {
-  background: #0c0c0dcc;
+  background: #080809cc;
   padding-right: 6px;
 }
 #legend:not(.reading) span {
@@ -1527,9 +1454,9 @@ dialog[data-view='chart'] #content button {
   gap: 8px;
   height: 34px;
   padding-inline: 8px 10px;
-  color: #c5c5cb;
-  font-size: 13px;
-  font-weight: 510;
+  color: var(--ink);
+  font-size: var(--body);
+  font-weight: 500;
   outline-offset: -1px;
 }
 #openOrders::after,
@@ -1544,8 +1471,8 @@ dialog[data-view='chart'] #content button {
   transform: rotate(45deg);
   opacity: 0.65;
   transition:
-    translate 160ms var(--glide),
-    opacity 140ms;
+    translate var(--base) var(--ease),
+    opacity var(--base);
 }
 .orderActions #openOrders {
   height: 40px;
@@ -1553,7 +1480,7 @@ dialog[data-view='chart'] #content button {
 @media (hover: hover) {
   :is(#openOrders, #orders, .manageOrder):hover {
     color: var(--ink);
-    background-color: #ffffff0d;
+    background-color: var(--tint);
   }
   :is(#openOrders, #orders, .manageOrder):hover::after {
     translate: 2px;
@@ -1561,7 +1488,7 @@ dialog[data-view='chart'] #content button {
   }
 }
 #liveHint {
-  font-size: 13px;
+  font-size: var(--body);
   color: var(--gray);
   line-height: 1.55;
 }
@@ -1571,33 +1498,31 @@ dialog[data-view='chart'] #content button {
   position: absolute;
   inset: 3px auto 3px 3px;
   width: calc(50% - 3px);
-  background: #303032;
-  box-shadow:
-    0 1px 4px #0003,
-    inset 0 1px 0 #ffffff0b;
-  border-radius: 8px;
+  background: var(--press);
+
+  border-radius: var(--r1);
   z-index: -1;
-  transition: transform 0.19s cubic-bezier(0.2, 0.8, 0.24, 1);
+  transition: transform var(--base) var(--ease);
 }
 .switch:has(> :last-child.active):before {
   transform: translateX(100%);
 }
 .switch .active {
-  color: white;
+  color: var(--ink);
 }
 .switch button:hover {
   background: none;
-  color: #fff;
+  color: var(--ink);
 }
 #stats small,
 .watchrow.labels,
 .watchrow.labels span {
-  color: #969699;
+  color: var(--gray);
 }
 
 #ticket label:focus-within,
 .field:focus-within {
-  border-color: #9a9a9e;
+  border-color: var(--gray);
 }
 .watchrow:active {
   transform: scale(0.992);
@@ -1606,7 +1531,7 @@ dialog[data-view='chart'] #content button {
   transform: translateY(2px);
 }
 .down {
-  transition: transform 0.14s;
+  transition: transform var(--base);
 }
 /* Mobile sheets share one surface and motion. Desktop panels enter from the side. */
 @media (width > 800px) and ((height > 540px) or (not (pointer: coarse))) {
@@ -1622,9 +1547,7 @@ dialog[data-view='chart'] #content button {
     width: 432px;
   }
   :is(#watchPanel, #dialog[data-sheet='portfolio'], #dialog[data-sheet='orders'])::backdrop {
-    background: #05050761;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    background: var(--veil);
   }
 }
 dialog[open] {
@@ -1632,11 +1555,11 @@ dialog[open] {
   opacity: 1;
   transition:
     transform var(--in),
-    opacity 130ms ease-out;
+    opacity var(--base) ease-out;
 }
 dialog[open]::backdrop {
   opacity: 1;
-  transition: opacity 180ms ease-out;
+  transition: opacity var(--base) ease-out;
 }
 dialog[open][inert] {
   transform: var(--away);
@@ -1647,7 +1570,7 @@ dialog[open][inert] {
 }
 dialog[open][inert]::backdrop {
   opacity: 0;
-  transition-duration: 130ms;
+  transition-duration: var(--base);
 }
 @starting-style {
   dialog[open] {
@@ -1668,7 +1591,7 @@ dialog[open][inert]::backdrop {
     max-width: 100%;
     max-height: min(var(--sheet-height, 94dvh), calc(100dvh - max(8px, env(safe-area-inset-top))));
     padding-bottom: env(safe-area-inset-bottom);
-    border-radius: 24px 24px 0 0;
+    border-radius: var(--r3) var(--r3) 0 0;
     overscroll-behavior: contain;
     -webkit-tap-highlight-color: transparent;
   }
@@ -1676,8 +1599,8 @@ dialog[open][inert]::backdrop {
     --sheet-height: 100dvh;
   }
   #orderPrice {
-    color: #c6c6c9;
-    font-size: 14px;
+    color: var(--ink);
+    font-size: var(--body);
     font-weight: 500;
   }
   body:has(> dialog[data-sheet][open]) #toast {
@@ -1708,20 +1631,18 @@ dialog[open][inert]::backdrop {
 #actions button {
   height: 40px;
   width: 100px;
-  font-size: 14px;
-  font-weight: 580;
-  border-radius: 12px;
+  font-size: var(--body);
+  font-weight: 500;
+  border-radius: 99px;
 }
 #sellNow {
-  background: #262628;
-  color: #f3f3f4;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--ink);
 }
 #sellNow:hover {
-  background: #333336;
+  background: var(--tint);
 }
-#actions .primary:hover {
-  background: #ddd;
-}
+
 #star {
   height: 32px;
   margin-left: 3px;
@@ -1735,10 +1656,10 @@ dialog[open][inert]::backdrop {
   margin-top: 3px;
 }
 .dismiss:hover {
-  background: #ffffff1c;
+  background: var(--tint);
 }
 #orderError {
-  font-size: 13px;
+  font-size: var(--body);
   color: var(--down);
 }
 
@@ -1748,10 +1669,10 @@ dialog[open][inert]::backdrop {
 }
 
 #rows .watchrow.selected {
-  background: #ffffff10;
+  background: var(--tint);
 }
 #rows .watchrow:hover {
-  background: #ffffff16;
+  background: var(--press);
 }
 #empty {
   height: 44px;
@@ -1760,15 +1681,12 @@ dialog[open][inert]::backdrop {
 #close {
   width: 32px;
   height: 32px;
-  background: #ffffff0d;
-  border-radius: 50%;
 }
 .dismiss .i {
   width: 15px;
 }
 #draw.active {
-  background: #202022;
-  color: #fff;
+  color: var(--ink);
 }
 @media (min-width: 1550px) {
   :root {
@@ -1801,7 +1719,7 @@ dialog[open][inert]::backdrop {
     gap: 24px;
   }
   #price {
-    font-size: 27px;
+    font-size: var(--figure);
   }
   #actions button {
     width: 90px;
@@ -1826,7 +1744,7 @@ dialog[open][inert]::backdrop {
     gap: 2px;
   }
   .toolbar button {
-    padding: 0 7px;
+    padding: 0 8px;
   }
   #quote {
     gap: 8px;
@@ -1847,7 +1765,7 @@ dialog[open][inert]::backdrop {
     box-shadow: none;
   }
   #price {
-    font-size: 25px;
+    font-size: var(--figure);
   }
   nav {
     margin-left: 10px;
@@ -1865,16 +1783,17 @@ dialog[open][inert]::backdrop {
     display: none;
   }
   :root {
+    --body: 14px;
     --head: 60px;
     --foot: calc(70px + env(safe-area-inset-bottom));
     --pad: 18px;
   }
   header {
-    gap: 5px;
+    gap: 4px;
     padding-inline: 20px;
   }
   .brand {
-    font-size: 20px;
+    font-size: var(--title);
   }
   #workspace {
     grid-template-columns: minmax(0, 1fr);
@@ -1885,7 +1804,7 @@ dialog[open][inert]::backdrop {
   }
   #interval {
     display: inline-flex;
-    font-weight: 560;
+    font-weight: 500;
     color: var(--ink);
   }
   .toolbar button,
@@ -1904,18 +1823,18 @@ dialog[open][inert]::backdrop {
     grid-template-columns: repeat(4, 1fr);
     height: var(--foot);
     background: var(--bg);
-    border-top: 1px solid #ffffff0e;
+    border-top: 1px solid var(--hair);
     padding: 4px max(6px, env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom))
       max(6px, env(safe-area-inset-left));
   }
   #mobile button {
     flex-direction: column;
-    gap: 5px;
-    font-size: 12px;
+    gap: 4px;
+    font-size: var(--small);
     line-height: 15px;
-    letter-spacing: -0.01em;
-    font-weight: 520;
-    color: #c6c6c9;
+
+    font-weight: 500;
+    color: var(--ink);
     background: transparent;
     -webkit-tap-highlight-color: transparent;
   }
@@ -1929,14 +1848,14 @@ dialog[open][inert]::backdrop {
     color: var(--ink);
   }
   #mobile button:active {
-    color: white;
+    color: var(--ink);
     background: var(--soft);
     transform: scale(0.95);
-    transition-duration: 70ms;
+    transition-duration: var(--fast);
   }
   @media (hover: hover) {
     #mobile button:hover {
-      color: white;
+      color: var(--ink);
       background: var(--soft);
     }
   }
@@ -1954,14 +1873,14 @@ dialog[open][inert]::backdrop {
   }
   #tools {
     height: 516px;
-    padding: 5px 0;
-    border-radius: 14px;
+    padding: 4px 0;
+    border-radius: var(--r2);
   }
   #legend {
     left: 12px;
   }
   #pair {
-    font-size: 15px;
+    font-size: var(--body);
     min-height: 34px;
   }
   #star {
@@ -1972,12 +1891,12 @@ dialog[open][inert]::backdrop {
     gap: 12px;
   }
   #price {
-    font-size: clamp(26px, 7.5vw, 33px);
-    font-weight: 455;
+    font-size: clamp(28px, 7.5vw, 34px);
+    font-weight: 400;
     letter-spacing: -0.04em;
   }
   #change {
-    font-size: 14px;
+    font-size: var(--body);
     font-weight: 500;
   }
 }
@@ -1994,7 +1913,7 @@ dialog[open][inert]::backdrop {
     min-height: 40px;
   }
   #legend {
-    font-size: 11px;
+    font-size: var(--tiny);
     top: 6px;
     left: 9px;
   }
@@ -2006,7 +1925,7 @@ dialog[open][inert]::backdrop {
     display: none;
   }
   #legend span {
-    margin: 0 5px 0 2px;
+    margin: 0 4px 0 2px;
   }
   #legend:not(.reading) {
     display: none;
@@ -2027,21 +1946,21 @@ dialog[open][inert]::backdrop {
   .toolbar button,
   .toolbar .icon,
   #rangebar button {
-    font-size: 12px;
+    font-size: var(--small);
     padding: 0 6px;
     width: auto;
   }
   .toolbar button {
-    font-size: 13px;
+    font-size: var(--body);
   }
   #rows .watchrow {
-    font-size: 13px;
+    font-size: var(--body);
   }
 }
 @media (max-width: 425px) {
   .toolbar .icon,
   .toolbar button {
-    padding: 0 5px;
+    padding: 0 4px;
   }
   #ticket {
     gap: 16px;
@@ -2058,7 +1977,7 @@ dialog[open][inert]::backdrop {
     gap: 0;
   }
   .toolbar button {
-    font-size: 12px;
+    font-size: var(--small);
     padding: 0 4px;
   }
 }
@@ -2082,7 +2001,7 @@ dialog[open][inert]::backdrop {
     padding-inline: 14px;
   }
   #price {
-    font-size: 24px;
+    font-size: var(--figure);
   }
   #quote {
     gap: 8px;
@@ -2090,13 +2009,13 @@ dialog[open][inert]::backdrop {
 }
 @media (max-height: 480px) and (max-width: 800px) {
   #price {
-    font-size: 19px;
+    font-size: var(--lead);
   }
   #change {
-    font-size: 12px;
+    font-size: var(--small);
   }
   #quote {
-    gap: 7px;
+    gap: 8px;
   }
 }
 @media (max-height: 480px) {
@@ -2161,11 +2080,11 @@ dialog[open][inert]::backdrop {
     gap: 8px;
   }
   #ticket {
-    padding: 0 17px 18px;
+    padding: 0 16px 18px;
   }
   #mode {
     width: 112px;
-    font-size: 13px;
+    font-size: var(--body);
   }
 }
 @media (max-width: 355px) {
@@ -2173,7 +2092,7 @@ dialog[open][inert]::backdrop {
     width: 100px;
   }
   #orderPrice {
-    font-size: 12px;
+    font-size: var(--small);
   }
   #rangebar {
     overflow: auto;
@@ -2209,30 +2128,30 @@ dialog[open][inert]::backdrop {
   cursor: pointer;
 }
 .touch #ticket label:not(.editing) {
-  border-color: #ffffff10;
+  border-color: var(--hair);
 }
 .touch #ticket label.editing {
-  background: #ffffff08;
-  border-color: #ffffff38;
-  color: #dedee1;
+  background: var(--tint);
+  border-color: var(--edge);
+  color: var(--ink);
 }
 .touch #ticket input {
-  font-size: 21px;
-  letter-spacing: -0.035em;
+  font-size: var(--title);
+  letter-spacing: -0.04em;
   caret-color: transparent;
   -webkit-user-select: none;
   user-select: none;
   cursor: pointer;
 }
 .touch #ticket input::placeholder {
-  color: #88888d;
+  color: var(--quiet);
 }
 .touch #presets {
   margin-top: -3px;
 }
 .touch #presets button {
   height: 35px;
-  font-size: 13px;
+  font-size: var(--body);
 }
 #keypad {
   display: grid;
@@ -2246,10 +2165,10 @@ dialog[open][inert]::backdrop {
   transition: none;
   background: transparent;
   color: var(--ink);
-  font-size: 24px;
-  font-weight: 450;
+  font-size: var(--figure);
+  font-weight: 400;
   letter-spacing: -0.04em;
-  border-radius: 14px;
+  border-radius: var(--r2);
 }
 #keypad .i {
   width: 23px;
@@ -2263,7 +2182,6 @@ dialog[open][inert]::backdrop {
 }
 .touch #submit {
   height: 49px;
-  border-radius: 15px;
 }
 
 @media (max-height: 690px) {
@@ -2271,7 +2189,7 @@ dialog[open][inert]::backdrop {
     padding: 0 16px 10px;
   }
   .touch #ticket .sectionhead {
-    margin-top: 11px;
+    margin-top: 12px;
   }
   .touch #ticket label,
   .touch #submit {
@@ -2286,7 +2204,7 @@ dialog[open][inert]::backdrop {
     --space: 5px;
   }
   .touch #ticket .sectionhead {
-    margin-top: 9px;
+    margin-top: 8px;
   }
 }
 @media (max-height: 540px) and (min-width: 380px) {
@@ -2327,7 +2245,7 @@ dialog[open][inert]::backdrop {
     margin-left: 0;
   }
   .touch #orderPrice {
-    font-size: 12px;
+    font-size: var(--small);
   }
 }
 @media (max-height: 540px) and (min-width: 380px) and (max-width: 539px) {
@@ -2337,10 +2255,10 @@ dialog[open][inert]::backdrop {
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   }
   .touch #orderTitle {
-    font-size: 15px;
+    font-size: var(--body);
   }
   .touch #ticket #mode {
-    font-size: 12px;
+    font-size: var(--small);
   }
   .touch #ticket .sectionhead,
   .touch #presets {
@@ -2351,19 +2269,19 @@ dialog[open][inert]::backdrop {
   }
   .touch #kind {
     min-width: 60px;
-    font-size: 12px;
+    font-size: var(--small);
     gap: 1px;
   }
   .touch #ticket label {
-    font-size: 11px;
+    font-size: var(--tiny);
     gap: 4px;
-    padding: 0 7px;
+    padding: 0 8px;
   }
   .touch #ticket input {
-    font-size: 16px;
+    font-size: var(--lead);
   }
   .touch #ticket strong {
-    font-size: 11px;
+    font-size: var(--tiny);
   }
 }
 /* In short landscape views, use the free space below the order fields. */
@@ -2402,9 +2320,9 @@ dialog[open][inert]::backdrop {
     box-sizing: content-box;
     width: 36px;
     height: 4px;
-    padding: 7px 30px;
+    padding: 8px 30px;
     border-radius: 32px / 9px;
-    background: #ffffff45 content-box;
+    background: var(--press) content-box;
     touch-action: none;
   }
   .touch[data-sheet] #ticket .sectionhead {
@@ -2413,7 +2331,7 @@ dialog[open][inert]::backdrop {
   }
   @media (max-height: 690px) {
     .touch[data-sheet] #ticket .sectionhead {
-      padding-top: 11px;
+      padding-top: 12px;
     }
     .touch[data-sheet] .sectionhead::before {
       padding-block: 4px;
@@ -2422,7 +2340,7 @@ dialog[open][inert]::backdrop {
   }
   @media (max-height: 620px) {
     .touch[data-sheet] #ticket .sectionhead {
-      padding-top: 9px;
+      padding-top: 8px;
     }
     .touch[data-sheet] .sectionhead::before {
       padding-block: 3px;
@@ -2438,31 +2356,22 @@ dialog[open][inert]::backdrop {
 /* Shared charts */
 #share {
   flex: none;
-  width: 82px;
   position: relative;
-  color: #e0e0e3;
+  color: var(--ink);
   height: 32px;
   padding: 0 8px;
-  background: #1c1c1f;
-  border-radius: 9px;
   gap: 6px;
-  margin-left: 10px;
-  font:
-    500 13px Inter,
-    sans-serif;
+  margin-left: 8px;
 }
 #share .i {
   width: 16px;
   height: 16px;
 }
 #share:hover {
-  background: #29292d;
-  color: var(--ink);
+  background: var(--tint);
 }
 #share.joined {
-  background: #ffffff0f;
-  color: var(--ink);
-  border-radius: 11px;
+  background: var(--tint);
 }
 #share.joined .share,
 #share:not(.joined) :is(.people, .roomLabel),
@@ -2471,7 +2380,7 @@ dialog[open][inert]::backdrop {
 }
 #roomCount {
   font-variant-numeric: tabular-nums;
-  font-weight: 540;
+  font-weight: 500;
   margin-left: -4px;
 }
 #share.unread:after {
@@ -2479,7 +2388,7 @@ dialog[open][inert]::backdrop {
   position: absolute;
   top: 3px;
   right: 3px;
-  background: white;
+  background: var(--ink);
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -2492,7 +2401,7 @@ dialog[open][inert]::backdrop {
   gap: 10px;
 }
 #content .roomNote {
-  font-size: 12px;
+  font-size: var(--small);
   line-height: 1.45;
   text-align: center;
 }
@@ -2518,7 +2427,7 @@ dialog[open][inert]::backdrop {
   background: transparent;
   color: var(--ink);
   transition:
-    opacity 160ms ease-in,
+    opacity var(--base) ease-in,
     transform var(--slide-out);
 }
 #capture[inert] {
@@ -2528,17 +2437,13 @@ dialog[open][inert]::backdrop {
 #capture button {
   max-width: 100%;
   gap: clamp(8px, 3vw, 12px);
-  padding: 9px 12px 9px 9px;
-  background-color: rgb(37 37 40 / 83%);
-  box-shadow:
-    0 8px 30px #0004,
-    inset 0 1px #ffffff10;
-  border-radius: 18px;
-  font-size: 14px;
+  padding: 8px 12px 8px 8px;
+  border-radius: var(--r3);
+  font-size: var(--body);
   text-align: left;
 }
 #capture.snap button {
-  animation: capture-in 260ms var(--glide) 210ms backwards;
+  animation: capture-in var(--base) var(--ease) var(--base) backwards;
 }
 @keyframes capture-in {
   from {
@@ -2551,18 +2456,16 @@ dialog[open][inert]::backdrop {
   height: 44px;
   flex: none;
   object-fit: cover;
-  border-radius: 10px;
-  outline: 1px solid #ffffff15;
+  border-radius: var(--r2);
+  outline: 1px solid var(--hair);
 }
 #capture > img {
   position: fixed;
   opacity: 0;
   pointer-events: none;
   translate: -50% -50%;
-  border-radius: 16px;
-  box-shadow:
-    0 12px 44px #0007,
-    0 0 0 1px #ffffff2b;
+  border-radius: var(--r3);
+  box-shadow: var(--shadow);
 }
 #capture span {
   overflow: hidden;
@@ -2571,18 +2474,18 @@ dialog[open][inert]::backdrop {
 #capture small {
   display: block;
   margin-top: 3px;
-  color: #b9b9be;
-  font-size: 12px;
-  font-weight: 420;
+  color: var(--gray);
+  font-size: var(--small);
+  font-weight: 400;
 }
 #capture b {
-  padding: 9px 11px;
-  border-radius: 24px;
-  background: #ffffff12;
-  font-weight: 540;
+  padding: 8px 12px;
+  border-radius: var(--r3);
+  background: var(--tint);
+  font-weight: 500;
 }
 #capture button:hover b {
-  background: #ffffff20;
+  background: var(--press);
 }
 #dialog[open][data-view='image'] ~ #toast {
   bottom: 45%;
@@ -2594,7 +2497,7 @@ dialog[open][inert]::backdrop {
   width: 100%;
   max-height: max(100px, 90dvh - 156px);
   object-fit: contain;
-  border-radius: 12px;
+  border-radius: var(--r2);
 }
 #content #imageAction {
   max-width: 340px;
@@ -2604,7 +2507,7 @@ dialog[open][inert]::backdrop {
   color: var(--down);
 }
 #roomPanel {
-  --message-size: 14px;
+  --message-size: var(--body);
   position: fixed;
   z-index: 7;
   top: calc(var(--head) + 8px);
@@ -2618,14 +2521,10 @@ dialog[open][inert]::backdrop {
   flex-direction: column;
   padding: 12px 14px 14px;
   gap: 10px;
-  border-radius: 18px;
-  box-shadow:
-    0 16px 55px #0005,
-    inset 0 1px #ffffff0c;
-  background-color: rgb(23 23 26 / 96%);
+  border-radius: var(--r3);
   transition:
     transform var(--slide-in),
-    opacity 0.15s;
+    opacity var(--base);
 }
 #roomGrip,
 #resizeRoom,
@@ -2638,7 +2537,7 @@ dialog[open][inert]::backdrop {
   flex-direction: column;
   gap: 8px;
   flex: 0 1 auto;
-  animation: message-in 150ms var(--glide);
+  animation: message-in var(--base) var(--ease);
 }
 @media (max-height: 580px) {
   #roomOptions:not([hidden]) ~ * {
@@ -2646,16 +2545,16 @@ dialog[open][inert]::backdrop {
   }
 }
 #roomOptions .roomActions {
-  border-top: 1px solid #ffffff10;
+  border-top: 1px solid var(--hair);
   padding-top: 6px;
 }
 .roomHead {
   flex: none;
 }
 .roomHead #roomDetails {
-  margin-left: -5px;
-  font-size: 14px;
-  font-weight: 550;
+  margin-left: -4px;
+  font-size: var(--body);
+  font-weight: 500;
   color: var(--ink);
   padding: 6px;
   gap: 6px;
@@ -2666,10 +2565,9 @@ dialog[open][inert]::backdrop {
 #roomDetails .down {
   width: 14px;
   color: var(--gray);
+  transition: transform var(--base) var(--ease);
 }
-#roomDetails .down {
-  transition: transform 150ms var(--glide);
-}
+
 #roomDetails[aria-expanded='true'] .down {
   transform: rotate(180deg);
 }
@@ -2677,20 +2575,20 @@ dialog[open][inert]::backdrop {
   display: none;
 }
 #followHost {
-  background: #ffffff0d;
-  border-radius: 16px;
+  background: var(--tint);
+  border-radius: var(--r3);
   min-height: 31px;
 }
 #followHost[aria-pressed='true'] {
-  color: #a0e6c9;
-  background: #54c59c17;
+  color: var(--up);
+  background: color-mix(in srgb, var(--up) 16%, transparent);
 }
 #roomPanel[inert] {
   opacity: 0;
   transform: translateX(calc(100% + var(--pad) + 24px));
   transition:
     transform var(--slide-out),
-    opacity 0.14s;
+    opacity var(--base);
 }
 .roomHead,
 #roster > div,
@@ -2707,9 +2605,9 @@ dialog[open][inert]::backdrop {
 .roomHead button,
 #roster button,
 .roomActions button {
-  font-size: 12px;
-  padding: 7px 9px;
-  color: #d3d3d6;
+  font-size: var(--small);
+  padding: 8px 8px;
+  color: var(--ink);
 }
 .roomLinks {
   display: flex;
@@ -2718,13 +2616,13 @@ dialog[open][inert]::backdrop {
 .roomLinks button {
   height: 36px;
   flex: 1;
-  background: #ffffff0e;
-  border-radius: 11px;
-  font-size: 13px;
-  gap: 7px;
+  background: var(--tint);
+  border-radius: var(--r2);
+  font-size: var(--body);
+  gap: 8px;
 }
 .roomLinks button:hover {
-  background: #ffffff18;
+  background: var(--press);
 }
 .roomLinks .i {
   width: 16px;
@@ -2738,15 +2636,15 @@ dialog[open][inert]::backdrop {
   bottom: 76px;
   right: 22px;
   padding: 8px 12px;
-  border-radius: 18px;
+  border-radius: var(--r3);
   gap: 4px;
-  background: #343439;
-  font-size: 12px;
-  box-shadow: 0 2px 12px #0005;
+  background: var(--raise);
+  font-size: var(--small);
+
   color: var(--ink);
 }
 #newMessages:hover {
-  background: #46464b;
+  background: var(--raise);
 }
 #newMessages .i {
   width: 14px;
@@ -2763,7 +2661,7 @@ dialog[open][inert]::backdrop {
   width: 4px;
 }
 #roster::-webkit-scrollbar-thumb {
-  background: #ffffff38;
+  background: var(--press);
   border-radius: 2px;
 }
 #roster:has(> :nth-child(4)) {
@@ -2772,11 +2670,11 @@ dialog[open][inert]::backdrop {
 #roster > div {
   scroll-snap-align: start;
   min-height: var(--seat-height);
-  font-size: 13px;
+  font-size: var(--body);
   justify-content: space-between;
 }
 #roster small {
-  font-size: 12px;
+  font-size: var(--small);
 }
 #roster > div > span {
   overflow: hidden;
@@ -2790,7 +2688,7 @@ dialog[open][inert]::backdrop {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  border-top: 1px solid #ffffff10;
+  border-top: 1px solid var(--hair);
   padding: 12px 0 4px;
   flex: 1;
   overflow-y: auto;
@@ -2798,7 +2696,7 @@ dialog[open][inert]::backdrop {
   overscroll-behavior: contain;
   overflow-anchor: none;
   scrollbar-width: thin;
-  scrollbar-color: #ffffff28 transparent;
+  scrollbar-color: var(--edge) transparent;
   min-height: 28px;
   overflow-wrap: anywhere;
 }
@@ -2806,15 +2704,14 @@ dialog[open][inert]::backdrop {
   margin: auto;
 }
 #messages:focus-visible {
-  outline: 1px solid #ffffff52;
+  outline: 1px solid var(--edge);
   outline-offset: 2px;
 }
 #messages p,
 #compose input {
   font-size: var(--message-size);
-  font-weight: 430;
+  font-weight: 400;
   line-height: 1.4;
-  letter-spacing: -0.01em;
 }
 #messages p {
   flex: none;
@@ -2823,7 +2720,7 @@ dialog[open][inert]::backdrop {
   flex-direction: column;
   align-items: flex-start;
   margin: 12px 0 0;
-  transition: opacity 120ms;
+  transition: opacity var(--fast);
 }
 #messages p:first-child {
   margin-top: auto;
@@ -2833,28 +2730,28 @@ dialog[open][inert]::backdrop {
   align-items: flex-end;
 }
 #messages p small {
-  font-size: 11.5px;
-  font-weight: 510;
-  color: #acacb3;
-  margin: 0 5px 4px;
+  font-size: var(--tiny);
+  font-weight: 500;
+  color: var(--gray);
+  margin: 0 4px 4px;
 }
 #messages p span {
   max-width: 100%;
   padding: 8px 12px;
-  background: #29292d;
-  border-radius: 5px 14px 14px;
+  background: var(--raise);
+  border-radius: var(--r1) var(--r2) var(--r2);
   white-space: pre-wrap;
 }
 #messages .mine span {
-  background: #393a40;
-  border-radius: 14px 5px 14px 14px;
+  background: var(--raise);
+  border-radius: var(--r2) var(--r1) var(--r2) var(--r2);
 }
 #attachment {
   align-self: flex-start;
-  color: #d4d5db;
-  background: #ffffff0e;
-  font-size: 13px;
-  padding: 7px 10px;
+  color: var(--ink);
+  background: var(--tint);
+  font-size: var(--body);
+  padding: 8px 10px;
   gap: 10px;
   flex: none;
 }
@@ -2872,7 +2769,7 @@ dialog[open][inert]::backdrop {
   align-items: center;
   text-decoration: none;
   color: inherit;
-  font-size: 14px;
+  font-size: var(--body);
   padding: 2px 0;
   min-height: 40px;
 }
@@ -2886,11 +2783,11 @@ dialog[open][inert]::backdrop {
   grid-column: 1/-1;
 }
 #messages p .draftLevel {
-  padding: 7px 10px;
+  padding: 8px 10px;
   margin: 0;
   position: relative;
-  font-size: 12px;
-  background: #ffffff12;
+  font-size: var(--small);
+  background: var(--tint);
 }
 #messages .draftLevel::after {
   content: '';
@@ -2902,11 +2799,11 @@ dialog[open][inert]::backdrop {
   width: 16px;
 }
 #messages a strong {
-  font-weight: 570;
+  font-weight: 500;
 }
 #messages a time {
-  font-size: 12px;
-  color: #b9bac3;
+  font-size: var(--small);
+  color: var(--ink);
 }
 #messages a:hover strong {
   text-decoration: underline;
@@ -2926,7 +2823,7 @@ dialog[open][inert]::backdrop {
   clip-path: inset(50%);
 }
 #messages .fresh {
-  animation: message-in 165ms var(--glide);
+  animation: message-in var(--base) var(--ease);
 }
 @keyframes message-in {
   from {
@@ -2938,15 +2835,15 @@ dialog[open][inert]::backdrop {
   opacity: 0.72;
 }
 #messages p.failed small {
-  color: #ffa4a9;
+  color: var(--down);
 }
 #messages p button {
   display: flex;
   color: var(--ink);
-  font-size: 13px;
-  padding: 7px 11px;
+  font-size: var(--body);
+  padding: 8px 12px;
   margin-top: 4px;
-  background: #ffffff0e;
+  background: var(--tint);
 }
 #messages p button:disabled,
 #compose button:disabled {
@@ -2955,40 +2852,40 @@ dialog[open][inert]::backdrop {
 }
 #compose,
 #shareURL {
-  border-radius: 14px;
+  border-radius: var(--r2);
   padding: 6px 6px 6px 12px;
-  background: #ffffff0b;
-  box-shadow: inset 0 0 0 1px #ffffff10;
-  transition: box-shadow 140ms;
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  transition: box-shadow var(--base);
 }
 #shareURL {
-  font-size: 16px;
+  font-size: var(--lead);
   width: 100%;
 }
 #compose input::placeholder {
-  color: #a0a0a7;
+  color: var(--gray);
 }
 #compose input:focus-visible {
   outline: 0;
 }
 #compose:focus-within {
-  box-shadow: inset 0 0 0 1px #ffffff33;
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 #compose button {
   flex: none;
   border-radius: 50%;
   width: 30px;
   height: 30px;
-  background: #eee;
-  color: #161617;
-  --button-fade: 120ms;
+  background: var(--ink);
+  color: var(--bg);
+  --button-fade: var(--fast);
 }
 #compose button .i {
   stroke-width: 2;
 }
 @media (max-width: 800px), (pointer: coarse) {
   #roomPanel {
-    --message-size: 16px;
+    --message-size: var(--lead);
   }
   #compose button {
     width: 38px;
@@ -2996,7 +2893,7 @@ dialog[open][inert]::backdrop {
   }
 }
 #leaveRoom {
-  color: #b4b4b8;
+  color: var(--gray);
   align-self: center;
 }
 .roomActions button {
@@ -3006,17 +2903,17 @@ dialog[open][inert]::backdrop {
   padding-inline: 12px;
 }
 #content .tradeNote {
-  padding: 2px 12px 9px;
+  padding: 2px 12px 8px;
 }
 #leaveRoom:hover {
-  color: white;
+  color: var(--ink);
 }
 @media (max-width: 800px) {
   #share {
     width: 76px;
     padding: 0 6px;
     height: 40px;
-    margin-left: 5px;
+    margin-left: 4px;
   }
   #roomPanel {
     top: auto;
@@ -3029,7 +2926,7 @@ dialog[open][inert]::backdrop {
     width: min(calc(100vw - 20px), 400px);
     transition:
       transform var(--slide-in),
-      opacity 150ms,
+      opacity var(--base),
       height var(--slide-in);
   }
   #roomPanel[data-size='full'] {
@@ -3052,13 +2949,13 @@ dialog[open][inert]::backdrop {
     display: block;
     flex: 1;
     min-height: 27px;
-    padding: 2px 5px 5px;
+    padding: 2px 4px 4px;
     overflow: hidden;
     text-align: left;
     white-space: nowrap;
     text-overflow: ellipsis;
-    color: #c9c9ce;
-    font-size: 14px;
+    color: var(--ink);
+    font-size: var(--body);
   }
   #roomPanel[data-size='peek']:not(.typing) :is(#messages, #newMessages) {
     display: none;
@@ -3078,8 +2975,8 @@ dialog[open][inert]::backdrop {
     content: '';
     width: 34px;
     height: 4px;
-    border-radius: 4px;
-    background: #606066;
+    border-radius: var(--r1);
+    background: var(--edge);
   }
   #resizeRoom {
     display: flex;
@@ -3172,7 +3069,7 @@ dialog[open][inert]::backdrop {
 }
 @media (min-width: 1100px) {
   .chatting {
-    --dock-motion: var(--dock-in);
+    --dock-motion: var(--slide-in);
   }
   .chatting #workspace {
     --room-space: calc(338px + var(--pad));
@@ -3185,7 +3082,7 @@ dialog[open][inert]::backdrop {
     bottom: 22px;
     max-height: none;
     transition:
-      transform var(--dock-in),
+      transform var(--slide-in),
       opacity var(--dock-motion);
   }
   #roomPanel[inert] {
@@ -3264,7 +3161,6 @@ dialog[open][inert]::backdrop {
 #enterRoom .primary {
   margin: 0;
   height: 45px;
-  border-radius: 12px;
 }
 
 @media (max-width: 800px) {
@@ -3280,19 +3176,19 @@ dialog[open][inert]::backdrop {
 }
 #orderTotal {
   display: grid;
-  gap: 9px;
-  font-size: 14px;
+  gap: 8px;
+  font-size: var(--body);
 }
 #orderTotal > .between {
   min-height: 19px;
 }
 #fillPrice {
   color: var(--ink);
-  font-weight: 510;
+  font-weight: 500;
 }
 #difference {
   min-height: 1.4em;
-  font-size: 12px;
+  font-size: var(--small);
   text-align: right;
   line-height: 1.4;
 }
@@ -3315,8 +3211,8 @@ dialog[open][inert]::backdrop {
   height: 1px;
   gap: 6px;
   transition:
-    transform 115ms var(--glide),
-    opacity 120ms;
+    transform var(--fast) var(--ease),
+    opacity var(--fast);
 }
 #fillGuide::after {
   content: '';
@@ -3328,13 +3224,12 @@ dialog[open][inert]::backdrop {
 }
 #fillGuide span {
   background: var(--accent);
-  color: #171719;
-  font-size: 12px;
-  font-weight: 560;
-  border-radius: 7px;
-  padding: 5px 9px;
+  color: var(--bg);
+  font-size: var(--small);
+  font-weight: 500;
+  border-radius: var(--r1);
+  padding: 4px 8px;
   white-space: pre;
-  box-shadow: 0 2px 10px #0003;
 }
 @starting-style {
   #fillGuide:not([hidden]) {
@@ -3344,14 +3239,11 @@ dialog[open][inert]::backdrop {
 /* Only a desktop ticket reserves space alongside the chart. */
 @media (width > 800px) and ((height > 540px) or (not (pointer: coarse))) {
   #tradePanel::backdrop {
-    background: #05050742;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    background: #05050633;
   }
   #tradePanel {
-    --in: var(--dock-in);
+    --in: var(--slide-in);
     --out: var(--dock-out);
-    background-color: rgb(28 28 30 / 88%);
   }
   body:has(> #tradePanel[open]) #levelActions:not([hidden]) {
     --reveal: var(--dock-motion);
@@ -3362,7 +3254,7 @@ dialog[open][inert]::backdrop {
     -webkit-tap-highlight-color: transparent;
   }
   body:has(> #tradePanel[open]:not([inert])) {
-    --dock-motion: var(--dock-in);
+    --dock-motion: var(--slide-in);
     #workspace {
       --dock-space: calc(412px + var(--pad));
     }
@@ -3392,12 +3284,12 @@ dialog[open][inert]::backdrop {
     gap: 6px;
   }
   #fillGuide span {
-    padding: 4px 7px;
+    padding: 4px 8px;
   }
 }
 @media (max-height: 540px) and (min-width: 380px) and (max-width: 800px) {
   .touch #orderTotal {
-    font-size: 12px;
+    font-size: var(--small);
     gap: 3px;
   }
   #difference {
@@ -3405,30 +3297,9 @@ dialog[open][inert]::backdrop {
   }
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  #roomPanel,
-  #tools,
-  #toast,
-  #capture button,
-  dialog {
-    background: var(--soft);
-  }
-  dialog::backdrop {
-    background: #02020399;
-  }
-  #roomPanel,
-  #tools,
-  #toast,
-  #capture button,
-  dialog,
-  dialog::backdrop {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   #keypad button:active {
-    background: #ffffff18;
+    background: var(--press);
   }
   *,
   *:before,

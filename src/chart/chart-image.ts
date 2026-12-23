@@ -1,3 +1,4 @@
+import { palette } from '../shared/palette.ts'
 import type { Chart } from './chart.ts'
 
 // Drawings require an explicit choice, including inside a shared room.
@@ -13,10 +14,10 @@ export function chartImage(chart: Chart, brand: string, drawings = false) {
   out.height = base.height + header
   const ctx = out.getContext('2d')
   if (!ctx) throw Error('Chart image unavailable.')
-  ctx.fillStyle = '#0c0c0d'
+  ctx.fillStyle = palette.bg
   ctx.fillRect(0, 0, out.width, header)
   ctx.font = '500 ' + 14 * scale + 'px Inter, sans-serif'
-  ctx.fillStyle = '#eee'
+  ctx.fillStyle = palette.ink
   ctx.fillText(
     brand + '   ·   ' + sym + '/USD   ·   ' + frame + '   ·   Jupiter',
     16 * scale,

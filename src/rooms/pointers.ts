@@ -1,3 +1,4 @@
+import { palette } from '../shared/palette.ts'
 import type { Drawing, Point } from '../chart/drawings.ts'
 import type { Chart } from '../chart/chart.ts'
 import { type Room, type Cursor, point, shape } from './protocol.ts'
@@ -6,7 +7,7 @@ import { type Room, type Cursor, point, shape } from './protocol.ts'
 function sprite(name: string, dpr: number) {
   const image = document.createElement('canvas')
   const c = image.getContext('2d')!
-  const font = '550 11px Inter,sans-serif'
+  const font = '500 11px Inter,sans-serif'
   c.font = font
   const width = Math.ceil(c.measureText(name).width) + 16
   image.width = Math.ceil((width + 20) * dpr)
@@ -18,8 +19,8 @@ function sprite(name: string, dpr: number) {
   c.lineTo(10, 11)
   c.lineTo(17, 8)
   c.closePath()
-  c.fillStyle = '#f4f4f5'
-  c.strokeStyle = '#18181a'
+  c.fillStyle = palette.ink
+  c.strokeStyle = palette.bg
   c.lineWidth = 1.8
   c.stroke()
   c.fill()
@@ -27,7 +28,7 @@ function sprite(name: string, dpr: number) {
   c.roundRect(20, 0, width, 22, 7)
   c.fill()
   c.font = font
-  c.fillStyle = '#171719'
+  c.fillStyle = palette.bg
   c.fillText(name, 28, 15)
   return { image, width, dpr }
 }

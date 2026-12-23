@@ -2,6 +2,7 @@ import { eachAnchor, fibLevels, moveAnchor, type Anchor } from './anchors.ts'
 import type { ChartOptions } from './options.ts'
 import type { Ticker } from '../market/assets.ts'
 import { type Candle, type Frame, candleIndex, timeline, frames } from '../market/timeline.ts'
+import { palette } from '../shared/palette.ts'
 import { autoRange } from './autoscale.ts'
 import {
   brushOutside,
@@ -23,13 +24,9 @@ import { $, rows } from '../ui/dom.ts'
 type Context = CanvasRenderingContext2D
 type Inspection = { time: number; fraction: number; value?: number }
 type View = { frame: Frame; count?: number; scale: number; panY: number; anchor?: Inspection }
-const up = '#54c59c',
-  down = '#eb7981',
-  background = '#0c0c0d',
-  grid = '#171718',
-  muted = '#86868b',
-  mint = '#e7e7e8',
-  selectedPrice = '#bcf4df'
+const { bg, raise, ink, gray, quiet, up, down } = palette
+const grid = palette.soft
+const dash = [2, 4]
 const overlays: SeriesKey[] = ['fast', 'slow', 'upper', 'lower', 'sma', 'vwap']
 const dates = new Map<number, string>()
 const spacingFor = (width: number, count: number) => width / (count + Math.max(3, count * 0.047))
@@ -38,10 +35,10 @@ const round = (x: number) => Math.round(x) + 0.5
 function handle(c: Context, x: number, y: number, snapped: boolean) {
   c.beginPath()
   c.arc(x, y, snapped ? 4.5 : 3, 0, Math.PI * 2)
-  c.fillStyle = '#101012'
+  c.fillStyle = bg
   c.fill()
-  c.strokeStyle = snapped ? selectedPrice : mint
-  c.lineWidth = snapped ? 2 : 1.25
+  c.strokeStyle = ink
+  c.lineWidth = snapped ? 1.5 : 1.25
   c.stroke()
 }
 function line(
@@ -52,23 +49,23 @@ function line(
   b: number,
   color: string,
   width = 1,
-  dash: number[] = [],
+  dashes: number[] = [],
 ) {
   c.beginPath()
   c.strokeStyle = color
   c.lineWidth = width
-  if (dash.length) c.setLineDash(dash)
+  if (dashes.length) c.setLineDash(dashes)
   c.moveTo(x, y)
   c.lineTo(a, b)
   c.stroke()
-  if (dash.length) c.setLineDash([])
+  if (dashes.length) c.setLineDash([])
 }
 function label(
   c: Context,
   text: string | number,
   x: number,
   y: number,
-  color = muted,
+  color = quiet,
   align: CanvasTextAlign = 'left',
 ) {
   c.fillStyle = color
@@ -81,14 +78,14 @@ function block(
   x: number,
   y: number,
   color: string,
-  ink = '#0a1614',
+  tone = bg,
   w = c.measureText(text).width + 14,
 ) {
   c.fillStyle = color
   c.beginPath()
   c.roundRect(x, y - 11, w, 22, 4)
   c.fill()
-  label(c, text, x + w / 2, y + 0.5, ink, 'center')
+  label(c, text, x + w / 2, y + 0.5, tone, 'center')
 }
 // Only mask the axis on the overlay. The base (including exported images) always
 // keeps its original prices, and neither price line moves when the two cross.
@@ -97,7 +94,7 @@ function clearLabelSpace(o: Context, left: number, width: number, y: number, lab
     const half = i === 0 ? 12 : 8 // current price badge, then plain tick labels
     const gap = Math.abs(y - labels[i]) - half - 12
     if (gap < 8) {
-      o.fillStyle = background
+      o.fillStyle = bg
       o.globalAlpha = 1 - Math.max(0, gap) / 8
       o.fillRect(left - 1, labels[i] - half, width + 1, half * 2)
       o.globalAlpha = 1
@@ -437,7 +434,7 @@ export class Chart {
     // Keep only the previous interval's base image under the labeled loading
     // scrim. No old data, overlays or drawings remain interactive.
     if (bars.length || !this.backdrop) {
-      c.fillStyle = background
+      c.fillStyle = bg
       c.fillRect(0, 0, w, h)
     }
     if (!bars.length) {
@@ -537,7 +534,7 @@ export class Chart {
           labels.push(py)
           if (this.ticks.size > 128) this.ticks.clear()
           if (!this.ticks.has(p)) this.ticks.set(p, price(sym, p))
-          label(c, this.ticks.get(p)!, w - 9, py, muted, 'right')
+          label(c, this.ticks.get(p)!, w - 9, py, quiet, 'right')
         }
       }
     }
@@ -548,10 +545,10 @@ export class Chart {
       const t = bars[i][0],
         px = round(x(i))
       if (Math.floor(t / interval) % spacing || px < 20 || px > W - 16) continue
-      if (opts.grid) line(c, px, 0, px, H, '#141415')
-      label(c, date(t, false, interval >= 86400), px, H + 16, muted, 'center')
+      if (opts.grid) line(c, px, 0, px, H, grid)
+      label(c, date(t, false, interval >= 86400), px, H + 16, quiet, 'center')
     }
-    line(c, 0, H + 0.5, w, H + 0.5, '#212123')
+    line(c, 0, H + 0.5, w, H + 0.5, raise)
     c.save()
     c.beginPath()
     c.rect(0, 0, W, bottom)
@@ -559,7 +556,7 @@ export class Chart {
     const bw = candleWidth(dx)
     if (vol) {
       for (const color of [up, down]) {
-        c.fillStyle = color + '61'
+        c.fillStyle = color + '47'
         for (let i = first; i <= last; i++) {
           const b = bars[i]
           if (!b[5] || direction(b) !== color) continue
@@ -588,12 +585,12 @@ export class Chart {
       c.stroke()
     }
     if (ind.bands) {
-      series(ind.upper!, '#cccccc99', 1)
-      series(ind.lower!, '#cccccc99', 1, opts.log ? (v) => (v > 0 ? y(v) : bottom + 1) : y)
+      series(ind.upper!, gray + '99', 1)
+      series(ind.lower!, gray + '99', 1, opts.log ? (v) => (v > 0 ? y(v) : bottom + 1) : y)
       for (let i = last; i >= first; i--) {
         if (Number.isFinite(ind.upper![i])) c.lineTo(x(i), y(ind.upper![i]))
       }
-      c.fillStyle = '#cccccc0f'
+      c.fillStyle = ink + '0a'
       c.fill()
     }
     if (opts.type === 'candles') {
@@ -616,15 +613,15 @@ export class Chart {
     } else {
       c.beginPath()
       for (let i = first; i <= last; i++) c.lineTo(x(i), y(bars[i][4]))
-      c.strokeStyle = mint
-      c.lineWidth = 2
+      c.strokeStyle = ink
+      c.lineWidth = 1.5
       c.stroke()
       if (opts.type === 'area') {
         c.lineTo(x(last), bottom)
         c.lineTo(x(first), bottom)
         const g = c.createLinearGradient(0, top, 0, bottom)
-        g.addColorStop(0, '#d4d4d744')
-        g.addColorStop(1, '#d4d4d700')
+        g.addColorStop(0, ink + '26')
+        g.addColorStop(1, ink + '00')
         c.fillStyle = g
         c.fill()
       }
@@ -636,10 +633,10 @@ export class Chart {
       py = currentY,
       col = direction(b)
     if (badge !== undefined) {
-      line(c, 0, round(py), W, round(py), col + 'b0', 1, [4, 4])
+      line(c, 0, round(py), W, round(py), col + 'b0', 1, dash)
       c.save()
-      c.font = '600 ' + (small ? 11 : 12) + 'px Inter, sans-serif'
-      block(c, this.lastPrice, W, badge, col, '#0b1515', axis - 2)
+      c.font = '500 ' + (small ? 11 : 12) + 'px Inter, sans-serif'
+      block(c, this.lastPrice, W, badge, col, bg, axis - 2)
       c.restore()
     }
     const atLatest = this.offset === 0
@@ -660,12 +657,12 @@ export class Chart {
             Math.abs(data[i] - ind.signal![i]),
           )
       const pos = (v: number) => base + ph * (isRsi ? 1 - v / 100 : 0.5 - (0.39 * v) / peak)
-      line(c, 0, base + 0.5, w, base + 0.5, '#292929')
+      line(c, 0, base + 0.5, w, base + 0.5, raise)
       if (isRsi) {
-        c.fillStyle = '#c5c5c50d'
+        c.fillStyle = ink + '0a'
         c.fillRect(0, pos(70), W, ph * 0.4)
         for (const level of [30, 70]) {
-          line(c, 0, pos(level), W, pos(level), '#444447', 1, [4, 4])
+          line(c, 0, pos(level), W, pos(level), raise, 1, dash)
           label(c, level, W + 10, pos(level))
         }
       } else {
@@ -675,7 +672,7 @@ export class Chart {
           c.fillStyle = (d > 0 ? up : down) + '83'
           c.fillRect(x(i) - bw / 2, pos(0), bw, pos(d) - pos(0))
         }
-        series(ind.signal!, '#868689', 1.5, pos)
+        series(ind.signal!, quiet, 1.5, pos)
       }
       series(data, color, 1.5, pos)
       label(c, this.panelLabels(last)[j], this.panelLeft, base + 15, color)
@@ -778,7 +775,7 @@ export class Chart {
           const values = this.panelLabels(i)
           this.panels.forEach((k, j) => {
             const base = this.bottom + j * this.panelHeight
-            o.fillStyle = background
+            o.fillStyle = bg
             o.fillRect(
               this.panelLeft - 3,
               base + 4,
@@ -791,8 +788,8 @@ export class Chart {
         const cx = Math.floor(drawing || pin ? px : this.x(i)) + 0.5
         const cy = Math.floor(py) + 0.5
         if (!points.length && !selected && inTime && (!pin || inPrice)) this.cross = [cx, cy]
-        if (inTime) line(o, cx, 0, cx, H, '#88888d', 1, [4, 4])
-        if (!pin || inPrice) line(o, 0, cy, W, cy, '#88888d', 1, [4, 4])
+        if (inTime) line(o, cx, 0, cx, H, quiet, 1, dash)
+        if (!pin || inPrice) line(o, 0, cy, W, cy, quiet, 1, dash)
         if (pin && this.cross) handle(o, cx, cy, true)
         if (inPrice || pin) {
           const value = price(sym, pin?.[1] ?? hit?.point[1] ?? this.value(py))
@@ -801,12 +798,12 @@ export class Chart {
           if (this.axisLabels) clearLabelSpace(o, W, w - W, y, this.axisLabels)
           if (hit) {
             const width = w - W + 42
-            block(o, hit.level + '  ' + value, w - width, y, mint, '#121214', width)
+            block(o, hit.level + '  ' + value, w - width, y, ink, bg, width)
           } else if (pin) {
             const prefix = inPrice ? '' : py < 0 ? '↑ ' : '↓ '
             const left = inPrice ? W : W - 16
-            block(o, prefix + value, left, y, selectedPrice, '#121214', w - left)
-          } else block(o, value, W, y, '#39393d', '#fff', w - W)
+            block(o, prefix + value, left, y, ink, bg, w - left)
+          } else block(o, value, W, y, raise, ink, w - W)
         }
         if (inTime)
           block(
@@ -814,8 +811,8 @@ export class Chart {
             date(pin?.[0] ?? (drawing ? (hit?.point[0] ?? this.timeAt(px)) : bars[i][0]), true),
             clamp(cx - 55, 0, W - 110),
             H + 14,
-            '#39393d',
-            '#fff',
+            raise,
+            ink,
             110,
           )
       }
@@ -854,8 +851,8 @@ export class Chart {
           info,
           clamp(x - width / 2, 4, w - width - 4),
           y > 80 ? y - 60 : Math.min(this.bottom - 14, y + 58),
-          mint,
-          '#101012',
+          ink,
+          bg,
           width,
         )
       }
@@ -1002,11 +999,11 @@ export class Chart {
   }
   draw(c: Context, { kind, points, text }: Drawing) {
     if (!points.length) return
-    const color = '#dbdbdd'
+    const color = ink
     if (kind === 'brush') {
       if (c === this.ink && points !== this.points && brushOutside(this, points)) return
       c.strokeStyle = color
-      c.lineWidth = 2
+      c.lineWidth = 1.5
       c.lineJoin = 'round'
       if (points === this.points) return c.stroke(brushPreview(this))
       c.beginPath()
@@ -1056,7 +1053,7 @@ export class Chart {
     if (kind === 'fib')
       for (const level of fibLevels) {
         const py = y + (b - y) * level
-        line(c, x, py, a, py, level === 0.618 ? mint : color)
+        line(c, x, py, a, py, level === 0.618 ? ink : color)
         label(c, level, Math.min(x, a) + 4, py - 8, color)
       }
   }

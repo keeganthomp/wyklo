@@ -1,10 +1,10 @@
 import { createCanvas, GlobalFonts, type SKRSContext2D } from '@napi-rs/canvas'
+import { palette } from '../src/shared/palette.ts'
 import { random, strands } from '../src/home/strands.ts'
 
 if (!GlobalFonts.registerFromPath('public/inter.woff2', 'Inter')) throw Error('Missing brand font')
 
-const ink = '#f5f5f6'
-const bg = '#080809'
+const { ink, bg, up, down } = palette
 
 export function icon(size: number) {
   const canvas = createCanvas(size, size)
@@ -33,7 +33,7 @@ function candles(c: SKRSContext2D, seed: number) {
     const end = 535 - 0.12 * x + 29 * Math.sin(x / 63) + 14 * Math.sin(x / 27) + rand() * 56
     const top = Math.min(end, previous),
       height = Math.abs(previous - end)
-    c.fillStyle = end < previous ? '#54c59c' : '#eb7981'
+    c.fillStyle = end < previous ? up : down
     c.fillRect(x, top, 10, Math.max(3, height))
     c.fillRect(x + 4, top - 12, 2, height + 20 + rand() * 13)
     previous = end

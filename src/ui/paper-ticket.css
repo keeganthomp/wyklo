@@ -10,9 +10,8 @@
   --amount-size: 60px;
   --amount-height: 145px;
   --terms-height: 44px;
-  --side-ink: #89e3c2;
-  --side-tint: #244139;
-  background-color: #19191b;
+  --side-ink: var(--up);
+  --side-tint: var(--quiet);
 }
 #tradePanel.paper #ticket {
   row-gap: clamp(5px, calc(4dvh - 19px), 14px);
@@ -27,10 +26,10 @@
   flex-wrap: nowrap;
 }
 #tradePanel.paper #orderPrice {
-  font-size: 13px;
-  font-weight: 440;
+  font-size: var(--body);
+  font-weight: 400;
   margin: 0;
-  color: #aaaab1;
+  color: var(--gray);
 }
 /* Stack the price beside the mode switch unless it already has its own row. */
 @media (height > 540px), (width >= 640px), (width < 380px) {
@@ -54,11 +53,11 @@
 }
 #tradePanel.paper small#mode {
   width: auto;
-  margin-right: 5px;
+  margin-right: 4px;
 }
 #tradePanel.paper:has(#side button:last-child.active) {
-  --side-ink: #ffadb2;
-  --side-tint: #4a2c32;
+  --side-ink: var(--down);
+  --side-tint: var(--quiet);
 }
 #tradePanel.paper .orderOptions {
   gap: 10px;
@@ -66,7 +65,7 @@
 #tradePanel.paper #paperTypes {
   margin-left: auto;
   flex: 0 1 142px;
-  font-size: 13px;
+  font-size: var(--body);
 }
 #tradePanel.paper #paperTypes button {
   height: 32px;
@@ -81,8 +80,8 @@
   flex: 0 1 118px;
 }
 #tradePanel.paper #side button {
-  font-size: 16px;
-  font-weight: 550;
+  font-size: var(--lead);
+  font-weight: 500;
   padding-bottom: 4px;
   height: 40px;
 }
@@ -90,12 +89,12 @@
   background: var(--side-ink);
   inset: auto auto 0 0;
   width: 50%;
-  height: 2px;
-  clip-path: inset(0 22% round 2px);
+  height: 1.5px;
+  clip-path: inset(0 22%);
   box-shadow: none;
   transition:
-    transform 185ms var(--glide),
-    background-color 160ms;
+    transform var(--base) var(--ease),
+    background-color var(--base);
 }
 #tradePanel.paper #side .active {
   color: var(--side-ink);
@@ -121,7 +120,7 @@
   height: 100%;
   font-size: clamp(14px, 150cqi / var(--characters, 1), var(--amount-size));
   line-height: 1.2;
-  font-weight: 510;
+  font-weight: 400;
   letter-spacing: -0.06em;
   border: 0;
   border-radius: 0;
@@ -160,7 +159,7 @@
   caret-color: var(--side-ink);
 }
 #tradePanel.paper #amountLabel:has(input:placeholder-shown) {
-  color: #dadade;
+  color: var(--ink);
 }
 #tradePanel.paper #amount::placeholder {
   color: inherit;
@@ -207,13 +206,13 @@
   caret-color: transparent;
 }
 #tradePanel.paper.touch #amountLabel:not(.editing) {
-  color: #aeafb4;
+  color: var(--gray);
 }
 #tradePanel.paper #amountInfo,
 #tradePanel.paper #orderError {
-  color: #b5b5bb;
-  font-size: 14px;
-  font-weight: 440;
+  color: var(--gray);
+  font-size: var(--body);
+  font-weight: 400;
   line-height: 18px;
   gap: 4px;
   white-space: normal;
@@ -230,7 +229,7 @@
 }
 #tradePanel.paper #amountHint.issue,
 #tradePanel.paper #orderError {
-  color: #ffabb1;
+  color: var(--down);
 }
 #paperDetails {
   padding: 16px 20px 20px;
@@ -238,16 +237,12 @@
   max-height: calc(100dvh - 32px);
   overflow: auto;
   outline: none;
-  border: 1px solid #ffffff0f;
-  border-radius: 20px;
-  background: #242427;
-  color: var(--ink);
+  border-radius: var(--r3);
   text-align: left;
-  box-shadow: 0 12px 42px #0005;
-  font-size: 14px;
+  font-size: var(--body);
 }
 #paperDetails::backdrop {
-  background: #09090b99;
+  background: var(--scrim);
 }
 #paperDetails[open] {
   display: grid;
@@ -257,7 +252,7 @@
 }
 #paperDetails > .between:first-child {
   padding-bottom: 12px;
-  border-bottom: 1px solid #ffffff12;
+  border-bottom: 1px solid var(--hair);
 }
 #paperDetails .dismiss {
   width: 36px;
@@ -269,7 +264,7 @@
   margin-top: 4px;
 }
 #paperDetails .subtle {
-  color: #b5b5bb;
+  color: var(--gray);
   font-size: inherit;
 }
 #paperDetails .between {
@@ -305,25 +300,25 @@
 }
 #tradePanel.paper :is(#presets button, #submit) {
   transition:
-    background-color 145ms,
-    color 145ms,
-    transform 120ms var(--glide);
+    background-color var(--base),
+    color var(--base),
+    transform var(--fast) var(--ease);
 }
 #tradePanel.paper #presets {
   gap: 3px;
   margin: 0;
   padding-bottom: 8px;
-  border-bottom: 1px solid #ffffff0d;
+  border-bottom: 1px solid var(--hair);
 }
 #tradePanel.paper #presets button {
   background: transparent;
-  color: #bfc0c6;
-  font-size: 14px;
+  color: var(--ink);
+  font-size: var(--body);
   height: 40px;
 }
 #tradePanel.paper #presets button:hover:enabled {
   color: var(--ink);
-  background: #ffffff0c;
+  background: var(--tint);
 }
 #tradePanel.paper #presets button.active {
   color: var(--side-ink);
@@ -335,21 +330,21 @@
   filter: none;
 }
 #tradePanel.paper #presets button:disabled {
-  color: #89898f;
+  color: var(--quiet);
 }
 #tradePanel.paper #submit {
-  border-radius: 25px;
+  border-radius: 99px;
 }
 #tradePanel.paper #submit:disabled {
-  background: #ffffff10;
-  color: #99999e;
+  background: var(--tint);
+  color: var(--gray);
 }
 #tradePanel.paper #orderTotal {
   container-type: inline-size;
   min-width: 0;
   height: var(--terms-height);
   align-items: center;
-  font-size: 14px;
+  font-size: var(--body);
 }
 /* Reserve the same price slot for both order types. In landscape it sits
    over the keypad in the second column. */
@@ -364,7 +359,7 @@
   background: none;
   border: none;
   justify-content: center;
-  font-size: 14px;
+  font-size: var(--body);
   padding: 0;
   white-space: nowrap;
 }
@@ -377,11 +372,11 @@
   max-width: 60%;
   text-align: center;
   height: 30px;
-  font-size: 18px;
+  font-size: var(--lead);
   color: var(--ink);
-  letter-spacing: -0.01em;
-  border-bottom: 1px solid #ffffff38;
-  transition: border-color 125ms;
+
+  border-bottom: 1px solid var(--edge);
+  transition: border-color var(--fast);
 }
 #tradePanel.paper:not(.touch) #limit:focus,
 #tradePanel.paper.touch #limitLabel.editing #limit {
@@ -389,11 +384,11 @@
 }
 @container (width < 265px) {
   #tradePanel.paper #limitLabel {
-    font-size: 12px;
+    font-size: var(--small);
     gap: 4px;
   }
   #tradePanel.paper #limit {
-    font-size: 16px;
+    font-size: var(--lead);
   }
 }
 @media (max-height: 720px) {
@@ -408,7 +403,7 @@
     --amount-height: 101px;
   }
   #tradePanel.paper :is(#orderTotal, #amountInfo, #orderError) {
-    font-size: 12px;
+    font-size: var(--small);
   }
   #tradePanel.paper #presets button {
     height: 32px;
@@ -420,18 +415,18 @@
     --amount-height: 81px;
   }
   #tradePanel.paper.touch .orderOptions {
-    gap: 5px;
+    gap: 4px;
   }
   #tradePanel.paper.touch #side button {
-    font-size: 14px;
+    font-size: var(--body);
     height: 32px;
   }
   #tradePanel.paper.touch .switch button {
-    font-size: 12px;
+    font-size: var(--small);
     height: 31px;
   }
   #tradePanel.paper.touch #orderTotal {
-    font-size: 12px;
+    font-size: var(--small);
   }
   #tradePanel.paper.touch #presets {
     border: 0;

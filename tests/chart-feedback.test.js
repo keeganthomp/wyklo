@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { palette } from '../src/shared/palette.ts'
 import assert from 'node:assert/strict'
 import { createCanvas } from '@napi-rs/canvas'
 import { bindControls, snapTarget } from '../src/chart/controls.ts'
@@ -773,6 +774,8 @@ test('narrow and wide price digits keep every candle stationary on the phone cha
   assert.ok(chart.x(chart.last) > first)
 })
 
+const rgba = (hex) => [...Buffer.from(hex.slice(1), 'hex'), 255]
+
 test('crossing the live price fades its badge before contact without shifting either line', (t) => {
   for (const w of [390, 780]) {
     const { chart } = renderedChart(undefined, w)
@@ -789,10 +792,10 @@ test('crossing the live price fades its badge before contact without shifting ei
       chart.cursor = [120, y]
       chart.hover()
       assert.equal(chart.cross[1], y + 0.5)
-      assert.deepEqual(axis(y), [57, 57, 61, 255])
+      assert.deepEqual(axis(y), rgba(palette.raise))
       if (Math.abs(delta) === 36) assert.equal(axis(110)[3], 0)
       if (Math.abs(delta) === 28) assert.ok(Math.abs(axis(110)[3] - 128) <= 1)
-      if (Math.abs(delta) === 20) assert.deepEqual(axis(110), [12, 12, 13, 255])
+      if (Math.abs(delta) === 20) assert.deepEqual(axis(110), rgba(palette.bg))
     }
     chart.cursor = null
     chart.hover()
@@ -817,8 +820,8 @@ test('pinned prices mask the clamped badge at either edge and uncover it cleanly
     chart.pin([125, y])
     chart.hover()
     assert.equal(chart.pinned[1], chart.value(y))
-    assert.deepEqual(pixel(y), [188, 244, 223, 255])
-    assert.deepEqual(pixel(badge), [12, 12, 13, 255])
+    assert.deepEqual(pixel(y), rgba(palette.ink))
+    assert.deepEqual(pixel(badge), rgba(palette.bg))
     chart.unpin()
     assert.equal(pixel(badge)[3], 0)
     assert.equal(pixel(y)[3], 0)
