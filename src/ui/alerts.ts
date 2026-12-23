@@ -1,8 +1,10 @@
 import { type Ticker, assets } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
 import type { AlertRule } from '../shared/alert.ts'
-import { val, money, price } from '../shared/format.ts'
-import { $, on, rows, setText } from './dom.ts'
+import { val, money, number, price } from '../shared/format.ts'
+import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
+import { $, active as press, on, rows, setText } from './dom.ts'
+import { icon } from './icons.ts'
 import { dialog, modal, close, notify, toast } from './dialogs.ts'
 import { monitor } from './alert-sync.ts'
 import { pushSupport } from './alert-push.ts'
@@ -40,7 +42,8 @@ function size(s: Ticker, amount: string) {
   return (text.slice(0, -n) + '.' + text.slice(-n)).replace(/\.?0+$/, '') + ' ' + s
 }
 const title = (a: AlertRule) => (a.amount ? size(a.s, a.amount) + ' sale' : a.s)
-const label = (a: AlertRule) => title(a) + ' ' + (a.above ? '≥' : '≤') + ' ' + format(a, a.target)
+const label = (a: AlertRule) => title(a) + (a.above ? ' rises to ' : ' falls to ') + format(a, a.target)
+const past = (a: AlertRule) => title(a) + (a.above ? ' rose to ' : ' fell to ') + format(a, a.target)
 
 function observe(s: Ticker, value: number, amount?: string, sampled?: Set<string>) {
   if (document.hidden || !Number.isFinite(value) || value <= 0) return
@@ -103,11 +106,11 @@ function ruleStatus(a: AlertRule) {
 function activeRow(a: AlertRule, i: number) {
   return `<div class="alertRow"><span><strong>${label(a)}</strong>
     <small id="when${i}">${ruleStatus(a)}</small></span>
-    <button class="minor" id="remove${i}" aria-label="Remove ${label(a)}">Remove</button></div>`
+    <button class="icon" id="remove${i}" title="Remove" aria-label="Remove alert: ${label(a)}">${icon('x')}</button></div>`
 }
 function historyRow(h: Hit, i: number) {
   const a = h.rule
-  return `<div class="alertRow"><span><strong>${label(a)}</strong>
+  return `<div class="alertRow"><span><strong>${past(a)}</strong>
     <small>${a.amount ? 'Est. proceeds' : 'Price'} ${format(a, h.value)} · ${day.format(h.at)}, ${clock.format(h.at)}${h.remote ? ' · Background' : ''}</small></span>
     ${h.rearmed ? '<small>Rearmed</small>' : `<button class="minor" id="rearm${i}" aria-label="Rearm ${label(a)}">Rearm</button>`}</div>`
 }
@@ -131,7 +134,7 @@ function renderDelivery() {
     control,
     requesting ? 'Please wait…' : push === 'on' ? 'Turn off' : push === 'removing' ? 'Retry' : 'Turn on',
   )
-  let status = 'This tab only'
+  let status = ''
   let detail = 'Keep this tab visible. Brief crossings can be missed.'
   if (push === 'on') {
     status =
@@ -161,6 +164,7 @@ function renderDelivery() {
       'Keep this tab visible for local alerts. Turning on background checks sends current and future targets and exact sale sizes to Wyklo. Checks can be minutes apart. Your lock screen may show the asset.'
   }
   setText($('alertState'), status)
+  $('alertStatus').hidden = !status && control.hidden
   setText($('alertNote'), detail)
   setText($('alertPushError'), message)
   $('alertPushError').hidden = !message
@@ -168,15 +172,17 @@ function renderDelivery() {
 function renderList() {
   if (!visible()) return
   const { active, history } = store.book
-  setText($('alertActive'), 'Active (' + active.length + ')')
-  setText($('alertHistory'), 'History (' + history.length + ')')
-  $('alertActive').setAttribute('aria-pressed', String(!historyView))
-  $('alertHistory').setAttribute('aria-pressed', String(historyView))
+  // Offer History only once there is some.
+  if (!history.length) historyView = false
+  $('alertTabs').hidden = !history.length
+  press($('alertActive'), !historyView)
+  press($('alertHistory'), historyView)
   const list = $('alertList')
+  list.hidden = !active.length && !history.length
   const previous = document.activeElement
   const pos = list.scrollTop
   list.innerHTML = historyView
-    ? rows(history, historyRow) || '<p>Triggered alerts will appear here.</p>'
+    ? rows(history, historyRow)
     : rows(active, activeRow) || '<p>No active alerts.</p>'
   list.scrollTop = pos
   if (historyView) {
@@ -231,25 +237,26 @@ function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'a
   const current = sale?.value ?? latest()
   const digits = sale ? 2 : assets[s].digits
   const initial = current && (level ?? Math.max(current * 1.01, current + 10 ** -digits))
-  const pinned =
-    sheet && level
-      ? `<label class="field">Price<input id="target" value="${level.toFixed(digits)}" readonly>USD</label>`
-      : ''
+  const field = (value: number, attributes: string, action = '') =>
+    `<div class="field" id="alertField"><span aria-hidden="true">$</span><input id="target" aria-label="${sale ? 'Proceeds' : 'Price'} in USD" value="${groupDecimal(value.toFixed(digits))}" ${attributes}>${action}</div>`
+  const pinned = sheet && level ? field(level, 'readonly') : ''
   const detail = sale
     ? `Estimated proceeds for ${size(s, sale.amount)} are <strong id="alertMark">${money(current)}</strong> before network costs. This tracks the same quantity. No order is placed.`
-    : `${s} is at <strong id="alertMark">${price(s, current)}</strong>. Set a target above or below.`
+    : `${s} is at <strong id="alertMark">${price(s, current)}</strong><span id="alertGap"></span>`
   modal(
     sale ? 'Proceeds alert' : 'Price alerts',
     (initial
-      ? `<p>${detail}</p>
-    <label class="field">${sale ? 'Proceeds' : 'Price'}<input id="target" inputmode="decimal" value="${initial.toFixed(digits)}">USD</label>
-    <button id="createAlert" class="primary">Create alert</button>`
+      ? field(
+          initial,
+          'inputmode="decimal" autocomplete="off" aria-describedby="alertHint"',
+          '<button id="createAlert" class="primary">Create alert</button>',
+        ) + `<p id="alertHint">${detail}</p>`
       : `${pinned}<p role="status" id="waitingAlert" data-symbol="${s}" data-level="${level ?? ''}">Waiting for a fresh ${s} price.${!sheet && level ? ' Selected ' + price(s, level) + '.' : ''}</p>`) +
       `<p role="status" id="alertError" hidden></p>
-    <div class="alertTabs" role="group" aria-label="Alert list"><button id="alertActive">Active</button><button id="alertHistory">History</button></div>
-    <div id="alertList"></div>
+    <div class="switch" id="alertTabs" role="group" aria-label="Alert list" hidden><button id="alertActive">Active</button><button id="alertHistory">History</button></div>
+    <div id="alertList" hidden></div>
     <div id="alertDelivery">
-      <div class="between"><strong id="alertState"></strong><button class="minor" id="alertToggle" hidden>Turn on</button></div>
+      <div class="between" id="alertStatus"><strong id="alertState"></strong><button class="minor" id="alertToggle" hidden>Turn on</button></div>
       <p id="alertNote"></p><p role="status" id="alertPushError" hidden></p></div>`,
     sheet ?? 'alert',
   )
@@ -257,12 +264,23 @@ function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'a
   on('alertActive', () => showHistory(false))
   on('alertHistory', () => showHistory(true))
   showHistory(history)
+  // Say which side of the market the target is on, so a mistyped price stands out.
+  const showGap = () => {
+    if (sale || !initial) return
+    const mark = latest()
+    const target = val(decimalText($('target')))
+    setText($('alertMark'), mark ? price(s, mark) : 'waiting for a price')
+    const gap = mark && target ? (target / mark - 1) * 100 : 0
+    const away = Math.abs(gap) < 0.1 ? 'just' : number(Math.abs(gap), 1) + '%'
+    setText($('alertGap'), gap ? '. Target is ' + away + (gap > 0 ? ' above.' : ' below.') : '.')
+  }
+  showGap()
   clearInterval(timer)
   timer = setInterval(() => {
     if (!visible()) return clearInterval(timer)
     refreshTimes()
     renderDelivery()
-    if (!sale && initial) setText($('alertMark'), latest() ? price(s, latest()) : 'waiting for a price')
+    showGap()
   }, 1000)
   pending =
     !current && !sale
@@ -272,16 +290,22 @@ function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'a
       : undefined
   if (!current) return
   const input = $('target')
-  input.oninput = () => input.setCustomValidity('')
+  bindDecimal(input, () => {
+    input.setCustomValidity('')
+    showGap()
+  })
+  input.onkeydown = (event) => {
+    if (event.key === 'Enter' && !event.isComposing && !event.repeat) $('createAlert').click()
+  }
   on('createAlert', async () => {
     if (!visible()) return
     const action = $('createAlert') as HTMLButtonElement
     if (action.disabled) return
-    const target = val(input.value)
+    const target = val(decimalText(input))
     let mark = latest()
     if (sale && mark === undefined && target > 0) {
       action.disabled = true
-      setText(action, 'Refreshing estimate…')
+      setText(action, 'Refreshing…')
       try {
         const { saleValue } = await import('../trading/orders.ts')
         mark = await saleValue(source, { s, amount: sale.amount, dollars: target })
@@ -291,7 +315,7 @@ function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'a
         action.disabled = false
         setText(action, 'Create alert')
       }
-      if (!visible() || $('target') !== input || target !== val(input.value)) return
+      if (!visible() || $('target') !== input || target !== val(decimalText(input))) return
       if (mark === undefined) return toast('Waiting for a fresh estimate. Try again shortly.')
       setText($('alertMark'), money(mark))
       const changed = target > sale.value !== target > mark

@@ -1,20 +1,22 @@
-.alertTabs {
-  display: flex;
-  gap: 24px;
-  box-shadow: inset 0 -1px var(--hair);
+#content #alertField {
+  height: 54px;
+  padding-right: 6px;
 }
-.alertTabs button {
-  height: 40px;
-  border-radius: 0;
-  color: var(--quiet);
-  box-shadow: inset 0 0 var(--ink);
-  transition:
-    color var(--fast) ease-out,
-    box-shadow var(--base) var(--ease);
+#content #alertField input {
+  font-size: var(--title);
 }
-.alertTabs button[aria-pressed='true'] {
-  color: var(--ink);
-  box-shadow: inset 0 -1.5px var(--ink);
+#content #alertField:has([readonly]) input {
+  color: var(--gray);
+}
+#content #createAlert {
+  width: auto;
+  height: 42px;
+  margin: 0;
+  padding: 0 16px;
+  border-radius: var(--r1);
+}
+#alertTabs {
+  margin-top: 6px;
 }
 #alertList {
   max-height: min(34dvh, 288px);
@@ -31,11 +33,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 0;
-}
-.alertRow + .alertRow,
-#alertDelivery {
-  border-top: 1px solid var(--hair);
+  padding: 8px 0;
 }
 .alertRow strong,
 #alertMark {
@@ -48,19 +46,29 @@
   display: block;
   font-size: var(--small);
   line-height: 1.45;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 .alertRow .minor {
   min-height: 38px;
 }
-#alertDelivery {
-  padding-top: 12px;
+/* Line the glyph up with the field's edge without shrinking the tap area. */
+.alertRow .icon {
+  width: 40px;
+  height: 40px;
+  margin-right: -12px;
+}
+.alertRow .icon .i {
+  width: 15px;
+  height: 15px;
 }
 #alertDelivery #alertState {
   font-weight: 500;
   font-size: var(--body);
 }
-#alertDelivery p {
+#content #alertNote {
+  font-size: var(--small);
+}
+#alertStatus + p {
   margin-top: 4px;
 }
 #content #alertError,
@@ -69,8 +77,4 @@
 }
 #alertDelivery #alertToggle {
   min-height: 36px;
-}
-#alertDelivery [hidden],
-#content #alertError[hidden] {
-  display: none;
 }
