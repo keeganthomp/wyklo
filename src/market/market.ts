@@ -51,6 +51,7 @@ const mints = [usdc, ...symbols.map((s) => assets[s].mint)].join(',')
 const usdPrices = (ids: string) => json<Record<string, Price>>('https://api.jup.ag/price/v3?ids=' + ids)
 const intervals = { m: 'MINUTE', h: 'HOUR', D: 'DAY', W: 'WEEK' }
 const historySize = 400
+const watchConcurrency = 2
 const empty: Candle[] = []
 export const intervalName = (frame: Frame) =>
   parseInt(frame) + '_' + intervals[frame.at(-1)! as keyof typeof intervals]
@@ -299,10 +300,39 @@ export class Market {
     if (immediate) await start()
     else this.warmTimer = setTimeout(start, 90)
   }
+  // A press can start the first batch. Only a click queues the rest of the list.
+  primeWatch(symbolsToShow: Ticker[]) {
+    if (!backgroundAllowed()) return
+    for (const symbol of symbolsToShow) {
+      if (this.pending.size >= watchConcurrency) break
+      const key = symbol + '15m'
+      if (symbol === this.symbol || this.cache.has(key) || this.pending.has(key)) continue
+      if (!this.reserveWarm()) break
+      this.load(symbol, '15m', false, 'watch')
+    }
+  }
   watch(symbolsToShow: Ticker[], frameFor?: (symbol: Ticker) => Frame) {
     this.watchQueue = []
-    const rows = new Set(backgroundAllowed() ? symbolsToShow : [])
-    rows.delete(this.symbol)
+    if (!symbolsToShow.length || !backgroundAllowed()) return this.abortUnused('watch')
+    const rows = new Set(symbolsToShow)
+    // Restore every visible sparkline independently of the network queue.
+    // The selected chart handles its own restore, including pinned views.
+    if (!snapshotsEnabled() && 'caches' in globalThis) {
+      for (const symbol of rows) {
+        if (symbol + '15m' !== this.key) void this.snapshot(symbol, '15m')
+      }
+    }
+    const active = this.symbol + '15m'
+    if (rows.delete(this.symbol) && frameFor && !this.cache.has(active) && !this.pending.has(active))
+      this.watchQueue.push([this.symbol, '15m'])
+    if (!rows.size) this.abortUnused('watch')
+    const refresh: Ticker[] = []
+    const enqueue = (symbol: Ticker, frame: Frame) => {
+      const key = symbol + frame
+      if (this.pending.get(key)?.kind === 'watch') return
+      if (frame === '15m' && this.cache.has(key)) refresh.push(symbol)
+      else this.watchQueue.push([symbol, frame])
+    }
     // Only opening the list warms adjacent charts. Periodic refreshes need
     // just the 15m sparklines, which often double as the chart itself.
     if (frameFor && rows.size) {
@@ -310,22 +340,23 @@ export class Market {
       for (const symbol of [symbolsToShow[i + 1], symbolsToShow[i - 1]]) {
         if (!rows.has(symbol)) continue
         const frame = frameFor(symbol)
-        this.watchQueue.push([symbol, frame])
+        enqueue(symbol, frame)
         if (frame === '15m') rows.delete(symbol)
       }
     }
-    for (const symbol of rows) this.watchQueue.push([symbol, '15m'])
-    if (!this.watchQueue.length) this.abortUnused('watch')
+    // Fill gaps before refreshing charts that already have something to show.
+    for (const symbol of rows) enqueue(symbol, '15m')
+    for (const symbol of refresh) this.watchQueue.push([symbol, '15m'])
     this.drainWatch()
   }
   private drainWatch() {
-    while (this.watchQueue.length && this.pending.size < 2 && backgroundAllowed()) {
+    while (this.watchQueue.length && this.pending.size < watchConcurrency && backgroundAllowed()) {
       const [symbol, frame] = this.watchQueue.shift()!
       if (frame !== '15m') {
         const key = symbol + frame
         if (this.cache.has(key) || this.pending.has(key) || !this.reserveWarm()) continue
       }
-      this.load(symbol, frame, false, 'watch')
+      this.load(symbol, frame, false, symbol === this.symbol ? 'active' : 'watch')
     }
   }
   snapshots = new Set<string>()
@@ -401,7 +432,8 @@ export class Market {
       if (hasNewerTick) updateBar(bars, step, old.price, old.tickTime! / 1000, old.range)
       if (existing?.updated && existing.bars.at(-1)![0] > bars.at(-1)![0]) return
       this.cache.set(key, { bars: merge(existing, bars, step), updated })
-      if (key === this.key && !snapshotsEnabled()) void rememberBars(symbol, frame, bars)
+      if ((key === this.key || frame === '15m') && !snapshotsEnabled())
+        void rememberBars(symbol, frame, bars)
       if (frame === '15m') {
         // History must not reset the block watermark. A fast tick does not refresh the 24h change.
         const q: Quote = { ...stats(bars), updated, slot: old?.slot, changeTime: old?.changeTime }

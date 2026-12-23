@@ -252,6 +252,86 @@ test('watchlist limits sparkline work and promotes only the chosen market on clo
   assert.equal(market.pending.size, 0)
 })
 
+test('watchlist restores even queued rows before the network without creating live prices', async (t) => {
+  const { market, requests, tick } = setup(t)
+  disk(t)
+  const rows = ['BTC', 'ETH', 'JUP']
+  const bars = [[time, 10, 12, 9, 11, 200]]
+  await rememberBars('JUP', '15m', bars)
+  market.watch(rows)
+  await new Promise(setImmediate)
+  assert.deepEqual([...market.pending.keys()], ['BTC15m', 'ETH15m'])
+  assert.deepEqual(market.cache.get('JUP15m'), { bars, updated: 0 })
+  assert.equal(market.quotes.JUP, undefined)
+
+  requests[0].send(12)
+  await new Promise(setImmediate)
+  assert.equal(requests.length, 3)
+  requests[2].send(9)
+  await new Promise(setImmediate)
+  assert.equal(market.cache.get('JUP15m').bars[0][4], 9)
+  assert.equal(fresh(market.quotes.JUP), undefined)
+  assert.equal(tick.mock.callCount(), 0)
+
+  const next = new Market(() => {}, tick)
+  next.watch(rows)
+  await new Promise(setImmediate)
+  assert.equal(next.cache.get('JUP15m').bars[0][4], 9)
+  assert.equal(next.cache.get('BTC15m').bars[0][4], 12)
+  assert.deepEqual(next.quotes, {})
+})
+
+test('missing watchlist charts load before refreshes of existing rows', async (t) => {
+  const { market } = setup(t)
+  market.cache.set('BTC15m', { bars: [[time, 10, 12, 9, 11, 200]], updated: 0 })
+  market.watch(['SOL', 'BTC', 'ETH', 'JUP'], () => '15m')
+  assert.deepEqual([...market.pending.keys()], ['ETH15m', 'JUP15m'])
+})
+
+test('pressing Watchlist starts only the first batch and opening reuses those requests', async (t) => {
+  const { market, requests, connection } = setup(t)
+  const rows = ['SOL', 'ETH', 'JUP', 'BTC']
+  connection.saveData = true
+  market.primeWatch(rows)
+  connection.saveData = false
+  document.hidden = true
+  market.primeWatch(rows)
+  document.hidden = false
+  assert.equal(requests.length, 0)
+  market.primeWatch(rows)
+  assert.deepEqual([...market.pending.keys()], ['ETH15m', 'JUP15m'])
+  market.watch([])
+  assert.ok(requests.every((r) => r.signal.aborted))
+  market.primeWatch(rows)
+  market.watch(rows, () => '15m')
+  assert.equal(requests.length, 4)
+  requests[2].send(10)
+  await new Promise(setImmediate)
+  assert.deepEqual([...market.pending.keys()], ['JUP15m', 'BTC15m'])
+  requests[3].send(12)
+  requests[4].send(9)
+  await new Promise(setImmediate)
+  assert.equal(requests.length, 5)
+  assert.equal(market.pending.size, 0)
+})
+
+test('opening retries a missing active chart within the same request limit', async (t) => {
+  const { market, requests } = setup(t)
+  market.cache.clear()
+  const rows = ['SOL', 'ETH', 'JUP', 'BTC']
+  market.primeWatch(rows)
+  market.watch(rows, () => '15m')
+  assert.equal(requests.length, 2)
+  requests[0].send(12)
+  await new Promise(setImmediate)
+  assert.deepEqual([...market.pending.keys()], ['JUP15m', 'SOL15m'])
+  market.watch([])
+  assert.deepEqual([...market.pending.keys()], ['SOL15m'])
+  requests[2].send(11)
+  await market.load('SOL', '15m')
+  assert.equal(market.bars[0][4], 11)
+})
+
 test('watchlist prioritizes adjacent return intervals and promotes the chosen chart without a second read', async (t) => {
   const { market, requests, tick } = setup(t)
   const frameFor = (s) => (s === 'ETH' ? '1h' : '5m')

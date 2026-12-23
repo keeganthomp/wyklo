@@ -1,4 +1,6 @@
+const ring = 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0'
 const shapes = {
+  clock: ring + 'M12 6.5V12l3.5 2',
   people:
     'M15 20v-1.5a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5V20 M12 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M16 4.5a3.4 3.4 0 0 1 0 6.4 M17.5 14a5 5 0 0 1 4.5 5v1',
   send: 'M12 20V4M5 11l7-7 7 7',
@@ -23,11 +25,9 @@ function svg(name: string, path: string) {
 export const icon = (name: keyof typeof shapes) => svg(name, shapes[name])
 
 export function renderIcons(html: string) {
-  const ring = 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0'
   // Icons used only in the initial HTML are removed from the browser bundle.
   const fixed = {
     chat: 'M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-5 3v-3a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM8 11h.01M12 11h.01M16 11h.01',
-    clock: ring + 'M12 6.5V12l3.5 2',
     cross: 'M12 2v6m0 8v6M2 12h6m8 0h6m-10 0h.01',
     trend: 'M6 17 18 6M7 18.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M21 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
     horizontal: 'M2 12h8m4 0h8m-8 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0',

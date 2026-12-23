@@ -95,6 +95,18 @@ async function checkWatch() {
   }
   opener.click()
   await sleep(4 * delay)
+  // This feed serves candles without live price ticks. The cached indicator
+  // belongs beside the symbol, and the entire 24h trend should still render.
+  for (const row of el('rows').children) {
+    const line = row.querySelector('.spark path[stroke]')
+    if (
+      !line?.getAttribute('d')?.includes('L') ||
+      !line.getClientRects().length ||
+      row.textContent.includes('Saved') ||
+      !row.querySelector('.clock')?.getClientRects().length
+    )
+      throw Error('Missing trend or cached price indicator for ' + row.id)
+  }
   const before = reads
   const warmed = await visit('BTC', '5m')
   if (reads !== before) throw Error('Expected BTC history to be warm')

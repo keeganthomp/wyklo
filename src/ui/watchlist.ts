@@ -1,5 +1,5 @@
 import { assets, isTicker, symbols, type Ticker } from '../market/assets.ts'
-import { fresh, windowStart, type Market, type Quote } from '../market/market.ts'
+import { fresh, stats, windowStart, type Market, type Quote } from '../market/market.ts'
 import type { Candle, Frame } from '../market/timeline.ts'
 import { price, percent } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
@@ -8,31 +8,41 @@ import { watchPanel, showPanel, modal, item, close } from './dialogs.ts'
 import { $, on, html, rows, setText, toggle } from './dom.ts'
 
 const tone = (v: number) => (Number.isFinite(v) ? (v >= 0 ? 'positive' : 'negative') : '')
-const change = (q: Quote) => 100 * (q.price / q.open - 1)
-export function showChange(el: Element, q: Quote, pct = change(q)) {
+type DailyPrice = Pick<Quote, 'price' | 'open'>
+const change = (q: DailyPrice) => 100 * (q.price / q.open - 1)
+export function showChange(el: Element, q: DailyPrice, pct = change(q)) {
   setText(el, percent(pct))
   const color = tone(pct)
   if (el.className !== color) el.className = color
 }
 
-function spark(s: Ticker, q: Quote, bars: Candle[]) {
-  const v = bars.slice(windowStart(bars)).map((b) => b[4]),
-    color = change(q) >= 0 ? 'var(--up)' : 'var(--down)'
-  v[v.length - 1] = q.price
+function spark(s: Ticker) {
+  return `<svg viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id="g${s}" x2="0" y2="1">
+      <stop stop-color="currentColor" stop-opacity=".23"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+    </linearGradient></defs>
+    <path fill="url(#g${s})"/>
+    <path stroke="currentColor" fill="none" stroke-width="1.3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+  </svg>`
+}
+
+function drawSpark(graph: HTMLElement, bars: Candle[], updated: number) {
+  const last = bars.at(-1)!
+  const version = `${updated}:${last[0]}:${last[4]}`
+  if (graph.dataset.v === version) return
+  const v = bars.slice(windowStart(bars)).map((b) => b[4])
+  if (v.length === 1) v.unshift(last[1])
   const lo = Math.min(...v),
     spread = Math.max(...v) - lo || 1
   const d = rows(v, (p, i) => {
-    const x = ((100 * i) / Math.max(1, v.length - 1)).toFixed(1)
+    const x = ((100 * i) / (v.length - 1)).toFixed(1)
     const y = (28 - (24 * (p - lo)) / spread).toFixed(1)
     return `${i ? 'L' : 'M'}${x} ${y}`
   })
-  return `<svg viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true">
-    <defs><linearGradient id="g${s}" x2="0" y2="1">
-      <stop stop-color="${color}" stop-opacity=".23"/><stop offset="1" stop-color="${color}" stop-opacity="0"/>
-    </linearGradient></defs>
-    <path d="${d} V34H0Z" fill="url(#g${s})"/>
-    <path d="${d}" stroke="${color}" fill="none" stroke-width="1.3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-  </svg>`
+  const [area, line] = graph.querySelectorAll('path')
+  area.setAttribute('d', d + ' V34H0Z')
+  line.setAttribute('d', d)
+  graph.dataset.v = version
 }
 
 export function matchingMarkets(input: string) {
@@ -92,23 +102,34 @@ export function bindWatchlist(
     star.title = watched ? 'Remove from watchlist' : 'Add to watchlist'
   }
   function watchlist() {
+    if (watch.length) market.watch(watch, frameFor)
     if (!$('rows').childElementCount) rebuildRows()
     updateRows()
     showPanel(watchPanel, 'watchlist')
-    if (watch.length) market.watch(watch, frameFor)
   }
-  watchPanel.addEventListener('close', () => {
+  function stopWatching() {
     if (!watchPanel.open && watch.length) market.watch([])
-  })
-  on('markets', watchlist)
-  on('mobileWatch', watchlist)
+  }
+  watchPanel.addEventListener('close', stopWatching)
+  for (const id of ['markets', 'mobileWatch']) {
+    const button = $(id)
+    button.onpointerdown = (e) => {
+      if (e.isPrimary && e.button === 0) market.primeWatch(watch)
+    }
+    button.onpointercancel = stopWatching
+    button.onpointerleave = (e) => {
+      if (e.buttons & 1) stopWatching()
+    }
+    button.onclick = watchlist
+  }
   function rebuildRows() {
     html(
       'rows',
       rows(
         watch,
         (s) => `<button id="watch${s}" title="${assets[s].name}" class="watchrow">
-    <span>${s}</span><span></span><span>—</span><span>—</span></button>`,
+    <span>${s}<span role="img" aria-label="Cached price" title="Cached price" hidden>${icon('clock')}</span></span>
+    <span class="spark">${spark(s)}</span><span>–</span><span>–</span></button>`,
       ) || '<button class="minor" id="empty">Add a market</button>',
     )
     if (!watch.length) on('empty', () => markets(true))
@@ -119,19 +140,18 @@ export function bindWatchlist(
   }
   function updateRows() {
     for (const s of watch) {
-      const row = $('watch' + s),
-        q = market.quotes[s]
+      const row = $('watch' + s)
       row.classList.toggle('selected', s === market.symbol)
-      if (!q) continue
-      const [, graph, last, pct] = row.children as HTMLCollectionOf<HTMLSpanElement>
-      const delta = change(q)
       const history = market.cache.get(s + '15m')
-      const saved = fresh(q) === undefined
-      const version = saved ? 'saved' : String(history?.updated) + tone(delta)
-      if (graph.dataset.v !== version) {
-        graph.innerHTML = saved ? '<small>Saved</small>' : history ? spark(s, q, history.bars) : ''
-        graph.dataset.v = version
-      }
+      // A cached close is for display only. It must never create a live quote.
+      const q = market.quotes[s] ?? (history?.bars.length ? stats(history.bars) : undefined)
+      if (!q) continue
+      const [asset, graph, last, pct] = row.children as HTMLCollectionOf<HTMLSpanElement>
+      asset.lastElementChild!.toggleAttribute('hidden', fresh(q) !== undefined)
+      const delta = change(q)
+      const color = 'spark ' + tone(delta)
+      if (graph.className !== color) graph.className = color
+      if (history?.bars.length) drawSpark(graph, history.bars, history.updated)
       setText(last, price(s, q.price))
       showChange(pct, q, delta)
       const size = last.textContent.length > 10 ? '11px' : ''

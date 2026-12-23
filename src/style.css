@@ -805,6 +805,12 @@ canvas {
 #rangebar .active {
   color: var(--ink);
 }
+/* Keep the moving chart out of the rows without a second layer of blur. */
+#watchPanel {
+  background-color: var(--soft);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 #watch {
   display: flex;
   flex-direction: column;
@@ -822,7 +828,7 @@ h2 {
 .watchrow {
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(42px, 0.72fr) minmax(44px, 1fr) 1.2fr 0.85fr;
+  grid-template-columns: minmax(56px, 0.72fr) minmax(44px, 1fr) 1.2fr 0.85fr;
   gap: 7px;
   padding: 0 12px;
   text-align: right;
@@ -838,6 +844,10 @@ h2 {
   font-size: 14px;
   font-weight: 570;
 }
+.watchrow .clock {
+  vertical-align: -1px;
+  margin-left: 4px;
+}
 .watchrow.labels,
 .labels > :first-child {
   font-size: 12px;
@@ -848,10 +858,27 @@ h2 {
   flex: none;
   padding-bottom: 7px;
 }
-.watchrow svg {
-  width: 100%;
+.spark {
+  position: relative;
   height: 32px;
+}
+.spark::before {
+  content: '';
+  position: absolute;
+  inset: 14px 20%;
+  border-radius: 4px;
+  background: #ffffff12;
+  transition: opacity 90ms;
+}
+.spark svg {
+  width: 100%;
+  height: 100%;
   overflow: visible;
+  transition: opacity 140ms ease-out;
+}
+.spark:not([data-v]) svg,
+.spark[data-v]::before {
+  opacity: 0;
 }
 #rows {
   max-height: 62dvh;
@@ -1456,7 +1483,8 @@ dialog[data-view='chart'] #content button {
   width: 6px;
   height: 6px;
 }
-#feed .clock {
+#feed .clock,
+.watchrow .clock {
   width: 12px;
   height: 12px;
   color: #b0b0b5;
