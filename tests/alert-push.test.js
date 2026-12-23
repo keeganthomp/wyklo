@@ -138,7 +138,6 @@ test('opt-in persists 32 random bytes and sends an exact, isolated snapshot only
   const [path, config] = send.mock.calls[0].arguments
   assert.equal(path, '/api/alerts')
   assert.equal(config.headers.Authorization, 'Bearer ' + token)
-  assert.equal(config.mode, 'same-origin')
   assert.equal(config.referrerPolicy, 'origin')
   assert.equal(config.credentials, 'omit')
   assert.equal(config.redirect, 'error')

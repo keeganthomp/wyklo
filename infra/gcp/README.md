@@ -31,6 +31,10 @@ Public traffic reaches Cloud Run before these limits apply. For per-IP filtering
 
 Unchanged sync reads one header and up to twelve seat documents, skipping the board. An open price stream keeps an instance active and billed until the last viewer leaves. That is about $0.09 an hour per instance at [list price](https://cloud.google.com/run/pricing) after the free tier. Active cursor relays, retries, larger rooms and additional clients increase costs. Check actual usage, denied requests, CPU, database operations, image storage and egress. The instance target can be exceeded briefly. A budget sends alerts and cannot stop charges.
 
+### Production hostnames
+
+`wyklo.com` serves the pages and `api.wyklo.com` serves `/api/*`. Both are Cloud Run domain mappings to the `wyklo` service, with DNS in the `wyklo-com` Cloud DNS zone. [hosts.ts](../../src/shared/hosts.ts) is the only place that names them. The API host accepts browser requests from `https://wyklo.com` only and serves no pages. The `run.app` address still serves both from one origin. Keep `GCP_SERVICE_URL` set to it, because the release checks use it. Canonical links, previews and the sitemap always name `wyklo.com`. Domain mappings are in preview. Move both names to the load balancer before Live.
+
 ### Keyless delivery
 
 Use a separate release service account. Grant Artifact Registry Writer on the release repository, Service Account User on the runtime account, and Cloud Run Invoker on this service. Grant a custom role on this service with `run.services.get`, `run.services.update`, `run.revisions.get`, `run.revisions.list` and `run.operations.get`. The release account needs no project administration, direct database grants or IAM policy writes.

@@ -95,11 +95,7 @@ export default {
           : 'public,max-age=86400'
     const invite = key.startsWith('room/')
     const page = invite ? files['app.html'][1].replace(/<!--meta-->.*?<!--\/meta-->/s, () => data) : data
-    const content = /\.(woff2|jpg|png)$/.test(key)
-      ? binary(key, data)
-      : type === 'text/html' || key === 'robots.txt' || key === 'llms.txt' || key === 'sitemap.xml'
-        ? page.replaceAll('__WYKLO_ORIGIN__', url.origin)
-        : page
+    const content = /\.(woff2|jpg|png)$/.test(key) ? binary(key, data) : page
     return new Response(content, {
       headers: {
         'content-type': type,
