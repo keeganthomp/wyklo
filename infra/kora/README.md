@@ -6,7 +6,7 @@
 
 ## Fee wallet
 
-Wyklo's fee wallet is `9sZbPk5D2W7D5jGA6wDwsU9cFvtQywSeeL2Dn12GGosQ`. Its key was made in Google Cloud KMS and cannot be exported. Kora does not use it yet, so do not send it real SOL.
+Wyklo's fee wallet is `9sZbPk5D2W7D5jGA6wDwsU9cFvtQywSeeL2Dn12GGosQ`. Its key was made in Google Cloud KMS and cannot be exported. It pays for trades on devnet only, so do not send it real SOL.
 
 To check its balance:
 
@@ -82,6 +82,6 @@ npm test
 
 ## Try the app on devnet
 
-1. Here, run `PAYER=<keypair file> npm run local`. It starts Kora and the gate at `http://127.0.0.1:8787`.
+1. Here, run `PAYER=<keypair file> npm run local`. It starts Kora and the gate at `http://127.0.0.1:8787`. With a deployed gate, skip this and use its address below.
 2. In the top folder, run `export INSTANT_GATE=http://127.0.0.1:8787`, then `npm run build -- --instant && npm run dev`.
 3. Set your wallet to devnet with about 0.02 devnet SOL in it, open the app and choose Buy, then **Live**. Test dollars are free.
