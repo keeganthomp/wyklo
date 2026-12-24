@@ -17,7 +17,7 @@ function setup() {
   const hostCode = code()
   const fallbackCode = code()
   const calls = []
-  const store = async (body, client) => {
+  async function store(body, client) {
     calls.push({ body, client })
     return body.op === 'create' ? { room: uuid(), id: 'host' } : { revision: 1 }
   }
@@ -46,9 +46,9 @@ test('an unused Paper server shuts down without opening storage', async () => {
 
 test('Paper rooms retry a failed open, share one client and never replay failed writes', async () => {
   const hostCode = code()
-  let opens = 0,
-    calls = 0,
-    closes = 0
+  let opens = 0
+  let calls = 0
+  let closes = 0
   const { rooms, close } = paperRooms(code(), [hash(hostCode)], async () => {
     if (++opens === 1) throw Error('connection failed')
     return {
@@ -78,11 +78,11 @@ test('Paper rooms retry a failed open, share one client and never replay failed 
 test('simultaneous Paper admissions share a pending open and shutdown drains it', async () => {
   const { key, hostCode, create } = setup()
   const { room } = await create()
-  const started = Promise.withResolvers(),
-    connection = Promise.withResolvers()
-  let opens = 0,
-    calls = 0,
-    closes = 0
+  const started = Promise.withResolvers()
+  const connection = Promise.withResolvers()
+  let opens = 0
+  let calls = 0
+  let closes = 0
   const { rooms, close } = paperRooms(key, [hash(hostCode)], () => {
     opens++
     started.resolve()
@@ -174,7 +174,7 @@ test('Paper sheds excess mutations per signed seat before storage and keeps sync
   const host = uuid()
   const { room, seatToken } = await rooms({ op: 'create', secret: host, hostCode }, 'shared')
   const send = (op) => rooms({ room, secret: host, seatToken, op }, 'shared')
-  const burst = async (ops, count) => {
+  async function burst(ops, count) {
     const before = calls.length
     for (let i = 0; i < count; i++) await send(ops[i % ops.length])
     for (const op of ops) await assert.rejects(send(op), throttled(1))

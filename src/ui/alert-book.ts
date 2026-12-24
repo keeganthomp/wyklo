@@ -5,6 +5,9 @@ import {
   type AlertRule,
   type AlertSync,
 } from '../shared/alert.ts'
+import { isPositive } from '../shared/checks.ts'
+import { storageKey } from '../shared/storage.ts'
+import { isTime } from '../market/timeline.ts'
 
 export interface Hit {
   rule: AlertRule
@@ -23,8 +26,8 @@ interface AlertBook {
   checkedAt: number
 }
 
-const key = 'wyklo:alertBook'
-const legacy = ['wyklo:alerts', 'vt:alerts']
+const key = storageKey('alertBook')
+const legacy = [storageKey('alerts'), 'vt:alerts']
 const empty = (): AlertBook => ({
   revision: 0,
   active: [],
@@ -34,13 +37,11 @@ const empty = (): AlertBook => ({
   expiresAt: 0,
   checkedAt: 0,
 })
-const timestamp = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= 8.64e15
 const validHit = (h: Hit) =>
   h &&
   isAlertRule(h.rule) &&
-  timestamp(h.at) &&
-  Number.isFinite(h.value) &&
-  h.value > 0 &&
+  isTime(h.at) &&
+  isPositive(h.value) &&
   typeof h.remote === 'boolean' &&
   typeof h.rearmed === 'boolean'
 
@@ -48,10 +49,10 @@ function readBook(b?: AlertBook) {
   if (b === undefined) return empty()
   if (
     !b ||
-    !timestamp(b.revision) ||
-    !timestamp(b.synced) ||
-    !timestamp(b.checkedAt) ||
-    !timestamp(b.expiresAt) ||
+    !isTime(b.revision) ||
+    !isTime(b.synced) ||
+    !isTime(b.checkedAt) ||
+    !isTime(b.expiresAt) ||
     !['off', 'on', 'removing'].includes(b.push) ||
     !Array.isArray(b.active) ||
     !b.active.every(isAlertRule) ||
@@ -205,7 +206,7 @@ export class AlertStore {
   // Never apply an old quote to a newly created alert, even at the same size.
   async observe(ids: Set<string>, value: number, at: number) {
     const hits: Hit[] = []
-    if (!Number.isFinite(value) || value <= 0 || !timestamp(at)) return hits
+    if (!Number.isFinite(value) || value <= 0 || !isTime(at)) return hits
     const saved = await this.update((b) => {
       let changed = false
       b.active = b.active.filter((a) => {

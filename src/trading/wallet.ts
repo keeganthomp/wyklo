@@ -4,6 +4,7 @@ import type {
   SolanaSignTransactionFeature,
   SolanaSignMessageFeature,
 } from '@solana/wallet-standard-features'
+import { fromBase64, sameBytes } from '../shared/bytes.ts'
 import type { Signable } from './contracts.ts'
 import { getSignatureFromTransaction, getTransactionDecoder } from '@solana/transactions'
 
@@ -25,7 +26,7 @@ export async function signOrder(wallet: TradingWallet, account: WalletAccount, q
   if (Date.now() >= quote.expires) throw expired()
   if (account.address !== quote.taker || !wallet.accounts.includes(account))
     throw Error('Wallet changed. Connect again.')
-  const transaction = Uint8Array.from(atob(quote.transaction), (c) => c.charCodeAt(0))
+  const transaction = fromBase64(quote.transaction)
   const before = decoder.decode(transaction)
   const signer = account.address as keyof typeof before.signatures
   if (before.signatures[signer] !== null) throw Error('Unexpected signer. Nothing sent.')
@@ -36,11 +37,7 @@ export async function signOrder(wallet: TradingWallet, account: WalletAccount, q
   })
   const bytes = signed.signedTransaction
   const after = decoder.decode(bytes)
-  if (
-    !after.signatures[signer] ||
-    before.messageBytes.length !== after.messageBytes.length ||
-    before.messageBytes.some((v, i) => v !== after.messageBytes[i])
-  )
+  if (!after.signatures[signer] || !sameBytes(before.messageBytes, after.messageBytes))
     throw Error('Order changed. Nothing sent.')
   if (Date.now() >= quote.expires) throw expired()
   if (!wallet.accounts.includes(account)) throw Error('Wallet changed. Nothing sent.')

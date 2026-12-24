@@ -8,7 +8,7 @@ function random(seed: number) {
 }
 
 const { sin, exp, max } = Math
-export const smooth = (from: number, to: number, x: number) => {
+export function smooth(from: number, to: number, x: number) {
   const t = Math.min(1, max(0, (x - from) / (to - from)))
   return t * t * (3 - 2 * t)
 }
@@ -38,7 +38,7 @@ export function noise(u: number, { calm = 0, focus }: Mood = {}) {
   return focus ? spread * (1 - 0.72 * focus.strength * exp(-(((u - focus.x) / 0.13) ** 2))) : spread
 }
 
-export const strand = (index: number, u: number, time = 0) => {
+export function strand(index: number, u: number, time = 0) {
   let y = 0
   for (const [height, frequency, phase, speed] of Object.values(seeds[index]))
     y += height * sin(frequency * u + phase + speed * time)
@@ -75,7 +75,7 @@ export function strands(ctx: Surface, w: number, h: number, mood: Mood = {}) {
   clear.addColorStop(0, palette.ink + '40')
   clear.addColorStop(0.62, palette.ink)
   ctx.globalAlpha = 1
-  const line = (offset?: number) => {
+  function line(offset?: number) {
     ctx.beginPath()
     for (let i = 0; i < count; i++) {
       const lift = offset === undefined ? 0 : spread[i] * strand(offset, (i * step) / w, time)

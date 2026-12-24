@@ -15,7 +15,7 @@ import { createClient } from 'redis'
 import { devnet } from '../../src/instant/program.ts'
 import { buildTransaction } from '../../src/instant/transaction.ts'
 import { gate } from './gate.ts'
-import { jupiterPrices, PRICE_SIZE, priceKeeper } from './prices.ts'
+import { jupiterPrices, priceSize, priceKeeper } from './prices.ts'
 import { sponsor } from './sponsor.ts'
 import { watcher } from './watch.ts'
 
@@ -51,7 +51,7 @@ async function send(instructions: Instruction[], signers: KeyPairSigner[]) {
 const prices = priceKeeper({
   payer,
   seed,
-  rent: Number(await rpc.getMinimumBalanceForRentExemption(BigInt(PRICE_SIZE)).send()),
+  rent: Number(await rpc.getMinimumBalanceForRentExemption(BigInt(priceSize)).send()),
   exists: async (account) =>
     (await rpc.getAccountInfo(account, { encoding: 'base64' }).send()).value !== null,
   send,

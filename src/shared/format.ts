@@ -38,6 +38,8 @@ export const compact = (v: number) =>
       : v >= 1e3
         ? number(v / 1e3) + 'K'
         : number(v)
+// Only an Error has words meant for people.
+export const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback)
 export const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 export function val(s: string) {
   const value = Number(s)

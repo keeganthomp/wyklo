@@ -1,16 +1,21 @@
 import { type Ticker, assets } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
 import type { AlertRule } from '../shared/alert.ts'
+import { storageKey } from '../shared/storage.ts'
 import { val, money, number, price } from '../shared/format.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
-import { $, active as press, on, rows, setText } from './dom.ts'
+import { $, active as press, on, pageSetting, rows, setText } from './dom.ts'
 import { icon } from './icons.ts'
 import { dialog, modal, close, notify, toast } from './dialogs.ts'
 import { monitor } from './alert-sync.ts'
 import { pushSupport } from './alert-push.ts'
 import { AlertStore, crossed, type Hit } from './alert-book.ts'
 
-type Sale = { amount: string; expires: number; value: number }
+interface Sale {
+  amount: string
+  expires: number
+  value: number
+}
 const store = new AlertStore()
 const background = monitor(store, renderDelivery, () => {
   if (visible()) showHistory(true)
@@ -25,8 +30,8 @@ const clock = new Intl.DateTimeFormat(undefined, {
 })
 const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 let historyView = false
-let next = 0,
-  index = 0
+let next = 0
+let index = 0
 let pending: (() => void) | undefined
 const visible = () =>
   dialog.open &&
@@ -127,7 +132,7 @@ function renderDelivery() {
   const { requesting, message } = background.status()
   const control = $('alertToggle') as HTMLButtonElement
   const reason = pushSupport()
-  const configured = !!document.querySelector('meta[name="wyklo-alerts-key"]')
+  const configured = !!pageSetting('alerts-key')
   control.hidden = push === 'off' && (!configured || !!reason)
   control.disabled = requesting
   setText(
@@ -217,7 +222,7 @@ store.changed = () => {
   renderList()
 }
 window.addEventListener('storage', (event) => {
-  if (event.key === 'wyklo:alertBook' || event.key === null) store.reload()
+  if (event.key === storageKey('alertBook') || event.key === null) store.reload()
 })
 window.addEventListener('pageshow', () => store.reload())
 document.addEventListener('visibilitychange', () => {
@@ -265,7 +270,7 @@ function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'a
   on('alertHistory', () => showHistory(true))
   showHistory(history)
   // Say which side of the market the target is on, so a mistyped price stands out.
-  const showGap = () => {
+  function showGap() {
     if (sale || !initial) return
     const mark = latest()
     const target = val(decimalText($('target')))

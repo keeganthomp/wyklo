@@ -21,13 +21,13 @@ async function setup() {
   const key = uuid()
   const { room } = await roomRequest(db, { op: 'create', secret: key, name: 'Host', ...market })
   const request = (secret) => (op, data) => roomRequest(db, { ...data, room, secret, op })
-  const host = request(key),
-    guest = request(uuid())
+  const host = request(key)
+  const guest = request(uuid())
   const { id } = await guest('join', { name: 'Guest' })
   await host('access', { peer: id, allow: true })
-  const first = stroke(),
-    second = stroke(),
-    third = stroke()
+  const first = stroke()
+  const second = stroke()
+  const third = stroke()
   await guest('add', first)
   await guest('add', second)
   await host('add', third)

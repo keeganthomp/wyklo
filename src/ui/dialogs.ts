@@ -1,10 +1,10 @@
 import { ease, reducedMotion } from '../shared/motion.ts'
-import { $, on, html, rows } from './dom.ts'
+import { $, on, html, phoneQuery, rows } from './dom.ts'
 import { icon } from './icons.ts'
 import { sheetDrag } from './sheet.ts'
 import { changeDock } from './dock.ts'
 
-export const mobileSheetQuery = '(max-width: 800px), (max-height: 540px) and (pointer: coarse)'
+export const mobileSheetQuery = phoneQuery + ', (max-height: 540px) and (pointer: coarse)'
 const swipe = sheetDrag(mobileSheetQuery, dismiss)
 window.addEventListener('resize', () => swipe.cancel())
 window.addEventListener('blur', () => swipe.cancel())
@@ -149,8 +149,8 @@ export function confirmAction(
   )
 }
 
-export const tradePanel = $('tradePanel'),
-  watchPanel = $('watchPanel')
+export const tradePanel = $('tradePanel')
+export const watchPanel = $('watchPanel')
 function onBackdrop(panel: HTMLDialogElement, event: MouseEvent) {
   if (event.target !== panel) return false
   const { left, right, top, bottom } = panel.getBoundingClientRect()

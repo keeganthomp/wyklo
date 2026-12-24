@@ -1,5 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { setTimeout as wait } from 'node:timers/promises'
+import { randomUUID } from 'node:crypto'
 import {
   FieldValue,
   Timestamp,
@@ -7,13 +6,16 @@ import {
   type DocumentReference,
   type DocumentSnapshot,
 } from '@google-cloud/firestore'
+import { dayMs } from '../src/market/timeline.ts'
 import { type AlertEvent, type AlertRule, type AlertSync } from '../src/shared/alert.ts'
+import { isPositive } from '../src/shared/checks.ts'
 import { isSubscription, type Subscription, type SyncRequest } from './alert-api.ts'
+import { atomic } from './atomic.ts'
+import { sha256 } from './hash.ts'
 
-const day = 86400000
 const pilotSize = 12
 const checkInterval = 45000
-const lease = 7 * day
+const lease = 7 * dayMs
 
 interface Changes {
   get(ref: DocumentReference): Promise<DocumentSnapshot>
@@ -93,47 +95,26 @@ export function alertStore(db: Firestore, clock: () => number = () => Date.now()
   const devices = db.collection('alertDevices')
   const pool = db.collection('alertLimits').doc('installations')
 
-  // Concurrent scans and acknowledgments must not acquire conflicting read
-  // locks while waiting for a write. Commit only against the exact versions
-  // in the snapshot and retry an explicit precondition failure.
-  async function atomic<T>(run: (tx: Changes) => Promise<T>) {
-    for (let retry = 0; ; retry++) {
-      const batch = db.batch()
+  // Every write replaces the whole document that this transaction read.
+  const change = <T>(run: (tx: Changes) => Promise<T>) =>
+    atomic(db, (reader, writes) => {
       const snapshots = new Map<string, DocumentSnapshot>()
-      let changed = false
-      const result = await db.runTransaction(
-        (reader) =>
-          run({
-            async get(ref) {
-              const doc = await reader.get(ref)
-              snapshots.set(ref.path, doc)
-              return doc
-            },
-            set(ref, data) {
-              changed = true
-              const doc = snapshots.get(ref.path)!
-              if (!doc.exists) batch.create(ref, data)
-              else {
-                const cleared: Record<string, FieldValue> = {}
-                for (const key of Object.keys(doc.data()!))
-                  if (!Object.hasOwn(data, key)) cleared[key] = FieldValue.delete()
-                batch.update(ref, { ...cleared, ...data }, { lastUpdateTime: doc.updateTime! })
-              }
-            },
-          }),
-        { readOnly: true },
-      )
-      if (!changed) return result
-      try {
-        await batch.commit()
-        return result
-      } catch (error) {
-        const code = (error as { code?: number }).code
-        if (retry >= 6 || (code !== 5 && code !== 6 && code !== 9 && code !== 10)) throw error
-        await wait(Math.random() * (8 << retry))
-      }
-    }
-  }
+      return run({
+        async get(ref) {
+          const doc = await reader.get(ref)
+          snapshots.set(ref.path, doc)
+          return doc
+        },
+        set(ref, data) {
+          const doc = snapshots.get(ref.path)!
+          if (!doc.exists) return void writes().create(ref, data)
+          const cleared: Record<string, FieldValue> = {}
+          for (const key of Object.keys(doc.data()!))
+            if (!Object.hasOwn(data, key)) cleared[key] = FieldValue.delete()
+          writes().update(ref, { ...cleared, ...data }, { lastUpdateTime: doc.updateTime! })
+        },
+      })
+    })
 
   // This small registry is touched only at enrollment, refresh and removal.
   // No client-provided network headers or raw subscription endpoints go here.
@@ -143,7 +124,7 @@ export function alertStore(db: Firestore, clock: () => number = () => Date.now()
     for (const [id, item] of Object.entries(members))
       if (id === device || item.until <= now) delete members[id]
     if (state) {
-      const endpoint = createHash('sha256').update(state.subscription.endpoint).digest('hex')
+      const endpoint = sha256(state.subscription.endpoint).toString('hex')
       // A new installation cannot take over a prior browser registration.
       // Require a fresh subscription if the original credential was lost.
       if (Object.values(members).some((item) => item.endpoint === endpoint))
@@ -167,7 +148,7 @@ export function alertStore(db: Firestore, clock: () => number = () => Date.now()
   }
 
   async function remove(device: string) {
-    await atomic(async (tx) => {
+    await change(async (tx) => {
       const state = (await tx.get(devices.doc(device))).data() as Device | Removed | undefined
       if (!state || current(state)) await revoke(tx, device, !!state)
     })
@@ -176,14 +157,14 @@ export function alertStore(db: Firestore, clock: () => number = () => Date.now()
   async function sync(device: string, request: SyncRequest): Promise<AlertSync> {
     const { revision, rules, subscription } = request
     const ref = devices.doc(device)
-    return atomic(async (tx) => {
+    return change(async (tx) => {
       const state = (await tx.get(ref)).data() as Device | Removed | undefined
       const now = clock()
       if (state && (!current(state) || state.expiresAt.toMillis() <= now))
         throw new Response(null, { status: 410 })
       if (state && revision < state.revision) return reply(state)
       const rotated = state && !sameSubscription(subscription, state.subscription)
-      const refresh = !state || rotated || state.expiresAt.toMillis() <= now + lease - day
+      const refresh = !state || rotated || state.expiresAt.toMillis() <= now + lease - dayMs
       const prior = new Map(state?.rules.map((r) => [r.id, r]))
       for (const rule of rules) {
         const old = prior.get(rule.id)
@@ -246,7 +227,7 @@ export function alertStore(db: Firestore, clock: () => number = () => Date.now()
       const state = doc.data() as Device
       if (state.expiresAt.toMillis() <= clock() || !isSubscription(state.subscription)) {
         // TTL may lag. A simultaneous renewal must survive cleanup.
-        await atomic(async (tx) => {
+        await change(async (tx) => {
           const fresh = await tx.get(doc.ref)
           if (fresh.updateTime?.isEqual(doc.updateTime)) await revoke(tx, doc.id, true)
         })
@@ -263,7 +244,7 @@ export function alertStore(db: Firestore, clock: () => number = () => Date.now()
   ): Promise<Delivery[]> {
     const { device, version } = candidate
     const ref = devices.doc(device)
-    return atomic(async (tx) => {
+    return change(async (tx) => {
       const doc = await tx.get(ref)
       const state = doc.data() as Device | Removed | undefined
       const now = clock()
@@ -283,8 +264,7 @@ export function alertStore(db: Firestore, clock: () => number = () => Date.now()
         const mark = observations.get(rule.id)
         if (
           !mark ||
-          !Number.isFinite(mark.value) ||
-          mark.value <= 0 ||
+          !isPositive(mark.value) ||
           !Number.isSafeInteger(mark.observedAt) ||
           mark.observedAt > now ||
           mark.observedAt <= now - 15000 ||
@@ -333,7 +313,7 @@ export function alertStore(db: Firestore, clock: () => number = () => Date.now()
     const { device, message, subscription, attempt } = delivery
     if (result === 'retry' && attempt < 3) return
     const ref = devices.doc(device)
-    await atomic(async (tx) => {
+    await change(async (tx) => {
       const state = (await tx.get(ref)).data() as Device | Removed | undefined
       if (!current(state) || !sameSubscription(state.subscription, subscription)) return
       const index = state.pending.findIndex(

@@ -255,9 +255,9 @@ export function watchQuote(
   getTaker?: () => string | undefined,
   solPrice?: () => number | undefined,
 ) {
-  let prepared: PreparedOrder | undefined,
-    expiry: ReturnType<typeof setTimeout> | undefined,
-    stopped = false
+  let prepared: PreparedOrder | undefined
+  let expiry: ReturnType<typeof setTimeout> | undefined
+  let stopped = false
   const controller = new AbortController()
   const { signal } = controller
   let timer = setTimeout(refresh, 160)

@@ -31,7 +31,7 @@ async function setup(t) {
   const origin = 'https://alerts.example'
   const active = { scriptURL: origin + '/alert-worker.js' }
   const listeners = {}
-  const addEventListener = (name, callback) => {
+  function addEventListener(name, callback) {
     listeners[name] = callback
   }
   const publicKey = Buffer.alloc(65, 4).toString('base64url')
@@ -104,7 +104,7 @@ async function setup(t) {
     push.schedule(true)
     return { store, push }
   }
-  const tick = async (ms = 50) => {
+  async function tick(ms = 50) {
     t.mock.timers.tick(ms)
     // The coordinator handles failed cycles and chooses when to retry.
     await Promise.allSettled([cycle])

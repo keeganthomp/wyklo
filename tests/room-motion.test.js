@@ -33,9 +33,9 @@ function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
   globalThis.window = globalThis
   globalThis.document = Object.assign(new EventTarget(), { hidden: false })
   globalThis.RTCPeerConnection = Connection
-  const received = [],
-    views = [],
-    typing = []
+  const received = []
+  const views = []
+  const typing = []
   const wake = t.mock.fn()
   const direct = links(
     'host',
@@ -130,8 +130,8 @@ test('incompatible clients receive individual cursor updates, and strokes skip b
 
 test('one noisy peer cannot force repeated syncs or crowd out other guests', (t) => {
   const { channels, received } = connect(t)
-  const noisy = channels[0],
-    quiet = channels[1]
+  const noisy = channels[0]
+  const quiet = channels[1]
   for (let i = 1; i <= 1000; i++) noisy.push({ refresh: true })
   assert.equal(quiet.sent.length, 1)
   quiet.push(sample(1))

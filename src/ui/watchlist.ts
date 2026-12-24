@@ -33,8 +33,8 @@ function drawSpark(graph: HTMLElement, bars: Candle[], updated: number) {
   if (graph.dataset.v === version) return
   const v = bars.slice(windowStart(bars)).map((b) => b[4])
   if (v.length === 1) v.unshift(last[1])
-  const lo = Math.min(...v),
-    spread = Math.max(...v) - lo || 1
+  const lo = Math.min(...v)
+  const spread = Math.max(...v) - lo || 1
   const d = rows(v, (p, i) => {
     const x = ((100 * i) / (v.length - 1)).toFixed(1)
     const y = (28 - (24 * (p - lo)) / spread).toFixed(1)
@@ -51,9 +51,9 @@ export function matchingMarkets(input: string) {
   if (!raw) return symbols
   const term = raw.toUpperCase().replace(/^\$|\/USD$/g, '')
   if (!term) return []
-  const tickers: Ticker[] = [],
-    names: Ticker[] = [],
-    partial: Ticker[] = []
+  const tickers: Ticker[] = []
+  const names: Ticker[] = []
+  const partial: Ticker[] = []
   for (const s of symbols) {
     const { name, mint } = assets[s]
     // Addresses are case-sensitive. A substring is almost always a false positive.
@@ -96,8 +96,8 @@ export function bindWatchlist(
   const warm = (s: Ticker) => market.warm(s, frameFor(s))
   let watch = read('watch', symbols.slice(0, 5)).filter(isTicker)
   function updateStar(animate = false) {
-    const star = $('star'),
-      watched = watch.includes(market.symbol)
+    const star = $('star')
+    const watched = watch.includes(market.symbol)
     star.classList.toggle('toggled', animate)
     star.setAttribute('aria-pressed', String(watched))
     star.title = watched ? 'Remove from watchlist' : 'Add to watchlist'
@@ -193,9 +193,9 @@ export function bindWatchlist(
       </div>
       <div id="matches" class="list" role="listbox" aria-label="Markets" aria-multiselectable="${edit}"></div>`,
     )
-    const filter = $('filter'),
-      matches = $('matches'),
-      clear = $('clearSearch')
+    const filter = $('filter')
+    const matches = $('matches')
+    const clear = $('clearSearch')
     let index = -1
     function show() {
       index = -1

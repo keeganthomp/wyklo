@@ -283,7 +283,7 @@ test('reuse lasts up to refresh, reprices proceeds, and never extends a provider
 test('stale in-flight price refreshes once, stale dollar inputs fail before any extra request', async (t) => {
   quoteClock(t)
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(firm))
-  const review = (input) => {
+  function review(input) {
     const prepared = prepareOrder(order, signal, account.address)
     const result = reviewOrder(prepared, input, signal, account.address)
     t.mock.timers.tick(6000)

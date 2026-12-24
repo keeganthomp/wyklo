@@ -15,18 +15,18 @@ import {
 import { getTransactionEncoder } from '@solana/transactions'
 
 export interface Options {
-  /** Kora only pays for version 1. Wallets are surer to know version 0. */
+  // Kora only pays for version 1. Wallets are surer to know version 0.
   version?: 0 | 1 | 'legacy'
   priorityFee?: bigint
   feePayer: Address
   latest: Parameters<typeof setTransactionMessageLifetimeUsingBlockhash>[0]
 }
 
-/** Build a transaction and sign it with `signers`. Anyone else who must sign is left blank. */
+// Build a transaction and sign it with `signers`. Anyone else who must sign is left blank.
 export async function buildTransaction(
   instructions: Instruction[],
   signers: KeyPairSigner[],
-  { version = 1, priorityFee = 5_000n, feePayer, latest }: Options,
+  { version = 1, priorityFee = 5000n, feePayer, latest }: Options,
 ) {
   const known = new Map(signers.map((signer) => [signer.address, signer]))
   const signed = instructions.map((instruction) => ({
@@ -36,7 +36,7 @@ export async function buildTransaction(
       return signer && account.role >= AccountRole.READONLY_SIGNER ? { ...account, signer } : account
     }),
   }))
-  const finish = <T extends ReturnType<typeof createTransactionMessage>>(message: T) => {
+  function finish<T extends ReturnType<typeof createTransactionMessage>>(message: T) {
     const payer = known.get(feePayer)
     const paid = payer
       ? setTransactionMessageFeePayerSigner(payer, message)
@@ -50,7 +50,7 @@ export async function buildTransaction(
   }
   // Version 1 has no defaults: a limit left out is zero, and the transaction fails.
   const config = {
-    computeUnitLimit: 600_000,
+    computeUnitLimit: 600000,
     loadedAccountsDataSizeLimit: 2 ** 25,
     priorityFeeLamports: priorityFee,
   }

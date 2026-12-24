@@ -101,12 +101,12 @@ test('PostgreSQL storage', { skip: !connectionString }, async (t) => {
   await t.test('atomic room limits hold under concurrent database clients', async (clock) => {
     const now = Date.now()
     clock.mock.method(Date, 'now', () => now)
-    const source = uuid(),
-      secret = uuid()
+    const source = uuid()
+    const secret = uuid()
     const create = () =>
       roomRequest(db, { op: 'create', name: 'Host', secret, symbol: 'SOL', frame: '15m' }, source)
     const { room } = await create()
-    const burst = async (fn, count, allowed) => {
+    async function burst(fn, count, allowed) {
       const results = await Promise.allSettled(Array.from({ length: count }, fn))
       assert.equal(results.filter((r) => r.status === 'fulfilled').length, allowed)
       for (const r of results) if (r.status === 'rejected') assert.equal(r.reason.status, 429)

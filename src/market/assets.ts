@@ -59,6 +59,8 @@ export const assets = {
 export type Ticker = keyof typeof assets
 export type Currency = Ticker | 'USD'
 export const symbols = keys(assets)
+// Wrapped markets are named "Bitcoin · Portal WBTC".
+export const assetName = (symbol: Ticker) => assets[symbol].name.split(' · ')[0]
 export const marketPath = (symbol: Ticker) => '/markets/' + symbol.toLowerCase()
 export function isTicker(value: unknown): value is Ticker {
   return hasKey(assets, value)

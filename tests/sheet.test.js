@@ -17,8 +17,8 @@ const pointer = (y, time, target = header, pointerId = 1) => ({
 
 // Exercise the actual native dialog handlers and dismissal logic without a clock or network.
 function page(t) {
-  const nodes = new Map(),
-    frames = new Map()
+  const nodes = new Map()
+  const frames = new Map()
   const media = { matches: true }
   let frame = 0
   const stats = { reads: 0, writes: 0, captures: 0, closes: 0 }
@@ -104,7 +104,7 @@ test('mobile sheet gestures', async (t) => {
     modal,
     dismiss,
   } = await import('../src/ui/dialogs.ts')
-  const reset = (panel) => {
+  function reset(panel) {
     assert.equal(panel.style.value, '')
     assert.equal(panel.style.transition, '')
     assert.equal(panel.capture, undefined)

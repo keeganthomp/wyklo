@@ -14,16 +14,16 @@ const mean = (a) => total(a) / a.length
 // population variance, separate smoothing passes, and explicit session slices.
 function reference(bars) {
   const close = bars.map((b) => b[4])
-  const ema = (values, n) => {
+  function ema(values, n) {
     const first = values.findIndex(Number.isFinite)
-    const result = values.map(() => NaN),
-      k = 2 / (n + 1)
+    const result = values.map(() => NaN)
+    const k = 2 / (n + 1)
     result[first + n - 1] = mean(values.slice(first, first + n))
     for (let i = first + n; i < values.length; i++) result[i] = k * values[i] + (1 - k) * result[i - 1]
     return result
   }
-  const a = ema(close, 12),
-    b = ema(close, 26)
+  const a = ema(close, 12)
+  const b = ema(close, 26)
   const macd = a.map((v, i) => v - b[i])
   const r = {
     fast: ema(close, 9),
@@ -38,7 +38,7 @@ function reference(bars) {
     vwap: [],
   }
   const diffs = close.slice(1).map((v, i) => v - close[i])
-  const wilder = (side) => {
+  function wilder(side) {
     const changes = diffs.map((v) => Math.max(side * v, 0))
     const result = []
     result[14] = mean(changes.slice(0, 14))
@@ -46,8 +46,8 @@ function reference(bars) {
       result[i] = result[i - 1] + (changes[i - 1] - result[i - 1]) / 14
     return result
   }
-  const gains = wilder(1),
-    losses = wilder(-1)
+  const gains = wilder(1)
+  const losses = wilder(-1)
   let start = 0
   for (let i = 0; i < bars.length; i++) {
     const end = i + 1

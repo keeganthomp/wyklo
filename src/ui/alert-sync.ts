@@ -1,3 +1,4 @@
+import { errorText } from '../shared/format.ts'
 import { type AlertStore, capacity } from './alert-book.ts'
 import {
   disablePush,
@@ -81,7 +82,7 @@ export function monitor(store: AlertStore, draw: () => void, onClick?: () => voi
       })
     } catch (error) {
       if (immediate && failures < 2) urgent = true
-      message = error instanceof Error ? error.message : 'Background check failed.'
+      message = errorText(error, 'Background check failed.')
       const delay =
         error instanceof PushReset
           ? 100
@@ -117,7 +118,7 @@ export function monitor(store: AlertStore, draw: () => void, onClick?: () => voi
         }
       } else if (store.book.push === 'on') await stop()
     } catch (error) {
-      message = error instanceof Error ? error.message : 'Check your notification settings.'
+      message = errorText(error, 'Check your notification settings.')
     } finally {
       requesting = false
       draw()

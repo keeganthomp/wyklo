@@ -3,6 +3,7 @@ import { rpcUrl, type Env, type Lifetime } from './env.ts'
 import {
   type Receipt,
   type TriggerTerms,
+  isAddress,
   recoveryWindowMs,
   validTiming,
   triggerSlippageBps,
@@ -10,6 +11,8 @@ import {
 import { getTransactionDecoder } from '@solana/transactions'
 import { getBase58Encoder, getBase58Decoder } from '@solana/codecs-strings'
 import { assets, usdc, isTicker, validUnits } from '../src/market/assets.ts'
+import { dayMs } from '../src/market/timeline.ts'
+import { fromBase64 } from '../src/shared/bytes.ts'
 
 type Input = Record<string, unknown>
 type HeadersMap = Record<string, string>
@@ -22,11 +25,9 @@ interface Claim {
 }
 type Settlement = Partial<Receipt> & { id?: string; txSignature?: string; depositConfirmed?: boolean }
 
-const base58 = getBase58Encoder(),
-  encode = getBase58Decoder(),
-  decoder = getTransactionDecoder()
-const validAddress = (v: unknown): v is string =>
-  typeof v === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v)
+const base58 = getBase58Encoder()
+const encode = getBase58Decoder()
+const decoder = getTransactionDecoder()
 const validId = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9_-]{8,128}$/.test(v)
 const hash = async (value: string | ArrayLike<number>) =>
   encode.decode(
@@ -64,7 +65,7 @@ async function rpc(env: Env, { method, address, signature }: Input) {
     requireInput(typeof signature === 'string' && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature))
     params = [[signature], { searchTransactionHistory: true }]
   } else {
-    requireInput(validAddress(address))
+    requireInput(isAddress(address))
     requireInput(method === 'getBalance' || method === 'getTokenAccountsByOwner')
     params =
       method === 'getBalance'
@@ -115,7 +116,7 @@ export async function claim(
 async function signed(body: Input) {
   const { taker, signedTransaction, requestId, intent, symbol, buy, cents, target = 0 } = body
   requireInput(
-    validAddress(taker) &&
+    isAddress(taker) &&
       validId(requestId) &&
       validId(intent) &&
       isTicker(symbol) &&
@@ -129,7 +130,7 @@ async function signed(body: Input) {
   )
   requireInput((body.op === 'market' && target === 0) || (body.op !== 'market' && target > 0))
   requireInput(typeof signedTransaction === 'string' && signedTransaction.length <= 1644)
-  const tx = decoder.decode(Uint8Array.from(atob(signedTransaction), (c) => c.charCodeAt(0)))
+  const tx = decoder.decode(fromBase64(signedTransaction))
   const key = await crypto.subtle.importKey(
     'raw',
     new Uint8Array(base58.encode(taker)),
@@ -198,8 +199,8 @@ export async function trade(env: Env, body: Input, auth: string | null, ctx?: Li
   requireInput(op === 'market' || op === 'price' || op === 'cancel')
   const received = performance.now()
   const record = await signed(body)
-  let url = 'swap/v2/execute',
-    payload: object = { requestId, signedTransaction, lastValidBlockHeight }
+  let url = 'swap/v2/execute'
+  let payload: object = { requestId, signedTransaction, lastValidBlockHeight }
   if (op !== 'market') {
     requireInput(auth && auth.startsWith('Bearer '))
     key.Authorization = auth
@@ -262,7 +263,7 @@ async function settle(
   if (ctx && Math.random() < 0.02)
     ctx.waitUntil(
       DB.prepare('DELETE FROM intents WHERE created<?')
-        .bind(Date.now() - 7 * 86400000)
+        .bind(Date.now() - 7 * dayMs)
         .run(),
     )
   const { totalInputAmount, totalOutputAmount, inputAmountResult, outputAmountResult } = result

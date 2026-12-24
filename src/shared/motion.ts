@@ -2,7 +2,8 @@ import { palette } from './palette.ts'
 
 // The same curve as --ease in base.css.
 export const ease = 'cubic-bezier(0.2, 0.7, 0.2, 1)'
-export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+export const reducedMotionQuery = '(prefers-reduced-motion: reduce)'
+export const reducedMotion = () => matchMedia(reducedMotionQuery).matches
 
 const amount = (text: string) => Number(text.replace(/[$,]/g, ''))
 

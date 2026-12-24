@@ -33,7 +33,9 @@ The command finds the token's deepest supported pool, compares it with the marke
 ## Conventions
 
 - Keep one source of truth for each fact and one way to do each thing. Delete code that nothing uses.
-- Comments explain why. The code should already say what.
+- Write functions with statements as `function`, and single expressions as arrows. Describe object shapes with `interface`. Declare one variable per line, in camelCase, constants included.
+- Look for the shared helper first: [checks.ts](src/shared/checks.ts) validates, [api.ts](src/shared/api.ts) calls our server, [storage.ts](src/shared/storage.ts) names what a browser saves, [format.ts](src/shared/format.ts) formats, [dom.ts](src/ui/dom.ts) reaches the page and [atomic.ts](server/atomic.ts) writes to Firestore.
+- Comments explain why, and use `//`. The code should already say what.
 - Take colors, type sizes, corners and motion from the tokens in [base.css](src/shared/base.css), [palette.ts](src/shared/palette.ts) and the top of [style.css](src/style.css). Respect reduced motion.
 - Interface copy is short and plain. Say "markets", not "Solana markets".
 - Always include screenshots in a pull request that changes the interface. Show before and after, on desktop and phone sizes when both change. Use Paper mode, and keep room links and wallet details out of the picture.

@@ -213,7 +213,7 @@ test('account-free alert storage across Firestore replicas', { skip: !emulator }
   const second = alertStore(replica, () => now)
   const id = () => randomBytes(32).toString('hex')
   let now = Date.now()
-  const tick = (ms = 60000) => {
+  function tick(ms = 60000) {
     now += ms
   }
   const observe = (ruleId, value) =>
@@ -286,7 +286,7 @@ test('account-free alert storage across Firestore replicas', { skip: !emulator }
       const r = rule({ waiting: true, above: false, amount: '314159' })
       const original = sync(r)
       await first.sync(device, original)
-      const check = async (value) => {
+      async function check(value) {
         const [candidate] = await first.due(12)
         const deliveries = await second.record(candidate, observe(r.id, value))
         tick()

@@ -1,4 +1,5 @@
-import { type Submission, type Result, recoveryWindowMs } from './contracts.ts'
+import { type Submission, type Result, isAddress, recoveryWindowMs } from './contracts.ts'
+import { orderPrefix } from '../shared/storage.ts'
 import { api, rpc } from './execution.ts'
 
 // One active submission per wallet, shared by every tab on this origin.
@@ -11,8 +12,7 @@ export interface PendingOrder {
   intent?: string
   op?: Submission['op'] | 'market'
 }
-const prefix = 'wyklo:execution:'
-const key = (address: string) => prefix + address
+const key = (address: string) => orderPrefix + address
 export class OrderBlocked extends Error {}
 const blocked = () => new OrderBlocked('Enable site storage in a supported browser to trade live.')
 const busy = () => new OrderBlocked('Another order is in progress. Check your wallet.')
@@ -37,9 +37,9 @@ export function outstanding() {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const name = localStorage.key(i)
-      if (!name?.startsWith(prefix)) continue
-      const address = name.slice(prefix.length)
-      if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) continue
+      if (!name?.startsWith(orderPrefix)) continue
+      const address = name.slice(orderPrefix.length)
+      if (!isAddress(address)) continue
       const entry = previous(address)
       if (entry && !entry.closed) return { address, entry }
     }

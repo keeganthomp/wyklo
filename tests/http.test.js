@@ -152,8 +152,8 @@ test('the Node adapter ignores forwarded identities and accepts only the configu
       return new Response(req.headers.get('cf-connecting-ip'))
     },
   }
-  const plain = await serve(t, app),
-    edge = await serve(t, app, { trustedEdge: true })
+  const plain = await serve(t, app)
+  const edge = await serve(t, app, { trustedEdge: true })
   const headers = {
     'cf-connecting-ip': '192.0.2.1',
     'x-forwarded-for': '192.0.2.2',
@@ -179,7 +179,7 @@ test('Paper meters static downloads after compression without blocking rooms or 
     {},
     { rooms: assert.fail },
   )
-  const load = async (encoding = 'identity', method = 'GET') => {
+  async function load(encoding = 'identity', method = 'GET') {
     const response = await fetch(base + '/asset.js', {
       method,
       headers: { 'accept-encoding': encoding },

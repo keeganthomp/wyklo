@@ -80,8 +80,8 @@ function model(n, route, rtt) {
   const hop = rtt / 2
   for (let i = 0; i < 20; i++) {
     const offset = ((i + 0.5) * host) / 20
-    let position = 0,
-      delivered = 0
+    let position = 0
+    let delivered = 0
     for (let t = 0; t < 6000; t += 16) {
       // The host relays another guest's motion to the observer in rooms > 2.
       if (direct) {

@@ -3,7 +3,8 @@ import { Chart } from '../src/chart/chart.ts'
 import { fixtureBars } from './fixtures.js'
 import { frames } from '../src/market/timeline.ts'
 const samples = []
-let start, done
+let start
+let done
 const chart = new Chart(
   { type: 'candles', enabled: ['slow', 'volume'], grid: true },
   {

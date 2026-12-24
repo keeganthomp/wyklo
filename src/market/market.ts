@@ -80,9 +80,9 @@ function merge(existing: History | undefined, { bars, warmup }: History) {
 }
 export function stats(bars: Candle[]) {
   const first = windowStart(bars)
-  let high = -Infinity,
-    low = Infinity,
-    volume = 0
+  let high = -Infinity
+  let low = Infinity
+  let volume = 0
   for (let i = first; i < bars.length; i++) {
     high = Math.max(high, bars[i][2])
     low = Math.min(low, bars[i][3])
@@ -291,8 +291,8 @@ export class Market {
     }
   }
   load(symbol: Ticker, frame: Frame, refresh = false, kind: HistoryRequest['kind'] = 'active') {
-    const key = symbol + frame,
-      existing = this.cache.get(key)
+    const key = symbol + frame
+    const existing = this.cache.get(key)
     const current = this.pending.get(key)
     if (current) {
       if (kind === 'active' || current.kind === 'warm') current.kind = kind
@@ -385,7 +385,7 @@ export class Market {
       if (!updateBar(entry, frames[f], price, time / 1000) || size === entry.bars.length) continue
       // Background ticks can run for days without a history refresh. Preserve
       // a full UTC session for VWAP and leave the visible chart's anchors alone.
-      const limit = Math.max(historySize, 86400 / frames[f])
+      const limit = Math.max(historySize, daySeconds / frames[f])
       if (key !== this.key) Object.assign(entry, trim(entry.bars, entry.warmup, limit))
       if (f === '15m') {
         const { open, high, low, volume } = stats(entry.bars)

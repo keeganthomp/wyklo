@@ -1,11 +1,10 @@
-import { createHash, ECDH } from 'node:crypto'
-import {
-  isAlertRule,
-  maxRemoteRules,
-  maxRemoteSales,
-  type AlertRule,
-  type AlertSync,
-} from '../src/shared/alert.ts'
+import { ECDH } from 'node:crypto'
+import { isObject } from '../src/shared/checks.ts'
+import { sha256 } from './hash.ts'
+import { areRemoteRules, type AlertRule, type AlertSync } from '../src/shared/alert.ts'
+import { isTime } from '../src/market/timeline.ts'
+import { deadlines } from '../worker/deadlines.ts'
+import { isJson, readJson } from '../worker/json.ts'
 
 export interface Subscription {
   endpoint: string
@@ -49,19 +48,15 @@ const endpoints = [
   /^https:\/\/[a-z0-9-]+\.notify\.windows\.com\/w\/\?token=[\w%+=/-]{16,}$/,
 ]
 export function isSubscription(input: unknown): input is Subscription {
-  if (!input || typeof input !== 'object') return false
+  if (!isObject(input)) return false
   const { keys, endpoint, expirationTime } = input as Subscription
   return (
     Object.keys(input).length === (expirationTime === undefined ? 2 : 3) &&
     typeof endpoint === 'string' &&
     endpoint.length <= 2048 &&
     endpoints.some((pattern) => pattern.test(endpoint)) &&
-    (expirationTime == null ||
-      (Number.isSafeInteger(expirationTime) &&
-        expirationTime > Date.now() &&
-        expirationTime <= 8.64e15)) &&
-    !!keys &&
-    typeof keys === 'object' &&
+    (expirationTime == null || (isTime(expirationTime) && expirationTime > Date.now())) &&
+    isObject(keys) &&
     Object.keys(keys).length === 2 &&
     encoded(keys.auth, 16) &&
     publicKey(keys.p256dh)
@@ -69,50 +64,22 @@ export function isSubscription(input: unknown): input is Subscription {
 }
 
 function valid(input: unknown): input is SyncRequest {
-  if (!input || typeof input !== 'object' || Object.keys(input).length !== 4) return false
+  if (!isObject(input) || Object.keys(input).length !== 4) return false
   const { op, revision, rules, subscription } = input as SyncRequest
   return (
     op === 'sync' &&
     Number.isSafeInteger(revision) &&
     revision >= 0 &&
-    Array.isArray(rules) &&
-    rules.length <= maxRemoteRules &&
-    rules.every(isAlertRule) &&
-    new Set(rules.map((rule) => rule.id)).size === rules.length &&
-    new Set(rules.filter((r) => r.amount).map((r) => r.s + ':' + r.amount)).size <= maxRemoteSales &&
+    areRemoteRules(rules) &&
     isSubscription(subscription)
   )
-}
-
-const limit = 8192
-async function parse(request: Request) {
-  if (Number(request.headers.get('content-length')) > limit) throw new Response(null, { status: 413 })
-  if (!request.body) throw new Response(null, { status: 400 })
-  const reader = request.body.getReader()
-  const bytes = Buffer.allocUnsafe(limit)
-  let n = 0
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (n + value.length > limit) throw new Response(null, { status: 413 })
-      bytes.set(value, n)
-      n += value.length
-    }
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, n))) as unknown
-  } catch (error) {
-    if (error instanceof Response) throw error
-    throw new Response(null, { status: 400 })
-  } finally {
-    reader.releaseLock()
-  }
 }
 
 // The public key only enables subscription management. The private signing key
 // and provider credentials belong to the separate, private evaluator.
 export function alertApi(key: string, open: () => Promise<Store>) {
   if (!publicKey(key)) throw Error('Invalid Web Push public key.')
-  const limits = new Map<string, number>()
+  const limits = deadlines(512)
   return {
     key,
     async handle(request: Request) {
@@ -121,29 +88,17 @@ export function alertApi(key: string, open: () => Promise<Store>) {
       if (headers.get('origin') !== new URL(request.url).origin || (site && site !== 'same-origin'))
         return new Response(null, { status: 403 })
       if (request.method !== 'POST') return new Response(null, { status: 405 })
-      if (
-        !/^application\/json(?:;|$)/i.test(headers.get('content-type') ?? '') ||
-        headers.has('content-encoding')
-      )
-        return new Response(null, { status: 415 })
+      if (!isJson(headers)) return new Response(null, { status: 415 })
       const token = /^Bearer ([\w-]{43})$/.exec(headers.get('authorization') ?? '')?.[1]
       if (!encoded(token, 32)) return new Response(null, { status: 403 })
-      const device = createHash('sha256').update(token).digest('hex')
+      const device = sha256(token).toString('hex')
       const now = Date.now()
-      const next = Math.max(now, limits.get(device) ?? 0)
+      const next = limits.next(device, now)
       if (next > now + 7000) return new Response(null, { status: 429, headers: { 'retry-after': '1' } })
-      limits.delete(device)
-      if (limits.size >= 512) limits.delete(limits.keys().next().value!)
       limits.set(device, next + 1000)
       try {
-        const body = await parse(request)
-        if (
-          body &&
-          typeof body === 'object' &&
-          'op' in body &&
-          body.op === 'remove' &&
-          Object.keys(body).length === 1
-        ) {
+        const body = await readJson(request, 8192)
+        if (isObject(body) && 'op' in body && body.op === 'remove' && Object.keys(body).length === 1) {
           await (await open()).remove(device)
           return Response.json({ ok: true })
         }

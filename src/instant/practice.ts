@@ -1,15 +1,13 @@
 import type { Ticker } from '../market/assets.ts'
-import { Stopped } from './attempt.ts'
+import { dayMs } from '../market/timeline.ts'
+import { Stopped, wait } from './attempt.ts'
 import type { Account, Step, Vault } from './vault.ts'
 
-const week = 7 * 86_400_000
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const week = 7 * dayMs
 
-/**
- * A pretend vault for trying the panel. No wallet, network or money is involved.
- *
- * The cents pick the ending: .01 is declined in the wallet, .02 fails, .03 loses the connection after sending.
- */
+// A pretend vault for trying the panel. No wallet, network or money is involved.
+//
+// The cents pick the ending: .01 is declined in the wallet, .02 fails, .03 loses the connection after sending.
 export function practiceVault(price: (symbol: Ticker) => number | undefined): Vault {
   let account: Account = { wallet: 1000, cash: 0, held: {}, until: 0 }
   let lost: Account | undefined

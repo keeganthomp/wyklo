@@ -1,4 +1,6 @@
 import { assets, isTicker, validUnits, type Ticker } from '../market/assets.ts'
+import { isTime } from '../market/timeline.ts'
+import { isObject, isPositive, isUuid } from './checks.ts'
 
 // One ID per arming. No wallet, balance, cost basis or order instructions.
 export interface AlertRule {
@@ -26,21 +28,16 @@ export interface AlertSync {
 
 export const maxRemoteRules = 25
 export const maxRemoteSales = 3
-export const isAlertId = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
-const time = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= 8.64e15
 
 export function isAlertRule(value: unknown): value is AlertRule {
-  if (!value || typeof value !== 'object') return false
+  if (!isObject(value)) return false
   const r = value as AlertRule
   if (
-    !isAlertId(r.id) ||
+    !isUuid(r.id) ||
     !isTicker(r.s) ||
     typeof r.waiting !== 'boolean' ||
     typeof r.above !== 'boolean' ||
-    !Number.isFinite(r.target) ||
-    r.target <= 0 ||
+    !isPositive(r.target) ||
     (r.amount !== undefined && !validUnits(r.amount)) ||
     Object.keys(r).length !== (r.amount === undefined ? 5 : 6)
   )
@@ -52,21 +49,27 @@ export function isAlertRule(value: unknown): value is AlertRule {
   )
 }
 
+// What the server agrees to watch for one browser.
+export const areRemoteRules = (rules: unknown): rules is AlertRule[] =>
+  Array.isArray(rules) &&
+  rules.length <= maxRemoteRules &&
+  rules.every(isAlertRule) &&
+  new Set(rules.map((r) => r.id)).size === rules.length &&
+  new Set(rules.filter((r) => r.amount).map((r) => r.s + ':' + r.amount)).size <= maxRemoteSales
+
 export function isAlertSync(value: unknown): value is AlertSync {
-  if (!value || typeof value !== 'object') return false
+  if (!isObject(value)) return false
   const r = value as AlertSync
   return (
     Number.isSafeInteger(r.revision) &&
     r.revision >= 0 &&
-    time(r.expiresAt) &&
-    time(r.checkedAt) &&
+    isTime(r.expiresAt) &&
+    isTime(r.checkedAt) &&
     Array.isArray(r.ready) &&
     r.ready.length <= maxRemoteRules &&
-    r.ready.every(isAlertId) &&
+    r.ready.every(isUuid) &&
     Array.isArray(r.events) &&
     r.events.length <= maxRemoteRules &&
-    r.events.every(
-      (e) => e && isAlertId(e.id) && time(e.at) && e.at > 0 && e.value > 0 && Number.isFinite(e.value),
-    )
+    r.events.every((e) => e && isUuid(e.id) && isTime(e.at) && e.at > 0 && isPositive(e.value))
   )
 }

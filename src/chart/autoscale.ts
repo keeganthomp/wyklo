@@ -11,9 +11,9 @@ export function autoRange(
   end: number,
   reach: number,
 ) {
-  let lo = Infinity,
-    hi = -Infinity,
-    volume = 1
+  let lo = Infinity
+  let hi = -Infinity
+  let volume = 1
   function include(i: number) {
     const b = bars[i]
     if (b[3] < lo) lo = b[3]
@@ -25,16 +25,16 @@ export function autoRange(
       if (v > hi) hi = v
     }
   }
-  let left = Math.max(0, Math.floor(start)) - 1,
-    right = Math.min(bars.length, Math.ceil(end))
+  let left = Math.max(0, Math.floor(start)) - 1
+  let right = Math.min(bars.length, Math.ceil(end))
   for (let i = left + 1; i < right; i++) include(i)
 
   // Expand nearest edge first. The quadratic falloff starts gently at the
   // outer limit. Use chart coordinates throughout, including on a log scale.
-  let remaining = 1,
-    mid = 0,
-    span = 0,
-    maxV = 0
+  let remaining = 1
+  let mid = 0
+  let span = 0
+  let maxV = 0
   for (;;) {
     const a = left >= 0 ? start - (left + 1) : Infinity
     const b = right < bars.length ? right - end : Infinity

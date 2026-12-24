@@ -1,22 +1,22 @@
 import { parseLocation, describe, fragment, revealLocation } from '../chart/location.ts'
 import type { Chart } from '../chart/chart.ts'
+import { chartHash } from '../shared/hosts.ts'
 import { notify } from '../ui/dialogs.ts'
 import { icon } from '../ui/icons.ts'
 import { blocked } from './follow.ts'
 
+let clock: Intl.DateTimeFormat | undefined
 // Store only the public chart fragment, so older room clients still see a
 // readable market and level. Never turn arbitrary message text into a URL.
-const prefix = '#chart='
-let clock: Intl.DateTimeFormat | undefined
 function attachment(text: string) {
-  if (!text.startsWith(prefix)) return
+  if (!text.startsWith(chartHash)) return
   const end = text.indexOf('\n')
-  const level = parseLocation(text.slice(prefix.length, end < 0 ? undefined : end))
+  const level = parseLocation(text.slice(chartHash.length, end < 0 ? undefined : end))
   if (!level) return
   return { level, note: end < 0 ? '' : text.slice(end + 1) }
 }
 
-export const preview = (text: string) => {
+export function preview(text: string) {
   const item = attachment(text)
   return item ? describe(item.level) + (item.note ? ' · ' + item.note : '') : text
 }

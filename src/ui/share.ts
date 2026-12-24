@@ -2,45 +2,35 @@ import type { RoomContext } from '../rooms/rooms.ts'
 import type { Joined, RequestRoom, Update } from '../rooms/protocol.ts'
 import { describe, fragment, pinnedLocation } from '../chart/location.ts'
 import { saveChart } from './export.ts'
-import { $, on } from './dom.ts'
+import { $, on, pageSetting } from './dom.ts'
 import { dialog, item, modal, close, notify } from './dialogs.ts'
 import { icon } from './icons.ts'
 import { read, save } from '../shared/storage.ts'
-import { apiUrl } from '../shared/hosts.ts'
+import { HttpError, post } from '../shared/api.ts'
+import { hashTarget, roomHash } from '../shared/hosts.ts'
 
 const signedLink = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.\d{13}\.[\w-]{43}$/
 const codeFormat = /^[\w-]{43}$/
 
-async function post<T>(data: object): Promise<T> {
-  const res = await fetch(apiUrl('/api/room'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-    signal: AbortSignal.timeout(8000),
-  })
-  if (!res.ok)
-    throw Object.assign(
-      Error(
-        res.status === 429
-          ? 'Too fast. Try again in a moment.'
-          : res.status >= 500
-            ? 'Connection interrupted'
-            : await res.text(),
-      ),
-      {
-        retry: Math.min(60, Number(res.headers.get('retry-after')) || 1) * 1000,
-        status: res.status,
-      },
-    )
-  return res.json()
+async function send<T>(data: object): Promise<T> {
+  const res = await post('/api/room', data, { timeout: 8000 })
+  if (res.ok) return res.json()
+  throw new HttpError(
+    res.status === 429
+      ? 'Too fast. Try again in a moment.'
+      : res.status >= 500
+        ? 'Connection interrupted'
+        : await res.text(),
+    res,
+  )
 }
 
 export async function open(context: RoomContext, create = false) {
   const { chart } = context
-  const locked = !!document.querySelector('meta[name="wyklo-locked-rooms"][content="true"]')
-  const invite = () => (location.hash.startsWith('#room=') ? location.hash.slice(6) : undefined)
+  const locked = !!pageSetting('locked-rooms')
+  const invite = () => hashTarget(roomHash)
   const room = invite()
-  const saveImage = (event: MouseEvent) => {
+  function saveImage(event: MouseEvent) {
     if (chart.hidden || !chart.drawings.length)
       return void saveChart(chart, event.currentTarget as HTMLButtonElement)
     const current = chart.room
@@ -100,14 +90,14 @@ export async function open(context: RoomContext, create = false) {
     const data = room
       ? { op: 'join', room }
       : { op: 'create', symbol: chart.sym, frame: chart.frame, hostCode }
-    const [start, { attach }] = await Promise.all([post<Joined>({ ...data, name, secret }), loadRoom()])
+    const [start, { attach }] = await Promise.all([send<Joined>({ ...data, name, secret }), loadRoom()])
     const key = room || start.room
     const seatToken = start.seatToken
     if (!key || (locked && (!signedLink.test(key) || !seatToken || !codeFormat.test(seatToken))))
       throw Error('Invalid room credentials.')
     // Keep the seat token in memory. Only the guest invitation goes in the link.
     const request: RequestRoom = (op, params = {}) =>
-      post<Update>({ ...params, room: key, secret, seatToken, op })
+      send<Update>({ ...params, room: key, secret, seatToken, op })
     if (room !== invite() || (form && (!form.isConnected || dialog.inert))) {
       if (form && !returning) request(room ? 'leave' : 'end').catch(() => {})
       return
@@ -121,14 +111,14 @@ export async function open(context: RoomContext, create = false) {
   }
 
   function expired(error: unknown) {
-    if (!room || !(error instanceof Error) || !('status' in error) || error.status !== 410) return false
+    if (!room || !(error instanceof HttpError) || error.status !== 410) return false
     sessionStorage.removeItem('room:' + room)
     history.replaceState(null, '', '/app')
     notify(error.message)
     return true
   }
   const failure = (e: unknown) =>
-    e instanceof Error && 'status' in e ? e.message : 'Could not connect. Check your connection.'
+    e instanceof HttpError ? e.message : 'Could not connect. Check your connection.'
   let reconnectError = ''
   if (returning) {
     try {

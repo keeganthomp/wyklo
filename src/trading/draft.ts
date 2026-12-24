@@ -1,5 +1,5 @@
 import { checkPricePrecision, dollarCents, type Ticker } from '../market/assets.ts'
-import { val } from '../shared/format.ts'
+import { val, errorText } from '../shared/format.ts'
 import { available, crosses, paperDebit, paperSize, type PaperAccount } from './paper.ts'
 
 interface DraftInput {
@@ -74,7 +74,7 @@ export function paperDraft(
         draft.quantity = quantity
       }
     } catch (error) {
-      draft.error = error instanceof Error ? error.message : 'Invalid order'
+      draft.error = errorText(error, 'Invalid order')
     }
   }
   return draft

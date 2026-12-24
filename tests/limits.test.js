@@ -30,8 +30,8 @@ function statuses(results) {
 test('parallel chat bursts have independent member budgets, including across rejoin', async (t) => {
   const { client, create, advance } = fixture(t)
   const { room } = await create()
-  const a = client(room),
-    b = client(room)
+  const a = client(room)
+  const b = client(room)
   await a('join')
   await b('join')
   const results = await Promise.allSettled(

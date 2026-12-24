@@ -1,14 +1,11 @@
-import { apiUrl } from '../shared/hosts.ts'
-import {
-  type AlertRule,
-  type AlertSync,
-  isAlertRule,
-  isAlertSync,
-  maxRemoteRules,
-  maxRemoteSales,
-} from '../shared/alert.ts'
+import { fromBase64, sameBytes, toBase64 } from '../shared/bytes.ts'
+import { isObject } from '../shared/checks.ts'
+import { post } from '../shared/api.ts'
+import { storageKey } from '../shared/storage.ts'
+import { pageSetting } from './dom.ts'
+import { type AlertRule, type AlertSync, areRemoteRules, isAlertSync } from '../shared/alert.ts'
 
-const key = 'wyklo:alert-device'
+const key = storageKey('alert-device')
 const script = '/alert-worker.js'
 const unavailable = 'Background alerts are unavailable on this server.'
 const denied = 'Allow notifications in your browser settings to use background alerts.'
@@ -19,11 +16,9 @@ export class PushConflict extends Error {}
 export class PilotFull extends Error {}
 
 function applicationKey() {
-  const encoded = document.querySelector<HTMLMetaElement>('meta[name="wyklo-alerts-key"]')?.content
+  const encoded = pageSetting('alerts-key')
   if (!encoded || !/^[\w-]{87}$/.test(encoded)) return
-  const bytes = Uint8Array.from(atob(encoded.replaceAll('-', '+').replaceAll('_', '/')), (c) =>
-    c.charCodeAt(0),
-  )
+  const bytes = fromBase64(encoded.replaceAll('-', '+').replaceAll('_', '/'))
   return bytes[0] === 4 ? bytes : undefined
 }
 
@@ -47,10 +42,7 @@ function device(create = false) {
     if (token && /^[\w-]{42}[AEIMQUYcgkosw048]$/.test(token)) return token
     if (!create) return
     const bytes = crypto.getRandomValues(new Uint8Array(32))
-    const value = btoa(String.fromCharCode(...bytes))
-      .slice(0, 43)
-      .replaceAll('+', '-')
-      .replaceAll('/', '_')
+    const value = toBase64(bytes).slice(0, 43).replaceAll('+', '-').replaceAll('/', '_')
     localStorage.setItem(key, value)
     if (localStorage.getItem(key) === value) return value
   } catch {
@@ -121,28 +113,23 @@ async function channel() {
     !keys.auth ||
     !expected ||
     (current?.expirationTime != null && current.expirationTime <= Date.now()) ||
-    (publicKey &&
-      (publicKey.byteLength !== expected.length ||
-        new Uint8Array(publicKey).some((v, i) => v !== expected[i])))
+    (publicKey && !sameBytes(new Uint8Array(publicKey), expected))
   )
     return
   return { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } }
 }
 
-async function post(
+async function send(
   token: string,
   body: { op: 'sync' | 'remove'; [name: string]: unknown },
 ): Promise<unknown> {
-  const res = await fetch(apiUrl('/api/alerts'), {
-    method: 'POST',
+  const res = await post('/api/alerts', body, {
+    token,
     credentials: 'omit',
     redirect: 'error',
     // Keep the Origin header for server validation without leaking chart URLs.
     referrerPolicy: 'origin',
     cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-    signal: AbortSignal.timeout(10000),
-    body: JSON.stringify(body),
   }).catch(() => undefined)
   if (res?.status === 409) throw new PushConflict('Alerts changed in another tab. Try again.')
   if (res?.status === 410) {
@@ -163,14 +150,7 @@ export async function syncPush(revision: number, rules: AlertRule[]): Promise<Al
   if (reason || Notification.permission !== 'granted') throw new PushReset(reason || expired)
   const token = device()
   if (!token) throw new PushReset(expired)
-  if (
-    !Number.isSafeInteger(revision) ||
-    revision < 0 ||
-    rules.length > maxRemoteRules ||
-    !rules.every(isAlertRule) ||
-    new Set(rules.map((r) => r.id)).size !== rules.length ||
-    new Set(rules.filter((r) => r.amount).map((r) => r.s + ':' + r.amount)).size > maxRemoteSales
-  )
+  if (!Number.isSafeInteger(revision) || revision < 0 || !areRemoteRules(rules))
     throw Error('Check your alerts before syncing.')
   const snapshot = rules.map(({ id, s, target, above, waiting, amount }) => ({
     id,
@@ -185,7 +165,7 @@ export async function syncPush(revision: number, rules: AlertRule[]): Promise<Al
   })
   if (device() !== token) throw new PushConflict('Background alerts changed in another tab.')
   if (!push || Notification.permission !== 'granted') throw new PushReset(expired)
-  const result = await post(token, {
+  const result = await send(token, {
     op: 'sync',
     revision,
     rules: snapshot,
@@ -199,8 +179,8 @@ export async function syncPush(revision: number, rules: AlertRule[]): Promise<Al
 async function removeDevice() {
   const token = device()
   if (!token) return
-  const data = await post(token, { op: 'remove' })
-  if (!data || typeof data !== 'object' || !('ok' in data) || data.ok !== true) throw Error(failed)
+  const data = await send(token, { op: 'remove' })
+  if (!isObject(data) || !('ok' in data) || data.ok !== true) throw Error(failed)
   if (device() === token) localStorage.removeItem(key)
 }
 

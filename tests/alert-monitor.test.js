@@ -45,9 +45,9 @@ function setup(t, devices) {
 }
 
 test('one pool read and one anonymous fixed-size quote serve multiple devices', async (t) => {
-  const a = price(),
-    b = sale(),
-    c = { ...sale(), target: 5, above: false }
+  const a = price()
+  const b = sale()
+  const c = { ...sale(), target: 5, above: false }
   const { calls, observed, run } = setup(t, [candidate(a, b), candidate(c)])
   const start = Date.now()
   const result = await run()
@@ -70,8 +70,8 @@ test('one pool read and one anonymous fixed-size quote serve multiple devices', 
 })
 
 test('stale or inconsistent data never substitutes a chart price for a missing exit quote', async (t) => {
-  const a = price(),
-    b = sale()
+  const a = price()
+  const b = sale()
   const { responses, observed, run } = setup(t, [candidate(a, b)])
   const pools = responses.rpc
   for (const broken of [
@@ -186,8 +186,8 @@ test('a pending notification keeps the original event and needs no new market da
 })
 
 test('the scheduler endpoint accepts only an empty POST and limits repeats', async (t) => {
-  const start = Promise.withResolvers(),
-    finish = Promise.withResolvers()
+  const start = Promise.withResolvers()
+  const finish = Promise.withResolvers()
   const tick = t.mock.fn(async () => {
     start.resolve()
     return finish.promise
@@ -250,7 +250,7 @@ test(
         outAmount: '12000000',
       })
     })
-    const pause = async () => {}
+    async function pause() {}
     const run = alertMonitor(store, heliusKey, pause)
     await Promise.all([run(), alertMonitor(alertStore(replica), heliusKey, pause)()])
     const { events } = await store.sync(device, request)

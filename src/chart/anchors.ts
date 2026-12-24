@@ -1,12 +1,17 @@
+import { clamp } from '../shared/format.ts'
 import type { Chart, Pixel } from './chart.ts'
 import type { Drawing, Point } from './drawings.ts'
 
 export const fibLevels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1] as const
 
 // A box corner can take time from one endpoint and price from the other.
-export type Anchor = { index: number; x: number; y: number }
+export interface Anchor {
+  index: number
+  x: number
+  y: number
+}
 
-function inside(chart: Chart, x: number, y: number) {
+export function inside(chart: Chart, x: number, y: number) {
   return x >= 0 && x < chart.W && y >= 0 && y < chart.bottom
 }
 
@@ -31,8 +36,8 @@ export function eachAnchor(
   const y = chart.y(points[0][1])
   if (inside(chart, x, y)) visit(x, y, 0, 0)
   if (!points[1]) return
-  const a = chart.tx(points[1][0]),
-    b = chart.y(points[1][1])
+  const a = chart.tx(points[1][0])
+  const b = chart.y(points[1][1])
   if (inside(chart, a, b)) visit(a, b, 1, 1)
   if (kind === 'rect' || kind === 'ruler') {
     if (inside(chart, x, b)) visit(x, b, 0, 1)
@@ -44,13 +49,13 @@ export function hitAnchor(chart: Chart, [px, py]: Pixel, touch: boolean): Anchor
   const { drawings } = chart
   if (chart.hidden || !drawings?.length || !inside(chart, px, py)) return null
   const radius2 = (touch ? 22 : 10) ** 2
-  let best = Infinity,
-    index = -1,
-    x = 0,
-    y = 0,
-    level = -1,
-    gap = touch ? 10 : 5,
-    i = drawings.length
+  let best = Infinity
+  let index = -1
+  let x = 0
+  let y = 0
+  let level = -1
+  let gap = touch ? 10 : 5
+  let i = drawings.length
   function check(a: number, b: number, tx: number, price: number) {
     const d = (a - px) ** 2 + (b - py) ** 2
     if (d <= radius2 && d < best) {
@@ -85,14 +90,14 @@ export function hitStroke(chart: Chart, [px, py]: Pixel, touch: boolean): number
   const { drawings, W, bottom } = chart
   if (chart.hidden || !drawings?.length || !inside(chart, px, py)) return -1
   const radius2 = (touch ? 10 : 5) ** 2
-  let index = -1,
-    best = Infinity,
-    i = drawings.length
+  let index = -1
+  let best = Infinity
+  let i = drawings.length
   function segment(x: number, y: number, a: number, b: number) {
     if (Math.max(x, a) < 0 || Math.min(x, a) >= W || Math.max(y, b) < 0 || Math.min(y, b) >= bottom)
       return
-    const dx = a - x,
-      dy = b - y
+    const dx = a - x
+    const dy = b - y
     // Clamp the projection to the portion inside the pane. Diagonals can
     // pass near a corner without ever crossing the visible chart.
     const start = Math.max(
@@ -106,7 +111,7 @@ export function hitStroke(chart: Chart, [px, py]: Pixel, touch: boolean): number
       dy ? (dy > 0 ? bottom - y : -y) / dy : 1,
     )
     if (start > end) return
-    const t = Math.max(start, Math.min(end, ((px - x) * dx + (py - y) * dy) / (dx * dx + dy * dy || 1)))
+    const t = clamp(((px - x) * dx + (py - y) * dy) / (dx * dx + dy * dy || 1), start, end)
     const d = (px - x - t * dx) ** 2 + (py - y - t * dy) ** 2
     if (d <= radius2 && d < best) {
       best = d
@@ -128,8 +133,8 @@ export function hitStroke(chart: Chart, [px, py]: Pixel, touch: boolean): number
       continue
     }
     if (!points[1]) continue
-    const a = chart.tx(points[1][0]),
-      b = chart.y(points[1][1])
+    const a = chart.tx(points[1][0])
+    const b = chart.y(points[1][1])
     if (kind === 'trend') segment(x, y, a, b)
     else if (kind === 'fib') {
       for (const level of fibLevels) {

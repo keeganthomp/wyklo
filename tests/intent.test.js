@@ -86,7 +86,7 @@ test('canceled or expired approval allows safe retry. Storage failure blocks dis
 })
 test('a manual check retires the order and cannot dismiss a different pending transaction', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 200 })
-  const unknown = () => {
+  function unknown() {
     throw Error('offline')
   }
   await assert.rejects(run(unknown, () => ({ bytes: [] })))

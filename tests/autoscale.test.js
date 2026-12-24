@@ -8,7 +8,7 @@ import { fixtureBars } from './fixtures.js'
 // Exercise the actual chart projection, independent of installed fonts and
 // browser paint timings. A fixed price label width gives 334 px for candles.
 function replay(bars, log) {
-  const noop = () => {}
+  function noop() {}
   const chart = Object.assign(Object.create(Chart.prototype), {
     opts: { ...defaults, log },
     c: new Proxy({ measureText: () => ({ width: 40 }) }, { get: (obj, key) => obj[key] ?? noop }),

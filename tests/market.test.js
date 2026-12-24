@@ -44,8 +44,8 @@ function setup(t, seconds, reply = () => []) {
     delete globalThis.document
     delete globalThis.EventSource
   })
-  const tick = t.mock.fn(),
-    update = t.mock.fn()
+  const tick = t.mock.fn()
+  const update = t.mock.fn()
   const market = new Market(update, tick)
   Object.assign(market, { symbol: 'SOL', frame: '1m', key: 'SOL1m' })
   const bars = [row(seconds - 60)]
@@ -120,7 +120,7 @@ test('every market knows its 24-hour start before its chart loads, in whichever 
 test('the stream closes with the tab, reopens on return and retries after an HTTP error', (t) => {
   const { market } = setup(t, midnight)
   market.start(() => [])
-  const show = (hidden) => {
+  function show(hidden) {
     document.hidden = hidden
     document.dispatchEvent(new Event('visibilitychange'))
   }

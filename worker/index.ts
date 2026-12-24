@@ -1,4 +1,7 @@
+import { fromBase64 } from '../src/shared/bytes.ts'
+import { isObject } from '../src/shared/checks.ts'
 import type { RuntimeEnv, Lifetime } from './env.ts'
+import { isJson, readJson } from './json.ts'
 import { trade } from './trading.ts'
 import { roomGate, source } from './room-gate.ts'
 import { roomRequest } from './rooms.ts'
@@ -11,38 +14,15 @@ const binaries = new Map<string, Uint8Array<ArrayBuffer>>()
 function binary(key: string, data: string) {
   const cached = binaries.get(key)
   if (cached) return cached
-  const raw = atob(data)
-  const bytes = new Uint8Array(raw.length)
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+  const bytes = fromBase64(data)
   binaries.set(key, bytes)
   return bytes
 }
 
-const maxBytes = 64000
 async function input(request: Request) {
-  if (Number(request.headers.get('content-length')) > maxBytes) throw new Response(null, { status: 413 })
-  const reader = request.body?.getReader()
-  if (!reader) throw new Response(null, { status: 400 })
-  const decoder = new TextDecoder('utf-8', { fatal: true })
-  let size = 0,
-    text = ''
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      size += value.byteLength
-      if (size > maxBytes) throw new Response(null, { status: 413 })
-      text += decoder.decode(value, { stream: true })
-    }
-    const data = JSON.parse(text + decoder.decode())
-    if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error()
-    return data as Record<string, unknown>
-  } catch (e) {
-    if (e instanceof Response) throw e
-    throw new Response(null, { status: 400 })
-  } finally {
-    reader.releaseLock()
-  }
+  const data = await readJson(request, 64000)
+  if (!isObject(data) || Array.isArray(data)) throw new Response(null, { status: 400 })
+  return data as Record<string, unknown>
 }
 
 export default {
@@ -56,11 +36,7 @@ export default {
       if ((site && site !== 'same-origin') || (origin && origin !== url.origin))
         return new Response(null, { status: 403 })
       if (request.method !== 'POST') return new Response(null, { status: 405 })
-      if (
-        !/^application\/json(?:;|$)/i.test(request.headers.get('content-type') ?? '') ||
-        request.headers.has('content-encoding')
-      )
-        return new Response(null, { status: 415 })
+      if (!isJson(request.headers)) return new Response(null, { status: 415 })
       try {
         const key = trading ? '' : source(request)
         const data = await input(request)

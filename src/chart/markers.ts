@@ -42,8 +42,8 @@ function describe(trades: Trade[], buy: boolean) {
 // Keep personal fills off exported canvases, shared drawings and the pointer surface.
 export function markers(chart: Chart, trades: Trade[]) {
   const groups = groupTrades(trades, chart.sym, chart.frame, chart.bars)
-  const labels = new Map<number, string>(),
-    nodes: Marker[] = []
+  const labels = new Map<number, string>()
+  const nodes: Marker[] = []
   const layer = document.createElement('div')
   layer.className = 'fills'
   for (const [i, sides] of groups) {

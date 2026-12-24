@@ -40,8 +40,8 @@ test('parallel legacy upgrades keep IDs stable and do not save unrelated sale me
       null,
     ]),
   )
-  const a = new AlertStore(),
-    b = new AlertStore()
+  const a = new AlertStore()
+  const b = new AlertStore()
   await Promise.all([a.init(), b.init()])
   assert.deepEqual(a.book, b.book)
   assert.equal(a.book.active.length, 2)
@@ -50,11 +50,11 @@ test('parallel legacy upgrades keep IDs stable and do not save unrelated sale me
 })
 test('two stale tabs add independently, fire once, and never resurrect deleted rules', async (t) => {
   fixture(t)
-  const a = new AlertStore(),
-    b = new AlertStore(),
-    x = rule(),
-    y = rule({ s: 'JUP' }),
-    z = rule()
+  const a = new AlertStore()
+  const b = new AlertStore()
+  const x = rule()
+  const y = rule({ s: 'JUP' })
+  const z = rule()
   await Promise.all([a.init(), b.init()])
   await Promise.all([a.add(x), b.add(y)])
   await a.reload()
@@ -95,8 +95,8 @@ test('a late exact-size quote cannot match a replacement, rearm needs a fresh re
 })
 test('storage failure leaves the active list intact and never claims notification success', async (t) => {
   fixture(t)
-  const a = new AlertStore(),
-    x = rule()
+  const a = new AlertStore()
+  const x = rule()
   await a.add(x)
   t.mock.method(IDBObjectStore.prototype, 'put', () => {
     throw Error()
@@ -108,10 +108,10 @@ test('storage failure leaves the active list intact and never claims notificatio
 })
 test('a server event racing a local observation is retained only once, stale sync cannot wipe newer rules', async (t) => {
   fixture(t)
-  const a = new AlertStore(),
-    b = new AlertStore(),
-    x = rule(),
-    y = rule({ s: 'JUP' })
+  const a = new AlertStore()
+  const b = new AlertStore()
+  const x = rule()
+  const y = rule({ s: 'JUP' })
   await a.add(x)
   await a.update((book) => {
     book.push = 'on'

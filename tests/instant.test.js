@@ -5,7 +5,7 @@ import { practiceVault } from '../src/instant/practice.ts'
 
 const never = () => new Promise(() => {})
 const reason = (expected) => (e) => e instanceof Stopped && e.reason === expected
-const quiet = () => {}
+function quiet() {}
 
 test('a wallet that never answers gives up, and a late signature is not sent', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -71,7 +71,7 @@ test('the practice vault keeps its sums straight and settles a lost trade once',
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const vault = practiceVault(() => 50)
   // The longest answer takes 2.5 s.
-  const finish = async (promise) => {
+  async function finish(promise) {
     promise.catch(quiet)
     for (let i = 0; i < 30; i++) {
       t.mock.timers.tick(100)

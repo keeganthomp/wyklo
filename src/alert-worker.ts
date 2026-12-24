@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import { isTicker } from './market/assets.ts'
-import { isAlertId, maxRemoteRules } from './shared/alert.ts'
+import { maxRemoteRules } from './shared/alert.ts'
+import { isUuid } from './shared/checks.ts'
 
 declare const self: ServiceWorkerGlobalScope
 
@@ -10,7 +11,7 @@ function notification(data: PushMessageData | null): NotificationOptions {
   const icon = '/wyklo-192.png'
   try {
     const { id, s, sale, at, count } = data?.json() ?? {}
-    if (isAlertId(id) && Number.isSafeInteger(at) && at > 0) {
+    if (isUuid(id) && Number.isSafeInteger(at) && at > 0) {
       if (Number.isSafeInteger(count) && count >= 2 && count <= maxRemoteRules)
         return { icon, tag: 'wyklo-' + id, body: count + ' targets reached. Open Wyklo for details.' }
       if (isTicker(s) && typeof sale === 'boolean')

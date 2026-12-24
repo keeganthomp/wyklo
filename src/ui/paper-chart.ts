@@ -3,7 +3,7 @@ import type { Ticker } from '../market/assets.ts'
 import { clamp, levelInput, money, number, price, quantity } from '../shared/format.ts'
 import { paperPosition, type PaperAccount, type PaperOrder } from '../trading/paper.ts'
 import { limitBook, limitSlots } from './paper-levels.ts'
-import { $, setText } from './dom.ts'
+import { $, moveY, setText } from './dom.ts'
 
 interface Actions {
   edit(order: PaperOrder, price?: string): void
@@ -59,7 +59,7 @@ function bindDrag(chart: Chart, item: ReturnType<typeof marker>, actions: Action
     line.classList.remove('outside')
     line.dataset.edge = ''
     button.style.translate = ''
-    line.style.transform = translate(y)
+    moveY(line, Math.round(y))
     setText(button, (drag.order.buy ? 'Buy ' : 'Sell ') + price(chart.sym, Number(text)))
     return text
   }
@@ -124,7 +124,6 @@ function show(el: HTMLElement, visible: boolean) {
 }
 
 const empty = limitBook([])
-const translate = (y: number) => 'translate3d(0,' + Math.round(y) + 'px,0)'
 
 // Private DOM only. The exported canvas and the room protocol never receive
 // these prices, balances or gestures. Work per chart paint is bounded.
@@ -180,7 +179,7 @@ export function paperChart(chart: Chart, actions: Actions) {
       if (line.dataset.edge !== edge) line.dataset.edge = edge
       line.classList.toggle('outside', outside)
       const point = outside || count > 1 ? center : y
-      line.style.transform = translate(point)
+      moveY(line, Math.round(point))
       button.style.translate = center === point ? '' : '0 ' + Math.round(center - point) + 'px'
     }
     show(position.line, hasAnchor && !fill)

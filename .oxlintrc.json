@@ -2,6 +2,10 @@
   "rules": {
     "typescript/no-explicit-any": "error",
     "typescript/ban-ts-comment": "error",
+    "typescript/consistent-type-definitions": "error",
+    "typescript/consistent-type-imports": "error",
+    "one-var": ["error", "never"],
+    "operator-assignment": "error",
     "no-duplicate-imports": "error",
     "no-empty": "error",
     "no-useless-return": "error",

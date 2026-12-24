@@ -1,4 +1,4 @@
-import type { Candle } from '../market/timeline.ts'
+import { daySeconds, type Candle } from '../market/timeline.ts'
 
 export type Study = keyof typeof studies
 export type SeriesKey = Exclude<Study, 'volume'> | 'upper' | 'lower' | 'signal'
@@ -28,8 +28,8 @@ function rolling(
   const first = Math.max(0, lead - period + 1)
   const means = new Float64Array(period)
   const sums = upper && new Float64Array(period)
-  let mean = 0,
-    sum = 0
+  let mean = 0
+  let sum = 0
   return (from: number) => {
     for (let i = Math.max(from, first); i < closes.length; i++) {
       const v = closes[i]
@@ -95,7 +95,7 @@ function smooth(
   if (i >= out.length) return
   let v = out[i - 1]
   if (wilder) for (; i < out.length; i++) out[i] = v = (v * (period - 1) + source[i]) / period
-  else for (; i < out.length; i++) out[i] = v = v + alpha * (source[i] - v)
+  else for (; i < out.length; i++) out[i] = v += alpha * (source[i] - v)
 }
 
 // Fold closed candles once, then only recompute the open one on each tick.
@@ -107,9 +107,9 @@ export function createSeries(bars: Candle[], enabled: Study[], warmup: number[] 
   if (!keys.length || !bars.length) return { values, refresh() {} }
   if (keys.includes('bands')) keys.push('upper', 'lower')
   if (keys.includes('macd')) keys.push('signal')
-  const lead = warmup.length,
-    size = lead + bars.length,
-    last = size - 1
+  const lead = warmup.length
+  const size = lead + bars.length
+  const last = size - 1
   // One allocation holds the closes, each output and up to nine working rows.
   const buffer = new Float64Array((keys.length + 10) * size)
   let used = 0
@@ -130,13 +130,13 @@ export function createSeries(bars: Candle[], enabled: Study[], warmup: number[] 
   if (sma) updates.push(rolling(closes, lead, 50, sma))
   if (bands) updates.push(rolling(closes, lead, 20, bands, upper, lower))
   if (vwap) {
-    const days = row(),
-      dollars = row(),
-      quantity = row()
+    const days = row()
+    const dollars = row()
+    const quantity = row()
     updates.push((from) => {
       for (let i = Math.max(from, lead); i < size; i++) {
         const b = bars[i - lead]
-        const day = Math.floor(b[0] / 86400)
+        const day = Math.floor(b[0] / daySeconds)
         const carry = i > lead && day === days[i - 1]
         const paid = b.length > 6 ? b[6]! : (b[2] + b[3] + b[4]) / 3
         days[i] = day
@@ -147,10 +147,10 @@ export function createSeries(bars: Candle[], enabled: Study[], warmup: number[] 
     })
   }
   if (rsi) {
-    const gains = row(),
-      losses = row(),
-      up = row(),
-      down = row()
+    const gains = row()
+    const losses = row()
+    const up = row()
+    const down = row()
     updates.push((from) => {
       for (let i = Math.max(from, 1); i < size; i++) {
         const change = closes[i] - closes[i - 1]
@@ -166,8 +166,8 @@ export function createSeries(bars: Candle[], enabled: Study[], warmup: number[] 
     })
   }
   if (macd) {
-    const short = row(),
-      long = row()
+    const short = row()
+    const long = row()
     updates.push((from) => {
       smooth(short, closes, 0, 12, from)
       smooth(long, closes, 0, 26, from)

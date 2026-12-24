@@ -1,3 +1,5 @@
+import { moveY } from './dom.ts'
+
 // A native dialog can cover another one. Only a single header owns a drag,
 // and opening a picker or changing the sheet always disarms the old gesture.
 export function sheetDrag(query: string, dismiss: (panel: HTMLDialogElement) => void) {
@@ -66,7 +68,7 @@ export function sheetDrag(query: string, dismiss: (panel: HTMLDialogElement) => 
     frame = undefined
     if (!drag) return
     const y = Math.max(0, drag.offset + drag.last - drag.y)
-    drag.panel.style.transform = `translate3d(0,${y}px,0)`
+    moveY(drag.panel, y)
   }
 
   function move(e: PointerEvent, ending = false) {
