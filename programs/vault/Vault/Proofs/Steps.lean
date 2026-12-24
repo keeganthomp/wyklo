@@ -1,4 +1,4 @@
-import Vault.State
+import Vault.Listing
 
 /-!
 # Reasoning about programs
@@ -26,13 +26,6 @@ theorem require_ok {c : Bool} {e : UInt64} {s s' : SvmState} {u : Unit}
   cases c with
   | true => cases h; exact ⟨rfl, rfl⟩
   | false => cases h
-
-/-- Whatever comes after an optional step ran, from the state it left if it was taken. -/
-theorem when_ok {β : Type} {c : Prop} [Decidable c] {m : SolanaM Unit} {f : Unit → SolanaM β} {s s' : SvmState} {b : β}
-    (h : (if c then m >>= f else f ()) s = .ok b s') : ∃ s₁, f () s₁ = .ok b s' := by
-  split at h
-  · step e h; exact ⟨_, h⟩
-  · exact ⟨_, h⟩
 
 /-! ## Steps that only read -/
 
@@ -96,7 +89,8 @@ def InMemory (acc : AccountView) : Prop := acc.toNat + 512 ≤ 2 ^ 64
 macro "apart" : tactic => `(tactic| (
   simp only [UInt64.le_iff_toNat_le, UInt64.toNat_add, UInt64.reduceToNat, AccountView.dataPtr, AccountView.ownerPtr, field,
     ABI.accDataOffset, ABI.accOwnerOffset, ABI.accLamportsOffset, ABI.accDataLenOffset,
-    Field.tradingKey, Field.expiresAt, Field.lossCap, Field.volumeCap, Field.lossLeft, Field.volumeLeft, Field.refilledAt]
+    Field.tradingKey, Field.expiresAt, Field.lossCap, Field.volumeCap, Field.lossLeft, Field.volumeLeft, Field.refilledAt,
+    ListingField.mint, ListingField.feed, ListingField.multiplier, ListingField.activeAt]
   omega))
 
 theorem key_writeKey {p : Ptr} {k : Key} {s s' : SvmState} {u : Unit} (hp : p.toNat + 32 < 2 ^ 64)

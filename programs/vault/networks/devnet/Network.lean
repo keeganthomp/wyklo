@@ -15,18 +15,10 @@ namespace Vault
 /-- The stand-in for Pyth. -/
 @[inline] def priceProgram : Key := pubkey! "FBSTwLDErTURtkeCcDo3aQFk5jbkJVcAUcJva9vtC4ag"
 
-/-- The mint of each asset, in the order of `Vault/Config.lean`. -/
-@[inline] def mint (asset : UInt64) : Key := pubkeys! asset [
-  "EBcLL4YbCudRqWrLHSryZZnbSWF3WT2LGrBDB9QFXMYE",
-  "APcLYvcrikF648kneSkNqQhhHzvxvPZ7bK9qhUba1noz",
-  "6rESit1PNuvpoxiVT3bhV6vpyRA3akAKD3e1WCWoEDXt",
-  "9LAxYE6P7mKK16h5rmvfbLu2H898CibqMd9r7X6NqE66",
-  "6UUENde6PComztWVYaL7wZBo9g8SwgHoiS7JwnsH7MBH",
-  "4EDN5r3KJN7NrUz8NiXbkHXNLBpZMC1XfnCY3XEkTh7t",
-  "GyekvKch64izy9NmmbnKdjX8FVwrMzA15Hc2Fo743CRJ",
-  "Gmma7zWKYngQLMvG1virwvMCyPh33Ub7CK5sEvKwZSAY"]
+/-- The token every other is bought with and sold for. -/
+@[inline] def usdcMint : Key := pubkey! "EBcLL4YbCudRqWrLHSryZZnbSWF3WT2LGrBDB9QFXMYE"
 
-/-- None of the test tokens is wrapped SOL. -/
-abbrev wrappedSol : UInt64 := 0xff
+/-- Test tokens can be traded as soon as they are listed. -/
+abbrev listingDelay : UInt64 := 0
 
 end Vault

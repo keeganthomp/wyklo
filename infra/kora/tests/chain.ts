@@ -10,7 +10,9 @@ import { setTimeout as wait } from 'node:timers/promises'
 import {
   AccountRole,
   address,
+  assertAccountExists,
   createSolanaRpc,
+  fetchEncodedAccount,
   generateKeyPair,
   getAddressDecoder,
   getAddressEncoder,
@@ -37,10 +39,9 @@ export const USDC = address('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
 export const SOL = address('So11111111111111111111111111111111111111112')
 const EXCHANGE = address('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4')
 const PRICES = address('rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ')
-/** A market as the vault lists it in Vault/Config.lean. */
-export type Market = { number: number; mint: string; feed: string; exponent: number }
+/** A token on the vault's list, priced by a feed that counts in units of 10^`exponent` dollars. */
+export type Market = { mint: string; feed: string; exponent: number }
 export const SOL_MARKET: Market = {
-  number: 1,
   mint: SOL,
   feed: 'ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d',
   exponent: -8,
@@ -82,6 +83,17 @@ export function mintAccount(decimals: number, authority?: Address) {
   data[44] = decimals
   data[45] = 1
   return data
+}
+
+/** Where a mint says how many shares each token stands for, and how many that is. Only stocks do. */
+function multiplier(mint: Buffer) {
+  const [firstExtension, multiplierType] = [166, 25]
+  let offset = firstExtension
+  while (offset < mint.length && mint.readUInt16LE(offset) !== multiplierType)
+    offset += 4 + mint.readUInt16LE(offset + 2)
+  return offset < mint.length
+    ? { offset, shares: mint.readDoubleLE(offset + 52) }
+    : { offset: 0, shares: 1 }
 }
 
 export type Vault = Awaited<ReturnType<Chain['openVault']>>
@@ -150,9 +162,9 @@ export class Chain {
     publish(this.usdcPrice, USDC_FEED, -8, 1)
   }
 
-  fund(owner: Address, mint: Address, amount: number) {
-    this.surfnet.fundToken(owner, mint, amount)
-    return address(this.surfnet.getAta(owner, mint))
+  fund(owner: Address, mint: Address, amount: number, tokenProgram: Address = TOKEN) {
+    this.surfnet.fundToken(owner, mint, amount, tokenProgram)
+    return address(this.surfnet.getAta(owner, mint, tokenProgram))
   }
 
   async balance(key: Address) {
@@ -163,6 +175,18 @@ export class Chain {
     return BigInt((await this.rpc.getTokenAccountBalance(key).send()).value.amount)
   }
 
+  /** Put a market on the vault's list as if it had been there for years. A real one waits three days. */
+  private async list({ mint, feed }: Market, multiplier: number) {
+    const seeds = [encode(address(mint)), 'list']
+    const [listing] = await getProgramDerivedAddress({ programAddress: this.program, seeds })
+    const data = Buffer.alloc(80)
+    data.set(encode(address(mint)))
+    data.write(feed, 32, 'hex')
+    data.writeUInt32LE(multiplier, 64)
+    this.surfnet.setAccount(listing, 10_000_000, data, this.program)
+    return listing
+  }
+
   /** A vault holding 1,000 USDC, with accounts for one market and a trading key approved for an hour. */
   async openVault(market = SOL_MARKET) {
     const [owner, trader] = await Promise.all([newSigner(), newSigner()])
@@ -170,15 +194,23 @@ export class Chain {
       programAddress: this.program,
       seeds: [encode(owner.address)],
     })
-    const token = (mint: Address) =>
+    const mint = address(market.mint)
+    const { data, programAddress: tokenProgram } = await fetchEncodedAccount(this.rpc, mint).then(
+      (account) => (assertAccountExists(account), account),
+    )
+    const token = (mint: Address, tokenProgram: Address) =>
       getProgramDerivedAddress({
         programAddress: ASSOCIATED,
-        seeds: [encode(vault), encode(TOKEN), encode(mint)],
+        seeds: [encode(vault), encode(tokenProgram), encode(mint)],
       })
-    const mint = address(market.mint)
-    const [[usdc, usdcBump], [heldToken, tokenBump]] = await Promise.all([token(USDC), token(mint)])
+    const [[usdc, usdcBump], [heldToken, tokenBump]] = await Promise.all([
+      token(USDC, TOKEN),
+      token(mint, tokenProgram),
+    ])
+    const { offset, shares } = multiplier(Buffer.from(data))
+    const listing = await this.list(market, offset)
     this.fund(vault, USDC, 1_000 * DOLLAR)
-    this.fund(vault, mint, 0)
+    this.fund(vault, mint, 0, tokenProgram)
     this.surfnet.fundSol(vault, 10_000_000)
 
     const expires = this.surfnet.vm.clock().unixTimestamp + 3_600
@@ -199,6 +231,9 @@ export class Chain {
       trader,
       address: vault,
       market,
+      listing,
+      shares,
+      tokenProgram,
       usdc,
       token: heldToken,
       bumps: [usdcBump, tokenBump],
@@ -246,13 +281,14 @@ export class Chain {
         write(vault.token),
         read(this.tokenPrice),
         read(this.usdcPrice),
+        read(vault.listing),
+        read(address(vault.market.mint)),
         ...route,
         read(EXCHANGE),
       ],
       data: Uint8Array.of(
         4,
         side === 'buy' ? 0 : 1,
-        vault.market.number,
         ...u64(amount),
         ...u64(minimumOut),
         ...vault.bumps,

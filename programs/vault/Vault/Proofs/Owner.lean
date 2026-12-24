@@ -15,25 +15,14 @@ open LeanSVM
 
 /-! ## Withdrawing -/
 
-def token2022Program : Key := pubkey! "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
-
-theorem checkTokenProgram_reads {program : AccountView} :
-    Reads (CPI.checkTokenOr2022Prog program) fun s _ =>
-      key s program.keyPtr = tokenProgram ∨ key s program.keyPtr = token2022Program := by
-  unfold CPI.checkTokenOr2022Prog loadU64
-  refine Reads.imp (Reads.load64.bind fun _ => Reads.load64.bind fun _ => Reads.load64.bind fun _ =>
-    Reads.load64.bind fun _ => Reads.require) ?_
-  rintro s _ ⟨_, rfl, _, rfl, _, rfl, _, rfl, known⟩
-  simpa [and_assoc, key, tokenProgram, token2022Program] using known
-
 /-- **Money only leaves for the owner.** A withdrawal was signed by the owner, shown to them as the transaction's own
 instruction, and paid into a token account they hold. The vault signed for it to a token program and nothing else. -/
-theorem withdraw_ok {mem : Memory} {infos data programId : Ptr} {s s' : SvmState} {u : Unit}
-    (h : withdraw mem infos data programId s = .ok u s') :
+theorem withdraw_ok {mem : Memory} {infos data programId : Ptr} {count : UInt64} {s s' : SvmState} {u : Unit}
+    (h : withdraw mem infos data programId count s = .ok u s') :
     let owner := accountAt mem s 0
     s.readU8 (owner + 1) ≠ 0 ∧ CalledDirectly s (accountAt mem s 2) programId ∧
     key s (field (accountAt mem s 5) TokenField.owner) = key s owner.keyPtr ∧
-    (key s (accountAt mem s 6).keyPtr = tokenProgram ∨ key s (accountAt mem s 6).keyPtr = token2022Program) := by
+    TokenProgram s (accountAt mem s 6).keyPtr := by
   unfold withdraw at h
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
@@ -45,10 +34,11 @@ theorem withdraw_ok {mem : Memory} {infos data programId : Ptr} {s s' : SvmState
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
-  step e h; obtain ⟨rfl, program⟩ := checkTokenProgram_reads.ok e
+  step e h; obtain ⟨rfl, program⟩ := isTokenProgram_reads.ok e
+  step e h; obtain ⟨rfl, rfl⟩ := require_ok e
   step e h; obtain ⟨rfl, paid⟩ := pubkeyEq_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := require_ok e
-  exact ⟨signed rfl, direct, paid rfl, program⟩
+  exact ⟨signed rfl, direct, paid rfl, program rfl⟩
 
 /-! ## Trading keys -/
 
@@ -88,24 +78,26 @@ theorem approve_ok {mem : Memory} {infos data programId : Ptr} {s s' : SvmState}
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
   step e h; obtain ⟨rfl, direct⟩ := requireDirectCall_reads.ok e
   step e h; obtain ⟨rfl, -⟩ := pubkeyEq_reads.ok e
-  obtain ⟨_, h⟩ := when_ok h
-  step e h; obtain ⟨rfl, signed⟩ := requireVault_reads.ok e
-  step e h; have same := pubkeyEq_same e; obtain ⟨rfl, -⟩ := pubkeyEq_reads.ok e
-  step e h; obtain ⟨other, rfl⟩ := require_ok e
-  step _e h
-  step e h; cases e
-  step e h; obtain ⟨-, rfl⟩ := require_ok e
-  step e h; cases e
-  step e h; cases e
-  step e h; obtain ⟨caps, rfl⟩ := require_ok e
-  step _e h
-  iterate 5 step e h; cases e
-  cases h
-  simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le] at caps
-  refine ⟨direct, _, signed, fun k => by simp [same k] at other, ?_⟩
-  unfold InMemory at hm
-  simp (disch := apart) only [ledger, ABI.accDataOffset, SvmState.readU64_writeU64_disjoint, SvmState.readU64_writeU64_same]
-  exact ⟨caps.1, caps.2, trivial, trivial⟩
+  split at h
+  case' isTrue => iterate 5 step _e h
+  all_goals
+    step e h; obtain ⟨rfl, signed⟩ := requireVault_reads.ok e
+    step e h; have same := pubkeyEq_same e; obtain ⟨rfl, -⟩ := pubkeyEq_reads.ok e
+    step e h; obtain ⟨other, rfl⟩ := require_ok e
+    step _e h
+    step e h; cases e
+    step e h; obtain ⟨-, rfl⟩ := require_ok e
+    step e h; cases e
+    step e h; cases e
+    step e h; obtain ⟨caps, rfl⟩ := require_ok e
+    step _e h
+    iterate 5 step e h; cases e
+    cases h
+    simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le] at caps
+    refine ⟨direct, _, signed, fun k => by simp [same k] at other, ?_⟩
+    unfold InMemory at hm
+    simp (disch := apart) only [ledger, ABI.accDataOffset, SvmState.readU64_writeU64_disjoint, SvmState.readU64_writeU64_same]
+    exact ⟨caps.1, caps.2, trivial, trivial⟩
 
 /-! ## Closing -/
 
@@ -136,16 +128,53 @@ theorem close_ok {mem : Memory} {programId : Ptr} {s s' : SvmState} {u : Unit}
     simp (disch := apart) only [AccountView.ownerPtr, ABI.accOwnerOffset, ABI.accLamportsOffset, ABI.accDataLenOffset,
       SvmState.readU64_writeU64_disjoint, SvmState.readU64_writeU64_same]
 
+/-! ## The list of tokens -/
+
+/-- **Listing a token** takes the signature of whoever can upgrade the program, and it cannot be traded until the wait
+is over. The listing stays the one for its mint. `opened` is the moment after it was created, if there was none. -/
+theorem list_ok {mem : Memory} {infos data programId : Ptr} {s s' : SvmState} {u : Unit}
+    (h : list mem infos data programId s = .ok u s') (hm : InMemory (accountAt mem s 3)) :
+    Upgrader s (accountAt mem s 0) (accountAt mem s 1) (accountAt mem s 2) programId ∧
+    let listing := accountAt mem s 3
+    ∃ opened, Listed opened listing (accountAt mem s 4) programId ∧
+      key s' (field listing ListingField.mint) = key opened (field listing ListingField.mint) ∧
+      s'.readU64 (listing + (88 + ListingField.activeAt)) = s.unixTimestamp + listingDelay := by
+  unfold list AccountView.writeDataU64 at h
+  step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
+  step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
+  step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
+  step e h; obtain ⟨rfl, upgrader⟩ := requireUpgrader_reads.ok e
+  step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
+  step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
+  step e h; obtain rfl := unixTime_ok e
+  step e h; obtain ⟨rfl, -⟩ := pubkeyEq_reads.ok e
+  refine ⟨upgrader, ?_⟩
+  split at h
+  case' isTrue => iterate 6 step _e h
+  all_goals
+    step e h; obtain ⟨rfl, listed⟩ := requireListing_reads.ok e
+    step copy h
+    unfold pubkeyCopy at copy
+    iterate 7 step e copy; cases e
+    cases copy
+    iterate 2 step e h; cases e
+    cases h
+    refine ⟨_, listed, ?_⟩
+    unfold InMemory at hm
+    simp (disch := apart) only [key, ABI.accDataOffset, SvmState.readU64_writeU64_disjoint,
+      SvmState.readU64_writeU64_same, and_self]
+
 /-! ## Nothing else -/
 
-/-- **There is no other way in.** If the program succeeded, one of its five instructions did. -/
+/-- **There is no other way in.** If the program succeeded, one of its six instructions did. -/
 theorem entrypoint_ok {mem : Memory} {s s' : SvmState} {u : Unit} (h : entrypoint mem s = .ok u s') :
     ∃ start, ∃ infos data len count : UInt64,
       (swap mem infos data len count start = .ok () s' ∧ swapAccounts < count ∧ swapSize < len) ∨
       (approve mem infos data (data + len) start = .ok () s' ∧ count = approveAccounts ∧ len = approveSize) ∨
       (revoke mem (data + len) start = .ok () s' ∧ count = revokeAccounts ∧ len = revokeSize) ∨
-      (withdraw mem infos data (data + len) start = .ok () s' ∧ count = withdrawAccounts ∧ len = withdrawSize) ∨
-      (close mem (data + len) start = .ok () s' ∧ count = closeAccounts ∧ len = closeSize) := by
+      (withdraw mem infos data (data + len) count start = .ok () s' ∧ withdrawAccounts ≤ count ∧ len = withdrawSize) ∨
+      (close mem (data + len) start = .ok () s' ∧ count = closeAccounts ∧ len = closeSize) ∨
+      (list mem infos data (data + len) start = .ok () s' ∧ count = listAccounts ∧ len = listSize) := by
   unfold entrypoint requireShape at h
   step e h
   step e h
@@ -163,11 +192,15 @@ theorem entrypoint_ok {mem : Memory} {s s' : SvmState} {u : Unit} (h : entrypoin
   · step e h; step r e; obtain ⟨a, rfl⟩ := require_ok r; obtain ⟨b, rfl⟩ := require_ok e
     exact ⟨_, 0, _, _, _, .inr <| .inr <| .inl ⟨h, beq_iff_eq.mp a, beq_iff_eq.mp b⟩⟩
   split at h
-  · step e h; step r e; obtain ⟨a, rfl⟩ := require_ok r; obtain ⟨b, rfl⟩ := require_ok e
-    exact ⟨_, _, _, _, _, .inr <| .inr <| .inr <| .inl ⟨h, beq_iff_eq.mp a, beq_iff_eq.mp b⟩⟩
+  · step e h; obtain ⟨a, rfl⟩ := require_ok e
+    step e h; obtain ⟨b, rfl⟩ := require_ok e
+    exact ⟨_, _, _, _, _, .inr <| .inr <| .inr <| .inl ⟨h, of_decide_eq_true a, beq_iff_eq.mp b⟩⟩
   split at h
   · step e h; step r e; obtain ⟨a, rfl⟩ := require_ok r; obtain ⟨b, rfl⟩ := require_ok e
-    exact ⟨_, 0, _, _, _, .inr <| .inr <| .inr <| .inr ⟨h, beq_iff_eq.mp a, beq_iff_eq.mp b⟩⟩
+    exact ⟨_, 0, _, _, _, .inr <| .inr <| .inr <| .inr <| .inl ⟨h, beq_iff_eq.mp a, beq_iff_eq.mp b⟩⟩
+  split at h
+  · step e h; step r e; obtain ⟨a, rfl⟩ := require_ok r; obtain ⟨b, rfl⟩ := require_ok e
+    exact ⟨_, _, _, _, _, .inr <| .inr <| .inr <| .inr <| .inr ⟨h, beq_iff_eq.mp a, beq_iff_eq.mp b⟩⟩
   · cases h
 
 end Vault

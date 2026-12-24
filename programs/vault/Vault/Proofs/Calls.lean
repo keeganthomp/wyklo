@@ -78,8 +78,8 @@ theorem pubkeyCopy_quiet {p q : Ptr} : Calls (pubkeyCopy p q) 0 := by unfold pub
 theorem writeKey_quiet {p : Ptr} {k : Key} : Calls (writeKey p k) 0 := by unfold writeKey storeU64; quiet
 theorem unixTime_quiet : Calls unixTime 0 := by unfold unixTime stackAlloc getClock loadU64; quiet
 
-theorem requireAssociated_quiet {acc owner : AccountView} {asset : UInt64} {bump : UInt8} :
-    Calls (requireAssociated acc owner asset bump) 0 := by
+theorem requireAssociated_quiet {acc owner : AccountView} {mint : Ptr} {bump : UInt8} :
+    Calls (requireAssociated acc owner mint bump) 0 := by
   unfold requireAssociated stackAlloc storeU8 storeU32 storeU64 sha256
   repeat' first
     | with_reducible exact pubkeyCopy_quiet
@@ -87,10 +87,8 @@ theorem requireAssociated_quiet {acc owner : AccountView} {asset : UInt64} {bump
     | with_reducible refine Calls.after ?_ fun _ => ?_
   all_goals quiet
 
-theorem readPrice_quiet {vault update : AccountView} {asset now : UInt64} {highest : Bool} :
-    Calls (readPrice vault update asset now highest) 0 := by
-  unfold readPrice AccountView.dataLen AccountView.readDataU8 AccountView.readDataU32 AccountView.readDataU64 loadU32
-    storeU32
+theorem rememberPrices_quiet {vault token usdc : AccountView} : Calls (rememberPrices vault token usdc) 0 := by
+  unfold rememberPrices AccountView.readDataU64 AccountView.writeDataU64
   quiet
 
 theorem pass_quiet {mem : Memory} {infos : Ptr} {i : UInt64} {acc : AccountView} {writable signer : UInt8} :
