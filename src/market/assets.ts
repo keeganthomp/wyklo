@@ -10,6 +10,8 @@ interface Asset {
   digits: number
   decimals: number
   stock?: true
+  // The first day its chart shows, when the trades before it were too few to set a real price.
+  since?: string
   // Made by Solana's newer token program. Only these can change how much one token counts for,
   // which is how a stock pays a dividend or splits. Live trading doesn't cover them yet.
   token2022?: true
@@ -244,6 +246,7 @@ const markets = {
     digits: 3,
     decimals: 8,
     stock: true,
+    since: '2026-08-10',
     token2022: true,
   },
   AMC: {
