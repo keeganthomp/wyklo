@@ -36,6 +36,8 @@ import {
 } from './dialogs.ts'
 import { $, on, active, rows, setText, dropdown, paperOnly } from './dom.ts'
 
+declare const __INSTANT__: boolean
+
 export function bindTicket(chart: Chart, market: Market) {
   const mobile = matchMedia(mobileSheetQuery)
   const wide = matchMedia('(min-width: 1200px) and (min-height: 481px)')
@@ -160,7 +162,31 @@ export function bindTicket(chart: Chart, market: Market) {
     orderType('limit', text)
     openOrder(isBuy)
   }
+  // Off unless the build asks for it. Until the vault is deployed, it runs on pretend money.
+  let instant: ReturnType<typeof import('../instant/panel.ts').instantPanel> | undefined
+  let instantMode = false
+  async function openInstant(isBuy: boolean) {
+    if (__INSTANT__ && !instant) {
+      const [{ instantPanel }, { practiceVault }] = await Promise.all([
+        import('../instant/panel.ts'),
+        import('../instant/practice.ts'),
+      ])
+      const mark = (s: Ticker) => fresh(quote(s))
+      instant = instantPanel(practiceVault(mark), {
+        symbol: () => market.symbol,
+        price: mark,
+        paper() {
+          instantMode = false
+          openOrder(true)
+        },
+      })
+    }
+    instantMode = true
+    dismiss(tradePanel)
+    instant?.(isBuy)
+  }
   function openOrder(isBuy: boolean) {
+    if (instantMode) return void openInstant(isBuy)
     selectSide(isBuy)
     showPanel(tradePanel, 'trade')
     if (!pricing)
@@ -562,7 +588,8 @@ export function bindTicket(chart: Chart, market: Market) {
   })
   const mode = $('mode')
   const [paperButton, liveButton] = mode.querySelectorAll('button')
-  if (paperOnly) mode.outerHTML = '<small id="mode">Paper</small>'
+  if (__INSTANT__) liveButton.onclick = () => openInstant(buy)
+  else if (paperOnly) mode.outerHTML = '<small id="mode">Paper</small>'
   else {
     paperButton.onclick = () => setMode(true)
     liveButton.onclick = () => setMode(false)

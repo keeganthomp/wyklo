@@ -33,7 +33,7 @@ export function notify(msg: string) {
 }
 // Every bottom tab uses the same presentation. Separate native dialogs keep
 // a confirmation or picker above its originating sheet with focus intact.
-type ContentSheet = 'portfolio' | 'orders' | 'alert'
+type ContentSheet = 'portfolio' | 'orders' | 'alert' | 'instant'
 const closing = new WeakMap<HTMLDialogElement, { sheet?: string; view?: string }>()
 export function showPanel(panel: HTMLDialogElement, sheet?: 'watchlist' | 'trade' | ContentSheet) {
   swipe.cancel()

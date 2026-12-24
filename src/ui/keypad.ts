@@ -11,13 +11,13 @@ export function editDecimal(value: string, key: string, replace = false) {
 }
 
 export function orderKeypad(
-  panel: HTMLDialogElement,
+  panel: HTMLElement,
   pad: HTMLElement,
   amount: HTMLInputElement,
-  limit: HTMLInputElement,
+  limit?: HTMLInputElement,
 ) {
   const mobile = matchMedia('(max-width: 800px), (pointer: coarse)')
-  const inputs = [amount, limit]
+  const inputs = limit ? [amount, limit] : [amount]
   let field = amount
   let replace = false
 

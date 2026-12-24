@@ -43,6 +43,9 @@ test('sale minimum uses the exact size, only with a valid ExactIn threshold', as
 
 // Bind the actual ticket, alert dialog and keypad to the same nodes across mode changes.
 function page(t) {
+  // The build sets this.
+  globalThis.__INSTANT__ = false
+  t.after(() => delete globalThis.__INSTANT__)
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const nodes = new Map()
   function get(id) {

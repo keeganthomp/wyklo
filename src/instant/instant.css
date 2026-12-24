@@ -1,0 +1,309 @@
+/* One amount, one note and one button stay in place while the words around them change. */
+@media (width > 800px) and ((height > 540px) or (not (pointer: coarse))) {
+  #dialog[data-sheet='instant'] {
+    --away: translateX(calc(100% + var(--pad)));
+    --in: var(--slide-in);
+    --out: var(--slide-out);
+    margin: auto var(--pad) auto auto;
+    width: 380px;
+  }
+  #dialog[data-sheet='instant']::backdrop {
+    background: var(--veil);
+  }
+}
+.instant {
+  --side-ink: var(--up);
+  height: min(560px, 100dvh - 150px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.instant:not(.touch) {
+  height: min(440px, 100dvh - 150px);
+}
+.instant[data-side='sell'] {
+  --side-ink: var(--down);
+}
+.instant .stage {
+  display: grid;
+  gap: 14px;
+  animation: settle 220ms var(--ease);
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+#content .instant h3 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: var(--display);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.05em;
+  color: var(--ink);
+}
+#content .instant .stage p {
+  margin: 0;
+  font-size: 15px;
+  text-wrap: pretty;
+}
+.instant strong {
+  display: block;
+  font-weight: 400;
+  color: var(--ink);
+}
+.instant .modes {
+  align-self: start;
+  width: 132px;
+}
+.instant .modes button {
+  height: 32px;
+}
+/* What each screen leaves out. */
+.instant:not([data-screen='start'], [data-screen='trade']) .modes,
+.instant:not([data-screen='trade']) .sides,
+.instant:is([data-screen='start'], [data-screen='account'], [data-screen='how']) :is(.sum, .keys),
+.instant[data-screen='account'][data-phase='idle'] .act,
+.instant[data-screen='how'] .act,
+.instant[data-screen='how'] .note,
+.instant .stage:empty {
+  display: none;
+}
+.instant[data-screen='start'] .stage {
+  margin-block: auto;
+}
+.instant[data-screen='how'] .aside,
+.instant[data-screen='account'] .note {
+  margin-top: auto;
+}
+.instant[data-screen='trade'] {
+  position: relative;
+}
+.instant .balance {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 34px;
+  padding: 0 12px;
+  background: var(--tint);
+}
+.instant .sides {
+  display: flex;
+  gap: 20px;
+}
+.instant .sides button {
+  height: 40px;
+  font-size: var(--lead);
+  font-weight: 500;
+  color: var(--gray);
+}
+.instant .sides .active {
+  color: var(--side-ink);
+}
+.instant .sum {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  font-size: 52px;
+  line-height: 1.2;
+  letter-spacing: -0.05em;
+  overflow: clip;
+  cursor: text;
+}
+.instant .sum input {
+  min-width: 1ch;
+  max-width: 85%;
+  outline: none;
+  caret-color: var(--side-ink);
+  transition: color var(--base);
+}
+.instant .sum input::placeholder {
+  color: inherit;
+}
+#content .instant .note {
+  min-height: 1.45em;
+  margin: 0;
+  text-align: center;
+  transition: color var(--base);
+}
+.instant:is([data-screen='add'], [data-screen='trade'], [data-screen='withdraw']) .note {
+  margin-bottom: auto;
+}
+#content .instant .note[data-tone='issue'] {
+  color: var(--down);
+}
+.instant .keys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-rows: 44px;
+  transition: opacity var(--base);
+}
+.instant .keys[hidden] {
+  display: none;
+}
+.instant .keys button {
+  font-size: var(--title);
+  border-radius: var(--r2);
+}
+.instant .keys button:active {
+  background: var(--press);
+}
+.instant .keys .i {
+  width: 22px;
+}
+#content .instant .act {
+  flex: none;
+  height: 49px;
+  margin: 0;
+  position: relative;
+  overflow: hidden;
+  font-size: 15px;
+  transition:
+    background-color var(--base),
+    color var(--base),
+    transform var(--fast) var(--ease);
+}
+.instant .act[aria-disabled='true'] {
+  cursor: default;
+  transform: none;
+}
+#content .instant .act[data-phase='idle'][aria-disabled='true'] {
+  color: var(--gray);
+  background: var(--tint);
+}
+#content .instant .act[aria-busy='true'] {
+  color: var(--ink);
+  background: var(--press);
+}
+#content .instant .act[data-phase='done'] {
+  color: var(--bg);
+  background: var(--up);
+}
+/* A slow sweep says it is working without counting down to anything. */
+.instant .act[aria-busy='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--press), transparent);
+  animation: sweep 1.4s ease-in-out infinite;
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+/* While something is on its way, the amount belongs to it. */
+.instant[data-busy] :is(.keys, .sides, .modes) {
+  opacity: 0.35;
+  pointer-events: none;
+}
+.instant[data-busy] .sum {
+  color: var(--gray);
+  pointer-events: none;
+}
+/* It keeps its space, so the button above never moves. */
+.instant .aside[hidden] {
+  visibility: hidden;
+}
+.instant .aside {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  height: 36px;
+  padding: 0 14px;
+  color: var(--gray);
+}
+.instant .moves {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+#content .instant .moves button {
+  height: 44px;
+  margin: 0;
+  border-radius: 99px;
+  font-weight: 500;
+}
+.instant .between {
+  justify-content: space-between;
+  font-size: 15px;
+}
+.instant .between > :first-child {
+  color: var(--gray);
+}
+#content .instant .lineitem {
+  justify-content: space-between;
+  font-size: 15px;
+}
+#content .instant [role='switch'] {
+  padding-inline: 0;
+  border-top: 1px solid var(--hair);
+  border-radius: 0;
+  padding-top: 18px;
+}
+.instant .path {
+  display: flex;
+  padding-block: 12px 10px;
+}
+.instant .path span {
+  flex: none;
+  width: 80px;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.instant .path .i {
+  box-sizing: border-box;
+  width: 60px;
+  height: 60px;
+  padding: 17px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.instant .path span:nth-of-type(2) .i {
+  color: var(--bg);
+  background: var(--ink);
+}
+.instant .path i {
+  flex: 1;
+  height: 1px;
+  margin-top: 30px;
+  position: relative;
+  background: repeating-linear-gradient(90deg, var(--edge) 0 4px, transparent 4px 8px);
+}
+.instant .path i:last-of-type {
+  background: var(--up);
+}
+.instant .path i:last-of-type::after {
+  content: '';
+  position: absolute;
+  inset: -3px 0 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--up);
+  animation: trade 2.4s ease-in-out infinite alternate;
+}
+@keyframes trade {
+  to {
+    left: calc(100% - 7px);
+  }
+}
+@media (hover: hover) {
+  .instant .aside:hover,
+  .instant .sides button:hover {
+    color: var(--ink);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .instant :is(.stage, .act::before, .path i::after) {
+    animation: none;
+  }
+}

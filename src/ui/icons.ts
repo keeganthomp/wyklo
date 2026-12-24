@@ -18,7 +18,7 @@ const shapes = {
   hide: 'M3 3l18 18M4 8l-2 4q6 9 14 6m-6-12q7-2 12 6l-2 3',
   check: 'm4 12 5 5L20 6',
 }
-function svg(name: string, path: string) {
+export function svg(name: string, path: string) {
   return `<svg class="i ${name}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`
 }
 
