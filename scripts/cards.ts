@@ -10,8 +10,8 @@ const { ink, bg, gray, quiet, up, down } = palette
 
 // Every raster icon is drawn from the favicon. Platforms add their own corners.
 const mark = await readFile('public/wyklo.svg', 'utf8')
-const attribute = (name: string) => mark.match(new RegExp(` ${name}="([^"]+)"`))![1]
-const letter = new Path2D(attribute('d'))
+const strokes = [...mark.matchAll(/<path d="([^"]+)" stroke="([^"]+)" stroke-width="([^"]+)"/g)]
+if (!strokes.length) throw Error('Missing lines in the favicon')
 
 export function icon(size: number) {
   const canvas = createCanvas(size, size)
@@ -19,10 +19,11 @@ export function icon(size: number) {
   c.scale(size / 32, size / 32)
   c.fillStyle = bg
   c.fillRect(0, 0, 32, 32)
-  c.strokeStyle = ink
-  c.lineWidth = Number(attribute('stroke-width'))
-  c.lineCap = c.lineJoin = 'round'
-  c.stroke(letter)
+  for (const [, line, color, width] of strokes) {
+    c.strokeStyle = color
+    c.lineWidth = Number(width)
+    c.stroke(new Path2D(line))
+  }
   return canvas.toBuffer('image/png')
 }
 
