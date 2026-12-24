@@ -214,7 +214,7 @@ export function bindControls(chart: Chart) {
       }
     } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
       // A zoom earlier in the same wheel burst can still be waiting for paint.
-      const count = clamp(chart.count ?? chart.visible, 12, chart.bars.length)
+      const count = clamp(chart.count ?? chart.visible, 12, chart.most)
       const offset = clamp(chart.offset - e.deltaX / chart.dx, 0, chart.bars.length - count)
       if (offset !== chart.offset) {
         chart.offset = offset

@@ -49,6 +49,8 @@ const dash = [2, 4]
 const overlays: SeriesKey[] = ['fast', 'slow', 'upper', 'lower', 'sma', 'vwap']
 const dates = new Map<number, string>()
 const spacingFor = (width: number, count: number) => width / (count + Math.max(3, count * 0.047))
+// A day of minutes. Past this, candles are thinner than a pixel and only cost time to draw.
+const maxVisible = 1440
 const direction = (b: Candle) => (b[4] >= b[1] ? up : down)
 const round = (x: number) => Math.round(x) + 0.5
 function handle(c: Context, x: number, y: number, snapped: boolean) {
@@ -120,6 +122,7 @@ function clearLabelSpace(o: Context, left: number, width: number, y: number, lab
     }
   }
 }
+const year = (t: number) => new Date(t * 1000).getUTCFullYear()
 function date(t: number, full = false, daily = false) {
   const key = t * 4 + (full ? 2 : daily ? 1 : 0)
   if (dates.has(key)) return dates.get(key)!
@@ -129,7 +132,9 @@ function date(t: number, full = false, daily = false) {
     d.getUTCDate() +
     ' ' +
     ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]
-  const formatted = full ? day + '  ' + hm : daily || hm === '00:00' ? day : hm
+  // Candles go back years, so name any year but this one.
+  const past = year(t) === year(Date.now() / 1000) ? '' : ' ’' + String(year(t)).slice(2)
+  const formatted = full ? day + past + '  ' + hm : daily || hm === '00:00' ? day : hm
   if (dates.size >= 1024) dates.clear()
   dates.set(key, formatted)
   return formatted
@@ -160,6 +165,8 @@ interface ChartEvents {
   tool(k: Tool): void
   text(done: (value: string) => void): void
   custom(): void
+  // Read back to an earlier time. False if it isn't available.
+  reach?(time: number): Promise<boolean>
   trades(): Trade[]
   paint?(): void
   history?(canUndo: boolean, canRedo: boolean): void
@@ -330,8 +337,9 @@ export class Chart {
       value: pinned?.[1],
     }
   }
-  get restoringView() {
-    return this.switching && !!this.inspection
+  // The time a switched chart will open at, if it isn't the latest.
+  get restoringTime() {
+    return this.switching ? this.inspection?.time : undefined
   }
   marketFrame(symbol: Ticker) {
     if (this.room || symbol === this.sym) return this.frame
@@ -462,7 +470,11 @@ export class Chart {
     return {
       W,
       H: h < 155 ? h : h - 31,
-      count: clamp(this.count || Math.round(clamp(W / 10.3, small ? 42 : 72, 136)), 12, size),
+      count: clamp(
+        this.count || Math.round(clamp(W / 10.3, small ? 42 : 72, 136)),
+        12,
+        Math.min(size, maxVisible),
+      ),
     }
   }
   private paintTimes(
@@ -485,7 +497,9 @@ export class Chart {
       const px = round(x(i))
       if (Math.floor(t / interval) % spacing || px < 20 || px > W - 16) continue
       if (this.opts.grid) line(c, px, 0, px, H, grid)
-      label(c, date(t, false, interval >= daySeconds), px, H + 16, quiet, 'center')
+      const daily = interval >= daySeconds
+      const newYear = daily && year(t) !== year(t - spacing * interval)
+      label(c, newYear ? year(t) : date(t, false, daily), px, H + 16, quiet, 'center')
       times.push(px)
     }
     line(c, 0, H + 0.5, w, H + 0.5, raise)
@@ -1235,6 +1249,10 @@ export class Chart {
     this.glide = null
     this.motion = undefined
   }
+  // The most candles that can be on screen at once.
+  get most() {
+    return Math.min(this.bars.length, maxVisible)
+  }
   offsetAt(index: number, count: number, fraction = 0.5, width = this.W) {
     return this.bars.length - count - index + (fraction * width) / spacingFor(width, count) - 0.5
   }
@@ -1247,9 +1265,9 @@ export class Chart {
     if (!this.bars.length || !this.W) return
     this.room?.detach?.()
     this.stopMotion()
-    const old = Math.min(this.count ?? this.visible, this.bars.length)
+    const old = Math.min(this.count ?? this.visible, this.most)
     const offset = this.offset
-    this.count = clamp(old * factor, 12, this.bars.length)
+    this.count = clamp(old * factor, 12, this.most)
     if (anchor !== undefined) {
       const shift = target! / spacingFor(this.W, this.count) - anchor / spacingFor(this.W, old)
       this.offset = clamp(offset + (old - this.count) + shift, 0, this.bars.length - this.count)

@@ -528,6 +528,9 @@ test('an overlapping poll replays only missing chat and drawing changes and foll
     frame: '15m',
     el: get('plot'),
     visible: 20,
+    get most() {
+      return this.bars.length
+    },
     points: [],
     bars: Array(100),
     axisTime: { index: (time) => time - 100 },

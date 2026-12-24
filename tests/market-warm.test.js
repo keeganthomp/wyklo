@@ -85,7 +85,7 @@ test('restoring a pinned view can wait for complete history', async (t) => {
   const { market, requests } = setup(t)
   disk(t)
   await rememberBars('SOL', '5m', [[time, 10, 12, 9, 10, 200]])
-  market.select('SOL', '5m', false)
+  market.select('SOL', '5m', time)
   await new Promise(setImmediate)
   assert.deepEqual(market.bars, [])
   requests[0].send(12)

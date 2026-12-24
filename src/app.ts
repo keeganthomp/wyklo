@@ -88,6 +88,7 @@ const chart: Chart = new Chart(settings, {
   },
   paint: () => {
     ticket.paint()
+    scrollBack()
     if (chart.pinned) levels.position()
     const auto = chart.scale === 1 && !chart.panY
     if (auto !== automatic) {
@@ -106,6 +107,7 @@ const chart: Chart = new Chart(settings, {
     $('t-undo').disabled = !canUndo
     $('t-redo').disabled = !canRedo
   },
+  reach: (time) => market.reach(time),
   custom: () => {
     revealShared = undefined
     if (range) {
@@ -133,6 +135,17 @@ const market: Market = new Market(schedule, (s, p) => ticket.checkTick(s, p))
 const ticket = bindTicket(chart, market)
 const watchlist = bindWatchlist(market, select, (s) => chart.marketFrame(s))
 const levels = bindLevels(chart, ticket)
+// Read ahead while a full screen of candles is still off to the left, so a drag rarely
+// has to wait. Only someone already at the edge sees that more is coming.
+function scrollBack() {
+  if (chart.awaitingProjection || !chart.size || chart.bars !== market.bars) return
+  if (chart.start < chart.visible) market.older()
+  const state = chart.start <= 0 ? market.olderState : undefined
+  const status = $('older')
+  if (status.hidden === !!state) status.hidden = !state
+  if (state)
+    setText(status, state === 'loading' ? 'Loading older candles…' : 'Older candles unavailable')
+}
 let summaryKey = ''
 function schedule() {
   const bars = market.bars
@@ -185,6 +198,7 @@ function isFresh(t?: number) {
 }
 function clock() {
   if (document.hidden) return
+  scrollBack()
   setText($('time'), new Date().toISOString().slice(11, 16) + ' UTC')
   const q = market.quotes[symbol]
   const ok = isFresh(market.current?.updated) && fresh(q) !== undefined
@@ -229,7 +243,14 @@ function clock() {
   if (dialog.open) watchlist.updateMatches()
   ticket.poll()
 }
-function select(s: Ticker, f = frame, count?: number, period: Period | '' = '', following = false) {
+function select(
+  s: Ticker,
+  f = frame,
+  count?: number,
+  period: Period | '' = '',
+  following = false,
+  time?: number,
+) {
   if (!following && !period && s === chart.sym && f === chart.frame) {
     // Repeating the current choice may retry an offline read. Leave the
     // original viewport intact while its history is on the way.
@@ -264,8 +285,7 @@ function select(s: Ticker, f = frame, count?: number, period: Period | '' = '', 
   else if (!switched && !following && !period && chart.frame && chart.frame !== f) chart.changeInterval()
   else chart.reset(count)
   chart.setTool('cross')
-  // A shorter saved history might be missing the candle we need to restore.
-  market.select(s, f, !chart.restoringView)
+  market.select(s, f, time ?? chart.restoringTime)
   chart.room?.lines()
   paintControls()
   dismiss(watchPanel)
@@ -603,7 +623,7 @@ async function openChartLink() {
   )
     return notify('Finish your current action before opening a chart link.')
   revealShared = 'time' in target ? () => links.revealLocation(chart, target, false) : undefined
-  select(target.symbol, target.frame, undefined, '', true)
+  select(target.symbol, target.frame, undefined, '', true, 'time' in target ? target.time : undefined)
   return true
 }
 if (chartLink() === undefined || !(await openChartLink())) select(symbol, frame)

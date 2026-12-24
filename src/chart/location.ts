@@ -132,8 +132,9 @@ export function applyBounds(chart: Chart, [from, to]: [number, number]) {
   const n = chart.bars.length
   const start = chart.axisTime.index(from)
   const end = chart.axisTime.index(to)
-  if (start >= n || end < 0) return false
-  const count = clamp(end - start + 1, 12, n)
+  if (start >= n) return false
+  const count = clamp(end - start + 1, 12, chart.most)
   moveView(chart, count, clamp(n - count - start, 0, n - count))
-  return true
+  // Waiting at the left edge brings older candles. Try again once they arrive.
+  return start >= 0
 }

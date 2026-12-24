@@ -56,7 +56,7 @@ export function messageBody(
   })
   time.textContent = clock.format(date) + ' UTC'
   link.append(title, time)
-  link.onclick = (event) => {
+  link.onclick = async (event) => {
     // A reference to another market opens independently of the shared board.
     if (
       chart.sym !== level.symbol ||
@@ -68,7 +68,10 @@ export function messageBody(
       return
     event.preventDefault()
     if (blocked()) return
-    if (!revealLocation(chart, level)) return notify('Candle unavailable in this chart')
+    // Whoever shared it may have scrolled back further.
+    const reveal = () => revealLocation(chart, level)
+    if (!reveal() && !((await chart.events.reach?.(level.time)) && reveal()))
+      return notify('Candle unavailable in this chart')
     peek()
   }
   // Message text never supplies a side, amount, action or trading mode.
