@@ -42,9 +42,10 @@ const client = (entryPoints: string[]) =>
     format: 'esm',
     target: 'es2022',
   })
-const [app, home, push] = await Promise.all([
+const [app, home, market, push] = await Promise.all([
   client(['src/app.ts', 'src/style.css']),
   client(['src/home/home.ts', 'src/home/home.css']),
+  client(['src/home/market.ts', 'src/home/market.css']),
   build({
     entryPoints: ['src/alert-worker.ts'],
     bundle: true,
@@ -55,10 +56,15 @@ const [app, home, push] = await Promise.all([
   }),
 ])
 include('alert-worker.js', push.outputFiles[0].text)
-for (const file of [...app.outputFiles, ...home.outputFiles]) include(basename(file.path), file.text)
+for (const file of [...app.outputFiles, ...home.outputFiles, ...market.outputFiles])
+  include(basename(file.path), file.text)
 // Start the first chart and shared imports alongside the entry script. Rooms stay lazy.
 const html = renderShell(await readFile('src/index.html', 'utf8'))
-const entries = Object.entries({ ...app.metafile.outputs, ...home.metafile.outputs })
+const entries = Object.entries({
+  ...app.metafile.outputs,
+  ...home.metafile.outputs,
+  ...market.metafile.outputs,
+})
 const asset = (name: string) =>
   basename(entries.find(([, info]) => info.entryPoint === 'src/' + name)![0])
 // Styles travel with the page, so the first paint never waits on a second request.
@@ -105,7 +111,12 @@ for (const key of [
       .replace('<!-- preload -->', preload + `<meta name="wyklo-later" content="${later}">`),
   )
 }
-discover(files, asset('home/home.css'))
+discover(
+  files,
+  asset('home/home.css'),
+  undefined,
+  inline('home/market.css') + `<script type="module" src="/${asset('home/market.ts')}"></script>`,
+)
 // The container build only sees files that .dockerignore allows. Stop before a page ships without one.
 for (const [page, [type, data]] of Object.entries(files))
   if (type === 'text/html')

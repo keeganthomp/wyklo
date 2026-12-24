@@ -2,6 +2,7 @@
   "entry": [
     "src/app.ts!",
     "src/home/home.ts!",
+    "src/home/market.ts!",
     "worker/index.ts!",
     "server/index.ts!",
     "server/monitor.ts!",

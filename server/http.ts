@@ -1,11 +1,14 @@
 import { createServer, type IncomingMessage } from 'node:http'
 import { isIP } from 'node:net'
 import { Readable } from 'node:stream'
+import { setTimeout as wait } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import type { RuntimeEnv, Lifetime } from '../worker/env.ts'
 import type { alertApi } from './alert-api.ts'
 import { marketRoutes, type MarketData } from './market/routes.ts'
+import { marketQuote } from './market/page.ts'
+import { marketPath, symbols } from '../src/market/assets.ts'
 import { apiOrigin, siteOrigin } from '../src/shared/hosts.ts'
 
 interface App {
@@ -13,6 +16,8 @@ interface App {
 }
 
 const compress = promisify(gzip)
+const quoted = new Map(symbols.map((symbol) => [marketPath(symbol), symbol]))
+const quoteWaitMs = 2000
 const assetBytesPerSecond = 4 * 1024 * 1024
 const security = {
   'content-security-policy': [
@@ -87,6 +92,14 @@ export function createAppServer(
   } = {},
 ) {
   const serveMarket = market && marketRoutes(market)
+  // The page still stands without its figures, so never hold it up for a slow provider.
+  async function quote(path: string) {
+    const symbol = quoted.get(path)
+    if (!market || !symbol) return ''
+    const late = wait(quoteWaitMs, undefined, { ref: false })
+    const history = await Promise.race([market.history(symbol, '1D').catch(() => undefined), late])
+    return history ? marketQuote(symbol, history) : ''
+  }
   const liveTrading = requested && !('rooms' in env)
   // Direct Cloud Run has no trusted client-IP header. Apply the shared
   // admission pool rather than keying quotas by a proxy or a supplied header.
@@ -213,10 +226,13 @@ export function createAppServer(
           // The early history request must match the URL the script asks for.
           if (origin === siteOrigin) page = page.replace('href="/api/', `href="${apiOrigin}/api/`)
           body = Buffer.from(page)
+        } else if (quoted.has(path) && response.status === 200) {
+          const figures = await quote(path)
+          body = Buffer.from((await response.text()).replace('<!--quote-->', () => figures))
         } else body = Buffer.from(await response.arrayBuffer())
         if (zipped && body.length >= 1024) {
           body = await compress(body)
-          compressed.set(path, { origin, body })
+          if (!quoted.has(path)) compressed.set(path, { origin, body })
           encoded = true
         }
       }
