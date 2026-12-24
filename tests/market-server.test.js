@@ -139,8 +139,8 @@ test('quiet prices renew only while the connection is alive, and a silent one is
   )
 })
 
-function history(t, dailyBudget = 100000) {
-  t.mock.timers.enable({ apis: ['Date'], now: now * 1000 + 30000 })
+function history(t, dailyBudget = 100000, apis = ['Date']) {
+  t.mock.timers.enable({ apis, now: now * 1000 + 30000 })
   t.mock.method(console, 'error', () => {})
   const calls = []
   const source = {
@@ -254,6 +254,17 @@ test('24-hour starts reach current viewers when they change and newcomers at onc
   t.after(hub.watch((m) => late.push(m)))
   assert.equal(late.length, 1)
   assert.ok(late[0].includes('50000'))
+})
+
+test('a chart that cannot load is asked for once every few seconds, however many people try', async (t) => {
+  const { read, source } = history(t, undefined, ['Date', 'setTimeout'])
+  const failed = source.candles.mock
+  failed.mockImplementation(() => Promise.reject(Error('down')))
+  for (let i = 0; i < 50; i++) await assert.rejects(read('SOL', '1h'), /down/)
+  assert.equal(failed.callCount(), 1)
+  t.mock.timers.tick(5000)
+  await assert.rejects(read('SOL', '1h'), /down/)
+  assert.equal(failed.callCount(), 2)
 })
 
 test('one-minute history covers a whole UTC day and settles just after each candle closes', async (t) => {

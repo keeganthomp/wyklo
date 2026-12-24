@@ -28,6 +28,7 @@ import {
   type Input,
 } from './room-rules.ts'
 import { atomic, isConflict } from './atomic.ts'
+import { deadlines } from './deadlines.ts'
 import { sha256 } from './hash.ts'
 
 const roomChanged = 'Room changed. Try again.'
@@ -244,6 +245,7 @@ export function firestoreRooms(db: Firestore) {
       throw error
     })
   const polls = new Map<string, SyncBatch>()
+  const reads = deadlines(4096)
   // Coalesce local contention without relying on instance affinity. Every
   // cross-instance race is still guarded by Firestore at commit.
   const queued = new Map<string, Promise<unknown>>()
@@ -352,13 +354,17 @@ export function firestoreRooms(db: Firestore) {
           },
           { readOnly: true },
         )
-      // Group nearby polls *before* reading. A late request must never use a
-      // snapshot from before it arrived (e.g. after a revocation on another instance).
+      // Polls that arrive while a room waits its turn share the next read. A request
+      // must never use a snapshot from before it arrived, e.g. after a revocation on
+      // another instance. No seat polls faster than its budget, so neither does the room.
       for (let retry = 0; ; retry++) {
         let batch = polls.get(room)
         if (!batch) {
           const callers: SyncBatch['callers'] = []
-          const snapshot = wait(1).then(() => {
+          const now = performance.now()
+          const start = reads.next(room, now + 1)
+          reads.set(room, start + budgets.sync[1])
+          const snapshot = wait(start - now).then(() => {
             polls.delete(room)
             return readSync(callers)
           })

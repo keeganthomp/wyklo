@@ -15,7 +15,7 @@ Use this path for shared charts without a continuously running SQL instance. The
 
 ### Paper traffic limits
 
-The app never reads client IP headers. Each process limits room and static requests separately before reading bodies. At most 24 room handlers can run at once. Each viewer holds one price stream open, up to 900 per instance, so two instances serve about 1,800 people. Static GET responses share a 4 MiB/s payload budget with an 8 MiB burst, measured after compression. Health checks stay independent. These limits are shared across visitors to one instance, so heavy traffic can affect other users.
+With `EDGE_KEY` set, the app takes the visitor's address from Cloudflare and lets one network hold 60 price streams and send about 140 room requests a second. Addresses stay in memory. Without it the app ignores address headers. Each process limits room and static requests separately before reading bodies. At most 64 room and alert requests can run at once. Each viewer holds one price stream open, up to 900 per instance, so two instances serve about 1,800 people. Static GET responses share a 4 MiB/s payload budget with an 8 MiB burst, measured after compression. Health checks stay independent. These limits are shared across visitors to one instance, so heavy traffic can affect other users.
 
 The server checks credentials and throttles requests before opening Firestore. Firestore also enforces quotas across replicas. Invites expire after 24 hours. Clients receiving HTTP 429 should wait for `Retry-After` before retrying.
 
@@ -30,7 +30,7 @@ The server checks credentials and throttles requests before opening Firestore. F
 
 Public traffic reaches Cloud Run before these limits apply. For per-IP filtering at the edge, put the service behind an external Application Load Balancer with Cloud Armor and restrict direct ingress. Plan a trusted hostname and a private way to smoke-test candidate revisions before changing ingress. The direct release workflow expects public ingress and tagged Cloud Run URLs. The Cloud SQL stack below manages its own service.
 
-Unchanged sync reads one header and up to twelve seat documents, skipping the board. An open price stream keeps an instance active and billed until the last viewer leaves. That is about $0.09 an hour per instance at [list price](https://cloud.google.com/run/pricing) after the free tier. Active cursor relays, retries, larger rooms and additional clients increase costs. Check actual usage, denied requests, CPU, database operations, image storage and egress. The instance target can be exceeded briefly. A budget sends alerts and cannot stop charges.
+Unchanged sync reads one header and up to twelve seat documents, skipping the board. Everyone polling a room within 75 ms shares one read, so a busy room costs about the same however many people are in it. An open price stream keeps an instance active and billed until the last viewer leaves. That is about $0.09 an hour per instance at [list price](https://cloud.google.com/run/pricing) after the free tier. Active cursor relays, retries, larger rooms and additional clients increase costs. Check actual usage, denied requests, CPU, database operations, image storage and egress. The instance target can be exceeded briefly. A budget sends alerts and cannot stop charges.
 
 ### Production hostnames
 

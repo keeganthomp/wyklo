@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import type { RuntimeEnv, Lifetime } from '../worker/env.ts'
 import type { alertApi } from './alert-api.ts'
+import { deadlines } from './deadlines.ts'
 import { sha256 } from './hash.ts'
 import { marketRoutes, type MarketData } from './market/routes.ts'
 import { marketQuote } from './market/page.ts'
@@ -50,6 +51,14 @@ function requestUrl(req: IncomingMessage) {
   url.search = url.hash = ''
   return url
 }
+
+// Cloudflare sets the address, so read it only once a request has proved it came that
+// way. One IPv6 customer holds a whole range, which its first four groups name.
+const networkOf = (req: IncomingMessage) =>
+  String(req.headers['cf-connecting-ip'] ?? '')
+    .split('::')[0]
+    .split(':', 4)
+    .join(':')
 
 function requestFrom(req: IncomingMessage, url: URL) {
   const headers = new Headers()
@@ -119,8 +128,17 @@ export function createAppServer(
     available[pool] = next
     return true
   }
-  // Keep headroom for chart loads at the deployed concurrency of 32, even
-  // when rooms are waiting on slow request bodies or storage.
+  // One network cannot spend every room's allowance.
+  const networks = deadlines(4096)
+  function fair(network: string) {
+    const now = Date.now()
+    const next = networks.next(network, now) + 7
+    if (next > now + 1000) return false
+    networks.set(network, next)
+    return true
+  }
+  // Keep headroom for chart loads, even when rooms are waiting on slow request
+  // bodies or storage.
   let activeRooms = 0
   let activeAlerts = 0
   // Only successful, immutable-in-process static paths can populate this cache.
@@ -142,6 +160,7 @@ export function createAppServer(
     }
     const path = url.pathname
     if (url.protocol === 'https:') res.setHeader('strict-transport-security', 'max-age=31536000')
+    const network = edge && networkOf(req)
     if (edge && path !== '/healthz') {
       const given = req.headers['x-wyklo-edge']
       if (typeof given !== 'string' || !timingSafeEqual(sha256(given), edge)) return stop(403)
@@ -171,7 +190,7 @@ export function createAppServer(
       res.writeHead(200).end('ok')
       return
     }
-    if (serveMarket?.(req, res, path)) return
+    if (serveMarket?.(req, res, path, network)) return
     if (!liveTrading && path === '/api/trade') return stop(403)
     if (!hasRooms && path === '/api/room') return stop(403)
     const room = hasRooms && path === '/api/room'
@@ -180,8 +199,8 @@ export function createAppServer(
     if (room || alert) {
       if (req.headers.origin !== origin) return stop(403)
       if (req.method !== 'POST') return stop(405)
-      if (activeRooms + activeAlerts >= 24) return stop(429)
-      if (alert ? activeAlerts >= 4 || !admit('alerts', 200, 2400) : !admit('api', 6, 1000))
+      if (activeRooms + activeAlerts >= 64 || (network && !fair(network))) return stop(429)
+      if (alert ? activeAlerts >= 4 || !admit('alerts', 200, 2400) : !admit('api', 2, 1000))
         return stop(429)
     } else if (hasRooms) {
       if (!read) return stop(405)

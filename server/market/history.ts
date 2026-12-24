@@ -30,6 +30,8 @@ const settleMs = 2000
 const extendMs = 5000
 // Enough to keep every chart within the Birdeye budget when all are open at once.
 const slowest = 30
+// A chart that could not load waits this long, so an outage cannot spend the budget.
+const failedMs = 5000
 
 // The last read, and a copy carried forward by live prices.
 interface Saved extends History {
@@ -115,15 +117,15 @@ export function historyCache(source: HistorySource, recent: ReturnType<typeof re
     let request = pending.get(key)
     if (!request) {
       // A provider outage leaves the last good history in place.
-      request = load(symbol, frame, old)
-        .catch((error: Error) => {
-          console.error(error.message)
-          if (!old) throw error
-          old.due = old.expires = Date.now() + 15000
-          return old
-        })
-        .finally(() => pending.delete(key))
+      request = load(symbol, frame, old).catch((error: Error) => {
+        console.error(error.message)
+        if (!old) throw error
+        old.due = old.expires = Date.now() + 15000
+        return old
+      })
       pending.set(key, request)
+      const done = () => pending.delete(key)
+      request.then(done, () => setTimeout(done, failedMs).unref())
     }
     return current(symbol, frame, await request)
   }

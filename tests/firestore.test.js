@@ -191,6 +191,22 @@ test('Firestore room storage', withFirestore, async (t) => {
     assert.equal(viewer.people.find((p) => p.id === id).offer, null)
   })
 
+  await t.test('a busy room reads once per seat interval however many people poll', async (scope) => {
+    const { host, otherReplica } = await setup()
+    const read = scope.mock.method(db, 'runTransaction')
+    const started = performance.now()
+    async function poll(call) {
+      for (let i = 0; i < 6; i++) await call('sync', { revision: 1 })
+    }
+    await Promise.all([host, otherReplica, host, otherReplica].map(poll))
+    const allowed = 1 + Math.ceil((performance.now() - started) / 75)
+    assert.ok(
+      read.mock.callCount() <= allowed,
+      read.mock.callCount() + ' reads, ' + allowed + ' allowed',
+    )
+    assert.ok(read.mock.callCount() < 12)
+  })
+
   await t.test('a revoked drawing preview cannot commit from a prior snapshot', async (scope) => {
     const { host, guest, id } = await setup()
     await host('access', { peer: id, allow: true })
