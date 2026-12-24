@@ -23,6 +23,8 @@ const assetBytesPerSecond = 4 * 1024 * 1024
 const security = {
   'content-security-policy': [
     "default-src 'self'",
+    // Cloudflare adds its cookie-free analytics script to pages it serves.
+    "script-src 'self' https://static.cloudflareinsights.com",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' blob:",
     `connect-src 'self' ${apiOrigin} https://api.jup.ag`,

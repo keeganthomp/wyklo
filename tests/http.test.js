@@ -66,6 +66,10 @@ test('the preview serves protected compressed static assets without caching API 
   assert.equal(page.headers.get('referrer-policy'), 'no-referrer')
   assert.equal(page.headers.get('x-content-type-options'), 'nosniff')
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/)
+  assert.match(
+    page.headers.get('content-security-policy'),
+    /script-src 'self' https:\/\/static\.cloudflareinsights\.com;/,
+  )
   assert.equal(await page.text(), paper)
   for (const [accepted, zipped] of [
     ['gzip;q=0', false],
