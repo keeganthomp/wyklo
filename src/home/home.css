@@ -117,6 +117,37 @@ h2 {
   height: 17px;
   fill: currentColor;
 }
+.missing {
+  min-height: max(560px, calc(100svh - 216px));
+}
+.missing .drawing {
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  top: 0;
+  height: 56%;
+}
+.missing .drawing .ring {
+  stroke-width: 11;
+}
+.missing .drawing .hole {
+  stroke: var(--bg);
+  stroke-width: 8;
+}
+.missing nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin-top: 16px;
+  font-size: 0.925rem;
+  color: var(--quiet);
+}
+.missing nav a {
+  padding: 10px 0;
+}
+.missing nav a:hover {
+  color: var(--ink);
+}
 .story {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
@@ -329,6 +360,14 @@ footer {
     justify-content: flex-end;
     gap: 24px;
     padding-bottom: 36px;
+  }
+  /* The drawing takes the space the words leave, so they never meet on a short screen. */
+  .missing .drawing {
+    position: static;
+    flex: 1;
+    width: 100vw;
+    min-height: 180px;
+    margin-left: calc(-1 * var(--edge-space));
   }
   h1 {
     font-size: clamp(3rem, 15.4vw, 6rem);

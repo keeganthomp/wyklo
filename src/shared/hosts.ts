@@ -12,3 +12,6 @@ export const chartHash = '#chart='
 export const roomHash = '#room='
 export const hashTarget = (prefix: string) =>
   location.hash.startsWith(prefix) ? location.hash.slice(prefix.length) : undefined
+
+// The build writes this page, and the server sends it for any address it doesn't know.
+export const missingPage = '404.html'

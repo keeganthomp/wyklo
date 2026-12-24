@@ -1,5 +1,6 @@
 import { fromBase64 } from '../src/shared/bytes.ts'
 import { isObject } from '../src/shared/checks.ts'
+import { missingPage } from '../src/shared/hosts.ts'
 import type { RuntimeEnv, Lifetime } from './env.ts'
 import { isJson, readJson } from './json.ts'
 import { trade } from './trading.ts'
@@ -57,7 +58,11 @@ export default {
     const bare = key.slice(0, -1)
     if (key.endsWith('/') && (bare === 'app' || Object.hasOwn(files, bare)))
       return new Response(null, { status: 301, headers: { location: '/' + bare } })
-    if (!Object.hasOwn(files, key)) return new Response('Not found', { status: 404 })
+    if (!Object.hasOwn(files, key) || key === missingPage) {
+      if (key.startsWith('api/')) return new Response(null, { status: 404 })
+      const [type, data] = files[missingPage]
+      return new Response(data, { status: 404, headers: { 'content-type': type } })
+    }
     const [type, data] = files[key]
     const cache = /-[A-Z0-9]{8}\.(css|js)$/.test(key)
       ? 'public,max-age=31536000,immutable'
