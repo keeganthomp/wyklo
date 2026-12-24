@@ -23,7 +23,7 @@ export const devnet = {
 }
 
 export interface Market {
-  // Its place in Vault/Markets.lean.
+  // Its place in the vault's list of assets, Vault/Config.lean.
   number: number
   mint: Address
   decimals: number
@@ -48,49 +48,56 @@ const listing = (
 
 export const markets: Record<Ticker, Market> = {
   SOL: listing(
-    0,
+    1,
     'APcLYvcrikF648kneSkNqQhhHzvxvPZ7bK9qhUba1noz',
     9,
     'ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d',
   ),
   BTC: listing(
-    1,
+    2,
     '6rESit1PNuvpoxiVT3bhV6vpyRA3akAKD3e1WCWoEDXt',
     8,
     'c9d8b075a5c69303365ae23633d4e085199bf5c520a3b90fed1322a0342ffc33',
   ),
   ETH: listing(
-    2,
+    3,
     '9LAxYE6P7mKK16h5rmvfbLu2H898CibqMd9r7X6NqE66',
     8,
     'ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace',
   ),
   JUP: listing(
-    3,
+    4,
     '6UUENde6PComztWVYaL7wZBo9g8SwgHoiS7JwnsH7MBH',
     6,
     '0a0408d619e9380abad35060f9192039ed5042fa6f82301d0e48bb52be830996',
   ),
   RAY: listing(
-    4,
+    5,
     '4EDN5r3KJN7NrUz8NiXbkHXNLBpZMC1XfnCY3XEkTh7t',
     6,
     '91568baa8beb53db23eb3fb7f22c6e8bd303d103919e19733f2bb642d3e7987a',
   ),
   BONK: listing(
-    5,
+    6,
     'GyekvKch64izy9NmmbnKdjX8FVwrMzA15Hc2Fo743CRJ',
     5,
     '72b021217ca3fe68922a19aaf990109cb9d84e9ad004b4d2025ad6f529314419',
     -10,
   ),
   WIF: listing(
-    6,
+    7,
     'Gmma7zWKYngQLMvG1virwvMCyPh33Ub7CK5sEvKwZSAY',
     6,
     '4ca4beeca86f0d164160323817a4e42b10010a724c2217c6ee41b54cd4cc61fc',
   ),
 }
+
+// The vault's instructions.
+const approveTag = 0
+const revokeTag = 1
+const withdrawTag = 2
+const swapTag = 4
+
 const read = (key: Address): AccountMeta => ({ address: key, role: AccountRole.READONLY })
 const write = (key: Address): AccountMeta => ({ address: key, role: AccountRole.WRITABLE })
 const signs = (key: Address): AccountMeta => ({ address: key, role: AccountRole.READONLY_SIGNER })
@@ -116,26 +123,19 @@ export type Addresses = Awaited<ReturnType<typeof addresses>>
 
 // Everything that follows from the owner's address.
 export async function addresses(owner: Address) {
-  const derive = (tag: string, key: Address) =>
-    getProgramDerivedAddress({ programAddress: devnet.program, seeds: [tag, encode(key)] })
-  const vault = await derive('vlt:', owner)
-  const swapAuthority = await derive('swp:', vault[0])
-  return {
-    owner,
-    vault: vault[0],
-    swapAuthority: swapAuthority[0],
-    bumps: [vault[1], swapAuthority[1]] as const,
-  }
+  const seeds = [encode(owner)]
+  const [vault, bump] = await getProgramDerivedAddress({ programAddress: devnet.program, seeds })
+  return { owner, vault, bump }
 }
 
-export const vaultSize = 320
+export const vaultSize = 177
 // Who can trade a vault and until when, in milliseconds. Undefined if this is not a vault.
 export function readVault(data: Uint8Array) {
   if (data.length !== vaultSize) return
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
   return {
-    tradingKey: getAddressDecoder().decode(data, 40),
-    until: Number(view.getBigUint64(72, true)) * 1000,
+    tradingKey: getAddressDecoder().decode(data, 32),
+    until: Number(view.getBigUint64(64, true)) * 1000,
   }
 }
 
@@ -166,22 +166,14 @@ export const sendSol = (from: Address, to: Address, lamports: number): Instructi
   data: join([2, 0, 0, 0], u64(lamports)),
 })
 
-// Open a vault. Its address must already hold the rent for `vaultSize` bytes.
-export const create = (at: Addresses): Instruction => ({
-  programAddress: devnet.program,
-  accounts: [signs(at.owner), write(at.vault), read(at.swapAuthority), read(systemProgram)],
-  data: Uint8Array.of(0, ...at.bumps),
-})
-
 export interface Limits {
-  // Millionths of a USDC, and how much of each comes back every second.
+  // Millionths of a USDC a day. What is used comes back steadily.
   loss: number
-  lossPerSecond: number
   volume: number
-  volumePerSecond: number
 }
 
-// Let `key` trade until `expiresAt`, in seconds.
+// Let `key` trade until `expiresAt`, in seconds. The first time, this also opens the vault, whose address must
+// already hold the rent for `vaultSize` bytes.
 export const approve = (
   at: Addresses,
   key: Address,
@@ -189,19 +181,15 @@ export const approve = (
   limits: Limits,
 ): Instruction => ({
   programAddress: devnet.program,
-  accounts: [signs(at.owner), write(at.vault), read(instructionsSysvar)],
-  data: join(
-    [1],
-    encode(key),
-    ...[expiresAt, limits.loss, limits.lossPerSecond, limits.volume, limits.volumePerSecond].map(u64),
-  ),
+  accounts: [signs(at.owner), write(at.vault), read(instructionsSysvar), read(systemProgram)],
+  data: join([approveTag], encode(key), ...[expiresAt, limits.loss, limits.volume].map(u64), [at.bump]),
 })
 
 // Turn trading off. The trading key or the owner can sign.
 export const revoke = (at: Addresses, signer: Address): Instruction => ({
   programAddress: devnet.program,
   accounts: [signs(signer), write(at.vault)],
-  data: Uint8Array.of(2),
+  data: Uint8Array.of(revokeTag),
 })
 
 // Send up to `amount` of a token to the owner's own account.
@@ -213,15 +201,15 @@ export async function withdraw(at: Addresses, mint: Address, amount: bigint): Pr
   return {
     programAddress: devnet.program,
     accounts: [
-      signs(at.owner),
+      pays(at.owner),
       read(at.vault),
+      read(instructionsSysvar),
       write(source),
       read(mint),
       write(to),
       read(tokenProgram),
-      read(instructionsSysvar),
     ],
-    data: join([3], u64(amount)),
+    data: join([withdrawTag], u64(amount), [at.bump]),
   }
 }
 
@@ -238,14 +226,14 @@ export interface Trade {
 // Trade through devnet's stand-in exchange, which burns what it is given and mints what it owes.
 export async function swap(at: Addresses, trader: Address, trade: Trade): Promise<Instruction> {
   const { market, buy, spend, receive, prices } = trade
-  const [sold, bought] = buy ? [devnet.usdc, market.mint] : [market.mint, devnet.usdc]
-  const [usdc, token, escrow, pool] = await Promise.all([
+  const [usdc, token, pool] = await Promise.all([
     tokenAccount(at.vault, devnet.usdc),
     tokenAccount(at.vault, market.mint),
-    tokenAccount(at.swapAuthority, sold),
     exchangePool(),
   ])
-  const into = buy ? token[0] : usdc[0]
+  const [sold, from, bought, into] = buy
+    ? [devnet.usdc, usdc[0], market.mint, token[0]]
+    : [market.mint, token[0], devnet.usdc, usdc[0]]
   return {
     programAddress: devnet.program,
     accounts: [
@@ -253,27 +241,23 @@ export async function swap(at: Addresses, trader: Address, trade: Trade): Promis
       write(at.vault),
       write(usdc[0]),
       write(token[0]),
-      read(at.swapAuthority),
-      write(escrow[0]),
-      read(sold),
       read(prices[0]),
       read(prices[1]),
-      read(tokenProgram),
-      read(devnet.exchange),
       // The exchange's own accounts, which the calls below number from zero.
       read(tokenProgram),
-      write(escrow[0]),
+      write(from),
       write(sold),
-      read(at.swapAuthority),
+      read(trader),
       write(bought),
       write(into),
       read(pool[0]),
+      read(devnet.exchange),
     ],
     data: join(
-      [5, buy ? 0 : 1, market.number],
+      [swapTag, buy ? 0 : 1, market.number],
       u64(spend),
       u64(receive),
-      [usdc[1], token[1], escrow[1], pool[1]],
+      [usdc[1], token[1], pool[1]],
       exchangeCall([1, 2, 3], burnTag, spend),
       exchangeCall([4, 5, 6], mintTag, receive),
     ),

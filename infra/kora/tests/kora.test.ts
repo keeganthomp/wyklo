@@ -7,8 +7,7 @@ import { KoraClient } from '@solana/kora'
 import { Refused, sponsor, type Sponsor } from '../sponsor.ts'
 import { Chain, DOLLAR, newAddress, newSigner, startKora, SYSTEM, type Vault } from './chain.ts'
 
-/** The vault's own errors, as in programs/vault/Vault/Errors.lean. */
-const BAD_ROUTE = /custom program error: 0xb/
+/** The vault's own error, as in programs/vault/Vault/Errors.lean. */
 const TOO_LITTLE_RECEIVED = /custom program error: 0xc/
 
 let chain: Chain
@@ -94,9 +93,16 @@ test('Kora will not let anything take from the fee wallet', async () => {
   )
 })
 
-test('Kora will not let the fee wallet into a trade route', async () => {
-  const extra = [{ address: kora.feeWallet, role: AccountRole.WRITABLE_SIGNER }]
-  await refusedByKora(await build([buy(10 * DOLLAR, { extra })]), BAD_ROUTE)
+test('a trade route cannot spend from the fee wallet', async () => {
+  const extra = [
+    { address: SYSTEM, role: AccountRole.READONLY },
+    { address: kora.feeWallet, role: AccountRole.WRITABLE_SIGNER },
+    { address: chain.payer.address, role: AccountRole.WRITABLE },
+  ]
+  const { data } = transfer(kora.feeWallet, 1_000_000n)
+  // The System program, with the fee wallet writable and signing, and whoever gets its SOL.
+  const calls = [7, 2, data!.length, 8, 3, 9, 1, ...data!]
+  await refusedByKora(await build([buy(10 * DOLLAR, { extra, calls })]), /unauthorized signer/)
 })
 
 test('Kora will not pay when the vault is not called', async () => {
@@ -147,7 +153,7 @@ test('the sponsor pays only for one trade or log out', async () => {
   await refused('AAAA', /Not a transaction/)
   await refused(await build([buy(), buy()]), /one instruction/)
   await refused(await build([transfer(kora.feeWallet, 1_000_000n)], {}, []), /Only vault/)
-  await refused(await build([{ ...buy(), data: Uint8Array.of(3, ...new Uint8Array(8)) }]), /Only trades/)
+  await refused(await build([{ ...buy(), data: Uint8Array.of(2, ...new Uint8Array(9)) }]), /Only trades/)
   await refused(await build([buy()], { version: 0 }), /version 1/)
   await refused(await build([buy()], { feePayer: await newAddress() }), /fee wallet must pay/)
   const extra = [{ address: kora.feeWallet, role: AccountRole.WRITABLE_SIGNER }]
@@ -177,7 +183,7 @@ test('logging out is free, and then nothing is', async () => {
       { address: other.trader.address, role: AccountRole.READONLY_SIGNER },
       { address: other.address, role: AccountRole.WRITABLE },
     ],
-    data: Uint8Array.of(2),
+    data: Uint8Array.of(1),
   }
   await sponsor(wyklo, await build([revoke], {}, [other.trader]))
   await refused(await build([revoke], { priorityFee: 1n }, [other.trader]), /Not the trading key/)

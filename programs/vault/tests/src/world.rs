@@ -52,18 +52,15 @@ pub type Outcome = Result<TransactionMetadata, TransactionError>;
 
 #[track_caller]
 pub fn refused(outcome: Outcome, code: u32) {
-    match outcome {
-        Err(TransactionError::InstructionError(_, InstructionError::Custom(got))) if got == code => {}
-        other => panic!("expected error {code}, got {:?}", other.map(|meta| meta.logs)),
-    }
+    refused_with(outcome, InstructionError::Custom(code));
 }
 
-/// The vault would have signed to a program it does not know.
+/// Refused by the vault with one of Solana's standard codes.
 #[track_caller]
-pub fn refused_wrong_program(outcome: Outcome) {
+pub fn refused_with(outcome: Outcome, error: InstructionError) {
     match outcome {
-        Err(TransactionError::InstructionError(_, InstructionError::IncorrectProgramId)) => {}
-        other => panic!("expected the wrong program to be refused, got {:?}", other.map(|meta| meta.logs)),
+        Err(TransactionError::InstructionError(_, got)) if got == error => {}
+        other => panic!("expected {error:?}, got {:?}", other.map(|meta| meta.logs)),
     }
 }
 
@@ -78,17 +75,18 @@ pub fn refused_by_runtime(outcome: Outcome) {
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub loss_cap: u64,
-    pub loss_per_second: u64,
     pub volume_cap: u64,
-    pub volume_per_second: u64,
 }
 
-pub const LIMITS: Limits = Limits {
-    loss_cap: 20 * DOLLAR,
-    loss_per_second: 200,
-    volume_cap: 10_000 * DOLLAR,
-    volume_per_second: 100_000,
-};
+pub const LIMITS: Limits = Limits { loss_cap: 20 * DOLLAR, volume_cap: 10_000 * DOLLAR };
+
+/// The vault account's size, and where some of its fields are, as in `Vault/State.lean`.
+pub const VAULT_SIZE: usize = 177;
+pub mod field {
+    pub const LOSS_LEFT: usize = 88;
+    pub const VOLUME_LEFT: usize = 96;
+    pub const PRICED_AT: usize = 112;
+}
 
 pub struct Price {
     pub price: i64,
@@ -154,23 +152,19 @@ pub fn associated(owner: Address, mint: Address) -> (Address, u8) {
 pub struct Vault {
     pub owner: Keypair,
     pub address: Address,
+    pub bump: u8,
     pub usdc: Address,
+    pub usdc_bump: u8,
     pub sol: Address,
-    pub swap_authority: Address,
-    pub swap_usdc: Address,
-    pub swap_sol: Address,
-    pub bumps: [u8; 6],
+    pub sol_bump: u8,
 }
 
 impl Vault {
     pub fn of(program: Address, owner: Keypair) -> Self {
-        let (address, bump) = Address::find_program_address(&[b"vlt:", owner.pubkey().as_ref()], &program);
-        let (swap_authority, swap_bump) = Address::find_program_address(&[b"swp:", address.as_ref()], &program);
-        let (usdc, a) = associated(address, USDC);
-        let (sol, b) = associated(address, SOL);
-        let (swap_usdc, c) = associated(swap_authority, USDC);
-        let (swap_sol, d) = associated(swap_authority, SOL);
-        Self { owner, address, usdc, sol, swap_authority, swap_usdc, swap_sol, bumps: [bump, swap_bump, a, b, c, d] }
+        let (address, bump) = Address::find_program_address(&[owner.pubkey().as_ref()], &program);
+        let (usdc, usdc_bump) = associated(address, USDC);
+        let (sol, sol_bump) = associated(address, SOL);
+        Self { owner, address, bump, usdc, usdc_bump, sol, sol_bump }
     }
 }
 
@@ -183,9 +177,9 @@ pub enum Side {
 /// A trade to send. Change any part of it to write an attack.
 pub struct Trade {
     pub side: Side,
-    pub market: u8,
-    /// Of the vault's USDC and token accounts and the escrow.
-    pub bumps: [u8; 3],
+    pub asset: u8,
+    /// Of the vault's USDC and token accounts.
+    pub bumps: [u8; 2],
     pub amount: u64,
     pub minimum_out: u64,
     /// The vault's own accounts, before the route.
@@ -284,7 +278,7 @@ impl World {
     /// A vault holding 1,000 USDC and 10 SOL at $100, with a trading key approved for an hour.
     pub fn new() -> Self {
         let mut world = Self::empty();
-        world.create().unwrap();
+        world.prepare();
         world.fund(world.vault.usdc, 1_000 * DOLLAR);
         world.fund(world.vault.sol, 10 * ONE_SOL);
         world.approve(LIMITS).unwrap();
@@ -325,6 +319,11 @@ impl World {
         self.svm.set_account(self.usdc_price, price.account()).unwrap();
     }
 
+    /// The SOL in an account, or none if it was closed.
+    pub fn lamports(&self, account: Address) -> u64 {
+        self.svm.get_account(&account).map_or(0, |account| account.lamports)
+    }
+
     pub fn balance(&self, account: Address) -> u64 {
         let data = self.svm.get_account(&account).unwrap().data;
         u64::from_le_bytes(data[64..72].try_into().unwrap())
@@ -346,28 +345,35 @@ impl World {
         self.balance(self.vault.usdc) + self.balance(self.vault.sol) / 10
     }
 
+    /// The 8 bytes the vault stores at `offset`.
     pub fn state(&self, offset: usize) -> u64 {
-        let data = self.svm.get_account(&self.vault.address).unwrap().data;
+        let mut data = self.svm.get_account(&self.vault.address).unwrap().data;
+        data.resize(VAULT_SIZE + 7, 0);
         u64::from_le_bytes(data[offset..offset + 8].try_into().unwrap())
     }
 
-    // Opening a vault
+    // The owner's instructions
 
-    /// Create the four token accounts and pay the vault's rent.
-    pub fn prepare(&mut self, vault: &Vault) {
+    /// Another owner's vault, opened for `key` to trade, with nothing in it.
+    pub fn open_another(&mut self, owner: &Keypair, key: Address) -> Vault {
+        let other = Vault::of(self.program, owner.insecure_clone());
+        let mine = std::mem::replace(&mut self.vault, other);
+        self.svm.airdrop(&owner.pubkey(), ONE_SOL).unwrap();
+        self.prepare();
+        self.approve_key(key, self.now + 3_600, LIMITS).unwrap();
+        std::mem::replace(&mut self.vault, mine)
+    }
+
+    /// Create the vault's token accounts and pay its rent. The first approval opens it.
+    pub fn prepare(&mut self) {
         let payer = self.payer.pubkey();
-        let pairs = [
-            (vault.address, USDC, vault.usdc),
-            (vault.address, SOL, vault.sol),
-            (vault.swap_authority, USDC, vault.swap_usdc),
-            (vault.swap_authority, SOL, vault.swap_sol),
-        ];
-        let accounts = pairs.map(|(owner, mint, address)| Instruction {
+        let vault = self.vault.address;
+        let accounts = [(USDC, self.vault.usdc), (SOL, self.vault.sol)].map(|(mint, address)| Instruction {
             program_id: ASSOCIATED,
             accounts: vec![
                 AccountMeta::new(payer, true),
                 AccountMeta::new(address, false),
-                AccountMeta::new_readonly(owner, false),
+                AccountMeta::new_readonly(vault, false),
                 AccountMeta::new_readonly(mint, false),
                 AccountMeta::new_readonly(SYSTEM, false),
                 AccountMeta::new_readonly(TOKEN, false),
@@ -375,39 +381,23 @@ impl World {
             data: vec![1],
         });
         self.send(&accounts, &[]).unwrap();
-        self.svm.airdrop(&vault.address, self.svm.minimum_balance_for_rent_exemption(320)).unwrap();
+        self.svm.airdrop(&vault, self.vault_rent()).unwrap();
     }
 
-    pub fn create_instruction(&self, vault: &Vault) -> Instruction {
-        let accounts = vec![
-            AccountMeta::new_readonly(vault.owner.pubkey(), true),
-            AccountMeta::new(vault.address, false),
-            AccountMeta::new_readonly(vault.swap_authority, false),
-            AccountMeta::new_readonly(SYSTEM, false),
-        ];
-        self.instruction(accounts, vec![0, vault.bumps[0], vault.bumps[1]])
+    pub fn vault_rent(&self) -> u64 {
+        self.svm.minimum_balance_for_rent_exemption(VAULT_SIZE)
     }
-
-    pub fn create(&mut self) -> Outcome {
-        let vault = Vault::of(self.program, self.vault.owner.insecure_clone());
-        self.create_vault(&vault)
-    }
-
-    pub fn create_vault(&mut self, vault: &Vault) -> Outcome {
-        self.prepare(vault);
-        self.send(&[self.create_instruction(vault)], &[&vault.owner])
-    }
-
-    // The owner's other instructions
 
     pub fn approve_instruction(&self, key: Address, expires_at: i64, limits: Limits) -> Instruction {
-        let mut data = vec![1];
+        let mut data = vec![0];
         data.extend(key.as_ref());
         data.extend(expires_at.to_le_bytes());
-        for value in [limits.loss_cap, limits.loss_per_second, limits.volume_cap, limits.volume_per_second] {
-            data.extend(value.to_le_bytes());
-        }
-        self.instruction(self.owner_accounts(), data)
+        data.extend(limits.loss_cap.to_le_bytes());
+        data.extend(limits.volume_cap.to_le_bytes());
+        data.push(self.vault.bump);
+        let mut accounts = self.owner_accounts();
+        accounts.push(AccountMeta::new_readonly(SYSTEM, false));
+        self.instruction(accounts, data)
     }
 
     pub fn owner_accounts(&self) -> Vec<AccountMeta> {
@@ -435,7 +425,7 @@ impl World {
     pub fn revoke_instruction(&self, signer: Address) -> Instruction {
         let accounts =
             vec![AccountMeta::new_readonly(signer, true), AccountMeta::new(self.vault.address, false)];
-        self.instruction(accounts, vec![2])
+        self.instruction(accounts, vec![1])
     }
 
     pub fn revoke(&mut self, signer: &Keypair) -> Outcome {
@@ -444,15 +434,19 @@ impl World {
 
     pub fn withdraw_instruction(&self, source: Address, mint: Address, to: Address, amount: u64) -> Instruction {
         let accounts = vec![
-            AccountMeta::new_readonly(self.vault.owner.pubkey(), true),
+            AccountMeta::new(self.vault.owner.pubkey(), true),
             AccountMeta::new_readonly(self.vault.address, false),
+            AccountMeta::new_readonly(INSTRUCTIONS, false),
             AccountMeta::new(source, false),
             AccountMeta::new_readonly(mint, false),
             AccountMeta::new(to, false),
             AccountMeta::new_readonly(TOKEN, false),
-            AccountMeta::new_readonly(INSTRUCTIONS, false),
         ];
-        self.instruction(accounts, [&[3][..], &amount.to_le_bytes()].concat())
+        self.instruction(accounts, [&[2][..], &amount.to_le_bytes(), &[self.vault.bump]].concat())
+    }
+
+    pub fn close_instruction(&self) -> Instruction {
+        self.instruction(self.owner_accounts(), vec![3])
     }
 
     /// A new, empty token account for `owner`.
@@ -472,51 +466,43 @@ impl World {
         }
     }
 
-    /// Escrow, the exchange's two sides and the vault's receiving account.
+    /// Where the vault pays from, the exchange's two sides, and where the vault is paid.
     pub fn path(&self, side: Side) -> (Address, Address, Address, Address) {
         match side {
-            Side::Buy => (self.vault.swap_usdc, self.pool_usdc, self.pool_sol, self.vault.sol),
-            Side::Sell => (self.vault.swap_sol, self.pool_sol, self.pool_usdc, self.vault.usdc),
+            Side::Buy => (self.vault.usdc, self.pool_usdc, self.pool_sol, self.vault.sol),
+            Side::Sell => (self.vault.sol, self.pool_sol, self.pool_usdc, self.vault.usdc),
         }
     }
 
+    /// An empty route. The vault passes on the token program, which its own approval needs.
     pub fn route(&self) -> Route {
-        Route { accounts: vec![], calls: vec![self.pool_bump] }
+        let accounts = [EXCHANGE, TOKEN].map(|program| AccountMeta::new_readonly(program, false));
+        Route { accounts: accounts.into(), calls: vec![self.pool_bump] }
     }
 
-    /// The exchange takes `spent` from the escrow and pays the vault `received`.
+    /// The exchange takes `spent` from the vault, as the trading key may, and pays it `received`.
     pub fn exchange(&self, side: Side, spent: u64, received: u64) -> Route {
-        let (escrow, pool_in, pool_out, target) = self.path(side);
+        let (source, pool_in, pool_out, target) = self.path(side);
         self.route()
-            .transfer(escrow, pool_in, self.vault.swap_authority, spent)
+            .transfer(source, pool_in, self.trader.pubkey(), spent)
             .transfer(pool_out, target, self.pool, received)
     }
 
     pub fn trade(&self, side: Side, amount: u64, route: Route) -> Trade {
-        let bumps = self.vault.bumps;
-        let (escrow, mint, escrow_bump) = match side {
-            Side::Buy => (self.vault.swap_usdc, USDC, bumps[4]),
-            Side::Sell => (self.vault.swap_sol, SOL, bumps[5]),
-        };
         let accounts = vec![
             AccountMeta::new_readonly(self.trader.pubkey(), true),
             AccountMeta::new(self.vault.address, false),
             AccountMeta::new(self.vault.usdc, false),
             AccountMeta::new(self.vault.sol, false),
-            AccountMeta::new_readonly(self.vault.swap_authority, false),
-            AccountMeta::new(escrow, false),
-            AccountMeta::new_readonly(mint, false),
             AccountMeta::new_readonly(self.sol_price, false),
             AccountMeta::new_readonly(self.usdc_price, false),
-            AccountMeta::new_readonly(TOKEN, false),
-            AccountMeta::new_readonly(EXCHANGE, false),
         ];
-        let bumps = [bumps[2], bumps[3], escrow_bump];
-        Trade { side, market: 0, bumps, amount, minimum_out: 0, accounts, route }
+        let bumps = [self.vault.usdc_bump, self.vault.sol_bump];
+        Trade { side, asset: 1, bumps, amount, minimum_out: 0, accounts, route }
     }
 
     pub fn trade_instruction(&self, trade: Trade) -> Instruction {
-        let mut data = vec![5, u8::from(trade.side == Side::Sell), trade.market];
+        let mut data = vec![4, u8::from(trade.side == Side::Sell), trade.asset];
         data.extend(trade.amount.to_le_bytes());
         data.extend(trade.minimum_out.to_le_bytes());
         data.extend(trade.bumps);

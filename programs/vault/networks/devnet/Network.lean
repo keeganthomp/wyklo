@@ -15,16 +15,18 @@ namespace Vault
 /-- The stand-in for Pyth. -/
 @[inline] def priceProgram : Key := pubkey! "FBSTwLDErTURtkeCcDo3aQFk5jbkJVcAUcJva9vtC4ag"
 
-@[inline] def usdcMint : Key := pubkey! "EBcLL4YbCudRqWrLHSryZZnbSWF3WT2LGrBDB9QFXMYE"
-@[inline] def solMint : Key := pubkey! "APcLYvcrikF648kneSkNqQhhHzvxvPZ7bK9qhUba1noz"
-@[inline] def bitcoinMint : Key := pubkey! "6rESit1PNuvpoxiVT3bhV6vpyRA3akAKD3e1WCWoEDXt"
-@[inline] def etherMint : Key := pubkey! "9LAxYE6P7mKK16h5rmvfbLu2H898CibqMd9r7X6NqE66"
-@[inline] def jupMint : Key := pubkey! "6UUENde6PComztWVYaL7wZBo9g8SwgHoiS7JwnsH7MBH"
-@[inline] def rayMint : Key := pubkey! "4EDN5r3KJN7NrUz8NiXbkHXNLBpZMC1XfnCY3XEkTh7t"
-@[inline] def bonkMint : Key := pubkey! "GyekvKch64izy9NmmbnKdjX8FVwrMzA15Hc2Fo743CRJ"
-@[inline] def wifMint : Key := pubkey! "Gmma7zWKYngQLMvG1virwvMCyPh33Ub7CK5sEvKwZSAY"
+/-- The mint of each asset, in the order of `Vault/Config.lean`. -/
+@[inline] def mint (asset : UInt64) : Key := pubkeys! asset [
+  "EBcLL4YbCudRqWrLHSryZZnbSWF3WT2LGrBDB9QFXMYE",
+  "APcLYvcrikF648kneSkNqQhhHzvxvPZ7bK9qhUba1noz",
+  "6rESit1PNuvpoxiVT3bhV6vpyRA3akAKD3e1WCWoEDXt",
+  "9LAxYE6P7mKK16h5rmvfbLu2H898CibqMd9r7X6NqE66",
+  "6UUENde6PComztWVYaL7wZBo9g8SwgHoiS7JwnsH7MBH",
+  "4EDN5r3KJN7NrUz8NiXbkHXNLBpZMC1XfnCY3XEkTh7t",
+  "GyekvKch64izy9NmmbnKdjX8FVwrMzA15Hc2Fo743CRJ",
+  "Gmma7zWKYngQLMvG1virwvMCyPh33Ub7CK5sEvKwZSAY"]
 
-/-- No market: this SOL is a test token, not wrapped SOL. -/
-@[inline] def wrappedSolMarket : UInt8 := 255
+/-- None of the test tokens is wrapped SOL. -/
+abbrev wrappedSol : UInt64 := 0xff
 
 end Vault

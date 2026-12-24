@@ -42,7 +42,7 @@ lake --file="$lakefile" build Vault Vault.Proofs
 # The compiler looks in the current folder's .lake first, which has mainnet's build, so run it from elsewhere.
 lake --file="$lakefile" build lean-svm
 (cd "$build" && lake --dir=../.. --file="$lakefile" env \
-  ../../.lake/packages/lean-svm/.lake/build/bin/lean-svm build Vault Vault.entrypoint -o vault.so)
+  ../../.lake/packages/lean-svm/.lake/build/bin/lean-svm build Vault Vault.entrypoint -o vault.so --certify)
 size=$(wc -c <"$code" | tr -d ' ')
 
 if [ ! -f "$address" ]; then

@@ -2,6 +2,7 @@
 
 #![cfg(test)]
 
+mod costs;
 mod markets;
 mod owner;
 mod prices;

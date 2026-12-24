@@ -26,9 +26,7 @@ const sessionSeconds = 7 * daySeconds - 120
 // What the panel promises: $25 a day lost to bad prices.
 const sessionLimits = {
   loss: 25 * millionths,
-  lossPerSecond: Math.floor((25 * millionths) / daySeconds),
   volume: 100000 * millionths,
-  volumePerSecond: Math.floor((100000 * millionths) / daySeconds),
 }
 // The most a version 0 transaction can hold, in bytes.
 const maxSize = 1232
@@ -324,17 +322,20 @@ export function devnetVault(gate: string): Vault {
     likely = undefined
   }
 
+  // Approve a new trading key. The first time this opens the vault, which needs its rent.
   async function allow() {
     const { at } = connected!
     const key = await newTradingKey()
-    return program.approve(at, key, Math.floor(Date.now() / 1000) + sessionSeconds, sessionLimits)
+    const until = Math.floor(Date.now() / 1000) + sessionSeconds
+    const approval = program.approve(at, key, until, sessionLimits)
+    if (opened) return [approval]
+    const rent = await rpc<number>('getMinimumBalanceForRentExemption', program.vaultSize)
+    return [program.sendSol(at.owner, at.vault, rent), approval]
   }
 
-  // What it takes to open a vault with room for every market, as few transactions as fit.
-  async function opening() {
+  // A token account for every market, in as few transactions as fit.
+  async function openAccounts() {
     const { at } = connected!
-    const { usdc } = program.devnet
-    const open = (holder: Address, mint: Address) => program.openTokenAccount(at.owner, holder, mint)
     const size = async (instructions: Instruction[]) =>
       (
         await buildTransaction(instructions, [], {
@@ -343,28 +344,21 @@ export function devnetVault(gate: string): Vault {
           latest: lifetime({ blockhash: at.owner, lastValidBlockHeight: 0 }),
         })
       ).length
-    const rent = await rpc<number>('getMinimumBalanceForRentExemption', program.vaultSize)
-    const groups: Instruction[][] = [
-      [
-        program.sendSol(at.owner, at.vault, rent),
-        program.create(at),
-        await open(at.vault, usdc),
-        await open(at.swapAuthority, usdc),
-      ],
-    ]
-    for (const { mint } of Object.values(program.markets)) {
-      const pair = [await open(at.vault, mint), await open(at.swapAuthority, mint)]
+    const mints = [program.devnet.usdc, ...Object.values(program.markets).map(({ mint }) => mint)]
+    const groups: Instruction[][] = [[]]
+    for (const mint of mints) {
       const group = groups[groups.length - 1]
-      const longer = [...group, ...pair]
-      if (longer.length <= maxInstructions && (await size(longer)) <= maxSize) group.push(...pair)
-      else groups.push(pair)
+      const next = await program.openTokenAccount(at.owner, at.vault, mint)
+      const fits = group.length < maxInstructions && (await size([...group, next])) <= maxSize
+      if (fits) group.push(next)
+      else groups.push([next])
     }
     return groups
   }
 
   async function change(instructions: Instruction[], step: Step) {
-    // The first time, open the vault too. It all fits in one approval.
-    const groups = opened ? [] : await opening()
+    // The first time, open its token accounts too. It all fits in one approval.
+    const groups = opened ? [] : await openAccounts()
     await approve([...groups, instructions], step)
     return refresh()
   }
@@ -385,7 +379,7 @@ export function devnetVault(gate: string): Vault {
       const { at } = connected!
       const amount = BigInt(Math.round(dollars * millionths))
       const mint = await program.mintTestTokens(at.vault, program.devnet.usdc, amount)
-      return change(account.until > Date.now() ? [mint] : [mint, await allow()], step)
+      return change(account.until > Date.now() ? [mint] : [mint, ...(await allow())], step)
     },
     async withdraw(dollars, step) {
       const { at } = connected!
@@ -399,7 +393,7 @@ export function devnetVault(gate: string): Vault {
         step,
       )
     },
-    turnOn: async (step) => change([await allow()], step),
+    turnOn: async (step) => change(await allow(), step),
     async turnOff(step) {
       const key = trader
       await sponsored((signer) => program.revoke(connected!.at, signer), step)

@@ -1,4 +1,4 @@
-import LeanSVM
+import LeanSVM.CPI
 
 /-! # Error codes a client can tell apart. Everything else fails with a standard Solana code. -/
 

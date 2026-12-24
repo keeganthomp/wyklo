@@ -23,17 +23,12 @@ await send(
   'Open a vault, add 100 test USDC and approve a trading key',
   [
     vault.sendSol(payer.address, at.vault, rent),
-    vault.create(at),
     await open(at.vault, usdc),
     await open(at.vault, SOL.mint),
-    await open(at.swapAuthority, usdc),
-    await open(at.swapAuthority, SOL.mint),
     await vault.mintTestTokens(at.vault, usdc, 100n * DOLLAR),
     vault.approve(at, trader.address, Math.floor(Date.now() / 1000) + 3_600, {
       loss: 25_000_000,
-      lossPerSecond: 289,
       volume: 10_000_000_000,
-      volumePerSecond: 100_000,
     }),
   ],
   [owner],

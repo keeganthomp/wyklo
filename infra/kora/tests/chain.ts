@@ -37,19 +37,19 @@ export const USDC = address('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
 export const SOL = address('So11111111111111111111111111111111111111112')
 const EXCHANGE = address('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4')
 const PRICES = address('rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ')
-/** A market as the vault lists it in Vault/Markets.lean. */
+/** A market as the vault lists it in Vault/Config.lean. */
 export type Market = { number: number; mint: string; feed: string; exponent: number }
 export const SOL_MARKET: Market = {
-  number: 0,
+  number: 1,
   mint: SOL,
   feed: 'ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d',
   exponent: -8,
 }
-const USDC_FEED = 'eaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c94a'
+export const USDC_FEED = 'eaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c94a'
 export const DOLLAR = 1_000_000
 
 const infra = join(import.meta.dirname, '..')
-const built = join(infra, '../../programs/vault/build')
+export const built = join(infra, '../../programs/vault/build')
 const encode = getAddressEncoder().encode
 const u64 = (value: number | bigint) => {
   const bytes = Buffer.alloc(8)
@@ -61,6 +61,28 @@ const write = (key: Address): AccountMeta => ({ address: key, role: AccountRole.
 const signs = (key: Address): AccountMeta => ({ address: key, role: AccountRole.READONLY_SIGNER })
 export const newAddress = async () => (await newSigner()).address
 export const newSigner = async () => createSignerFromKeyPair(await generateKeyPair())
+
+/** A Pyth price, as its program stores it. */
+export function priceUpdate(feed: string, exponent: number, dollars: number, time: number) {
+  const data = Buffer.alloc(134)
+  data.set([0x22, 0xf1, 0x23, 0x63, 0x9d, 0x7e, 0xf4, 0xcd])
+  data[40] = 1
+  data.write(feed, 41, 'hex')
+  data.writeBigInt64LE(BigInt(Math.round(dollars * 10 ** -exponent)), 73)
+  data.writeInt32LE(exponent, 89)
+  data.writeBigInt64LE(BigInt(time), 93)
+  return data
+}
+
+/** A token, which `authority` can make more of. */
+export function mintAccount(decimals: number, authority?: Address) {
+  const data = Buffer.alloc(82)
+  if (authority) data.set([1, 0, 0, 0, ...encode(authority)])
+  data.writeBigUInt64LE(10n ** 18n, 36)
+  data[44] = decimals
+  data[45] = 1
+  return data
+}
 
 export type Vault = Awaited<ReturnType<Chain['openVault']>>
 type Send = Partial<Omit<Options, 'latest'>>
@@ -112,25 +134,18 @@ export class Chain {
     return new Chain({ payer: await newSigner(), addresses, pool, mainnet })
   }
 
-  /** Catch up with the real time, which pools copied from mainnet compare their last trade with. */
+  /** Go a little past the real time. Pools are copied from mainnet when a trade needs them, which can take a while, and
+   * refuse a clock that is behind their last trade. */
   syncClock() {
     const { slot, unixTimestamp } = this.surfnet.vm.clock()
-    this.surfnet.vm.setClock(slot + 1, Math.max(unixTimestamp, Math.ceil(Date.now() / 1000) + 5))
+    this.surfnet.vm.setClock(slot + 1, Math.max(unixTimestamp, Math.ceil(Date.now() / 1000) + 30))
   }
 
   /** What `market` and USDC cost in dollars, as of now. */
   publishPrices(market = SOL_MARKET, dollars = 100) {
     const time = this.surfnet.vm.clock().unixTimestamp
-    const publish = (key: Address, feed: string, exponent: number, price: number) => {
-      const data = Buffer.alloc(134)
-      data.set([0x22, 0xf1, 0x23, 0x63, 0x9d, 0x7e, 0xf4, 0xcd])
-      data[40] = 1
-      data.write(feed, 41, 'hex')
-      data.writeBigInt64LE(BigInt(Math.round(price * 10 ** -exponent)), 73)
-      data.writeInt32LE(exponent, 89)
-      data.writeBigInt64LE(BigInt(time), 93)
-      this.surfnet.setAccount(key, 10_000_000, data, PRICES)
-    }
+    const publish = (key: Address, feed: string, exponent: number, price: number) =>
+      this.surfnet.setAccount(key, 10_000_000, priceUpdate(feed, exponent, price, time), PRICES)
     publish(this.tokenPrice, market.feed, market.exponent, dollars)
     publish(this.usdcPrice, USDC_FEED, -8, 1)
   }
@@ -151,85 +166,65 @@ export class Chain {
   /** A vault holding 1,000 USDC, with accounts for one market and a trading key approved for an hour. */
   async openVault(market = SOL_MARKET) {
     const [owner, trader] = await Promise.all([newSigner(), newSigner()])
-    const derive = (tag: string, key: Address) =>
-      getProgramDerivedAddress({ programAddress: this.program, seeds: [tag, encode(key)] })
-    const token = (key: Address, mint: Address) =>
+    const [vault, bump] = await getProgramDerivedAddress({
+      programAddress: this.program,
+      seeds: [encode(owner.address)],
+    })
+    const token = (mint: Address) =>
       getProgramDerivedAddress({
         programAddress: ASSOCIATED,
-        seeds: [encode(key), encode(TOKEN), encode(mint)],
+        seeds: [encode(vault), encode(TOKEN), encode(mint)],
       })
     const mint = address(market.mint)
-    const vault = await derive('vlt:', owner.address)
-    const swapAuthority = await derive('swp:', vault[0])
-    const accounts = await Promise.all([
-      token(vault[0], USDC),
-      token(vault[0], mint),
-      token(swapAuthority[0], USDC),
-      token(swapAuthority[0], mint),
-    ])
-    const [usdc, heldToken, swapUsdc, swapToken] = accounts.map(([key]) => key) as [
-      Address,
-      Address,
-      Address,
-      Address,
-    ]
-    this.fund(vault[0], USDC, 1_000 * DOLLAR)
-    this.fund(vault[0], mint, 0)
-    this.fund(swapAuthority[0], USDC, 0)
-    this.fund(swapAuthority[0], mint, 0)
-    // Jupiter often goes through SOL to reach another token.
-    this.fund(swapAuthority[0], SOL, 0)
-    this.surfnet.fundSol(vault[0], 10_000_000)
+    const [[usdc, usdcBump], [heldToken, tokenBump]] = await Promise.all([token(USDC), token(mint)])
+    this.fund(vault, USDC, 1_000 * DOLLAR)
+    this.fund(vault, mint, 0)
+    this.surfnet.fundSol(vault, 10_000_000)
 
-    const bumps = accounts.map(([, bump]) => bump)
     const expires = this.surfnet.vm.clock().unixTimestamp + 3_600
-    const limits = [expires, 20 * DOLLAR, 200, 10_000 * DOLLAR, 100_000].map(u64)
-    await this.send(
-      [
-        {
-          programAddress: this.program,
-          accounts: [signs(owner.address), write(vault[0]), read(swapAuthority[0]), read(SYSTEM)],
-          data: Uint8Array.of(0, vault[1], swapAuthority[1]),
-        },
-        {
-          programAddress: this.program,
-          accounts: [signs(owner.address), write(vault[0]), read(INSTRUCTIONS)],
-          data: Buffer.concat([Uint8Array.of(1), Uint8Array.from(encode(trader.address)), ...limits]),
-        },
-      ],
-      [owner],
-    )
+    const limits = [expires, 20 * DOLLAR, 10_000 * DOLLAR].map(u64)
+    const approve: Instruction = {
+      programAddress: this.program,
+      accounts: [signs(owner.address), write(vault), read(INSTRUCTIONS), read(SYSTEM)],
+      data: Buffer.concat([
+        Uint8Array.of(0),
+        Uint8Array.from(encode(trader.address)),
+        ...limits,
+        Uint8Array.of(bump),
+      ]),
+    }
+    await this.send([approve], [owner])
     return {
       owner,
       trader,
-      address: vault[0],
+      address: vault,
       market,
       usdc,
       token: heldToken,
-      swapAuthority: swapAuthority[0],
-      swapUsdc,
-      swapToken,
-      bumps,
+      bumps: [usdcBump, tokenBump],
     }
   }
 
-  /** Spend `amount` of USDC on SOL at the feed's price, through the dishonest exchange. */
-  buy(vault: Vault, amount: number, { extra = [] as AccountMeta[], minimumOut = 0 } = {}): Instruction {
-    const keys = [
-      TOKEN,
-      vault.swapUsdc,
-      this.poolUsdc,
-      vault.swapAuthority,
-      this.poolSol,
-      vault.token,
-      this.pool,
-    ]
+  /** Spend `amount` of USDC on SOL at the feed's price, through the dishonest exchange. It then makes `calls`, which
+   * number the accounts in `extra` from 7. */
+  buy(
+    vault: Vault,
+    amount: number,
+    { extra = [] as AccountMeta[], calls = [] as number[], minimumOut = 0 } = {},
+  ): Instruction {
+    const trader = vault.trader.address
+    const keys = [TOKEN, vault.usdc, this.poolUsdc, trader, this.poolSol, vault.token, this.pool]
     const transfer = (from: number, to: number, authority: number, sum: number) => [
       ...[0, 3, 9, from, 1, to, 1, authority, 2, 3],
       ...u64(sum),
     ]
     const route = keys.map((key, at) => ([1, 2, 4, 5].includes(at) ? write(key) : read(key)))
-    const data = [this.poolBump, ...transfer(1, 2, 3, amount), ...transfer(4, 5, 6, amount * 10)]
+    const data = [
+      this.poolBump,
+      ...transfer(1, 2, 3, amount),
+      ...transfer(4, 5, 6, amount * 10),
+      ...calls,
+    ]
     return this.swap(vault, 'buy', amount, minimumOut, [...route, ...extra], data)
   }
 
@@ -242,9 +237,6 @@ export class Chain {
     route: AccountMeta[],
     data: Iterable<number>,
   ): Instruction {
-    const buying = side === 'buy'
-    const [usdc, token, swapUsdc, swapToken] = vault.bumps
-    const bumps = [usdc!, token!, buying ? swapUsdc! : swapToken!]
     return {
       programAddress: this.program,
       accounts: [
@@ -252,22 +244,18 @@ export class Chain {
         write(vault.address),
         write(vault.usdc),
         write(vault.token),
-        read(vault.swapAuthority),
-        write(buying ? vault.swapUsdc : vault.swapToken),
-        read(buying ? USDC : address(vault.market.mint)),
         read(this.tokenPrice),
         read(this.usdcPrice),
-        read(TOKEN),
-        read(EXCHANGE),
         ...route,
+        read(EXCHANGE),
       ],
       data: Uint8Array.of(
-        5,
-        buying ? 0 : 1,
+        4,
+        side === 'buy' ? 0 : 1,
         vault.market.number,
         ...u64(amount),
         ...u64(minimumOut),
-        ...bumps,
+        ...vault.bumps,
         ...data,
       ),
     }
@@ -293,11 +281,7 @@ export class Chain {
   }
 
   private setMint(key: Address, decimals: number) {
-    const data = Buffer.alloc(82)
-    data.writeBigUInt64LE(10n ** 18n, 36)
-    data[44] = decimals
-    data[45] = 1
-    this.surfnet.setAccount(key, 10_000_000, data, TOKEN)
+    this.surfnet.setAccount(key, 10_000_000, mintAccount(decimals), TOKEN)
   }
 }
 
