@@ -25,7 +25,7 @@ export const payer = await createKeyPairSignerFromBytes(
   Uint8Array.from(JSON.parse(readFileSync(process.env.PAYER!, 'utf8')) as number[]),
 )
 
-export async function landed(signature: Signature) {
+async function landed(signature: Signature) {
   for (let tries = 0; tries < 60; tries++) {
     // Devnet's public RPC turns people away when it is busy.
     const { value } = await rpc

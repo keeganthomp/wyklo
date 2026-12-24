@@ -31,6 +31,16 @@ const LIMITS = {
 }
 /** The most a version 0 transaction can hold, in bytes. */
 const MAX_SIZE = 1_232
+/** Solana allows 64 calls in a transaction, and creating a token account takes six. */
+const MAX_INSTRUCTIONS = 10
+/** How old a price can be when an order starts, in milliseconds. The vault refuses it at ten seconds. */
+const PRICE_AGE = 7_000
+/** How old it gets, while an order is likely, before the next one is on its way. */
+const RENEW_AFTER = 3_500
+/** How long an order stays likely after a keystroke. */
+const LIKELY_FOR = 30_000
+/** A blockhash works for about a minute. */
+const BLOCK_AGE = 30_000
 
 /** Solana tried a transaction and did not send it. */
 const REJECTED = -32002
@@ -74,31 +84,43 @@ interface Status {
 /** What was sent last. A sponsored order's id is unknown until the gate answers, so its key finds it instead. */
 interface Sent {
   latest: Latest
-  signature?: string
-  trader?: { key: Address; before?: string }
+  signature: string | { of: string; by: Address }
   /** Something else still had to follow it. */
   more?: boolean
 }
-const newest = async (key: Address) =>
-  (
-    await rpc<{ signature: string; err: unknown }[]>('getSignaturesForAddress', key, {
-      limit: 1,
-      commitment: 'confirmed',
-    })
-  )[0]
+const FINAL = { commitment: 'finalized' }
 
-/** True once it is confirmed, false once it has failed or can never land. Undefined while either is possible. */
-async function outcome({ latest, signature, trader }: Sent) {
+/** The id of the order that `by` signed as `of`. */
+async function find({ of, by }: { of: string; by: Address }) {
+  const recent = await rpc<{ signature: string }[]>('getSignaturesForAddress', by, {
+    limit: 5,
+    ...FINAL,
+  })
+  for (const { signature } of recent) {
+    const found = await rpc<{ transaction: { signatures: string[] } } | null>(
+      'getTransaction',
+      signature,
+      {
+        encoding: 'json',
+        maxSupportedTransactionVersion: 1,
+        ...FINAL,
+      },
+    )
+    if (found?.transaction.signatures.includes(of)) return signature
+  }
+  return undefined
+}
+
+/** True once it is final, false once it has failed or can never land. Undefined while either is possible. */
+async function outcome({ latest, signature }: Sent) {
   // Ask for the height first. An order that is missing after its last block can never land.
-  const height = await rpc<number>('getBlockHeight', { commitment: 'confirmed' })
-  if (signature) {
-    const { value } = await rpc<{ value: (Status | null)[] }>('getSignatureStatuses', [signature])
+  const height = await rpc<number>('getBlockHeight', FINAL)
+  const id = typeof signature === 'string' ? signature : await find(signature)
+  if (id) {
+    const { value } = await rpc<{ value: (Status | null)[] }>('getSignatureStatuses', [id])
     const [status] = value
-    if (status?.err) return false
-    if (status && status.confirmationStatus !== 'processed') return true
-  } else if (trader) {
-    const found = await newest(trader.key)
-    if (found && found.signature !== trader.before) return !found.err
+    if (status?.confirmationStatus === 'finalized') return !status.err
+    if (status) return undefined
   }
   return height > latest.lastValidBlockHeight ? false : undefined
 }
@@ -108,7 +130,46 @@ async function settled(sent: Sent) {
     // A lost connection is not an answer. Whoever is waiting has a time limit of their own.
     const landed = await outcome(sent).catch(() => undefined)
     if (landed !== undefined) return landed
-    await wait(700)
+    await wait(500)
+  }
+}
+
+/** Run `load` at most once per `age`, however many ask. A failure is forgotten at once. */
+function fresh<T>(age: number, load: () => Promise<T>) {
+  let at = -Infinity
+  let value: Promise<T>
+  return () => {
+    if (Date.now() - at < age) return value
+    at = Date.now()
+    value = load()
+    value.catch(() => (at = -Infinity))
+    return value
+  }
+}
+
+/** Prices that stay ready while someone fills in an order, so that a tap only has to send the trade. */
+function priceBook(load: (symbol: Ticker) => Promise<Posted & { age: number }>) {
+  const book = new Map<Ticker, { posted: Posted; at: number }>()
+  const loading = new Map<Ticker, Promise<Posted>>()
+  function renew(symbol: Ticker) {
+    let next = loading.get(symbol)
+    if (!next) {
+      next = load(symbol)
+        .then(({ age, ...posted }) => {
+          book.set(symbol, { posted, at: Date.now() - age })
+          return posted
+        })
+        .finally(() => loading.delete(symbol))
+      loading.set(symbol, next)
+    }
+    return next
+  }
+  const age = (symbol: Ticker) => Date.now() - (book.get(symbol)?.at ?? 0)
+  return {
+    renew: (symbol: Ticker) => (age(symbol) > RENEW_AFTER ? renew(symbol) : undefined),
+    async get(symbol: Ticker) {
+      return age(symbol) < PRICE_AGE ? book.get(symbol)!.posted : renew(symbol)
+    },
   }
 }
 
@@ -116,6 +177,12 @@ async function settled(sent: Sent) {
 function sameMessage(before: Uint8Array, after: Uint8Array) {
   const [a, b] = [before, after].map((bytes) => getTransactionDecoder().decode(bytes).messageBytes)
   return a.length === b.length && a.every((byte, i) => byte === b[i])
+}
+
+/** A price the gate has just put on chain, and the accounts that hold it. */
+interface Posted {
+  dollars: number
+  accounts: [Address, Address]
 }
 
 interface Connected {
@@ -163,7 +230,7 @@ export function devnetVault(gate: string): Vault {
     const { value } = await rpc<{ value: ({ data: [string]; owner: string } | null)[] }>(
       'getMultipleAccounts',
       [at.vault, ...tokens],
-      { encoding: 'base64', commitment: 'confirmed' },
+      { encoding: 'base64', ...FINAL },
     )
     const [vault, ...balances] = value.map((found) => found && fromBase64(found.data[0]))
     const amount = (data: Uint8Array | null | undefined) =>
@@ -225,29 +292,41 @@ export function devnetVault(gate: string): Vault {
   async function sponsored(make: (key: Address) => Instruction | Promise<Instruction>, step: Step) {
     const signer = trader && (await tradingKey(trader))
     if (!signer) throw new Stopped('failed', 'Turn on instant trading again.')
-    const [{ feeWallet }, instruction, latest, before] = await Promise.all([
-      feeWalletOnce(),
-      make(signer.address),
-      latestBlock(),
-      newest(signer.address),
-    ])
+    const [payer, instruction, latest] = await Promise.all([feeWallet(), make(signer.address), block()])
     const transaction = await buildTransaction([instruction], [signer], {
-      feePayer: feeWallet,
+      feePayer: payer,
       latest: lifetime(latest),
     })
-    last = { latest, trader: { key: signer.address, before: before?.signature } }
-    step.sent()
-    const { signature } = await ask<{ signature: string }>('/send', { transaction: base64(transaction) })
-    last = { latest, signature }
-    if (!(await settled(last))) throw new Stopped('failed')
-  }
-  let fees: Promise<{ feeWallet: Address }> | undefined
-  function feeWalletOnce() {
-    fees ??= fetch(gate + '/wallet').then(
-      (response) => response.json() as Promise<{ feeWallet: Address }>,
+    // Two equal orders with one blockhash would be the same transaction, and only the first would count.
+    block = fresh(BLOCK_AGE, latestBlock)
+    const of = getBase58Decoder().decode(
+      getTransactionDecoder().decode(transaction).signatures[signer.address]!,
     )
-    fees.catch(() => (fees = undefined))
-    return fees
+    last = { latest, signature: { of, by: signer.address } }
+    step.sent()
+    // The gate answers once the order is final.
+    const { signature, landed } = await ask<{ signature: string; landed?: boolean }>('/send', {
+      transaction: base64(transaction),
+    })
+    last = { latest, signature }
+    if (!(landed ?? (await settled(last)))) throw new Stopped('failed')
+  }
+  const feeWallet = fresh(Infinity, async () => {
+    const response = await fetch(gate + '/wallet')
+    if (!response.ok) throw Error('No fee wallet')
+    return ((await response.json()) as { feeWallet: Address }).feeWallet
+  })
+  let block = fresh(BLOCK_AGE, latestBlock)
+  const prices = priceBook((symbol) => ask('/prices', { symbol }))
+  /** Get ready for an order, for as long as one seems likely. */
+  let likely: { symbol: Ticker; until: number } | undefined
+  async function keepReady() {
+    for (;;) {
+      if (!likely || Date.now() > likely.until || document.visibilityState !== 'visible') break
+      await Promise.all([prices.renew(likely.symbol), block(), feeWallet()]).catch(() => {})
+      await wait(500)
+    }
+    likely = undefined
   }
 
   async function allow() {
@@ -281,7 +360,8 @@ export function devnetVault(gate: string): Vault {
     for (const { mint } of Object.values(program.markets)) {
       const pair = [await open(at.vault, mint), await open(at.swapAuthority, mint)]
       const group = groups[groups.length - 1]
-      if ((await size([...group, ...pair])) <= MAX_SIZE) group.push(...pair)
+      const longer = [...group, ...pair]
+      if (longer.length <= MAX_INSTRUCTIONS && (await size(longer)) <= MAX_SIZE) group.push(...pair)
       else groups.push(pair)
     }
     return groups
@@ -331,12 +411,15 @@ export function devnetVault(gate: string): Vault {
       if (key) await forgetTradingKey(key)
       return refresh()
     },
+    prepare(symbol) {
+      if (!trader) return
+      const running = likely
+      likely = { symbol, until: Date.now() + LIKELY_FOR }
+      if (!running) void keepReady()
+    },
     async trade({ symbol, buy, dollars }, step) {
       const market = program.markets[symbol]
-      const { dollars: price, accounts } = await ask<{ dollars: number; accounts: [Address, Address] }>(
-        '/prices',
-        { symbol },
-      )
+      const { dollars: price, accounts } = await prices.get(symbol)
       const scale = 10 ** market.decimals
       const owned = Math.round((account.held[symbol] ?? 0) * scale)
       const asked = Math.floor((dollars / price) * scale)

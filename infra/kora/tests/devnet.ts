@@ -1,10 +1,9 @@
 // Opens a vault on devnet and trades it, with Kora paying. Fake money only.
 //   PAYER=<path to a keypair with a little devnet SOL> node tests/devnet.ts
-import type { Address, Instruction, Signature } from '@solana/kit'
+import type { Address, Instruction } from '@solana/kit'
 import * as vault from '../../../src/instant/program.ts'
-import type { Posted } from '../prices.ts'
 import { buildTransaction, freePort, newSigner } from './chain.ts'
-import { landed, payer, rpc, send, startGate } from './local.ts'
+import { payer, rpc, send, startGate } from './local.ts'
 
 const DOLLAR = 1_000_000n
 const [owner, trader] = await Promise.all([newSigner(), newSigner()])
@@ -55,14 +54,19 @@ try {
     const transaction = await buildTransaction(rpc, [instruction], [trader], {
       feePayer: feeWallet,
     })
-    const { signature } = await ask<{ signature: Signature }>('/send', { transaction })
-    await landed(signature)
+    const { signature, landed } = await ask<{ signature: string; landed?: boolean }>('/send', {
+      transaction,
+    })
+    if (!landed) throw new Error(`${signature} did not land`)
     console.log(`${name}: ${signature}`)
   }
   /** Trade at a new price, asking for only `share` of what it is worth, and say how long that took. */
   const trade = async (name: string, buy: boolean, usd: number, share = 1) => {
     const started = performance.now()
-    const { dollars, accounts } = await ask<Posted>('/prices', { symbol: 'SOL' })
+    const { dollars, accounts } = await ask<{ dollars: number; accounts: [Address, Address] }>(
+      '/prices',
+      { symbol: 'SOL' },
+    )
     const cash = BigInt(Math.round(usd * 1e6))
     const sol = BigInt(Math.floor((usd / dollars) * 1e9 * share))
     const [spend, receive] = buy ? [cash, sol] : [sol, cash]

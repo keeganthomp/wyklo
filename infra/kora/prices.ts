@@ -17,10 +17,12 @@ import {
 } from '../../src/instant/program.ts'
 
 /** How long everyone shares one post, in milliseconds. Leaves a trade several seconds to land. */
-const SHARED_FOR = 4_000
+const SHARED_FOR = 2_500
 
 export interface Posted {
   dollars: number
+  /** When, in seconds since 1970 on this server's clock. */
+  time: number
   /** The accounts that hold the token's price and USDC's. */
   accounts: readonly [Address, Address]
 }
@@ -68,7 +70,7 @@ export function priceKeeper({ payer, seed, rent, exists, send, dollars }: Keeper
       [payer, ...signers],
     )
     for (const { address } of signers) ready.add(address)
-    return { dollars: price, accounts: [token.address, usdc.address] }
+    return { dollars: price, time: now, accounts: [token.address, usdc.address] }
   }
 
   return (symbol: Ticker) => {

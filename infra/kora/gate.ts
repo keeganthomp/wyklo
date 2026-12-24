@@ -1,8 +1,8 @@
 // The only part of this folder that browsers reach. It posts prices and passes transactions to sponsor.ts.
 //
 //   GET  /wallet                       the fee wallet, which must pay for every transaction
-//   POST /prices {"symbol":"SOL"}      a new price on chain, and the accounts that hold it
-//   POST /send   {"transaction":"…"}   Wyklo pays for it if it is one trade or one log out
+//   POST /prices {"symbol":"SOL"}      a new price on chain, its age and the accounts that hold it
+//   POST /send   {"transaction":"…"}   Wyklo pays for it if it is one trade or one log out, and answers when final
 import { createServer, type IncomingMessage } from 'node:http'
 import { KoraError, KoraErrorCode } from '@solana/kora'
 import { isTicker, type Ticker } from '../../src/market/assets.ts'
@@ -18,7 +18,8 @@ export interface Gate {
   origins: string[]
   feeWallet: string
   prices: (symbol: Ticker) => Promise<Posted>
-  send: (transaction: string) => Promise<string>
+  /** `landed` is undefined when it was sent and nobody knows yet what became of it. */
+  send: (transaction: string) => Promise<{ signature: string; landed: boolean | undefined }>
 }
 
 export function gate({ origins, feeWallet, prices, send }: Gate) {
@@ -28,11 +29,13 @@ export function gate({ origins, feeWallet, prices, send }: Gate) {
     if (path === '/prices') {
       const { symbol } = await body(req)
       if (typeof symbol !== 'string' || !isTicker(symbol)) throw new Refused('No such market')
-      return prices(symbol)
+      const { time, ...posted } = await prices(symbol)
+      // An age, because the browser's clock may be wrong.
+      return { ...posted, age: Date.now() - time * 1000 }
     }
     const { transaction } = await body(req)
     if (typeof transaction !== 'string') throw new Refused('Not a transaction')
-    return { signature: await send(transaction) }
+    return send(transaction)
   }
 
   return createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, async (req, res) => {

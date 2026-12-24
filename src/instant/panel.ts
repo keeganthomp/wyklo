@@ -453,6 +453,7 @@ export function instantPanel(vault: Vault, market: Market) {
       phase = 'idle'
     }
     problem = ''
+    if (screen === 'trade' && dollars()) vault.prepare?.(market.symbol())
     refresh()
   })
   input.onkeydown = (e) => {

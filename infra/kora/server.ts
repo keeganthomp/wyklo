@@ -11,13 +11,13 @@ import {
   type KeyPairSigner,
 } from '@solana/kit'
 import { KoraClient } from '@solana/kora'
-import { setTimeout as wait } from 'node:timers/promises'
 import { createClient } from 'redis'
 import { devnet, PRICE_SIZE } from '../../src/instant/program.ts'
 import { buildTransaction } from '../../src/instant/transaction.ts'
 import { gate } from './gate.ts'
 import { jupiterPrices, priceKeeper } from './prices.ts'
 import { sponsor } from './sponsor.ts'
+import { watcher } from './watch.ts'
 
 function need(name: string) {
   const value = process.env[name]
@@ -25,7 +25,9 @@ function need(name: string) {
   return value
 }
 
-const rpc = createSolanaRpc(need('SOLANA_RPC_URL'))
+const rpcUrl = need('SOLANA_RPC_URL')
+const rpc = createSolanaRpc(rpcUrl)
+const final = watcher(rpc, process.env.SOLANA_WS_URL ?? rpcUrl.replace(/^http/, 'ws'))
 const seed = need('KEEPER_SEED')
 const payer = await createKeyPairSignerFromPrivateKeyBytes(Buffer.from(seed, 'hex'))
 const redis = await createClient({ url: need('KORA_REDIS_URL') })
@@ -43,16 +45,7 @@ async function send(instructions: Instruction[], signers: KeyPairSigner[]) {
   const wire = getBase64Decoder().decode(bytes) as Base64EncodedWireTransaction
   const id = getSignatureFromTransaction(getTransactionDecoder().decode(bytes))
   await rpc.sendTransaction(wire, { encoding: 'base64', preflightCommitment: 'confirmed' }).send()
-  for (let tries = 0; tries < 25; tries++) {
-    const { value } = await rpc
-      .getSignatureStatuses([id])
-      .send()
-      .catch(() => ({ value: [null] }))
-    if (value[0]?.err) throw new Error('Posting a price failed')
-    if (value[0]?.confirmationStatus && value[0].confirmationStatus !== 'processed') return
-    await wait(400)
-  }
-  throw new Error('Posting a price took too long')
+  if (!(await final(id))) throw new Error('Posting a price failed')
 }
 
 const prices = priceKeeper({
@@ -82,7 +75,10 @@ const server = gate({
   origins: need('ORIGINS').split(','),
   feeWallet,
   prices,
-  send: (transaction) => sponsor(wyklo, transaction),
+  send: async (transaction) => {
+    const signature = await sponsor(wyklo, transaction)
+    return { signature, landed: await final(signature) }
+  },
 })
 server.listen(Number(process.env.PORT ?? 8080), () =>
   console.log(`Posting prices from ${payer.address}`),
