@@ -180,6 +180,10 @@ const marketPages = symbols.map((symbol) => {
 const sketch = ({ main, other, dotted, ring }: (typeof drawings)[string]) =>
   `<svg class="drawing" viewBox="0 60 600 300" aria-hidden="true"><path d="${other}"${dotted ? ' stroke-dasharray="0.1 8"' : ''}/><path d="${main}"/><circle cx="${ring[0]}" cy="${ring[1]}" r="5"/></svg>`
 
+// Browsers, Cloudflare and link previews keep images by address. A new drawing needs a new one.
+const versioned = (name: string, image: string | Buffer) =>
+  name + '?v=' + createHash('sha256').update(image).digest('hex').slice(0, 8)
+
 export function discover(
   files: Record<string, [string, string]>,
   css: string,
@@ -191,6 +195,8 @@ export function discover(
   const footer = `<footer><a class="brand" href="/">Wyklo</a><div class="links"><div class="guides">${nav(guides)}</div><div class="legal">${nav(legal)}</div></div><a class="open" href="/app">Open app</a></footer>`
   for (const size of [48, 180, 192, 512])
     files['wyklo-' + size + '.png'] = ['image/png', icon(size).toString('base64')]
+  // Some browsers and feed readers ask for this without reading a page. They all accept a PNG.
+  files['favicon.ico'] = files['wyklo-48.png']
   const publisher = { '@id': origin + '/#organization' }
   const site = {
     '@type': 'WebSite',
@@ -222,11 +228,10 @@ export function discover(
     featureList: guides.map((g) => `${g.label}: ${g.caption}`),
     publisher,
   }
-  // Link previews are cached by address for weeks. A new drawing needs a new one.
   function addCard(name: string, title: string, style: string, caption: string) {
     const image = card(title, style, caption)
     files[name] = ['image/jpeg', image.toString('base64')]
-    return name + '?v=' + createHash('sha256').update(image).digest('hex').slice(0, 8)
+    return versioned(name, image)
   }
   const layout = (head: string, body: string, kind = 'guide') =>
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preload" as="font" href="/inter-core.woff2" type="font/woff2" crossorigin>${head}<link rel="stylesheet" href="/${css}"></head><body>
@@ -425,4 +430,11 @@ ${links(legal)}
 - [AGENTS.md](${repository}/blob/main/AGENTS.md): Commands and conventions for working on the code
 `,
   ]
+  // Pages, the manifest and notifications all name icons plainly. Version every mention in one place.
+  const icons = Object.keys(files)
+    .filter((name) => /^wyklo(-\d+)?\.(svg|png)$/.test(name))
+    .map((name) => ['/' + name, '/' + versioned(name, files[name][1])])
+  for (const file of Object.values(files))
+    if (!/^(image|font)\//.test(file[0]))
+      for (const [plain, current] of icons) file[1] = file[1].replaceAll(plain, current)
 }
