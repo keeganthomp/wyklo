@@ -25,7 +25,7 @@ export function chartImage(chart: Chart, brand: string, drawings = false) {
   }
   const left = 16 * scale
   const pair = write(sym + '/USD', left, palette.ink)
-  write(frame + '  Jupiter', left + pair + 10 * scale, palette.quiet)
+  write(frame, left + pair + 10 * scale, palette.quiet)
   ctx.textAlign = 'right'
   write(brand, out.width - left, palette.ink, 540)
   ctx.drawImage(base, 0, header)
