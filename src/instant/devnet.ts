@@ -140,6 +140,8 @@ async function outcome({ latest, signature }: Sent) {
 }
 
 async function settled(sent: Sent) {
+  // Nothing is final sooner than this, and devnet turns away anyone who asks too often.
+  await wait(800)
   for (;;) {
     // A lost connection is not an answer. Whoever is waiting has a time limit of their own.
     const landed = await outcome(sent).catch(() => undefined)
