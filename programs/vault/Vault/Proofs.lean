@@ -21,7 +21,7 @@ proven
   withdraw_authorized
   withdrawSol_authorized
   approveTradingKey_authorized
-  solValueHigh_covers
-  solValueLow_covers
+  valueHigh_covers
+  valueLow_covers
 
 end Vault

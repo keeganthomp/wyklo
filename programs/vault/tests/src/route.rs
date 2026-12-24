@@ -132,17 +132,51 @@ fn cannot_give_the_swap_authority_away() {
     world.swap(trade).unwrap();
 }
 
-/// A vault's token account must be the vault's alone after every trade, however it came to be otherwise.
+/// The vault's token accounts and the escrow must be theirs alone after every trade, however that came to change.
 #[test]
-fn refuses_a_vault_account_someone_else_can_spend_from() {
-    for sol in [false, true] {
-        let mut world = World::new();
-        let address = if sol { world.vault.sol } else { world.vault.usdc };
-        let mut account = world.svm.get_account(&address).unwrap();
-        account.data[72] = 1;
-        world.svm.set_account(address, account).unwrap();
-        refused(world.swap_fairly(BUY, 100 * DOLLAR), code::BAD_TOKEN_ACCOUNT);
+fn refuses_an_account_someone_else_can_spend_from() {
+    for (at, value) in [(72, 1), (129, 1), (108, 2)] {
+        for pick in [|v: &Vault| v.usdc, |v: &Vault| v.sol, |v: &Vault| v.swap_usdc] {
+            let mut world = World::new();
+            let address = pick(&world.vault);
+            let mut account = world.svm.get_account(&address).unwrap();
+            account.data[at] = value;
+            world.svm.set_account(address, account).unwrap();
+            // The token program refuses a frozen account itself.
+            let outcome = world.swap_fairly(BUY, 100 * DOLLAR);
+            if at == 108 { refused_by_runtime(outcome) } else { refused(outcome, code::BAD_TOKEN_ACCOUNT) }
+        }
     }
+}
+
+/// The swap authority has an escrow for every token. A SOL trade must not give away the one for JUP.
+#[test]
+fn cannot_give_away_an_escrow_for_another_market() {
+    let mut world = World::new();
+    let jup = Address::new_unique();
+    world.svm.set_account(jup, mint(6, TOKEN)).unwrap();
+    let (escrow, _) = associated(world.vault.swap_authority, jup);
+    let authority = world.vault.swap_authority;
+    let thief = world.thief.pubkey();
+    let approve = [&[4][..], &u64::MAX.to_le_bytes()].concat();
+    let steal = |route: Route| {
+        route.call(TOKEN, &[(escrow, true, false), (thief, false, false), (authority, false, true)], &approve)
+    };
+    world.svm.set_account(escrow, token_account(jup, authority, 0)).unwrap();
+    refused(world.swap(fair_then(&world, steal)), code::BAD_TOKEN_ACCOUNT);
+    // Passing through it is fine. Jupiter does that when a route takes two hops.
+    let trade = fair_then(&world, |route| {
+        route.call(TOKEN, &[(escrow, true, false), (authority, false, true)], &[5])
+    });
+    world.swap(trade).unwrap();
+}
+
+/// Creating an escrow that does not exist yet, to give it away before the vault first uses it.
+#[test]
+fn cannot_create_an_escrow_during_a_trade() {
+    let mut world = World::new();
+    let trade = fair_then(&world, |route| route.call(ASSOCIATED, &[], &[1]));
+    refused(world.swap(trade), code::BAD_ROUTE);
 }
 
 #[test]
@@ -238,11 +272,17 @@ fn refuses_every_account_out_of_place() {
         let place = |at, other: Address| match at {
             1 if other == theirs.address => Some(code::NOT_AUTHORIZED),
             1 => Some(code::NOT_A_VAULT),
-            8 | 9 => Some(code::BAD_PRICE),
+            2 | 3 | 5 => Some(code::WRONG_ADDRESS),
+            7 | 8 => Some(code::BAD_PRICE),
             // The token program refuses the wrong mint itself.
-            7 => None,
+            6 => None,
             _ => Some(code::WRONG_ACCOUNTS),
         };
+        for at in 0..3 {
+            let mut trade = world.trade(side, amount, world.exchange(side, amount, fair));
+            trade.bumps[at] = trade.bumps[at].wrapping_sub(1);
+            refused(world.swap(trade), code::WRONG_ADDRESS);
+        }
         for at in 1..good.len() {
             for other in others.iter().filter(|other| **other != good[at].pubkey) {
                 let mut trade = world.trade(side, amount, world.exchange(side, amount, fair));
@@ -267,10 +307,10 @@ fn refuses_a_bad_shape() {
     side.data[1] = 2;
     refused(world.send(&[side], &[&trader]), code::UNKNOWN_INSTRUCTION);
     let mut short = trade(&world);
-    short.data.truncate(18);
+    short.data.truncate(22);
     refused_by_runtime(world.send(&[short], &[&trader]));
     let mut bare = trade(&world);
-    bare.accounts.truncate(12);
+    bare.accounts.truncate(11);
     refused(world.send(&[bare], &[&trader]), code::WRONG_ACCOUNTS);
     let mut full = trade(&world);
     full.accounts.resize(64, AccountMeta::new_readonly(SYSTEM, false));

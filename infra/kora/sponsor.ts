@@ -23,11 +23,11 @@ import type { KoraClient } from '@solana/kora'
 /** From programs/vault: instruction tags, a vault's size and where it keeps its trading key. */
 const REVOKE = 2
 const SWAP = 5
-const VAULT_SIZE = 328
+const VAULT_SIZE = 320
 const TRADING_KEY = 40
 
-/** One USDC or 0.01 SOL, by the swap's side. Kora simulates the trade, so the vault must really hold it. */
-const MINIMUM_TRADE = [1_000_000n, 10_000_000n]
+/** One USDC. A buy must spend it and a sale must ask for it, and Kora simulates the trade, so it is real. */
+const MINIMUM_TRADE = 1_000_000n
 
 export type Sponsor = {
   kora: KoraClient
@@ -101,11 +101,12 @@ function decode(transaction: string) {
   }
 }
 
+/** A swap's data starts with its tag, side, market, amount to sell and least to receive. */
 function isTrade(
   data: ArrayLike<number> & { buffer: ArrayBufferLike; byteOffset: number; byteLength: number },
 ) {
-  if (data[0] !== SWAP || data.length < 18) return false
-  const amount = new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(2, true)
-  const minimum = MINIMUM_TRADE[data[1]!]
-  return minimum !== undefined && amount >= minimum
+  if (data[0] !== SWAP || data.length < 19) return false
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+  const selling = data[1] === 1
+  return view.getBigUint64(selling ? 11 : 3, true) >= MINIMUM_TRADE
 }

@@ -19,8 +19,10 @@ namespace Heap
 abbrev start : Ptr := 0x300000000
 /-- `maxAccounts` pointers of 8 bytes. -/
 abbrev accounts : Ptr := start
+/-- A byte for each account: 1 if the exchange was given an escrow there. -/
+abbrev escrows : Ptr := start + 0x200
 /-- The call to the exchange: a 40-byte header, then 16 bytes and 56 bytes per account. -/
-abbrev call : Ptr := start + 0x200
+abbrev call : Ptr := start + 0x240
 abbrev callMetas : Ptr := start + 0x400
 abbrev callInfos : Ptr := start + 0x800
 end Heap

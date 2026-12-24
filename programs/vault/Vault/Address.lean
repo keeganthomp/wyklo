@@ -39,12 +39,12 @@ open LeanSVM
   requireHash acc buf 90
 
 /-- `acc` is the standard token account of `owner` for `mint`. -/
-@[inline] def requireAssociated (acc : AccountView) (owner : Ptr) (mint : Key) (bump : UInt8) :
+@[noinline] def requireAssociated (acc : AccountView) (owner mint : Ptr) (bump : UInt8) :
     SolanaM Unit := do
   let buf ← stackAlloc 152
   pubkeyCopy buf owner
   writeKey (buf + 32) tokenProgram
-  writeKey (buf + 64) mint
+  pubkeyCopy (buf + 64) mint
   storeU8 buf 96 bump
   writeKey (buf + 97) associatedTokenProgram
   writeMarker (buf + 129)

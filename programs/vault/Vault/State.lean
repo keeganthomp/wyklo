@@ -4,8 +4,8 @@ import Vault.Accounts
 /-!
 # What a vault stores
 
-One account per owner, at the address derived from the owner's key. The same address holds the vault's tokens,
-so only this program can move them.
+One account per owner, at the address derived from the owner's key. The vault's tokens are in the standard
+token accounts of that address, so only this program can move them.
 -/
 
 namespace Vault
@@ -14,7 +14,7 @@ open LeanSVM Kit
 
 /-- "WYKLOV01". Marks a vault and its layout version. -/
 abbrev vaultMagic : UInt64 := 0x3130564f4c4b5957
-abbrev vaultSize : UInt64 := 328
+abbrev vaultSize : UInt64 := 320
 
 /-- "vlt:" and "swp:", the first seed of each derived address. -/
 abbrev vaultTag : UInt32 := 0x3a746c76
@@ -34,16 +34,13 @@ abbrev volumePerSecond : UInt64 := 104
 abbrev lossLeft : UInt64 := 112
 abbrev volumeLeft : UInt64 := 120
 abbrev refilledAt : UInt64 := 128
-abbrev solPricedAt : UInt64 := 136
-abbrev usdcPricedAt : UInt64 := 144
-/-- Signs to the exchange in the vault's place. It never holds tokens between trades. -/
-abbrev swapAuthority : UInt64 := 152
-abbrev vaultUsdc : UInt64 := 184
-abbrev vaultSol : UInt64 := 216
-abbrev swapUsdc : UInt64 := 248
-abbrev swapSol : UInt64 := 280
-abbrev vaultBump : UInt64 := 312
-abbrev swapBump : UInt64 := 320
+/-- Signs to the exchange in the vault's place. It holds tokens only during a trade. -/
+abbrev swapAuthority : UInt64 := 136
+abbrev vaultBump : UInt64 := 168
+abbrev swapBump : UInt64 := 176
+/-- When the last USDC price used was published, then the same for each market. -/
+abbrev usdcPricedAt : UInt64 := 184
+abbrev marketsPricedAt : UInt64 := 192
 end Field
 
 /-- Where a field of `vault` is in memory. -/

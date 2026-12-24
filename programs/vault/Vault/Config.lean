@@ -8,11 +8,9 @@ There is no admin and no settings account. Changing anything here means changing
 
 namespace Vault
 
-/-! ## The one market: SOL for USDC -/
+/-! ## Tokens -/
 
 @[inline] def usdcMint : Key := pubkey! "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
-/-- Wrapped SOL. -/
-@[inline] def solMint : Key := pubkey! "So11111111111111111111111111111111111111112"
 
 /-- Jupiter's swap program: the only exchange a trade can call. -/
 @[inline] def exchangeProgram : Key := pubkey! "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
@@ -25,7 +23,6 @@ namespace Vault
 /-! ## Prices: Pyth updates checked by its receiver program -/
 
 @[inline] def priceProgram : Key := pubkey! "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ"
-@[inline] def solFeed : Key := feed! "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d"
 /-- USDC has its own feed, so a trade is still valued correctly if USDC loses its peg. -/
 @[inline] def usdcFeed : Key := feed! "eaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c94a"
 

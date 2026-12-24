@@ -11,9 +11,9 @@ fn opens_with_trading_off() {
     let mut world = World::empty();
     world.create().unwrap();
     let account = world.svm.get_account(&world.vault.address).unwrap();
-    assert_eq!((account.owner, account.data.len()), (world.program, 328));
+    assert_eq!((account.owner, account.data.len()), (world.program, 320));
     assert_eq!(account.data[8..40], *world.vault.owner.pubkey().as_ref());
-    assert!(account.data[40..152].iter().all(|byte| *byte == 0));
+    assert!(account.data[40..136].iter().all(|byte| *byte == 0));
     world.fund(world.vault.usdc, DOLLAR);
     refused(world.swap_fairly(Side::Buy, DOLLAR), code::NOT_AUTHORIZED);
 }
@@ -47,15 +47,7 @@ fn refuses_a_vault_someone_holds_the_key_to() {
         Address::find_program_address(&[b"swp:", vault.address.as_ref()], &world.program);
     vault.swap_authority = swap_authority;
     vault.bumps[1] = bump;
-    for (at, slot, owner, mint) in [
-        (2, &mut vault.usdc, vault.address, USDC),
-        (3, &mut vault.sol, vault.address, SOL),
-        (4, &mut vault.swap_usdc, swap_authority, USDC),
-        (5, &mut vault.swap_sol, swap_authority, SOL),
-    ] {
-        (*slot, vault.bumps[at]) = associated(owner, mint);
-    }
-    world.prepare(&vault);
+    world.svm.airdrop(&vault.address, ONE_SOL).unwrap();
     let mut instruction = world.create_instruction(&vault);
     instruction.accounts[1].is_signer = true;
     refused(world.send(&[instruction], &[&vault.owner, &fake]), code::WRONG_ADDRESS);
@@ -63,8 +55,7 @@ fn refuses_a_vault_someone_holds_the_key_to() {
 
 #[test]
 fn refuses_any_other_address() {
-    // Every account but the owner and System, then every bump.
-    for at in 1..7 {
+    for at in 1..3 {
         let mut world = World::empty();
         let vault = Vault::of(world.program, world.vault.owner.insecure_clone());
         world.prepare(&vault);
@@ -77,21 +68,6 @@ fn refuses_any_other_address() {
     }
 }
 
-#[test]
-fn refuses_a_token_account_someone_else_can_spend_from() {
-    for (at, value) in [(72, 1), (129, 1), (32, 9), (0, 9), (108, 2), (108, 0)] {
-        for pick in [|v: &Vault| v.usdc, |v: &Vault| v.sol, |v: &Vault| v.swap_usdc, |v: &Vault| v.swap_sol] {
-            let mut world = World::empty();
-            let vault = Vault::of(world.program, world.vault.owner.insecure_clone());
-            world.prepare(&vault);
-            let mut account = world.svm.get_account(&pick(&vault)).unwrap();
-            account.data[at] = value;
-            world.svm.set_account(pick(&vault), account).unwrap();
-            refused(world.as_owner(world.create_instruction(&vault)), code::BAD_TOKEN_ACCOUNT);
-        }
-    }
-}
-
 /// The vault signs to the System program here and to a token program below. A fake one would keep the signature.
 #[test]
 fn never_signs_to_a_fake_system_program() {
@@ -99,7 +75,7 @@ fn never_signs_to_a_fake_system_program() {
     let vault = Vault::of(world.program, world.vault.owner.insecure_clone());
     world.prepare(&vault);
     let mut instruction = world.create_instruction(&vault);
-    instruction.accounts[7].pubkey = EXCHANGE;
+    instruction.accounts[3].pubkey = EXCHANGE;
     refused_wrong_program(world.as_owner(instruction));
 }
 

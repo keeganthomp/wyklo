@@ -34,11 +34,6 @@ abbrev initialized : UInt8 := 1
   SolanaM.require ((← acc.readDataU32 TokenField.delegateTag) == 0) Error.badTokenAccount
   SolanaM.require ((← acc.readDataU32 TokenField.closeAuthorityTag) == 0) Error.badTokenAccount
 
-/-- `requireSoleControl`, for a token account of `mint`. -/
-@[inline] def requireTokenAccount (acc : AccountView) (mint : Key) (authority : Ptr) : SolanaM Unit := do
-  requireSoleControl acc authority
-  SolanaM.require (← keyIs (field acc TokenField.mint) mint) Error.badTokenAccount
-
 /-- Move `amount`, signed by the address derived from `tag`, `seed` and `bump`. The token program checks that
 the address owns `source` and that both accounts hold `mint`. -/
 @[inline] def transferSigned (program source mint destination authority : AccountView) (amount : UInt64)

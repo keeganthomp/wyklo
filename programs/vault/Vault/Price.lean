@@ -28,19 +28,21 @@ end PriceField
 /-- The first 8 bytes of `sha256("account:PriceUpdateV2")`. -/
 abbrev priceDiscriminator : UInt64 := 0xcdf47e9d6323f122
 abbrev fullyVerified : UInt8 := 1
-/-- Both feeds count in hundred-millionths of a dollar. Any other scale is refused. -/
-abbrev priceExponent : UInt32 := 0xfffffff8 -- -8
-/-- About $2.8 million. Keeps the arithmetic on prices from overflowing. -/
+/-- USDC's feed counts in hundred-millionths of a dollar. -/
+abbrev usdcExponent : UInt32 := 0xfffffff8 -- -8
+/-- About $2.8 million at that scale. Keeps the arithmetic on prices from overflowing. -/
 abbrev maxPrice : UInt64 := 0x1000000000000
 
 /-- Write the lowest and highest the true price may be to `out`, after every check but the feed's id.
-`pricedAt` is where the vault keeps the time of the last price it used from this feed. -/
-@[noinline] def readPrice (update : AccountView) (pricedAt now out : UInt64) : SolanaM Unit := do
+`pricedAt` is where the vault keeps the time of the last price it used from this feed. A price in any scale but
+`exponent` is refused. -/
+@[noinline] def readPrice (update : AccountView) (exponent : UInt32) (pricedAt now out : UInt64) :
+    SolanaM Unit := do
   SolanaM.require (← keyIs update.ownerPtr priceProgram) Error.badPrice
   SolanaM.require ((← update.dataLen) == PriceField.size) Error.badPrice
   SolanaM.require ((← update.readDataU64 PriceField.discriminator) == priceDiscriminator) Error.badPrice
   SolanaM.require ((← update.readDataU8 PriceField.verification) == fullyVerified) Error.badPrice
-  SolanaM.require ((← update.readDataU32 PriceField.exponent) == priceExponent) Error.badPrice
+  SolanaM.require ((← update.readDataU32 PriceField.exponent) == exponent) Error.badPrice
   -- A negative price or time reads as a huge one and is refused.
   let price ← update.readDataU64 PriceField.price
   SolanaM.require (0 < price && price ≤ maxPrice) Error.badPrice
@@ -54,15 +56,12 @@ abbrev maxPrice : UInt64 := 0x1000000000000
   storeU64 out 0 (price - confidence)
   storeU64 out 8 (price + confidence)
 
-/-- SOL has 9 decimals and USDC 6, so a lamport is worth `sol / (usdc * 1000)` millionths of a USDC. -/
-abbrev decimalsGap : UInt64 := 1000
+/-- The most `units` of a market's token can be worth in USDC: what the vault gives up when it sells. -/
+@[inline] def valueHigh (units priceHigh usdcLow gap : UInt64) : SolanaM UInt64 :=
+  Math.mulDiv64Ceil units priceHigh (usdcLow * gap)
 
-/-- The most `lamports` can be worth in USDC: what the vault gives up when it sells. -/
-@[inline] def solValueHigh (lamports solHigh usdcLow : UInt64) : SolanaM UInt64 :=
-  Math.mulDiv64Ceil lamports solHigh (usdcLow * decimalsGap)
-
-/-- The least `lamports` can be worth in USDC: what the vault gets when it buys. -/
-@[inline] def solValueLow (lamports solLow usdcHigh : UInt64) : SolanaM UInt64 :=
-  Math.mulDiv64 lamports solLow (usdcHigh * decimalsGap)
+/-- The least `units` of a market's token can be worth in USDC: what the vault gets when it buys. -/
+@[inline] def valueLow (units priceLow usdcHigh gap : UInt64) : SolanaM UInt64 :=
+  Math.mulDiv64 units priceLow (usdcHigh * gap)
 
 end Vault

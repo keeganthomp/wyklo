@@ -16,7 +16,7 @@ This prints the address to send SOL to, its balance and about how many trades th
 
 A transaction passes three checks. Each one alone keeps the fee wallet's SOL from going anywhere but fees.
 
-1. **[sponsor.ts](sponsor.ts)**, in Wyklo's server, accepts one trade of at least 1 USDC or 0.01 SOL, or one log out. The vault's own trading key must have signed it, and each is paid for once.
+1. **[sponsor.ts](sponsor.ts)**, in Wyklo's server, accepts one trade worth at least 1 USDC, or one log out. The vault's own trading key must have signed it, and each is paid for once.
 2. **[kora.toml](kora.toml)** refuses any transaction that uses the fee wallet for something other than the fee, skips the vault, pays a high priority fee or would fail. It allows 100 a day for each vault.
 3. **The vault** refuses to pass any account that signed the transaction to an exchange.
 

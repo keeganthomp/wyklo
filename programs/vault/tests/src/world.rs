@@ -123,7 +123,7 @@ pub fn rent_free(data: Vec<u8>, owner: Address) -> Account {
     Account { lamports: 10_000_000, data, owner, executable: false, rent_epoch: 0 }
 }
 
-fn mint(decimals: u8, owner: Address) -> Account {
+pub fn mint(decimals: u8, owner: Address) -> Account {
     let mut data = vec![0; 82];
     data[36..44].copy_from_slice(&u64::MAX.to_le_bytes());
     data[44] = decimals;
@@ -183,6 +183,9 @@ pub enum Side {
 /// A trade to send. Change any part of it to write an attack.
 pub struct Trade {
     pub side: Side,
+    pub market: u8,
+    /// Of the vault's USDC and token accounts and the escrow.
+    pub bumps: [u8; 3],
     pub amount: u64,
     pub minimum_out: u64,
     /// The vault's own accounts, before the route.
@@ -372,7 +375,7 @@ impl World {
             data: vec![1],
         });
         self.send(&accounts, &[]).unwrap();
-        self.svm.airdrop(&vault.address, self.svm.minimum_balance_for_rent_exemption(328)).unwrap();
+        self.svm.airdrop(&vault.address, self.svm.minimum_balance_for_rent_exemption(320)).unwrap();
     }
 
     pub fn create_instruction(&self, vault: &Vault) -> Instruction {
@@ -380,13 +383,9 @@ impl World {
             AccountMeta::new_readonly(vault.owner.pubkey(), true),
             AccountMeta::new(vault.address, false),
             AccountMeta::new_readonly(vault.swap_authority, false),
-            AccountMeta::new_readonly(vault.usdc, false),
-            AccountMeta::new_readonly(vault.sol, false),
-            AccountMeta::new_readonly(vault.swap_usdc, false),
-            AccountMeta::new_readonly(vault.swap_sol, false),
             AccountMeta::new_readonly(SYSTEM, false),
         ];
-        self.instruction(accounts, [&[0][..], &vault.bumps].concat())
+        self.instruction(accounts, vec![0, vault.bumps[0], vault.bumps[1]])
     }
 
     pub fn create(&mut self) -> Outcome {
@@ -494,9 +493,10 @@ impl World {
     }
 
     pub fn trade(&self, side: Side, amount: u64, route: Route) -> Trade {
-        let (escrow, other_escrow, mint) = match side {
-            Side::Buy => (self.vault.swap_usdc, self.vault.swap_sol, USDC),
-            Side::Sell => (self.vault.swap_sol, self.vault.swap_usdc, SOL),
+        let bumps = self.vault.bumps;
+        let (escrow, mint, escrow_bump) = match side {
+            Side::Buy => (self.vault.swap_usdc, USDC, bumps[4]),
+            Side::Sell => (self.vault.swap_sol, SOL, bumps[5]),
         };
         let accounts = vec![
             AccountMeta::new_readonly(self.trader.pubkey(), true),
@@ -505,20 +505,21 @@ impl World {
             AccountMeta::new(self.vault.sol, false),
             AccountMeta::new_readonly(self.vault.swap_authority, false),
             AccountMeta::new(escrow, false),
-            AccountMeta::new(other_escrow, false),
             AccountMeta::new_readonly(mint, false),
             AccountMeta::new_readonly(self.sol_price, false),
             AccountMeta::new_readonly(self.usdc_price, false),
             AccountMeta::new_readonly(TOKEN, false),
             AccountMeta::new_readonly(EXCHANGE, false),
         ];
-        Trade { side, amount, minimum_out: 0, accounts, route }
+        let bumps = [bumps[2], bumps[3], escrow_bump];
+        Trade { side, market: 0, bumps, amount, minimum_out: 0, accounts, route }
     }
 
     pub fn trade_instruction(&self, trade: Trade) -> Instruction {
-        let mut data = vec![5, u8::from(trade.side == Side::Sell)];
+        let mut data = vec![5, u8::from(trade.side == Side::Sell), trade.market];
         data.extend(trade.amount.to_le_bytes());
         data.extend(trade.minimum_out.to_le_bytes());
+        data.extend(trade.bumps);
         data.extend(trade.route.calls);
         self.instruction([trade.accounts, trade.route.accounts].concat(), data)
     }

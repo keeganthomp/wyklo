@@ -42,7 +42,14 @@ export const USDC = address('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
 export const SOL = address('So11111111111111111111111111111111111111112')
 const EXCHANGE = address('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4')
 const PRICES = address('rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ')
-const SOL_FEED = 'ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d'
+/** A market as the vault lists it in Vault/Markets.lean. */
+export type Market = { number: number; mint: string; feed: string; exponent: number }
+export const SOL_MARKET: Market = {
+  number: 0,
+  mint: SOL,
+  feed: 'ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d',
+  exponent: -8,
+}
 const USDC_FEED = 'eaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c94a'
 export const DOLLAR = 1_000_000
 
@@ -72,7 +79,7 @@ export class Chain {
   readonly rpc: ReturnType<typeof createSolanaRpc>
   readonly payer: KeyPairSigner
   readonly program: Address
-  readonly solPrice: Address
+  readonly tokenPrice: Address
   readonly usdcPrice: Address
   readonly pool: Address
   readonly poolBump: number
@@ -89,7 +96,7 @@ export class Chain {
     this.surfnet = Surfnet.startWithConfig(mainnet ? { remoteRpcUrl: mainnet } : { offline: true })
     this.rpc = createSolanaRpc(this.surfnet.rpcUrl)
     this.payer = keys.payer
-    ;[this.program, this.solPrice, this.usdcPrice] = keys.addresses as [Address, Address, Address]
+    ;[this.program, this.tokenPrice, this.usdcPrice] = keys.addresses as [Address, Address, Address]
     ;[this.pool, this.poolBump] = keys.pool
     this.surfnet.fundSol(this.payer.address, 1_000_000_000)
     this.surfnet.deploy({ programId: this.program, soPath: join(build, 'vault.so') })
@@ -118,21 +125,21 @@ export class Chain {
     this.surfnet.vm.setClock(slot + 1, Math.max(unixTimestamp, Math.ceil(Date.now() / 1000) + 5))
   }
 
-  /** Prices in dollars, as of now. */
-  publishPrices(sol = 100, usdc = 1) {
+  /** What `market` and USDC cost in dollars, as of now. */
+  publishPrices(market = SOL_MARKET, dollars = 100) {
     const time = this.surfnet.vm.clock().unixTimestamp
-    const price = (key: Address, feed: string, dollars: number) => {
+    const publish = (key: Address, feed: string, exponent: number, price: number) => {
       const data = Buffer.alloc(134)
       data.set([0x22, 0xf1, 0x23, 0x63, 0x9d, 0x7e, 0xf4, 0xcd])
       data[40] = 1
       data.write(feed, 41, 'hex')
-      data.writeBigInt64LE(BigInt(Math.round(dollars * 1e8)), 73)
-      data.writeInt32LE(-8, 89)
+      data.writeBigInt64LE(BigInt(Math.round(price * 10 ** -exponent)), 73)
+      data.writeInt32LE(exponent, 89)
       data.writeBigInt64LE(BigInt(time), 93)
       this.surfnet.setAccount(key, 10_000_000, data, PRICES)
     }
-    price(this.solPrice, SOL_FEED, sol)
-    price(this.usdcPrice, USDC_FEED, usdc)
+    publish(this.tokenPrice, market.feed, market.exponent, dollars)
+    publish(this.usdcPrice, USDC_FEED, -8, 1)
   }
 
   fund(owner: Address, mint: Address, amount: number) {
@@ -148,8 +155,8 @@ export class Chain {
     return BigInt((await this.rpc.getTokenAccountBalance(key).send()).value.amount)
   }
 
-  /** A vault holding 1,000 USDC, with a trading key approved for an hour. */
-  async openVault() {
+  /** A vault holding 1,000 USDC, with accounts for one market and a trading key approved for an hour. */
+  async openVault(market = SOL_MARKET) {
     const [owner, trader] = await Promise.all([newSigner(), newSigner()])
     const derive = (tag: string, key: Address) =>
       getProgramDerivedAddress({ programAddress: this.program, seeds: [tag, encode(key)] })
@@ -158,41 +165,38 @@ export class Chain {
         programAddress: ASSOCIATED,
         seeds: [encode(key), encode(TOKEN), encode(mint)],
       })
+    const mint = address(market.mint)
     const vault = await derive('vlt:', owner.address)
     const swapAuthority = await derive('swp:', vault[0])
     const accounts = await Promise.all([
       token(vault[0], USDC),
-      token(vault[0], SOL),
+      token(vault[0], mint),
       token(swapAuthority[0], USDC),
-      token(swapAuthority[0], SOL),
+      token(swapAuthority[0], mint),
     ])
-    const [usdc, sol, swapUsdc, swapSol] = accounts.map(([key]) => key) as [
+    const [usdc, heldToken, swapUsdc, swapToken] = accounts.map(([key]) => key) as [
       Address,
       Address,
       Address,
       Address,
     ]
     this.fund(vault[0], USDC, 1_000 * DOLLAR)
-    this.fund(vault[0], SOL, 0)
+    this.fund(vault[0], mint, 0)
     this.fund(swapAuthority[0], USDC, 0)
+    this.fund(swapAuthority[0], mint, 0)
+    // Jupiter often goes through SOL to reach another token.
     this.fund(swapAuthority[0], SOL, 0)
     this.surfnet.fundSol(vault[0], 10_000_000)
 
-    const bumps = [vault, swapAuthority, ...accounts].map(([, bump]) => bump)
+    const bumps = accounts.map(([, bump]) => bump)
     const expires = this.surfnet.vm.clock().unixTimestamp + 3_600
     const limits = [expires, 20 * DOLLAR, 200, 10_000 * DOLLAR, 100_000].map(u64)
     await this.send(
       [
         {
           programAddress: this.program,
-          accounts: [
-            signs(owner.address),
-            write(vault[0]),
-            read(swapAuthority[0]),
-            ...accounts.map(([key]) => read(key)),
-            read(SYSTEM),
-          ],
-          data: Uint8Array.of(0, ...bumps),
+          accounts: [signs(owner.address), write(vault[0]), read(swapAuthority[0]), read(SYSTEM)],
+          data: Uint8Array.of(0, vault[1], swapAuthority[1]),
         },
         {
           programAddress: this.program,
@@ -206,11 +210,13 @@ export class Chain {
       owner,
       trader,
       address: vault[0],
+      market,
       usdc,
-      sol,
+      token: heldToken,
       swapAuthority: swapAuthority[0],
       swapUsdc,
-      swapSol,
+      swapToken,
+      bumps,
     }
   }
 
@@ -222,7 +228,7 @@ export class Chain {
       this.poolUsdc,
       vault.swapAuthority,
       this.poolSol,
-      vault.sol,
+      vault.token,
       this.pool,
     ]
     const transfer = (from: number, to: number, authority: number, sum: number) => [
@@ -234,7 +240,7 @@ export class Chain {
     return this.swap(vault, 'buy', amount, minimumOut, [...route, ...extra], data)
   }
 
-  /** Sell `amount` through the exchange, which gets `route` and `data`. */
+  /** Trade `amount` of USDC or the token through the exchange, which gets `route` and `data`. */
   swap(
     vault: Vault,
     side: 'buy' | 'sell',
@@ -244,24 +250,33 @@ export class Chain {
     data: Iterable<number>,
   ): Instruction {
     const buying = side === 'buy'
+    const [usdc, token, swapUsdc, swapToken] = vault.bumps
+    const bumps = [usdc!, token!, buying ? swapUsdc! : swapToken!]
     return {
       programAddress: this.program,
       accounts: [
         signs(vault.trader.address),
         write(vault.address),
         write(vault.usdc),
-        write(vault.sol),
+        write(vault.token),
         read(vault.swapAuthority),
-        write(buying ? vault.swapUsdc : vault.swapSol),
-        write(buying ? vault.swapSol : vault.swapUsdc),
-        read(buying ? USDC : SOL),
-        read(this.solPrice),
+        write(buying ? vault.swapUsdc : vault.swapToken),
+        read(buying ? USDC : address(vault.market.mint)),
+        read(this.tokenPrice),
         read(this.usdcPrice),
         read(TOKEN),
         read(EXCHANGE),
         ...route,
       ],
-      data: Uint8Array.of(5, buying ? 0 : 1, ...u64(amount), ...u64(minimumOut), ...data),
+      data: Uint8Array.of(
+        5,
+        buying ? 0 : 1,
+        vault.market.number,
+        ...u64(amount),
+        ...u64(minimumOut),
+        ...bumps,
+        ...data,
+      ),
     }
   }
 

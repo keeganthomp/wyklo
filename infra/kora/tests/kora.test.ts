@@ -74,12 +74,12 @@ test('a trade too large for the old transaction format lands, and only the fee i
   const [fees, usdc, sol] = await Promise.all([
     chain.balance(kora.feeWallet),
     chain.tokens(vault.usdc),
-    chain.tokens(vault.sol),
+    chain.tokens(vault.token),
   ])
   await sponsor(wyklo, transaction)
   assert.equal(await chain.balance(kora.feeWallet), fees - 15_000n)
   assert.equal(await chain.tokens(vault.usdc), usdc - 10_000_000n)
-  assert.equal(await chain.tokens(vault.sol), sol + 100_000_000n)
+  assert.equal(await chain.tokens(vault.token), sol + 100_000_000n)
 })
 
 test('Kora will not let anything take from the fee wallet', async () => {
@@ -155,6 +155,8 @@ test('the sponsor pays only for one trade or log out', async () => {
 
 test('the sponsor will not pay for tiny trades', async () => {
   await refused(await build([buy(DOLLAR - 1)]), /Only trades/)
+  const sale = chain.swap(vault, 'sell', 10 ** 9, DOLLAR - 1, [], [])
+  await refused(await build([sale]), /Only trades/)
 })
 
 test('nobody can use up a vault’s free trades but its own trading key', async () => {
