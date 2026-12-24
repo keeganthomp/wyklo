@@ -78,7 +78,7 @@ npm test
 
 `npm run test:jupiter` trades a vault through the real Jupiter on a local copy of mainnet. It needs the internet, reads mainnet and never sends to it. Run it after changing what the vault gives the exchange.
 
-`npm run test:devnet` opens a vault on devnet, then buys, sells, tries a terrible trade, logs out and withdraws, with a local Kora and gate. Set `PAYER` to a keypair file with about 0.05 devnet SOL.
+`npm run test:devnet` opens a vault on devnet, then buys, sells, tries a terrible trade, logs out and withdraws, with a local Kora and gate. Set `PAYER` to a keypair file with about 0.05 devnet SOL. To test a deployed gate instead, also set `GATE` to its address and have `http://localhost:4173` in its `ORIGINS`.
 
 ## Try the app on devnet
 

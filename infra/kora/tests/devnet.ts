@@ -1,5 +1,6 @@
 // Opens a vault on devnet and trades it, with Kora paying. Fake money only.
 //   PAYER=<path to a keypair with a little devnet SOL> node tests/devnet.ts
+// It starts a gate here. Set GATE=<address> to test a deployed one that has http://localhost:4173 in its ORIGINS.
 import type { Address, Instruction } from '@solana/kit'
 import * as vault from '../../../src/instant/program.ts'
 import { buildTransaction, freePort, newSigner } from './chain.ts'
@@ -38,11 +39,19 @@ await send(
   [owner],
 )
 
-const { url, feeWallet, stop } = await startGate(await freePort(), ['http://localhost'])
+const origin = 'http://localhost:4173'
+async function deployed(url: string) {
+  const response = await fetch(`${url}/wallet`, { headers: { origin } })
+  if (!response.ok) throw new Error(`${url} answered ${response.status}`)
+  const { feeWallet } = (await response.json()) as { feeWallet: Address }
+  return { url, feeWallet, stop() {} }
+}
+const { GATE } = process.env
+const { url, feeWallet, stop } = await (GATE ? deployed(GATE) : startGate(await freePort(), [origin]))
 async function ask<T>(path: string, content: object) {
   const response = await fetch(url + path, {
     method: 'POST',
-    headers: { origin: 'http://localhost' },
+    headers: { origin },
     body: JSON.stringify(content),
   })
   const answer = (await response.json()) as T & { error?: string }
