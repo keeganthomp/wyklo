@@ -91,12 +91,6 @@ export const markets: Record<Ticker, Market> = {
     '4ca4beeca86f0d164160323817a4e42b10010a724c2217c6ee41b54cd4cc61fc',
   ),
 }
-/** USDC has a feed of its own, so a trade is still valued correctly if it loses its peg. */
-export const usdcFeed = {
-  feed: 'eaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c94a',
-  exponent: -8,
-}
-
 const read = (key: Address): AccountMeta => ({ address: key, role: AccountRole.READONLY })
 const write = (key: Address): AccountMeta => ({ address: key, role: AccountRole.WRITABLE })
 const signs = (key: Address): AccountMeta => ({ address: key, role: AccountRole.READONLY_SIGNER })
@@ -110,7 +104,6 @@ const u64 = (value: number | bigint) => {
 }
 const join = (...parts: ArrayLike<number>[]) =>
   Uint8Array.from(parts.flatMap((part) => Array.from(part)))
-const hex = (text: string) => Uint8Array.from(text.match(/../g)!, (byte) => parseInt(byte, 16))
 
 /** The standard token account of `owner` for `mint`, and its bump. */
 export const tokenAccount = (owner: Address, mint: Address) =>
@@ -136,9 +129,6 @@ export async function addresses(owner: Address) {
 }
 
 export const VAULT_SIZE = 320
-/** Rent for a vault's own account, in lamports. It stays there while the vault exists. */
-export const vaultRent = (lamportsPerByte = 6_960) => (128 + VAULT_SIZE) * lamportsPerByte
-
 /** Who can trade a vault and until when, in milliseconds. Undefined if this is not a vault. */
 export function readVault(data: Uint8Array) {
   if (data.length !== VAULT_SIZE) return
@@ -169,16 +159,7 @@ export const sendSol = (from: Address, to: Address, lamports: number): Instructi
   data: join([2, 0, 0, 0], u64(lamports)),
 })
 
-export async function sendTokens(owner: Address, to: Address, mint: Address, amount: bigint) {
-  const [[from], [into]] = await Promise.all([tokenAccount(owner, mint), tokenAccount(to, mint)])
-  return {
-    programAddress: TOKEN,
-    accounts: [write(from), write(into), signs(owner)],
-    data: join([3], u64(amount)),
-  } satisfies Instruction
-}
-
-/** Open a vault. Its address must already hold `vaultRent`. */
+/** Open a vault. Its address must already hold the rent for `VAULT_SIZE` bytes. */
 export const create = (at: Addresses): Instruction => ({
   programAddress: devnet.program,
   accounts: [signs(at.owner), write(at.vault), read(at.swapAuthority), read(SYSTEM)],
@@ -310,30 +291,3 @@ export async function mintTestTokens(to: Address, mint: Address, amount: bigint)
     data: join([bump], exchangeCall([1, 2, 3], MINT, amount)),
   }
 }
-
-export const PRICE_SIZE = 134
-
-/** Post a test price to an account that devnet's price program owns. The account signs. */
-export function postPrice(
-  account: Address,
-  { feed, exponent }: { feed: string; exponent: number },
-  dollars: number,
-  time: number,
-): Instruction {
-  const data = new Uint8Array(PRICE_SIZE)
-  const view = new DataView(data.buffer)
-  data.set([0x22, 0xf1, 0x23, 0x63, 0x9d, 0x7e, 0xf4, 0xcd])
-  data[40] = 1
-  data.set(hex(feed), 41)
-  view.setBigInt64(73, BigInt(Math.round(dollars * 10 ** -exponent)), true)
-  view.setInt32(89, exponent, true)
-  view.setBigInt64(93, BigInt(time), true)
-  return { programAddress: devnet.prices, accounts: [pays(account)], data }
-}
-
-/** Create an account for `postPrice`. Both sign. */
-export const createPriceAccount = (payer: Address, account: Address, lamports: number): Instruction => ({
-  programAddress: SYSTEM,
-  accounts: [pays(payer), pays(account)],
-  data: join([0, 0, 0, 0], u64(lamports), u64(PRICE_SIZE), encode(devnet.prices)),
-})

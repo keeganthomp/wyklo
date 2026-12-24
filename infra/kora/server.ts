@@ -12,10 +12,10 @@ import {
 } from '@solana/kit'
 import { KoraClient } from '@solana/kora'
 import { createClient } from 'redis'
-import { devnet, PRICE_SIZE } from '../../src/instant/program.ts'
+import { devnet } from '../../src/instant/program.ts'
 import { buildTransaction } from '../../src/instant/transaction.ts'
 import { gate } from './gate.ts'
-import { jupiterPrices, priceKeeper } from './prices.ts'
+import { jupiterPrices, PRICE_SIZE, priceKeeper } from './prices.ts'
 import { sponsor } from './sponsor.ts'
 import { watcher } from './watch.ts'
 

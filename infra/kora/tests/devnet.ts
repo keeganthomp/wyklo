@@ -17,10 +17,11 @@ const held = async (mint: Address) => {
 }
 const open = (holder: Address, mint: Address) => vault.openTokenAccount(payer.address, holder, mint)
 
+const rent = Number(await rpc.getMinimumBalanceForRentExemption(BigInt(vault.VAULT_SIZE)).send())
 await send(
   'Open a vault, add 100 test USDC and approve a trading key',
   [
-    vault.sendSol(payer.address, at.vault, vault.vaultRent()),
+    vault.sendSol(payer.address, at.vault, rent),
     vault.create(at),
     await open(at.vault, usdc),
     await open(at.vault, SOL.mint),

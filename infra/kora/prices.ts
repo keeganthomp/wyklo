@@ -2,19 +2,16 @@
 // They are real market prices from Jupiter, but nobody signs them, so this is only for fake money.
 import { createHmac } from 'node:crypto'
 import {
+  AccountRole,
+  address,
   createKeyPairSignerFromPrivateKeyBytes,
+  getAddressEncoder,
   type Address,
   type Instruction,
   type KeyPairSigner,
 } from '@solana/kit'
 import { assets, type Ticker } from '../../src/market/assets.ts'
-import {
-  createPriceAccount,
-  markets,
-  postPrice,
-  PRICE_SIZE,
-  usdcFeed,
-} from '../../src/instant/program.ts'
+import { devnet, markets } from '../../src/instant/program.ts'
 
 /** How long everyone shares one post, in milliseconds. Leaves a trade several seconds to land. */
 const SHARED_FOR = 2_500
@@ -65,7 +62,7 @@ export function priceKeeper({ payer, seed, rent, exists, send, dollars }: Keeper
       [
         ...missing.map((address) => createPriceAccount(payer.address, address, rent)),
         postPrice(token.address, markets[symbol], price, now),
-        postPrice(usdc.address, usdcFeed, 1, now),
+        postPrice(usdc.address, USDC, 1, now),
       ],
       [payer, ...signers],
     )
@@ -104,4 +101,44 @@ export function jupiterPrices() {
     if (!price) throw new Error(`No price for ${symbol}`)
     return price
   }
+}
+
+const SYSTEM = address('11111111111111111111111111111111')
+/** Pyth's feed for USDC, so a trade is still valued correctly if it loses its peg. */
+const USDC = {
+  feed: 'eaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c94a',
+  exponent: -8,
+}
+/** The size of Pyth's price accounts, whose layout these copy. */
+export const PRICE_SIZE = 134
+
+/** Post to an account that devnet's price program owns. The account signs. */
+function postPrice(
+  account: Address,
+  { feed, exponent }: { feed: string; exponent: number },
+  dollars: number,
+  time: number,
+): Instruction {
+  const data = Buffer.alloc(PRICE_SIZE)
+  data.set([0x22, 0xf1, 0x23, 0x63, 0x9d, 0x7e, 0xf4, 0xcd])
+  data[40] = 1
+  data.write(feed, 41, 'hex')
+  data.writeBigInt64LE(BigInt(Math.round(dollars * 10 ** -exponent)), 73)
+  data.writeInt32LE(exponent, 89)
+  data.writeBigInt64LE(BigInt(time), 93)
+  return {
+    programAddress: devnet.prices,
+    accounts: [{ address: account, role: AccountRole.WRITABLE_SIGNER }],
+    data,
+  }
+}
+
+/** Create an account for `postPrice`. Both sign. */
+function createPriceAccount(payer: Address, account: Address, lamports: number): Instruction {
+  const data = Buffer.alloc(52)
+  data.writeBigUInt64LE(BigInt(lamports), 4)
+  data.writeBigUInt64LE(BigInt(PRICE_SIZE), 12)
+  data.set(getAddressEncoder().encode(devnet.prices), 20)
+  const accounts = [payer, account].map((key) => ({ address: key, role: AccountRole.WRITABLE_SIGNER }))
+  return { programAddress: SYSTEM, accounts, data }
 }
