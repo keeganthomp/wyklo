@@ -50,6 +50,16 @@ Cloudflare's free plan caches scripts and fonts near visitors and limits each ad
 
 To undo it, remove `EDGE_KEY` from the service first, then set the records back to **DNS only**. The mapped certificates last 90 days. Check in the month before they expire that Google has renewed them. If not, set the records to **DNS only** until it has, with `EDGE_KEY` removed.
 
+### Outage and error alerts
+
+[alerts.sh](../../scripts/alerts.sh) emails one address when the site needs attention. It needs `jq` and an account that can edit Cloud Monitoring. Run it by hand, and again after changing a rule. It replaces its own checks and rules, which all have names starting with "Wyklo".
+
+- **Down:** the app or a chart's candles fail from two regions. Google asks every minute from six places, through Cloudflare, so the checks keep working once `EDGE_KEY` is set.
+- **Failing requests:** five or more 5xx responses in five minutes.
+- **Logged errors:** more than ten in ten minutes, which usually means Helius or Birdeye is failing.
+
+The checks stay within the free million runs a month. Google plans to charge for alert rules [no sooner than September 2027](https://cloud.google.com/products/observability/pricing). Errors that only happen in a visitor's browser are not covered. The checks run on Google Cloud too, so a wide Google outage could delay an alert.
+
 ### Keyless delivery
 
 Use a separate release service account. Grant Artifact Registry Writer on the release repository, Service Account User on the runtime account, and Cloud Run Invoker on this service. Grant a custom role on this service with `run.services.get`, `run.services.update`, `run.revisions.get`, `run.revisions.list` and `run.operations.get`. The release account needs no project administration, direct database grants or IAM policy writes.
