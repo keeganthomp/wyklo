@@ -68,6 +68,58 @@
   font: inherit;
   color: var(--ink);
   overflow-wrap: anywhere;
+  /* Holds room for the copy button, so it can't wrap to a line of its own. */
+  padding-right: 24px;
+}
+.market #copy {
+  position: absolute;
+  display: inline-grid;
+  margin: 0.45em 0 0 -16px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--quiet);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+/* A comfortable tap area around a small icon. */
+#copy::after {
+  content: '';
+  position: absolute;
+  inset: -13px;
+}
+#copy svg {
+  grid-area: 1 / 1;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition:
+    opacity var(--base) var(--ease),
+    transform var(--base) var(--ease),
+    color var(--fast);
+}
+#copy:hover {
+  color: var(--gray);
+}
+#copy .check,
+#copy.done .copy {
+  opacity: 0;
+  transform: scale(0.6);
+}
+#copy.done .check {
+  opacity: 1;
+  transform: none;
+  color: var(--ink);
+}
+@media (scripting: none) {
+  .market #copy {
+    display: none;
+  }
 }
 .guide.market p a,
 .others a {

@@ -112,7 +112,7 @@ test('every market has its own page, linked from the homepage and sitemap', asyn
   for (const symbol of symbols) {
     const path = marketPath(symbol)
     const page = await (await get(path)).text()
-    assert.ok(page.includes(assets[symbol].mint))
+    assert.ok(page.includes(`<code>${assets[symbol].mint}</code><button id="copy"`))
     assert.ok(page.includes(`href="/app#chart=${symbol}:15m"`))
     assert.ok(page.includes('<!--quote-->'))
     assert.ok(sitemap.includes(`<loc>${origin}${path}</loc>`))
