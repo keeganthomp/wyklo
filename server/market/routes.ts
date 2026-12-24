@@ -13,15 +13,20 @@ export interface MarketData {
 }
 const compress = promisify(gzip)
 const maxViewers = 900
+// Enough for an office behind one address, but not for one person to take every place.
+const maxPerNetwork = 60
 const maxBacklog = 64 * 1024
 
 export function marketRoutes({ prices, history }: MarketData) {
   // Compress each history once, however many people read it.
   const bodies = new WeakMap<History, Promise<Buffer>>()
+  const watching = new Map<string, number>()
 
-  function stream(req: IncomingMessage, res: ServerResponse) {
+  function stream(req: IncomingMessage, res: ServerResponse, network = '') {
+    const others = watching.get(network) ?? 0
     // Leave room for pages, history and chart rooms on the same server.
-    if (prices.viewers >= maxViewers) return void res.writeHead(503, { 'retry-after': '5' }).end()
+    if (prices.viewers >= maxViewers || (network && others >= maxPerNetwork))
+      return void res.writeHead(503, { 'retry-after': '5' }).end()
     res.writeHead(200, { 'content-type': 'text/event-stream', 'x-accel-buffering': 'no' })
     // Spread out reconnections after a release.
     res.write(`retry: ${1000 + Math.floor(Math.random() * 3000)}\n\n`)
@@ -30,7 +35,13 @@ export function marketRoutes({ prices, history }: MarketData) {
       // Drop a stalled reader instead of queueing prices that are already old.
       if (res.writableLength > maxBacklog) res.destroy()
     })
-    res.on('close', leave)
+    watching.set(network, others + 1)
+    res.on('close', () => {
+      leave()
+      const left = watching.get(network)! - 1
+      if (left) watching.set(network, left)
+      else watching.delete(network)
+    })
     req.on('error', leave)
   }
 
@@ -54,13 +65,13 @@ export function marketRoutes({ prices, history }: MarketData) {
   }
 
   // Returns false for a path that belongs to someone else.
-  return (req: IncomingMessage, res: ServerResponse, path: string) => {
+  return (req: IncomingMessage, res: ServerResponse, path: string, network?: string) => {
     const [, symbol, frame] = /^\/api\/candles\/(\w+)\/(\w+)$/.exec(path) ?? []
     if (path !== '/api/prices' && !symbol) return false
     const site = req.headers['sec-fetch-site']
     if (site && site !== 'same-origin') res.writeHead(403).end()
     else if (req.method !== 'GET') res.writeHead(405).end()
-    else if (!symbol) stream(req, res)
+    else if (!symbol) stream(req, res, network)
     else
       candles(req, res, symbol, frame).catch(() => {
         if (!res.headersSent) res.writeHead(503, { 'cache-control': 'no-store', 'retry-after': '5' })

@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { createAppServer } from '../server/http.ts'
 import { paperRooms } from '../server/room-access.ts'
 import { database } from './db.mjs'
+import { demoMarket } from './demo-market.mjs'
 
 const html = '<!doctype html><html><head></head><body>' + 'x'.repeat(2048) + '</body></html>'
 const paper = html.replace('<head>', '<head><meta name="wyklo-paper-only" content="true">')
@@ -190,38 +191,38 @@ test('busy Paper rooms leave chart capacity and release slots after success and 
     async fetch(request) {
       if (request.method === 'GET') return new Response('chart')
       await request.text()
-      if (pending.length >= 24) return new Response('unexpected dispatch')
+      if (pending.length >= 64) return new Response('unexpected dispatch')
       const work = Promise.withResolvers()
       pending.push(work)
-      if (pending.length === 24) full.resolve()
+      if (pending.length === 64) full.resolve()
       return work.promise
     },
   }
   const base = await serve(t, app, {}, { rooms: assert.fail })
   const send = () => post(base + '/api/room', '{}', { origin: base })
-  const batch = () => Array.from({ length: 24 }, send)
+  const batch = () => Array.from({ length: 64 }, send)
   const first = batch()
   await Promise.race([full.promise, ...first])
-  assert.equal(pending.length, 24)
+  assert.equal(pending.length, 64)
   const busy = await send()
   assert.equal(busy.status, 429)
   assert.equal(busy.headers.get('retry-after'), '1')
   assert.equal(busy.headers.get('cache-control'), 'no-store')
-  assert.equal(pending.length, 24)
+  assert.equal(pending.length, 64)
   assert.equal(await (await fetch(base + '/app')).text(), 'chart')
   assert.equal(await (await fetch(base + '/healthz')).text(), 'ok')
   assert.equal((await post(base + '/app', '{}')).status, 405)
   pending.forEach((task, i) => (i % 2 ? task.reject(Error()) : task.resolve(new Response('ok'))))
   const results = await Promise.all(first)
-  assert.equal(results.filter((r) => r.status === 503).length, 12)
-  assert.equal(results.filter((r) => r.status === 200).length, 12)
+  assert.equal(results.filter((r) => r.status === 503).length, 32)
+  assert.equal(results.filter((r) => r.status === 200).length, 32)
   // A second full batch must fit even if the previous one had failed calls.
   pending.length = 0
   full = Promise.withResolvers()
   const second = batch()
   await Promise.race([full.promise, ...second])
   pending.forEach((task) => task.resolve(new Response('ok')))
-  assert.equal(pending.length, 24)
+  assert.equal(pending.length, 64)
   assert.ok((await Promise.all(second)).every((r) => r.status === 200))
 })
 
@@ -271,7 +272,7 @@ test('public charts reject unauthorized room and trade calls before storage', as
   const now = Date.now()
   t.mock.method(Date, 'now', () => now)
   const responses = await Promise.all(
-    Array.from({ length: 200 }, () => post(url, JSON.stringify(create), { origin: base })),
+    Array.from({ length: 600 }, () => post(url, JSON.stringify(create), { origin: base })),
   )
   assert.ok(
     responses.every(
@@ -309,4 +310,29 @@ test('with an edge key, only requests that came through Cloudflare are answered'
   assert.equal(await get('/api/prices', { 'x-wyklo-edge': 'k'.repeat(42) }), 403)
   assert.equal(await get('/app', { 'x-wyklo-edge': edgeKey }), 200)
   assert.equal(await get('/healthz'), 200)
+})
+
+test('behind Cloudflare, one network cannot take every price stream or room request', async (t) => {
+  const edgeKey = 'k'.repeat(43)
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const app = { fetch: async () => new Response('ok') }
+  const base = await serve(t, app, { edgeKey, market: demoMarket() }, { rooms: assert.fail })
+  const aborted = new AbortController()
+  t.after(() => aborted.abort())
+  const from = (address) => ({ 'x-wyklo-edge': edgeKey, 'cf-connecting-ip': address, origin: base })
+  async function statuses(count, send) {
+    const replies = await Promise.all(Array.from({ length: count }, (_, i) => send(i)))
+    return replies.filter((r) => r.status === 200).length
+  }
+  const watch = (address) =>
+    fetch(base + '/api/prices', { headers: from(address), signal: aborted.signal })
+  // Addresses in one IPv6 range count together.
+  assert.equal(await statuses(70, (i) => watch('2001:db8:1:2:' + i + '::1')), 60)
+  assert.equal((await watch('192.0.2.1')).status, 200)
+  const room = (address) => post(base + '/api/room', '{}', from(address))
+  let allowed = 0
+  for (let i = 0; i < 10; i++) allowed += await statuses(20, () => room('192.0.2.1'))
+  assert.equal(allowed, 142)
+  assert.equal((await room('192.0.2.2')).status, 200)
 })

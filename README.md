@@ -158,7 +158,7 @@ The room module loads on demand. WebRTC data channels carry cursor previews, typ
 
 - A room reserves one of its 12 seats for the host. New joins reclaim guest seats after 30 seconds without a heartbeat. Anyone with a link can still occupy a free seat.
 - Each participant can send four messages immediately and recovers one message per second. Drawing, undo and clear share a separate allowance of 18 edits with roughly six restored per second. Changing tabs or reconnecting with the same active session does not reset these limits.
-- Rooms need a host code, and guests need the signed invite. Each seat then proves itself with its own token. The server never reads client IP headers. An approved host can create four rooms at once and regains one every 30 seconds. A room admits 20 join attempts at once, then one per second.
+- Rooms need a host code, and guests need the signed invite. Each seat then proves itself with its own token. Limits per network apply only behind Cloudflare, which supplies the address. The server keeps it in memory and never stores or logs it. An approved host can create four rooms at once and regains one every 30 seconds. A room admits 20 join attempts at once, then one per second.
 - Per-process throttles protect parsing and storage, and Firestore enforces the same limits across replicas. HTTP 429 responses include a retry delay. The client does not replay a rejected edit. In large rooms, the host batches ordinary cursor motion for up to 8 ms. Drawing samples bypass that delay. Direct previews expire and never grant editing rights.
 - Monitor rejected requests, database latency and capacity. Rate limits reduce abuse but cannot distinguish a coordinated botnet from real guests.
 
