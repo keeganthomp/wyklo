@@ -14,6 +14,9 @@ const files = {
   'app.html': ['text/html', '<head><!-- discovery --><script src="app.js"></script></head>'],
   'index.html': ['text/html', '<head><!-- discovery --></head><!-- footer -->'],
   'inter.woff2': ['font/woff2', font.toString('base64')],
+  'wyklo.svg': ['image/svg+xml', '<svg/>'],
+  'alert-worker.js': ['text/javascript', 'icon="/wyklo-192.png"'],
+  'manifest.webmanifest': ['application/manifest+json', '{"src":"/wyklo-512.png"}'],
 }
 discover(files, 'home.css', origin)
 globalThis.__FILES__ = files
@@ -31,6 +34,33 @@ test('a bundled font decodes once and each request gets independent bytes', asyn
   assert.equal(next.headers.get('content-type'), 'font/woff2')
   assert.deepEqual(Buffer.from(await next.arrayBuffer()), font)
   assert.equal(decode.mock.callCount(), 1)
+})
+
+test('every mention of an icon changes when its drawing does', async () => {
+  for (const [type, data] of Object.values(files))
+    if (!/^(image|font)\//.test(type)) assert.doesNotMatch(data, /\/wyklo(-\d+)?\.(svg|png)(?!\?v=)/)
+  const links = (built) =>
+    ['index.html', 'charts', 'alert-worker.js', 'manifest.webmanifest'].map((key) =>
+      built[key][1].match(/\/wyklo(-\d+)?\.(svg|png)\?v=[0-9a-f]{8}/g),
+    )
+  const [home, guide, push, manifest] = links(files)
+  assert.deepEqual(home, guide)
+  for (const link of [...home, ...push, ...manifest])
+    assert.match((await get(link)).headers.get('content-type'), /^image\//)
+  const redrawn = {
+    'app.html': ['text/html', ''],
+    'index.html': ['text/html', '<!-- discovery -->'],
+    'wyklo.svg': ['image/svg+xml', '<svg></svg>'],
+  }
+  discover(redrawn, 'home.css', origin)
+  assert.notEqual(redrawn.charts[1].match(/wyklo\.svg\?v=\w+/)[0], guide[0].slice(1))
+})
+
+test('a browser that asks for favicon.ico gets the icon', async () => {
+  const response = await get('/favicon.ico')
+  assert.equal(response.headers.get('content-type'), 'image/png')
+  const icon = Buffer.from(await response.arrayBuffer())
+  assert.deepEqual(icon, Buffer.from(files['wyklo-48.png'][1], 'base64'))
 })
 
 test('only public pages appear in the sitemap and have readable metadata', async () => {
