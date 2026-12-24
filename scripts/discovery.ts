@@ -123,7 +123,7 @@ const guides = [
       ],
       [
         'What stays private in the room?',
-        'Each person decides whether to share trade markers. Balances and order sizes stay private. Direct connections may reveal your IP address to other participants.',
+        'Each person decides whether to share trade markers. Balances and order sizes stay private. Nobody in the room sees your IP address, because cursors travel through a relay.',
       ],
     ],
   },

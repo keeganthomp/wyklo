@@ -111,6 +111,11 @@ export interface Board {
   messages: Message[]
   lines: Line[]
 }
+// A way through the relay, and how long it lasts.
+export interface Relay {
+  server: RTCIceServer
+  lifeMs: number
+}
 export interface Update {
   revision: number
   people?: Peer[]
@@ -118,6 +123,7 @@ export interface Update {
   delta?: { op: 'chat'; item: Message } | { op: 'add'; item: Line }
   deltas?: NonNullable<Update['delta']>[]
   locked?: boolean
+  relay?: Relay | null
 }
 export interface Joined extends Update {
   id: string
@@ -133,6 +139,7 @@ export interface Sync {
   viewport?: Viewport
   linked: boolean
   answered: boolean
+  relay?: boolean
   cursor?: Cursor | null
   trades?: SharedTrade[]
   tradeRev?: number

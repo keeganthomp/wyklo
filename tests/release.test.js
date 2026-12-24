@@ -162,6 +162,17 @@ test('a configured Paper service accepts its optional public notification key', 
   assert.deepEqual(events, ['push', 'candidate', 'promote', 'live'])
 })
 
+test('a configured Paper service accepts its optional relay key', { skip }, (t) => {
+  const events = run(t, '', (states) => {
+    for (const state of Object.values(states))
+      state.spec.template.spec.containers[0].env.push({
+        name: 'RELAY_KEY',
+        valueFrom: { secretKeyRef: { name: 'relay', key: '1' } },
+      })
+  })
+  assert.deepEqual(events, ['push', 'candidate', 'promote', 'live'])
+})
+
 test('a Paper service may still carry its old host hashes', { skip }, (t) => {
   const events = run(t, '', (states) => {
     for (const state of Object.values(states))
@@ -186,6 +197,7 @@ for (const [name, change] of Object.entries({
     spec.containers[0].env.push({ name: 'VAPID_PRIVATE_KEY', value: 'invalid' }),
   'invalid notification key': (_, spec) =>
     spec.containers[0].env.push({ name: 'ALERTS_PUBLIC_KEY', value: 'invalid' }),
+  'exposed relay key': (_, spec) => spec.containers[0].env.push({ name: 'RELAY_KEY', value: 'plain' }),
   'exposed edge key': (_, spec) => (spec.containers[0].env[5] = { name: 'EDGE_KEY', value: 'plain' }),
   // Rooms are open to anyone, and their limits need to know who is asking.
   'missing edge key': (_, spec) => spec.containers[0].env.splice(5, 1),

@@ -2,14 +2,20 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { links } from '../src/rooms/links.ts'
 
+const relay = { server: { urls: 'turn:relay.test' }, lifeMs: 3_600_000 }
 function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const channels = []
+  const configs = []
   class Connection {
-    iceGatheringState = 'complete'
+    constructor(config) {
+      configs.push(config)
+    }
     localDescription = { sdp: 'test' }
     close() {}
-    setLocalDescription() {}
+    setLocalDescription() {
+      this.onicecandidate({ candidate: { candidate: 'relay' } })
+    }
     setRemoteDescription() {
       this.ondatachannel({ channel: this.createDataChannel() })
     }
@@ -59,8 +65,8 @@ function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
     { id: 'host' },
     ...Array.from({ length: 11 }, (_, i) => ({ id: String(i), offer: 'sdp' })),
   ]
-  direct.sync(people)
-  return { channels, received, direct, people, views, wake, typing }
+  direct.sync(people, 0, relay)
+  return { configs, channels, received, direct, people, views, wake, typing }
 }
 const sample = (seq, from = 'spoof') => ({ from, seq, cursor: { symbol: 'SOL', p: [seq, 1] } })
 
@@ -311,4 +317,23 @@ test('a guest never sees its own typing echoed', (t) => {
   channels[0].push({ typing: '0' })
   channels[0].push({ typing: '4' })
   assert.deepEqual(typing, ['4'])
+})
+
+test('rooms connect only through the relay, and renew a pass before it ends', (t) => {
+  const { configs, channels, direct, people } = connect(t, '0')
+  assert.deepEqual(configs, [{ iceServers: [relay.server], iceTransportPolicy: 'relay' }])
+  assert.equal(direct.needsRelay(), false)
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  now += relay.lifeMs
+  direct.sync(people)
+  assert.equal(direct.has('host'), false)
+  assert.equal(direct.needsRelay(), true)
+  assert.equal(direct.needsRelay(), false, 'one request at a time')
+  direct.sync(people, 0, null)
+  assert.equal(channels.length, 1, 'never connects without a relay')
+  now += 20_000
+  assert.equal(direct.needsRelay(), true)
+  direct.sync(people, 0, relay)
+  assert.equal(channels.length, 2)
 })

@@ -152,7 +152,7 @@ In a room, drag your own drawing handles while you have drawing access. The serv
 
 The unlisted link expires after 24 hours. Keep the host tab open. Reloading that tab restores access via session storage. A link alone gives no host privileges. End room deletes chat and drawings. [limits.ts](src/shared/limits.ts) sets how many people, messages and drawings a room holds.
 
-The room module loads on demand. WebRTC data channels carry cursor previews, typing hints and change notifications through the host. A typing hint says only who is writing, never what, and needs a direct connection. Direct connections can reveal network addresses between guests and the host. The server relays motion when a direct connection is unavailable. The server validates access and serializes committed edits with revision checks. A separate canvas interpolates remote motion without repainting candles.
+The room module loads on demand. WebRTC data channels carry cursor previews, typing hints and change notifications through the host. A typing hint says only who is writing, never what, and needs a data channel. Channels only ever run through [Cloudflare’s relay](https://developers.cloudflare.com/realtime/turn/), so nobody in a room learns anyone else’s network address. The server also strips every other address from connection details. When the relay is unavailable, the server carries motion itself, more slowly. Local rooms have no relay. The server validates access and serializes committed edits with revision checks. A separate canvas interpolates remote motion without repainting candles.
 
 ### Room capacity and abuse controls
 
@@ -161,6 +161,7 @@ The room module loads on demand. WebRTC data channels carry cursor previews, typ
 - Each participant has separate allowances for messages, edits and controls. Changing tabs or reconnecting with the same active session does not reset these limits.
 - Guests need the signed invite, and each seat then proves itself with its own token. A server starts rooms only when `EDGE_KEY` shows requests came through Cloudflare, which supplies the address. Limits per network depend on it. The server keeps addresses in memory and never stores or logs them.
 - Each server has a daily spending limit for rooms, and each network a small share of it. When the day’s money runs low, new rooms and joins wait first. Allowances refill steadily and reset when a server restarts.
+- [relay.ts](server/relay.ts) gives each current participant a short-lived pass to the relay. Cloudflare has no spending cap, so the server checks usage every minute. Near the free allowance it stops giving passes and revokes the ones it gave.
 - Names cannot copy the host’s or another guest’s, and hidden characters are dropped.
 - Per-process throttles protect parsing and storage, and Firestore enforces the same limits across replicas. HTTP 429 responses include a retry delay. The client does not replay a rejected edit. In large rooms, the host batches ordinary cursor motion for up to 8 ms. Drawing samples bypass that delay. Direct previews expire and never grant editing rights.
 - Monitor rejected requests, database latency and capacity. Rate limits reduce abuse but cannot distinguish a coordinated botnet from real guests.

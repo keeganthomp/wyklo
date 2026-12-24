@@ -39,9 +39,11 @@ snapshot() {
             (.key | type == "string" and test("^[1-9][0-9]*$"))));
         def alerts: any(.name == "ALERTS_PUBLIC_KEY" and .valueFrom == null and
           (.value | type == "string" and length == 87 and test("^B[A-Za-z0-9_-]{86}$")));
+        def relay: any(.name == "RELAY_KEY");
         # Unused since rooms opened to everyone. Delete it from the service, then here.
         def oldHosts: any(.name == "ROOM_HOST_HASHES");
-        (length == 6 + (if alerts then 1 else 0 end) + (if oldHosts then 1 else 0 end)) and
+        (length == 6 + (if alerts then 1 else 0 end) + (if oldHosts then 1 else 0 end) + (if relay then 1 else 0 end)) and
+        ((relay | not) or pinned("RELAY_KEY")) and
         any(.name == "ROOM_STORE" and .value == "firestore") and
         any(.name == "LIVE_TRADING" and .value == "false") and
         # Room limits need to know who is asking, and only Cloudflare can say.
