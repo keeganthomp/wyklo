@@ -74,6 +74,7 @@
 .instant[data-blocked] :is(.sides, .sum, .keys),
 .instant[data-screen='trade'] .sum small,
 .instant:not([data-screen='trade']) .sum span,
+.instant:not([data-screen='add'], [data-screen='withdraw']) .max,
 .instant:is([data-screen='start'], [data-screen='deposit'], [data-screen='account'], [data-screen='how'])
   :is(.sum, .keys),
 .instant[data-screen='account'][data-phase='idle'] .act,
@@ -143,6 +144,14 @@
 }
 .instant .sum input::placeholder {
   color: inherit;
+}
+.instant .max {
+  flex: none;
+  align-self: center;
+  height: 28px;
+  padding: 0 12px;
+  color: var(--gray);
+  background: var(--tint);
 }
 #content .instant .note {
   min-height: 1.45em;
@@ -276,20 +285,15 @@
   width: 15px;
   color: var(--gray);
 }
-.instant .max {
-  height: 24px;
-  margin-right: 8px;
-  padding: 0 9px;
-  font-size: var(--small);
-  color: var(--gray);
-  background: var(--tint);
-}
 .instant .between > :first-child {
   color: var(--gray);
 }
 #content .instant .lineitem {
   justify-content: space-between;
   font-size: 15px;
+}
+#content .instant[data-screen='account'] .lineitem:last-child {
+  padding-inline: 0;
 }
 #content .instant [role='switch'] {
   padding-inline: 0;
@@ -316,7 +320,13 @@
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px var(--edge);
 }
-.instant .path span:nth-of-type(2) .i {
+.instant .path b {
+  white-space: nowrap;
+  margin-top: -6px;
+  font-weight: 400;
+  color: var(--gray);
+}
+.instant .path .lock .i {
   color: var(--bg);
   background: var(--ink);
 }
@@ -339,6 +349,24 @@
   border-radius: 50%;
   background: var(--up);
   animation: trade 2.4s ease-in-out infinite alternate;
+}
+.instant.touch .path {
+  justify-content: space-between;
+  padding-block: 0;
+}
+.instant.touch .path .i {
+  width: 48px;
+  height: 48px;
+  padding: 13px;
+}
+.instant.touch .path i {
+  margin-top: 24px;
+}
+/* A short phone keeps the balances and drops the drawing. */
+@media (height <= 600px) {
+  .instant.touch[data-screen]:not([data-screen='how']) .path :is(.i, i) {
+    display: none;
+  }
 }
 @keyframes trade {
   to {

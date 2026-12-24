@@ -29,6 +29,7 @@ export function practiceVault(price: (symbol: Ticker) => number | undefined): Va
   }
 
   return {
+    label: 'Practice',
     wallets: () => ['Practice wallet'],
     async connect() {
       await wait(900)

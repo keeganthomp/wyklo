@@ -21,8 +21,11 @@ interface Order {
 
 // The person's own vault. Every call settles, or rejects with `Stopped` or an ordinary error.
 export interface Vault {
+  // Says when the money is not real. Mainnet needs no label.
+  label?: string
   wallets(): string[]
-  connect(wallet: string): Promise<Account>
+  // When `silent`, only a wallet that already knows Wyklo connects, and it asks nothing.
+  connect(wallet: string, silent?: boolean): Promise<Account>
   // Look again at what the connected wallet and its vault hold.
   read(): Promise<Account>
   // Put `testMoney` free test USDC in the wallet.

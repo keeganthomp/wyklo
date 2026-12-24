@@ -363,11 +363,12 @@ export function devnetVault(gate: string): Vault {
   }
 
   return {
+    label: 'Devnet',
     wallets: () => usable().map(({ name }) => name),
-    async connect(name) {
+    async connect(name, silent) {
       const wallet = usable().find((found) => found.name === name)
       if (!wallet) throw Error('Wallet not found')
-      const { accounts } = await wallet.features['standard:connect'].connect()
+      const { accounts } = await wallet.features['standard:connect'].connect({ silent })
       const chosen = accounts[0] ?? wallet.accounts[0]
       if (!chosen) throw Error('No account')
       connected = { wallet, account: chosen, at: await program.addresses(address(chosen.address)) }
