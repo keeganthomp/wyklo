@@ -5,6 +5,7 @@ import {
   candleIndex,
   daySeconds,
   frameKeys,
+  historySize,
   normalize,
   trim,
   validWarmup,
@@ -39,7 +40,6 @@ declare global {
   }
 }
 
-const historySize = 400
 const watchConcurrency = 2
 const empty: never[] = []
 export const savedPath = (symbol: Ticker, frame: Frame) => '/data/' + symbol + '-' + frame + '.json'
