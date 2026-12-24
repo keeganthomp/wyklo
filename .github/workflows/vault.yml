@@ -18,6 +18,8 @@ jobs:
   vault:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      kora: 3.1.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,13 +36,27 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/elan-init" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      # Only the pinned compiler and Kora are kept between runs. The vault and its proofs are always built from scratch.
+      - name: Restore the Lean compiler
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: programs/vault/.lake/packages
+          key: lean-svm-${{ runner.os }}-${{ hashFiles('programs/vault/lean-toolchain', 'programs/vault/lake-manifest.json') }}
       - name: Check the proofs and attack the vault
         run: programs/vault/check.sh
-      - name: Install Kora and Redis
+      - name: Install Redis
         run: |
           sudo apt-get update && sudo apt-get install -y redis-server libssl-dev pkg-config
           sudo systemctl stop redis-server
-          cargo +1.97.1 install kora-cli --version 3.1.0 --locked
+      - name: Restore Kora
+        id: kora
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ~/.cargo/bin/kora
+          key: kora-${{ runner.os }}-${{ env.kora }}
+      - name: Build Kora
+        if: steps.kora.outputs.cache-hit != 'true'
+        run: cargo +1.97.1 install kora-cli --version "$kora" --locked
       - name: Attack the fee wallet
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
