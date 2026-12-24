@@ -92,6 +92,10 @@ export const markets: Record<Ticker, Market> = {
   ),
 }
 
+// The token program's checked transfer, which names the token so that a wallet can show it.
+const transferTag = 12
+const usdcDecimals = 6
+
 // The vault's instructions.
 const approveTag = 0
 const revokeTag = 1
@@ -165,6 +169,19 @@ export const sendSol = (from: Address, to: Address, lamports: number): Instructi
   accounts: [pays(from), write(to)],
   data: join([2, 0, 0, 0], u64(lamports)),
 })
+
+// Move USDC from the owner's own account to the vault's.
+export async function deposit(at: Addresses, amount: bigint): Promise<Instruction> {
+  const [[from], [to]] = await Promise.all([
+    tokenAccount(at.owner, devnet.usdc),
+    tokenAccount(at.vault, devnet.usdc),
+  ])
+  return {
+    programAddress: tokenProgram,
+    accounts: [write(from), read(devnet.usdc), write(to), signs(at.owner)],
+    data: join([transferTag], u64(amount), [usdcDecimals]),
+  }
+}
 
 export interface Limits {
   // Millionths of a USDC a day. What is used comes back steadily.

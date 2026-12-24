@@ -14,13 +14,11 @@ import { Stopped, wait } from './attempt.ts'
 import { forgetTradingKey, newTradingKey, tradingKey } from './keys.ts'
 import * as program from './program.ts'
 import { buildTransaction, type Options } from './transaction.ts'
-import type { Account, Step, Vault } from './vault.ts'
+import { testMoney, type Account, type Step, type Vault } from './vault.ts'
 
 const rpcUrl = 'https://api.devnet.solana.com'
 const devnetChain = 'solana:devnet'
 const millionths = 1000000
-// Test dollars are free, so there is always this much to add.
-const testMoney = 1000
 // Seven days, less two minutes in case this computer's clock is ahead of Solana's.
 const sessionSeconds = 7 * daySeconds - 120
 // What the panel promises: $25 a day lost to bad prices.
@@ -188,7 +186,7 @@ interface Connected {
 
 export function devnetVault(gate: string): Vault {
   let connected: Connected | undefined
-  let account: Account = { wallet: testMoney, cash: 0, held: {}, until: 0 }
+  let account: Account = { wallet: 0, cash: 0, held: {}, until: 0 }
   let trader: Address | undefined
   let opened = false
   let last: Sent | undefined
@@ -212,20 +210,21 @@ export function devnetVault(gate: string): Vault {
     return answer
   }
 
-  // Read the vault and what it holds.
+  // Read the vault, what it holds and the USDC in the wallet.
   async function refresh() {
     const { at } = connected!
     const symbols = keys(program.markets)
     const mints = [program.devnet.usdc, ...symbols.map((symbol) => program.markets[symbol].mint)]
-    const tokens = await Promise.all(
-      mints.map(async (mint) => (await program.tokenAccount(at.vault, mint))[0]),
-    )
+    const accounts = await Promise.all([
+      program.tokenAccount(at.owner, program.devnet.usdc),
+      ...mints.map((mint) => program.tokenAccount(at.vault, mint)),
+    ])
     const { value } = await rpc<{ value: ({ data: [string]; owner: string } | null)[] }>(
       'getMultipleAccounts',
-      [at.vault, ...tokens],
+      [at.vault, ...accounts.map(([key]) => key)],
       { encoding: 'base64', ...whenFinal },
     )
-    const [vault, ...balances] = value.map((found) => found && fromBase64(found.data[0]))
+    const [vault, wallet, cash, ...balances] = value.map((found) => found && fromBase64(found.data[0]))
     const amount = (data: Uint8Array | null | undefined) =>
       data ? Number(new DataView(data.buffer).getBigUint64(64, true)) : 0
     const state =
@@ -234,12 +233,12 @@ export function devnetVault(gate: string): Vault {
     trader = state && (await tradingKey(state.tradingKey)) ? state.tradingKey : undefined
     const held: Account['held'] = {}
     symbols.forEach((symbol, i) => {
-      const units = amount(balances[i + 1]) / 10 ** program.markets[symbol].decimals
+      const units = amount(balances[i]) / 10 ** program.markets[symbol].decimals
       if (units) held[symbol] = units
     })
     account = {
-      wallet: testMoney,
-      cash: amount(balances[0]) / millionths,
+      wallet: amount(wallet) / millionths,
+      cash: amount(cash) / millionths,
       held,
       // A key from another browser is no use in this one.
       until: trader ? state!.until : 0,
@@ -364,7 +363,6 @@ export function devnetVault(gate: string): Vault {
   }
 
   return {
-    practice: true,
     wallets: () => usable().map(({ name }) => name),
     async connect(name) {
       const wallet = usable().find((found) => found.name === name)
@@ -375,11 +373,23 @@ export function devnetVault(gate: string): Vault {
       connected = { wallet, account: chosen, at: await program.addresses(address(chosen.address)) }
       return refresh()
     },
+    read: refresh,
+    address: () => connected!.at.vault,
+    async fund(step) {
+      const { owner } = connected!.at
+      const { usdc } = program.devnet
+      const instructions = await Promise.all([
+        program.openTokenAccount(owner, owner, usdc),
+        program.mintTestTokens(owner, usdc, BigInt(testMoney * millionths)),
+      ])
+      await approve([instructions], step)
+      return refresh()
+    },
     async add(dollars, step) {
-      const { at } = connected!
-      const amount = BigInt(Math.round(dollars * millionths))
-      const mint = await program.mintTestTokens(at.vault, program.devnet.usdc, amount)
-      return change(account.until > Date.now() ? [mint] : [mint, ...(await allow())], step)
+      return change(
+        [await program.deposit(connected!.at, BigInt(Math.round(dollars * millionths)))],
+        step,
+      )
     },
     async withdraw(dollars, step) {
       const { at } = connected!

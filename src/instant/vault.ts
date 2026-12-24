@@ -1,5 +1,8 @@
 import type { Ticker } from '../market/assets.ts'
 
+// How much free test USDC a wallet gets at a time.
+export const testMoney = 1000
+
 // What the panel shows. Dollars, except `held`, which counts units of each token.
 export interface Account {
   // USDC still in the person's wallet.
@@ -18,11 +21,15 @@ interface Order {
 
 // The person's own vault. Every call settles, or rejects with `Stopped` or an ordinary error.
 export interface Vault {
-  // Pretend money, which the panel says plainly.
-  practice?: boolean
   wallets(): string[]
   connect(wallet: string): Promise<Account>
-  // Add money. Turns on trading without popups too when it is off, all in one approval.
+  // Look again at what the connected wallet and its vault hold.
+  read(): Promise<Account>
+  // Put `testMoney` free test USDC in the wallet.
+  fund(step: Step): Promise<Account>
+  // Where anyone can send USDC, from any wallet or exchange. Known once connected.
+  address(): string
+  // Move USDC from the wallet to the vault.
   add(dollars: number, step: Step): Promise<Account>
   withdraw(dollars: number, step: Step): Promise<Account>
   turnOn(step: Step): Promise<Account>

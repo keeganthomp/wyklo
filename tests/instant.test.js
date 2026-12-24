@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { attempt, patience, Stopped } from '../src/instant/attempt.ts'
+import { testMoney } from '../src/instant/vault.ts'
 import { practiceVault } from '../src/instant/practice.ts'
 
 const never = () => new Promise(() => {})
@@ -80,10 +81,11 @@ test('the practice vault keeps its sums straight and settles a lost trade once',
     return promise
   }
   const run = (act) => finish(attempt(act, quiet))
+  assert.equal((await run(vault.fund)).wallet, testMoney)
+  assert.ok((await run(vault.turnOn)).until > Date.now())
   const added = await run((step) => vault.add(100, step))
   assert.equal(added.cash, 100)
   assert.equal(added.wallet, 900)
-  assert.ok(added.until > Date.now())
   const bought = await run((step) => vault.trade({ symbol: 'SOL', buy: true, dollars: 25 }, step))
   assert.deepEqual([bought.cash, bought.held.SOL], [75, 0.5])
 

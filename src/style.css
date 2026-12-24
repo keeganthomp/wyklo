@@ -863,7 +863,8 @@ h2 {
   color: var(--gray);
 }
 button#mode {
-  height: 32px;
+  height: 28px;
+  padding: 0 10px;
   gap: 4px;
 }
 #mode .i {

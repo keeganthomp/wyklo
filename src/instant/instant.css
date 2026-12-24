@@ -58,7 +58,8 @@
 .mode {
   margin-left: auto;
   flex: none;
-  height: 32px;
+  height: 28px;
+  padding: 0 10px;
   font-size: var(--body);
   gap: 4px;
   color: var(--gray);
@@ -67,16 +68,21 @@
   width: 14px;
 }
 /* What each screen leaves out. */
-#dialog:not(:has(.instant:is([data-screen='start'], [data-screen='trade']))) .mode,
+#dialog:not(:has(.instant:is([data-screen='start'], [data-screen='deposit'], [data-screen='trade'])))
+  .mode,
 .instant:not([data-screen='trade']) .sides,
-.instant:is([data-screen='start'], [data-screen='account'], [data-screen='how']) :is(.sum, .keys),
+.instant[data-blocked] :is(.sides, .sum, .keys),
+.instant[data-screen='trade'] .sum small,
+.instant:not([data-screen='trade']) .sum span,
+.instant:is([data-screen='start'], [data-screen='deposit'], [data-screen='account'], [data-screen='how'])
+  :is(.sum, .keys),
 .instant[data-screen='account'][data-phase='idle'] .act,
 .instant[data-screen='how'] .act,
 .instant[data-screen='how'] .note,
 .instant .stage:empty {
   display: none;
 }
-.instant[data-screen='start'] .stage {
+.instant:is([data-screen='start'], [data-screen='deposit'], [data-blocked]) .stage {
   margin-block: auto;
 }
 .instant[data-screen='how'] .aside,
@@ -86,10 +92,12 @@
 .instant[data-screen='trade'] {
   position: relative;
 }
-.instant .balance {
+.instant[data-screen='trade']:not([data-blocked]) .stage {
   position: absolute;
-  top: 0;
+  top: 3px;
   right: 0;
+}
+.instant .balance {
   height: 34px;
   padding: 0 12px;
   background: var(--tint);
@@ -108,7 +116,7 @@
   color: var(--side-ink);
 }
 .instant .sum {
-  flex: 1;
+  margin-top: auto;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -118,12 +126,20 @@
   overflow: clip;
   cursor: text;
 }
+.instant .sum small {
+  margin: 0 0 0.55em 0.4em;
+  font-size: var(--title);
+  letter-spacing: -0.02em;
+}
 .instant .sum input {
   min-width: 1ch;
   max-width: 85%;
   outline: none;
   caret-color: var(--side-ink);
   transition: color var(--base);
+}
+.instant .sum input::selection {
+  background: var(--tint);
 }
 .instant .sum input::placeholder {
   color: inherit;
@@ -204,7 +220,7 @@
   }
 }
 /* While something is on its way, the amount belongs to it. */
-.instant[data-busy] :is(.keys, .sides),
+.instant[data-busy] :is(.keys, .sides, .max),
 #dialog:has(.instant[data-busy]) .mode {
   opacity: 0.35;
   pointer-events: none;
@@ -213,8 +229,7 @@
   color: var(--gray);
   pointer-events: none;
 }
-/* It keeps its space, so the button above never moves. */
-.instant .aside[hidden] {
+.instant .aside[inert] {
   visibility: hidden;
 }
 .instant .aside {
@@ -239,6 +254,35 @@
 .instant .between {
   justify-content: space-between;
   font-size: 15px;
+}
+.instant[data-screen='deposit'] .stage {
+  justify-items: center;
+  text-align: center;
+}
+.instant .qr {
+  width: 164px;
+  border-radius: var(--r2);
+  background: #fff;
+  shape-rendering: crispEdges;
+}
+.instant .address {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 15px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.instant .address .i {
+  width: 15px;
+  color: var(--gray);
+}
+.instant .max {
+  height: 24px;
+  margin-right: 8px;
+  padding: 0 9px;
+  font-size: var(--small);
+  color: var(--gray);
+  background: var(--tint);
 }
 .instant .between > :first-child {
   color: var(--gray);

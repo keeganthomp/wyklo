@@ -1,5 +1,5 @@
 import { assetName, dollarCents, type Ticker } from '../market/assets.ts'
-import { money, quantity } from '../shared/format.ts'
+import { money, number, quantity } from '../shared/format.ts'
 import { reducedMotion } from '../shared/motion.ts'
 import { bindDecimal, decimalText, groupDecimal } from '../ui/decimal.ts'
 import { close, dialog, modal, notify } from '../ui/dialogs.ts'
@@ -7,9 +7,10 @@ import { $, active, setText } from '../ui/dom.ts'
 import { icon, svg, vaultShapes } from '../ui/icons.ts'
 import { orderKeypad } from '../ui/keypad.ts'
 import { attempt, Stopped } from './attempt.ts'
-import type { Account, Step, Vault } from './vault.ts'
+import { qrCode } from './qr.ts'
+import { testMoney, type Account, type Step, type Vault } from './vault.ts'
 
-type Screen = 'start' | 'add' | 'trade' | 'account' | 'withdraw' | 'how'
+type Screen = 'start' | 'deposit' | 'add' | 'trade' | 'account' | 'withdraw' | 'how'
 type Phase = 'idle' | 'connecting' | 'wallet' | 'sent' | 'done' | 'unknown'
 
 interface Job {
@@ -33,7 +34,7 @@ const protection = '$25 a day'
 const markup = `
   <div class="stage"></div>
   <div class="sides" role="group" aria-label="Order side"><button>Buy</button><button>Sell</button></div>
-  <label class="sum"><span aria-hidden="true">$</span><input aria-label="Amount USD" autocomplete="off" placeholder="0"></label>
+  <label class="sum"><span aria-hidden="true">$</span><input autocomplete="off" placeholder="0"><small>USDC</small></label>
   <p class="note" role="status"></p>
   <div class="keys" role="group" aria-label="Amount keypad"></div>
   <button class="primary act"><span></span></button>
@@ -42,6 +43,12 @@ const markup = `
 const figure = `<div class="path" aria-hidden="true">
   <span>${svg('', vaultShapes.wallet)}Your wallet</span><i></i><span>${svg('', vaultShapes.lock)}Your vault</span><i></i><span>${svg('', vaultShapes.candles)}The market</span>
 </div>`
+
+const wholeCents = (value: number) => Math.floor(value * 100 + 1e-6) / 100
+function usdc(value: number) {
+  const amount = wholeCents(value)
+  return number(amount, amount % 1 ? 2 : 0) + ' USDC'
+}
 
 export function instantPanel(vault: Vault, market: Market) {
   const root = document.createElement('div')
@@ -59,7 +66,7 @@ export function instantPanel(vault: Vault, market: Market) {
   mode.className = 'mode'
   mode.setAttribute('aria-label', 'Live trading. Switch to Paper')
   keys.innerHTML = $('keypad').innerHTML
-  orderKeypad(root, keys, input)
+  const selectField = orderKeypad(root, keys, input)
 
   let account: Account | undefined
   let screen: Screen = 'start'
@@ -70,6 +77,7 @@ export function instantPanel(vault: Vault, market: Market) {
   let cancel: AbortController | undefined
   let problem = ''
   let settle: ReturnType<typeof setTimeout>
+  let watching: ReturnType<typeof setTimeout>
   let checks = 0
 
   const busy = () => phase === 'connecting' || phase === 'wallet' || phase === 'sent'
@@ -77,16 +85,22 @@ export function instantPanel(vault: Vault, market: Market) {
   const on = () => !!account && account.until > Date.now()
   const worth = (symbol: Ticker) => (account?.held[symbol] ?? 0) * (market.price(symbol) ?? 0)
 
+  const funded = () => !!account && (account.cash > 0 || Object.values(account.held).some(Boolean))
+  const home = () => (!account ? 'start' : on() && !funded() ? 'deposit' : 'trade')
+  // Nothing can be traded until instant trading is on.
+  const blocked = () => screen === 'trade' && !on()
+  const outOfCash = () => screen === 'trade' && buy && !limit()
+
   // The most this screen can spend, in whole cents.
   function limit() {
     if (!account) return 0
     const most =
-      screen === 'add'
+      screen === 'add' || screen === 'deposit'
         ? account.wallet
         : screen === 'trade' && !buy
           ? worth(market.symbol())
           : account.cash
-    return Math.floor(most * 100 + 1e-6) / 100
+    return wholeCents(most)
   }
   function dollars() {
     try {
@@ -119,32 +133,31 @@ export function instantPanel(vault: Vault, market: Market) {
 
   // Put the current state into words. Every state has a button that leads somewhere.
   function refresh() {
+    if (phase === 'idle' && blocked() !== root.hasAttribute('data-blocked')) fill()
     input.style.width = Math.max(1, input.value.length) + 'ch'
     const value = dollars()
     const most = limit()
     const symbol = market.symbol()
-    aside.hidden = screen === 'trade'
-    setText(aside, screen === 'how' ? 'Done' : 'How it works')
+    aside.hidden = screen === 'trade' && !root.hasAttribute('data-blocked')
+    // Hidden without giving up its space, so the button above never moves.
+    aside.inert = phase === 'sent' || phase === 'done' || phase === 'unknown'
+    setText(aside, screen === 'how' ? 'Done' : screen === 'add' ? 'Back' : 'How it works')
 
     if (phase === 'connecting') {
       setText(aside, 'Cancel')
       return say('Connecting', 'Your wallet may ask first')
     }
     if (phase === 'wallet') {
-      aside.hidden = false
       setText(aside, 'Cancel')
       return say('Approve in your wallet', 'Nothing moves until you approve')
     }
     if (phase === 'sent') {
-      aside.hidden = true
       return say(job!.doing, screen === 'trade' ? '' : 'Usually takes a second or two')
     }
     if (phase === 'done') {
-      aside.hidden = true
       return say(job!.done, '')
     }
     if (phase === 'unknown') {
-      aside.hidden = true
       return say('Check again', problem, { tone: 'issue' })
     }
 
@@ -156,56 +169,111 @@ export function instantPanel(vault: Vault, market: Market) {
       })
     const over = value > most
     const enabled = value > 0 && !over
-    const amount = value ? ' ' + money(value, value % 1 ? 2 : 0) : ''
-    if (screen === 'trade' && !on())
-      return say('Turn on instant trading', problem || 'One approval, good for 7 days', { tone })
+    if (blocked())
+      return say(
+        'Turn on instant trading',
+        problem || `Lasts 7 days, with bad-swap protection of ${protection}`,
+        { tone },
+      )
+    if (screen === 'deposit') {
+      return say(
+        most ? 'Deposit from wallet' : 'Get ' + number(testMoney, 0) + ' test USDC',
+        problem || (most ? usdc(most) : 'No USDC') + ' in your wallet',
+        { tone },
+      )
+    }
+    if (outOfCash()) return say('Deposit USDC', problem || 'No USDC left to spend', { tone })
     const hint =
       problem ||
       (over
-        ? 'You have ' + money(most)
-        : screen === 'add'
-          ? money(most) + ' USDC in your wallet'
-          : money(most) +
-            (screen === 'withdraw' ? ' ready to withdraw' : buy ? ' to spend' : ' of ' + symbol))
-    const verb =
-      screen === 'add' ? 'Add' : screen === 'withdraw' ? 'Withdraw' : (buy ? 'Buy ' : 'Sell ') + symbol
-    say(verb + (screen === 'trade' ? '' : amount), hint, { enabled, tone: over ? 'issue' : tone })
+        ? 'You have ' + (screen === 'trade' && !buy ? money(most) + ' of ' + symbol : usdc(most))
+        : screen !== 'trade'
+          ? ''
+          : buy
+            ? usdc(most) + ' to spend'
+            : money(most) + ' of ' + symbol)
+    const label =
+      screen === 'trade'
+        ? (buy ? 'Buy ' : 'Sell ') + symbol
+        : (screen === 'add' ? 'Deposit ' : 'Withdraw ') + (value ? usdc(value) : 'USDC')
+    say(label, hint, { enabled, tone: over ? 'issue' : tone })
   }
   const noWallet = () =>
     vault.wallets().length ? '' : 'No wallet found. Open Wyklo in your wallet’s browser.'
 
   const titles: Record<Screen, string> = {
     start: '',
-    add: 'Add money',
+    deposit: 'Deposit USDC',
+    add: 'Deposit USDC',
     trade: '',
     account: 'Your money',
-    withdraw: 'Withdraw',
+    withdraw: 'Withdraw USDC',
     how: 'How it works',
   }
 
-  function show(next: Screen, amount = '') {
+  const heading = () =>
+    setText($('title'), (titles[screen] || assetName(market.symbol())) + ' · Test money')
+  // Start with an amount the wallet can cover. Typing replaces it.
+  function suggest() {
+    input.value = screen === 'add' && limit() ? groupDecimal(String(Math.min(100, limit()))) : ''
+    selectField(input, true)
+  }
+  // Money sent to the address can come from anywhere, so keep looking while it is on screen.
+  async function look() {
+    if (!shown() || screen !== 'deposit') return
+    if (phase === 'idle' && !document.hidden) {
+      const before = account!
+      const now = await vault.read().catch(() => before)
+      if (phase === 'idle' && account === before && screen === 'deposit') {
+        if (now.cash > before.cash) {
+          job = {
+            doing: '',
+            done: usdc(now.cash - before.cash) + ' arrived',
+            act: vault.read,
+            next: 'trade',
+          }
+          return finish(now)
+        }
+        account = now
+        refresh()
+      }
+    }
+    clearTimeout(watching)
+    watching = setTimeout(look, 3000)
+  }
+
+  function show(next: Screen) {
     if (next !== screen) previous = screen
     screen = next
     problem = ''
     root.dataset.screen = next
-    const title = titles[next] || assetName(market.symbol())
-    setText($('title'), title + (vault.practice ? ' · Pretend money' : ''))
-    input.value = groupDecimal(amount)
+    heading()
+    input.setAttribute('aria-label', next === 'trade' ? 'Amount USD' : 'Amount USDC')
+    suggest()
     active(buyButton, buy)
     active(sellButton, !buy)
     root.dataset.side = buy ? 'buy' : 'sell'
     fill()
     refresh()
-    if (!input.readOnly && input.offsetParent) input.focus({ preventScroll: true })
+    if (!input.readOnly && input.offsetParent) {
+      input.focus({ preventScroll: true })
+      input.select()
+    }
+    void look()
   }
   function fill() {
     stage.replaceChildren()
+    root.toggleAttribute('data-blocked', blocked())
     if (screen === 'start')
       stage.innerHTML =
         '<h3>Trade with a tap.</h3><p>Approve once in your wallet. After that, no popups when you buy or sell.</p>'
-    if (screen === 'add' && !on())
-      stage.innerHTML = `<p>One approval adds your money and turns on trading without popups for 7 days, with bad-swap protection of ${protection}.</p>`
-    if (screen === 'trade') tradeStage()
+    if (screen === 'deposit') depositStage()
+    if (screen === 'add' || screen === 'withdraw') moveStage()
+    if (blocked())
+      stage.innerHTML = funded()
+        ? '<h3>Instant trading is off.</h3><p>Your money is still in your vault. One approval turns it back on.</p>'
+        : '<h3>One approval to start.</h3><p>This creates your vault, which only you can take money out of. Then add USDC and trade.</p>'
+    else if (screen === 'trade') tradeStage()
     if (screen === 'account') accountStage()
     if (screen === 'how') howStage()
   }
@@ -237,6 +305,44 @@ export function instantPanel(vault: Vault, market: Market) {
     balance.setAttribute('aria-label', 'Your money, ' + money(total()))
     stage.append(balance)
   }
+  // An address that works from any wallet or exchange.
+  function depositStage() {
+    const text = vault.address()
+    const copy = button('', 'address', async () => {
+      try {
+        await navigator.clipboard.writeText(text)
+      } catch {
+        // Show all of it, selected, ready to copy by hand.
+        copy.textContent = text
+        return getSelection()?.selectAllChildren(copy)
+      }
+      copy.innerHTML = 'Copied' + icon('check')
+      setTimeout(label, 1600)
+    })
+    const label = () => (copy.innerHTML = text.slice(0, 6) + '…' + text.slice(-6) + icon('copy'))
+    label()
+    copy.setAttribute('aria-label', 'Copy your deposit address')
+    stage.innerHTML =
+      qrCode(text) +
+      '<p>Send USDC on Solana to this address.<br>It’s for testing, so never send real money.</p>'
+    stage.firstElementChild!.after(copy)
+  }
+  // Where the money comes from, where it goes and what is in each.
+  function moveStage() {
+    if (!account) return
+    const adding = screen === 'add'
+    const wallet = usdc(account.wallet)
+    const cash = usdc(account.cash)
+    const from = line(adding ? 'From your wallet' : 'From your vault', adding ? wallet : cash)
+    const max = button('Max', 'max', () => {
+      input.value = groupDecimal(String(limit()))
+      selectField(input, true)
+      problem = ''
+      refresh()
+    })
+    from.lastElementChild!.prepend(max)
+    stage.append(from, line(adding ? 'To your vault' : 'To your wallet', adding ? cash : wallet))
+  }
   function accountStage() {
     if (!account) return
     const sum = document.createElement('h3')
@@ -244,7 +350,7 @@ export function instantPanel(vault: Vault, market: Market) {
     const moves = document.createElement('div')
     moves.className = 'moves'
     moves.append(
-      button('Add', 'primary', () => show('add', '100')),
+      button('Deposit', 'primary', () => show('deposit')),
       button('Withdraw', 'minor', () => show('withdraw')),
     )
     const held = (Object.entries(account.held) as [Ticker, number][])
@@ -268,7 +374,7 @@ export function instantPanel(vault: Vault, market: Market) {
     stage.append(
       sum,
       moves,
-      line('Cash', money(account.cash)),
+      line('USDC', money(account.cash)),
       ...held,
       toggle,
       line('Bad-swap protection', protection),
@@ -309,9 +415,10 @@ export function instantPanel(vault: Vault, market: Market) {
   function finish(result: Account) {
     account = result
     phase = 'done'
-    if (job!.next === screen) input.value = ''
     delete root.dataset.busy
-    fill()
+    // Turning trading on keeps its own words until the next screen.
+    if (!root.hasAttribute('data-blocked')) fill()
+    if (job!.next === screen) suggest()
     refresh()
     if (!shown()) notify(job!.done)
     settle = setTimeout(() => {
@@ -378,8 +485,7 @@ export function instantPanel(vault: Vault, market: Market) {
         cancel.signal,
       )
       phase = 'idle'
-      if (total() > 0) show('trade')
-      else show('add', '100')
+      show(home())
     } catch (e) {
       phase = 'idle'
       problem =
@@ -405,25 +511,34 @@ export function instantPanel(vault: Vault, market: Market) {
         doing: 'Turning on',
         done: 'Instant trading is on',
         act: vault.turnOn,
-        next: 'trade',
+        next: funded() ? 'trade' : 'deposit',
       })
+    if (screen === 'deposit' && limit()) return show('add')
+    if (screen === 'deposit')
+      return run({
+        doing: 'Getting ' + usdc(testMoney),
+        done: usdc(testMoney) + ' in your wallet',
+        act: vault.fund,
+        next: 'deposit',
+      })
+    if (outOfCash()) return show('deposit')
     const value = dollars()
     if (!value || value > limit()) return
-    const text = money(value, value % 1 ? 2 : 0)
     if (screen === 'add')
       return run({
-        doing: 'Adding ' + text,
-        done: 'Added ' + text,
+        doing: 'Depositing ' + usdc(value),
+        done: 'Deposited ' + usdc(value),
         act: (step) => vault.add(value, step),
         next: 'trade',
       })
     if (screen === 'withdraw')
       return run({
-        doing: 'Withdrawing ' + text,
+        doing: 'Withdrawing ' + usdc(value),
         done: 'Sent to your wallet',
         act: (step) => vault.withdraw(value, step),
         next: 'account',
       })
+    const text = money(value, value % 1 ? 2 : 0)
     const order = { symbol: market.symbol(), buy, dollars: value }
     return run(
       {
@@ -438,7 +553,7 @@ export function instantPanel(vault: Vault, market: Market) {
   act.onclick = submit
   aside.onclick = () => {
     if (phase === 'wallet' || phase === 'connecting') return cancel?.abort()
-    show(screen === 'how' ? previous : 'how')
+    show(screen === 'how' ? previous : screen === 'add' ? 'deposit' : 'how')
   }
   bindDecimal(input, () => {
     if (busy() || phase === 'unknown') return
@@ -477,10 +592,17 @@ export function instantPanel(vault: Vault, market: Market) {
     modal('Live trading', '', 'instant')
     $('content').append(root)
     if (phase !== 'idle') {
-      setText($('title'), titles[screen])
+      heading()
       return refresh()
     }
     buy = isBuy
-    show(account ? 'trade' : 'start')
+    // Say again what stopped them last time.
+    const before = problem
+    const same = home() === screen
+    show(home())
+    if (same && before) {
+      problem = before
+      refresh()
+    }
   }
 }

@@ -17,6 +17,7 @@ const shapes = {
   eye: 'M2 12Q12-3 22 12 12 27 2 12zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   hide: 'M3 3l18 18M4 8l-2 4q6 9 14 6m-6-12q7-2 12 6l-2 3',
   check: 'm4 12 5 5L20 6',
+  copy: 'M11 8h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2',
 }
 // The path money takes, on the homepage and in the instant trading panel.
 export const vaultShapes = {
@@ -56,7 +57,6 @@ export function renderIcons(html: string) {
     settings:
       'M10 2h4l.6 2.4 2.2 1.2 2.4-.6 2 3.5-1.8 1.9v3.1l1.8 2-2 3.5-2.4-.6-2.2 1.2L14 22h-4l-.7-2.4-2.2-1.2-2.3.6-2-3.5 1.8-2v-3.1L2.8 8.5l2-3.5 2.3.6 2.2-1.2z M15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 1 1 6.8 0',
     plus: 'M12 4v16M4 12h16',
-    copy: 'M11 8h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2',
     keyboard: 'M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M9 15h6',
   }
   const paths: Record<string, string> = { ...fixed, ...vaultShapes, ...shapes }

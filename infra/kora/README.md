@@ -84,4 +84,4 @@ npm test
 
 1. Here, run `PAYER=<keypair file> npm run local`. It starts Kora and the gate at `http://127.0.0.1:8787`. With a deployed gate, skip this and use its address below.
 2. In the top folder, run `export INSTANT_GATE=http://127.0.0.1:8787`, then `npm run build -- --instant && npm run dev`.
-3. Set your wallet to devnet with about 0.02 devnet SOL in it, open the app and choose Buy, then **Live**. Test dollars are free.
+3. Set your wallet to devnet with about 0.02 devnet SOL in it, open the app and choose Buy, then **Live**. The deposit screen gives your wallet free test USDC. Its address works on devnet only, so never send real money to it.

@@ -62,7 +62,9 @@ test('opens a vault, trades every market both ways, logs out and withdraws', asy
   await send(
     owner,
     await vault.openTokenAccount(owner.address, at.vault, devnet.usdc),
-    await vault.mintTestTokens(at.vault, devnet.usdc, 100n * dollar),
+    await vault.openTokenAccount(owner.address, owner.address, devnet.usdc),
+    await vault.mintTestTokens(owner.address, devnet.usdc, 100n * dollar),
+    await vault.deposit(at, 100n * dollar),
     vault.sendSol(owner.address, at.vault, Number(rent)),
     vault.approve(at, trader.address, until, { loss: 25000000, volume: 100000000000 }),
   )
@@ -96,11 +98,7 @@ test('opens a vault, trades every market both ways, logs out and withdraws', asy
 
   await send(trader, vault.revoke(at, trader.address))
   assert.notEqual((await stored()).tradingKey, trader.address)
-  await send(
-    owner,
-    await vault.openTokenAccount(owner.address, owner.address, devnet.usdc),
-    await vault.withdraw(at, devnet.usdc, 40n * dollar),
-  )
+  await send(owner, await vault.withdraw(at, devnet.usdc, 40n * dollar))
   assert.equal(await held(devnet.usdc), 60n * dollar)
   assert.equal(await held(devnet.usdc, owner.address), 40n * dollar)
 })
