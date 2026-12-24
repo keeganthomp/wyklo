@@ -2,29 +2,18 @@
 // The room store and the access check follow these.
 import { isTicker } from '../src/market/assets.ts'
 import { dayMs, isFrame } from '../src/market/timeline.ts'
-import { sharedTradeLimit } from '../src/rooms/protocol.ts'
+import { roomSize, roomText } from '../src/shared/limits.ts'
 
 export type Input = Record<string, unknown>
-type Budget = readonly [burst: number, spacing: number]
 
 export const expired = 'This room has ended or the link has expired.'
 export const outsider = 'Join the room first.'
 export const hostOnly = 'Only the host can do that.'
 export const denied = 'The host controls drawing access.'
 export const full = 'Room full. Clear a few drawings first.'
+export const removed = 'The host removed you from this room.'
+export const closed = 'The host closed this room to new people.'
 export const chartChanged = 'The chart changed. Try again.'
-
-export const budgets = {
-  // For each host code.
-  create: [4, 30000],
-  // For each room.
-  join: [20, 1000],
-  // For each seat.
-  sync: [6, 75],
-  chat: [4, 1000],
-  edit: [18, 167],
-  control: [24, 250],
-} as const satisfies Record<string, Budget>
 
 export function slowDown(ms: number): never {
   throw new Response('Slow down and try again shortly.', {
@@ -41,6 +30,26 @@ export function text(value: unknown, max: number) {
   check(typeof value === 'string' && value.trim() && value.length <= max)
   return value.trim()
 }
+// A name others can trust at a glance. Nobody can pass as the host, copy a name already in the
+// room, hide characters in one or stack marks over the chat.
+export function displayName(value: unknown, others: string[] = [], host = false) {
+  const tidy = text(value, roomText.name)
+    .normalize('NFKC')
+    .replace(/[\p{C}·]/gu, '')
+    .replace(/(\p{M}{2})\p{M}+/gu, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  const cut = (name: string, room: number) => [...name].slice(0, room).join('').trim()
+  const reserved = !host && ['host', 'you'].some((word) => same(word, tidy))
+  const base = (!reserved && cut(tidy, roomText.name)) || (host ? 'Host' : 'Guest')
+  let name = base
+  for (let n = 2; others.some((other) => same(other, name)); n++) {
+    const suffix = ' ' + n
+    name = cut(base, roomText.name - suffix.length) + suffix
+  }
+  return name
+}
 export function view({ symbol, frame }: Input) {
   check(isTicker(symbol) && isFrame(frame))
   return { symbol, frame }
@@ -51,7 +60,7 @@ export function checkTradeVersions(versions: unknown) {
     versions &&
       typeof versions === 'object' &&
       !Array.isArray(versions) &&
-      Object.keys(versions).length <= 12 &&
+      Object.keys(versions).length <= roomSize.people &&
       Object.entries(versions).every(
         ([key, rev]) => /^[a-f0-9]{32}$/.test(key) && Number.isSafeInteger(rev),
       ),
@@ -64,7 +73,7 @@ export function tradeMarkers({ trades, tradeRev }: Input, now: number) {
       Number.isSafeInteger(tradeRev) &&
       tradeRev > 0 &&
       Array.isArray(trades) &&
-      trades.length <= sharedTradeLimit,
+      trades.length <= roomSize.trades,
   )
   for (const marker of trades) {
     check(Array.isArray(marker) && marker.length === 4)

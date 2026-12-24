@@ -1,5 +1,6 @@
 import { assets } from '../src/market/assets.ts'
 import { repository, siteOrigin } from '../src/shared/hosts.ts'
+import { roomTime } from '../src/shared/limits.ts'
 
 const link = (href: string, text: string) => `<a href="${href}">${text}</a>`
 const site = siteOrigin.replace('https://', '')
@@ -52,7 +53,7 @@ export const legal = [
       ],
       [
         'Chart rooms',
-        'You are responsible for what you write, draw and share. Don’t post anything illegal, abusive, misleading or private to someone else, and don’t impersonate anyone. You keep the rights to what you post, and you let us store it and show it to the room until the room is deleted. We don’t review rooms in advance. We may close a room or withdraw a host code.',
+        'You are responsible for what you write, draw and share. Don’t post anything illegal, abusive, misleading or private to someone else, and don’t impersonate anyone. You keep the rights to what you post, and you let us store it and show it to the room until the room is deleted. We don’t review rooms in advance. The host can remove people and what they posted. We may close a room or limit who can start one.',
       ],
       [
         'The open source code',
@@ -92,7 +93,8 @@ export const legal = [
     sections: [
       [
         'The short version',
-        'Wyklo has no accounts and shows no ads. We don’t sell your data or follow you around the web. Your paper trades, drawings and alerts stay in your browser. Chart rooms are the one feature that stores what you write on our server, and rooms last up to 24 hours. ' +
+        'Wyklo has no accounts and shows no ads. We don’t sell your data or follow you around the web. Your paper trades, drawings and alerts stay in your browser. Chart rooms are the one feature that stores what you write on our server, and rooms last up to ' +
+          `${roomTime.hours} hours. ` +
           `Here, “we” means ${operator}, the individual who runs the site. You can check how it works in the ${code}.`,
       ],
       [
@@ -102,7 +104,7 @@ export const legal = [
       [
         'What we store for a chart room',
         'The market, the names people enter, chat messages, drawings, cursor positions and who can draw. If you turn on sharing for your trades, we also store each marker’s market, minute, side and whether it was paper. We never receive your balance or order sizes. To connect people directly, we also store short connection details, which can include your IP address.',
-        'Anyone with the link can join and see the room, and could save what they see. A room closes after 24 hours, or sooner if the host ends it. Ending it deletes its contents right away. Otherwise they are deleted automatically after it closes, usually within another day.',
+        `Anyone with the link can join and see the room unless the host closes it to new people, and could save what they see. A room ends after ${roomTime.hours} hours, or sooner if the host ends it. Ending it deletes its contents right away. Otherwise they are deleted automatically after it ends, usually within another day. Removing someone from a room deletes their messages and drawings.`,
       ],
       [
         'Direct connections in a room',
@@ -110,7 +112,7 @@ export const legal = [
       ],
       [
         'When you visit',
-        'Like any website, our servers and hosting companies receive your IP address, browser type, the page or data you asked for, and the time. We use this to deliver the site, fix problems and stop abuse. Request logs at our host are kept for 30 days. Room invitations and shared chart positions sit in a part of the link that browsers don’t send to us.',
+        'Like any website, our servers and hosting companies receive your IP address, browser type, the page or data you asked for, and the time. We use this to deliver the site, fix problems and stop abuse. To keep rooms fair, the server counts how much each network uses them. It keeps those counts in memory only and never saves them with a room. Request logs at our host are kept for 30 days. Room invitations and shared chart positions sit in a part of the link that browsers don’t send to us.',
       ],
       [
         'Analytics and cookies',

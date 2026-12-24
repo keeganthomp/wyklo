@@ -14,7 +14,7 @@ npm run check
 npm run dev
 ```
 
-The local preview serves the built Worker at [127.0.0.1:4173](http://127.0.0.1:4173) with an in-memory database. Rebuild and restart after edits. It uses synthetic prices unless you set `HELIUS_API_KEY` and `BIRDEYE_API_KEY`. It defaults to Paper with the live endpoint blocked. Explicitly enabling `LIVE_TRADING=true` targets mainnet. Use inert fixtures for tests. To try [chart rooms](#chart-rooms) locally, start `gcloud emulators firestore start --host-port=127.0.0.1:8765` and set `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765` for `npm run dev`. It prints a host code to start a room with. The Worker target needs the `DB` binding and the migration in `drizzle`. See [SECURITY.md](SECURITY.md) for configuration and release checks.
+The local preview serves the built Worker at [127.0.0.1:4173](http://127.0.0.1:4173) with an in-memory database. Rebuild and restart after edits. It uses synthetic prices unless you set `HELIUS_API_KEY` and `BIRDEYE_API_KEY`. It defaults to Paper with the live endpoint blocked. Explicitly enabling `LIVE_TRADING=true` targets mainnet. Use inert fixtures for tests. To try [chart rooms](#chart-rooms) locally, start `gcloud emulators firestore start --host-port=127.0.0.1:8765` and set `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765` for `npm run dev`. The Worker target needs the `DB` binding and the migration in `drizzle`. See [SECURITY.md](SECURITY.md) for configuration and release checks.
 
 To try the unfinished [instant trading](src/instant) panel, run `npm run build -- --instant && npm run dev`, then choose Buy and **Live**. It runs on pretend money. The cents of an amount pick how it ends: `.01` is declined in the wallet, `.02` fails and `.03` loses the connection after sending. It can also [trade a real vault on devnet](infra/kora/README.md#try-the-app-on-devnet) with test money. Builds without the flag leave the panel out.
 
@@ -138,11 +138,11 @@ Each round rotates request order across standard and [Fast Mode](https://develop
 
 Choose **Share → Copy chart link** to share a market and interval. Tap a candle first to include its UTC time and the pinned price. If that candle has left the available history, Wyklo opens the market and explains why the pin is missing. Chart links contain no room credentials, drawings, trades or order instructions.
 
-For a live session, choose **Share → Start room**. Approved hosts enter their private host code here. A display name is optional. Select **Create & copy link** and send the invitation. If clipboard access fails, select the link shown in the room. Anyone with the invitation can join and chat. The host controls the market, interval and each guest’s drawing access. Personal annotations, watchlists, balances and order sizes stay outside the room.
+For a live session, choose **Share → Start room**. The room opens at once with its link copied, ready to send. Guests can add a name before they join. If clipboard access fails, select the link shown in the room. Anyone with the invitation can join and chat. The host controls the market, interval and each guest’s drawing access, and can remove anyone. Personal annotations, watchlists, balances and order sizes stay outside the room.
 
 Guests can choose **Follow host** to match the host’s visible time range. Pan or zoom to explore independently. Tap a candle and choose **Add price to chat** to include a level in your message. Tap a shared level in chat to find its candle. On the same market and interval, **Draft** opens a private Paper buy limit at that price with the amount blank. It never submits an order.
 
-Tap the participant count to see people, permissions and room controls. On phones, drag the grip to switch between a preview, conversation and full chat. Hiding the panel keeps the session active.
+Tap the participant count to see people, permissions and room controls. On phones, drag the grip to switch between a preview, conversation and full chat. Hiding the panel keeps the session active. Removing someone deletes their messages and drawings and turns off **Let new people join**, because the link would let them straight back in. People already in the room can still reload.
 
 **Save chart image** requests a local PNG download inside or outside a room. Tap **Open** on the thumbnail to preview the same file and share it on supported devices. The browser controls the download destination. If drawings are visible, choose **Chart only** or **Include visible drawings**. It omits the order ticket, previews, trade markers, chat and cursors. Copying a chart link or saving a solo image creates no room or peer connections.
 
@@ -150,15 +150,18 @@ Chart settings → Show my trades displays personal paper history or live fills 
 
 In a room, drag your own drawing handles while you have drawing access. The server checks the author and stroke revision. If a second tab changed the same line first, the later edit cannot overwrite it. Failed chat messages stay in their own bubbles while the room is open. Retry keeps the original message ID and leaves the composer alone. If a message may have left the 80-message history, Wyklo disables retry to avoid a duplicate. Unsent text is held in memory and disappears when you leave or reload.
 
-The unlisted link expires after 24 hours. Keep the host tab open. Reloading that tab restores access via session storage. A link alone gives no host privileges. End room deletes chat and drawings. Rooms support 12 active participants and retain the most recent 80 messages and up to 250 drawings within a shared size limit.
+The unlisted link expires after 24 hours. Keep the host tab open. Reloading that tab restores access via session storage. A link alone gives no host privileges. End room deletes chat and drawings. [limits.ts](src/shared/limits.ts) sets how many people, messages and drawings a room holds.
 
 The room module loads on demand. WebRTC data channels carry cursor previews, typing hints and change notifications through the host. A typing hint says only who is writing, never what, and needs a direct connection. Direct connections can reveal network addresses between guests and the host. The server relays motion when a direct connection is unavailable. The server validates access and serializes committed edits with revision checks. A separate canvas interpolates remote motion without repainting candles.
 
 ### Room capacity and abuse controls
 
-- A room reserves one of its 12 seats for the host. New joins reclaim guest seats after 30 seconds without a heartbeat. Anyone with a link can still occupy a free seat.
-- Each participant can send four messages immediately and recovers one message per second. Drawing, undo and clear share a separate allowance of 18 edits with roughly six restored per second. Changing tabs or reconnecting with the same active session does not reset these limits.
-- Rooms need a host code, and guests need the signed invite. Each seat then proves itself with its own token. Limits per network apply only behind Cloudflare, which supplies the address. The server keeps it in memory and never stores or logs it. An approved host can create four rooms at once and regains one every 30 seconds. A room admits 20 join attempts at once, then one per second.
+- [limits.ts](src/shared/limits.ts) holds every limit on rooms and traffic. Change a number there and the server, the app and the help pages follow.
+- A room reserves one seat for the host. New joins reclaim the seats of guests who have gone quiet. Anyone with a link can take a free seat until the host closes the room to new people.
+- Each participant has separate allowances for messages, edits and controls. Changing tabs or reconnecting with the same active session does not reset these limits.
+- Guests need the signed invite, and each seat then proves itself with its own token. A server starts rooms only when `EDGE_KEY` shows requests came through Cloudflare, which supplies the address. Limits per network depend on it. The server keeps addresses in memory and never stores or logs them.
+- Each server has a daily spending limit for rooms, and each network a small share of it. When the day’s money runs low, new rooms and joins wait first. Allowances refill steadily and reset when a server restarts.
+- Names cannot copy the host’s or another guest’s, and hidden characters are dropped.
 - Per-process throttles protect parsing and storage, and Firestore enforces the same limits across replicas. HTTP 429 responses include a retry delay. The client does not replay a rejected edit. In large rooms, the host batches ordinary cursor motion for up to 8 ms. Drawing samples bypass that delay. Direct previews expire and never grant editing rights.
 - Monitor rejected requests, database latency and capacity. Rate limits reduce abuse but cannot distinguish a coordinated botnet from real guests.
 
@@ -179,7 +182,7 @@ Use `/app?frame=15m&ticket` on a fresh benchmark origin to check Paper ticket la
 
 Open `/app?frame=15m&watch` on a fresh benchmark origin to switch between SOL 5m and BTC 1h twenty times. It checks the restored pin and zero extra history reads on cached returns. It reports time to the next frame after drawing and time through watchlist dismissal separately.
 
-With a disposable Firestore emulator running locally, run `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765 node scripts/bench-rooms.mjs 20`. Two local replicas handle 20 rooms of 12 simulated participants each, with host code, invite and seat checks enabled. The replay checks concurrent chat, drawings, cursor sync and recovery after rejoining. Timings exclude HTTP, WebRTC and browser rendering and cannot predict production capacity.
+With a disposable Firestore emulator running locally, run `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765 node scripts/bench-rooms.mjs 20`. Two local replicas handle 20 rooms of 12 simulated participants each, with invite and seat checks enabled. The replay checks concurrent chat, drawings, cursor sync and recovery after rejoining. Timings exclude HTTP, WebRTC and browser rendering and cannot predict production capacity.
 
 Run `node --expose-gc scripts/bench-gestures.mjs 5000` to replay mobile inspection, live ticks and sheet drags. The benchmark compares 400 and 40,000 candles, checks frame coalescing and pointer cleanup, and reports handler and native canvas command times plus post-GC heap changes. Browser layout, GPU presentation and physical touch latency require device testing.
 

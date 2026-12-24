@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { createHash, randomBytes, randomUUID as uuid } from 'node:crypto'
+import { randomBytes, randomUUID as uuid } from 'node:crypto'
 import { test } from 'node:test'
+import { roomRates } from '../src/shared/limits.ts'
 import { signedRooms, paperRooms } from '../server/room-access.ts'
 
 const code = () => randomBytes(32).toString('base64url')
-const hash = (value) => createHash('sha256').update(value).digest('base64url')
+const network = '192.0.2.1'
 const denied = (status) => (error) =>
   error instanceof Response &&
   error.status === status &&
@@ -14,42 +15,35 @@ const change = (text) => (text[0] === 'a' ? 'b' : 'a') + text.slice(1)
 
 function setup() {
   const key = code()
-  const hostCode = code()
-  const fallbackCode = code()
   const calls = []
-  async function store(body, host) {
-    calls.push({ body, host })
+  async function store(body, from) {
+    calls.push({ body, from })
     return body.op === 'create' ? { room: uuid(), id: 'host' } : { revision: 1 }
   }
-  const instance = (signingKey = key) =>
-    signedRooms(store, signingKey, [hash(fallbackCode), hash(hostCode)])
+  const instance = (signingKey = key) => signedRooms(store, signingKey)
   const first = instance()
-  const create = (secret = uuid()) => first({ op: 'create', hostCode, secret })
-  return { key, hostCode, fallbackCode, calls, first, instance, create }
+  const create = (secret = uuid()) => first({ op: 'create', secret }, network)
+  return { key, calls, first, instance, create }
 }
 
 test('room signing fails closed on missing or malformed server configuration', () => {
   const storage = async () => assert.fail()
   for (const value of ['', undefined, code() + '=', ' '.repeat(43), 'a'.repeat(43)]) {
-    assert.throws(() => signedRooms(storage, value, [code()]))
-    assert.throws(() => signedRooms(storage, code(), [code(), value]))
+    assert.throws(() => signedRooms(storage, value))
+    assert.throws(() => paperRooms(value, storage))
   }
-  assert.throws(() => signedRooms(storage, code(), []))
-  assert.throws(() => paperRooms('', [code()], storage))
-  assert.throws(() => paperRooms(code(), [], storage))
 })
 
 test('an unused Paper server shuts down without opening storage', async () => {
-  const { close } = paperRooms(code(), [code()], async () => assert.fail('unused storage'))
+  const { close } = paperRooms(code(), async () => assert.fail('unused storage'))
   await close()
 })
 
 test('Paper rooms retry a failed open, share one client and never replay failed writes', async () => {
-  const hostCode = code()
   let opens = 0
   let calls = 0
   let closes = 0
-  const { rooms, close } = paperRooms(code(), [hash(hostCode)], async () => {
+  const { rooms, close } = paperRooms(code(), async () => {
     if (++opens === 1) throw Error('connection failed')
     return {
       async store() {
@@ -61,7 +55,7 @@ test('Paper rooms retry a failed open, share one client and never replay failed 
       },
     }
   })
-  const create = () => rooms({ op: 'create', secret: uuid(), hostCode })
+  const create = () => rooms({ op: 'create', secret: uuid() }, network)
   await assert.rejects(create(), /connection failed/)
   assert.equal(calls, 0)
   await assert.rejects(create(), /write failed/)
@@ -76,14 +70,14 @@ test('Paper rooms retry a failed open, share one client and never replay failed 
 })
 
 test('simultaneous Paper admissions share a pending open and shutdown drains it', async () => {
-  const { key, hostCode, create } = setup()
+  const { key, create } = setup()
   const { room } = await create()
   const started = Promise.withResolvers()
   const connection = Promise.withResolvers()
   let opens = 0
   let calls = 0
   let closes = 0
-  const { rooms, close } = paperRooms(key, [hash(hostCode)], () => {
+  const { rooms, close } = paperRooms(key, () => {
     opens++
     started.resolve()
     return connection.promise
@@ -108,62 +102,58 @@ test('simultaneous Paper admissions share a pending open and shutdown drains it'
   assert.equal(closes, 1)
 })
 
-test('only approved codes create rooms and credentials stay outside storage', async () => {
-  const { first, hostCode, calls, create } = setup()
+test('anyone can start a room, but only from a network that can be counted', async () => {
+  const { first, calls } = setup()
   const secret = uuid()
   const body = { op: 'create', secret }
-  for (const value of [null, undefined, [hostCode], hash(hostCode), change(hostCode), hostCode + ' '])
-    await assert.rejects(first({ ...body, hostCode: value }), denied(403))
-  await assert.rejects(first({ ...body, hostCode, secret: '-'.repeat(36) }), denied(403))
+  // Without Cloudflare in front, nobody can say whose allowance a room would take.
+  for (const unknown of [undefined, '']) await assert.rejects(first(body, unknown), denied(403))
+  await assert.rejects(first({ ...body, secret: '-'.repeat(36) }, network), denied(403))
+  await assert.rejects(first({ ...body, room: uuid() }, network), denied(403))
+  await assert.rejects(first({ ...body, seatToken: code() }, network), denied(403))
   assert.equal(calls.length, 0)
-  const { room, seatToken } = await create(secret)
+  const { room, seatToken } = await first(body, network)
   const [id] = room.split('.')
   assert.match(room, /^[a-f0-9-]{36}\.\d{13}\.[\w-]{43}$/)
   assert.match(seatToken, /^[\w-]{43}$/)
-  assert.deepEqual(calls, [
-    { body, host: 'host-' + createHash('sha256').update(hostCode).digest('hex') },
-  ])
+  assert.deepEqual(calls, [{ body, from: network }])
   assert.deepEqual(await first({ op: 'sync', room, secret, seatToken }), { revision: 1 })
   assert.deepEqual(calls.at(-1).body, { op: 'sync', secret, room: id })
 })
 
-test('host admission is stable across replicas and independent for each approved code', async () => {
-  const { create, instance, hostCode, fallbackCode, calls } = setup()
-  await create()
-  const other = instance()
-  const secret = uuid()
-  await other({ op: 'create', secret, hostCode })
-  await other({ op: 'create', secret, hostCode: fallbackCode })
-  assert.equal(calls[0].host, calls[1].host)
-  assert.notEqual(calls[0].host, calls[2].host)
-})
-
-test('approved hosts have independent creation budgets with exact retry delays before storage', async (t) => {
+test('each network has its own allowance of new rooms, whatever secrets it uses', async (t) => {
   let now = Date.now()
   t.mock.method(Date, 'now', () => now)
-  const { first, create, calls, hostCode, fallbackCode } = setup()
-  await Promise.all(Array.from({ length: 4 }, () => create()))
-  const other = (value) => first({ op: 'create', secret: uuid(), hostCode: value })
-  await assert.rejects(other(hostCode), throttled(30))
-  await other(fallbackCode)
-  now += 12500
-  await assert.rejects(create(), throttled(18))
-  now += 17499
+  const { first, create, calls } = setup()
+  const { burst, everyMs } = roomRates.create
+  await Promise.all(Array.from({ length: burst }, () => create()))
+  await assert.rejects(create(), throttled(everyMs / 1000))
+  await first({ op: 'create', secret: uuid() }, '198.51.100.7')
+  now += everyMs - 1
   await assert.rejects(create(), throttled(1))
-  assert.equal(calls.length, 5)
+  assert.equal(calls.length, burst + 1)
   now++
   await create()
-  await assert.rejects(create(), throttled(30))
-  assert.equal(calls.length, 6)
+  await assert.rejects(create(), throttled(everyMs / 1000))
+})
+
+test('one network with the link cannot use up the way in for everyone else', async (t) => {
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const { first, create } = setup()
+  const { room } = await create()
+  const join = (from) => first({ op: 'join', room, secret: uuid() }, from)
+  for (let i = 0; i < roomRates.join.burst; i++) await join(network)
+  await assert.rejects(join(network), throttled(1))
+  await join('198.51.100.7')
 })
 
 test('Paper sheds excess mutations per signed seat before storage and keeps sync independent', async (t) => {
   const start = Date.now()
   let now = start
   t.mock.method(Date, 'now', () => now)
-  const hostCode = code()
   const calls = []
-  const { rooms, close } = paperRooms(code(), [hash(hostCode)], async () => ({
+  const { rooms, close } = paperRooms(code(), async () => ({
     async store(body) {
       calls.push(body.op)
       return body.op === 'create' ? { room: uuid() } : {}
@@ -172,7 +162,7 @@ test('Paper sheds excess mutations per signed seat before storage and keeps sync
   }))
   t.after(close)
   const host = uuid()
-  const { room, seatToken } = await rooms({ op: 'create', secret: host, hostCode })
+  const { room, seatToken } = await rooms({ op: 'create', secret: host }, network)
   const send = (op) => rooms({ room, secret: host, seatToken, op })
   async function burst(ops, count) {
     const before = calls.length
@@ -182,7 +172,7 @@ test('Paper sheds excess mutations per signed seat before storage and keeps sync
   }
   await burst(['chat'], 4)
   await burst(['add', 'replace', 'undo', 'clear'], 18)
-  await burst(['view', 'access', 'offer', 'answer'], 24)
+  await burst(['view', 'access', 'lock', 'remove'], 24)
   await burst(['sync'], 6)
   await rooms({ op: 'join', room, secret: host })
   // A throttled seat cannot consume the shared room allocation by retrying.

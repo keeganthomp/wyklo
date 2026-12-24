@@ -3,7 +3,9 @@ import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import { isTicker } from '../../src/market/assets.ts'
 import { isFrame } from '../../src/market/timeline.ts'
+import { traffic } from '../../src/shared/limits.ts'
 import { encodeHistory } from '../../src/market/feed.ts'
+import { occupancy } from '../allowances.ts'
 import type { History, historyCache } from './history.ts'
 import type { priceHub } from './prices.ts'
 
@@ -12,20 +14,19 @@ export interface MarketData {
   history: ReturnType<typeof historyCache>
 }
 const compress = promisify(gzip)
-const maxViewers = 900
-// Enough for an office behind one address, but not for one person to take every place.
-const maxPerNetwork = 60
 const maxBacklog = 64 * 1024
 
 export function marketRoutes({ prices, history }: MarketData) {
   // Compress each history once, however many people read it.
   const bodies = new WeakMap<History, Promise<Buffer>>()
-  const watching = new Map<string, number>()
+  const watching = occupancy()
 
   function stream(req: IncomingMessage, res: ServerResponse, network = '') {
-    const others = watching.get(network) ?? 0
     // Leave room for pages, history and chart rooms on the same server.
-    if (prices.viewers >= maxViewers || (network && others >= maxPerNetwork))
+    if (
+      prices.viewers >= traffic.priceStreams ||
+      (network && watching.count(network) >= traffic.networkPriceStreams)
+    )
       return void res.writeHead(503, { 'retry-after': '5' }).end()
     res.writeHead(200, { 'content-type': 'text/event-stream', 'x-accel-buffering': 'no' })
     // Spread out reconnections after a release.
@@ -35,12 +36,10 @@ export function marketRoutes({ prices, history }: MarketData) {
       // Drop a stalled reader instead of queueing prices that are already old.
       if (res.writableLength > maxBacklog) res.destroy()
     })
-    watching.set(network, others + 1)
+    const stopWatching = watching.enter(network)
     res.on('close', () => {
       leave()
-      const left = watching.get(network)! - 1
-      if (left) watching.set(network, left)
-      else watching.delete(network)
+      stopWatching()
     })
     req.on('error', leave)
   }

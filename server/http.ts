@@ -6,11 +6,12 @@ import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import type { RuntimeEnv, Lifetime } from '../worker/env.ts'
 import type { alertApi } from './alert-api.ts'
-import { deadlines } from './deadlines.ts'
+import { deadlines, occupancy, payOff, waitFor } from './allowances.ts'
 import { sha256 } from './hash.ts'
 import { marketRoutes, type MarketData } from './market/routes.ts'
 import { marketQuote } from './market/page.ts'
 import { marketPath, symbols } from '../src/market/assets.ts'
+import { traffic } from '../src/shared/limits.ts'
 import { apiOrigin, siteOrigin } from '../src/shared/hosts.ts'
 
 interface App {
@@ -20,7 +21,6 @@ interface App {
 const compress = promisify(gzip)
 const quoted = new Map(symbols.map((symbol) => [marketPath(symbol), symbol]))
 const quoteWaitMs = 2000
-const assetBytesPerSecond = 4 * 1024 * 1024
 const security = (connect: string[]) => ({
   'content-security-policy': [
     "default-src 'self'",
@@ -53,12 +53,13 @@ function requestUrl(req: IncomingMessage) {
 }
 
 // Cloudflare sets the address, so read it only once a request has proved it came that
-// way. One IPv6 customer holds a whole range, which its first four groups name.
-const networkOf = (req: IncomingMessage) =>
-  String(req.headers['cf-connecting-ip'] ?? '')
-    .split('::')[0]
-    .split(':', 4)
-    .join(':')
+// way. One IPv6 customer can hold a whole /56, so count everyone in it together.
+function networkOf(req: IncomingMessage) {
+  const address = String(req.headers['cf-connecting-ip'] ?? '')
+  if (!address.includes(':')) return address
+  const [a, b, c, d] = address.split('::')[0].split(':').concat('0', '0', '0', '0')
+  return [a, b, c, d.padStart(4, '0').slice(0, 2)].join(':')
+}
 
 function requestFrom(req: IncomingMessage, url: URL) {
   const headers = new Headers()
@@ -88,6 +89,7 @@ export function createAppServer(
   {
     liveTrading: requested = false,
     edgeKey,
+    network: only,
     alerts,
     market,
     connect = [],
@@ -95,6 +97,8 @@ export function createAppServer(
     liveTrading?: boolean
     // Only Cloudflare and the release check know this. Anyone else has gone around it.
     edgeKey?: string
+    // Without an edge every visitor looks alike. Naming them lets one machine test rooms.
+    network?: string
     alerts?: ReturnType<typeof alertApi>
     market?: MarketData
     // Other sites that pages may talk to.
@@ -114,29 +118,40 @@ export function createAppServer(
   }
   const liveTrading = requested && !('rooms' in env)
   const hasRooms = 'rooms' in env
+  // Rooms charge what they cost to the visitor's network.
+  const envFor = (network?: string): RuntimeEnv =>
+    'rooms' in env ? { rooms: (body) => env.rooms(body, network) } : env
   const meta =
     '<meta name="wyklo-paper-only" content="true">' +
     (hasRooms ? '<meta name="wyklo-locked-rooms" content="true">' : '') +
     (hasRooms && alerts ? '<meta name="wyklo-alerts-key" content="' + alerts.key + '">' : '')
   // Limit work before reading a body or compressing a response. Separate API
   // and static budgets keep a room spike from also blocking the chart bundle.
-  const available = { api: 0, alerts: 0, assets: 0, download: 0 }
-  function admit(pool: keyof typeof available, costMs: number, burstMs: number) {
+  const paid = { rooms: 0, alerts: 0, pages: 0 }
+  let downloaded = 0
+  function admit(pool: keyof typeof paid) {
     const now = Date.now()
-    const next = Math.max(available[pool], now) + costMs
-    if (next > now + burstMs) return false
-    available[pool] = next
+    if (waitFor(now, paid[pool], traffic[pool]) > 0) return false
+    paid[pool] = payOff(now, paid[pool], traffic[pool])
+    return true
+  }
+  function admitDownload(bytes: number) {
+    const now = Date.now()
+    const next = Math.max(now, downloaded) + (bytes * 1000) / traffic.pageBytesPerSecond
+    if (next > now + traffic.pageBurstSeconds * 1000) return false
+    downloaded = next
     return true
   }
   // One network cannot spend every room's allowance.
   const networks = deadlines(4096)
   function fair(network: string) {
     const now = Date.now()
-    const next = networks.next(network, now) + 7
-    if (next > now + 1000) return false
-    networks.set(network, next)
+    const until = networks.next(network, now)
+    if (waitFor(now, until, traffic.networkRooms) > 0) return false
+    networks.set(network, payOff(now, until, traffic.networkRooms))
     return true
   }
+  const visiting = occupancy()
   // Keep headroom for chart loads, even when rooms are waiting on slow request
   // bodies or storage.
   let activeRooms = 0
@@ -160,7 +175,7 @@ export function createAppServer(
     }
     const path = url.pathname
     if (url.protocol === 'https:') res.setHeader('strict-transport-security', 'max-age=31536000')
-    const network = edge && networkOf(req)
+    const network = edge ? networkOf(req) : only
     if (edge && path !== '/healthz') {
       const given = req.headers['x-wyklo-edge']
       if (typeof given !== 'string' || !timingSafeEqual(sha256(given), edge)) return stop(403)
@@ -199,12 +214,16 @@ export function createAppServer(
     if (room || alert) {
       if (req.headers.origin !== origin) return stop(403)
       if (req.method !== 'POST') return stop(405)
-      if (activeRooms + activeAlerts >= 64 || (network && !fair(network))) return stop(429)
-      if (alert ? activeAlerts >= 4 || !admit('alerts', 200, 2400) : !admit('api', 2, 1000))
+      if (
+        activeRooms + activeAlerts >= traffic.openRequests ||
+        (network && (visiting.count(network) >= traffic.networkOpenRooms || !fair(network)))
+      )
+        return stop(429)
+      if (alert ? activeAlerts >= traffic.openAlerts || !admit('alerts') : !admit('rooms'))
         return stop(429)
     } else if (hasRooms) {
       if (!read) return stop(405)
-      if (!admit('assets', 3, 1000)) return stop(429)
+      if (!admit('pages')) return stop(429)
     }
     // Only allocate a streaming request once it has passed admission.
     let request
@@ -217,12 +236,15 @@ export function createAppServer(
     // Request-based Cloud Run can suspend CPU as soon as the response ends.
     const tasks: Promise<unknown>[] = []
     const ctx: Lifetime = { waitUntil: (p) => tasks.push(p.catch(() => undefined)) }
+    const leave = room || alert ? visiting.enter(network ?? '') : undefined
     if (room) activeRooms++
     if (alert) activeAlerts++
     try {
       let response
       try {
-        response = alert ? await alerts!.handle(request) : await worker.fetch(request, env, ctx)
+        response = alert
+          ? await alerts!.handle(request)
+          : await worker.fetch(request, envFor(network), ctx)
       } finally {
         while (tasks.length) await Promise.all(tasks.splice(0))
       }
@@ -263,7 +285,7 @@ export function createAppServer(
       // Budget the actual static payload after compression. Two seconds of
       // burst capacity let simultaneous cold page loads through.
       if (hasRooms && req.method === 'GET' && response.status === 200) {
-        if (!admit('download', (body.length * 1000) / assetBytesPerSecond, 2000)) return stop(429)
+        if (!admitDownload(body.length)) return stop(429)
       }
       if (encoded) res.setHeader('content-encoding', 'gzip')
       res.setHeader('content-length', body.length)
@@ -273,6 +295,7 @@ export function createAppServer(
       if (!res.headersSent) stop(503)
       else res.destroy()
     } finally {
+      leave?.()
       if (room) activeRooms--
       if (alert) activeAlerts--
     }

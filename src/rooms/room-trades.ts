@@ -1,4 +1,5 @@
-import { type Trade, type Peer, type SharedTrade, type Sync, sharedTradeLimit } from './protocol.ts'
+import { roomSize } from '../shared/limits.ts'
+import type { Trade, Peer, SharedTrade, Sync } from './protocol.ts'
 
 // Sharing belongs to this room session only. Never send a ledger or wallet object.
 export function roomTrades(me: string, wake: () => void, display: (trades: Trade[]) => void) {
@@ -50,7 +51,7 @@ export function roomTrades(me: string, wake: () => void, display: (trades: Trade
       if (sharing[paper ? 'paper' : 'live'])
         publish(
           [...shared, [Math.floor(at / 60000), symbol, buy, paper] satisfies SharedTrade].slice(
-            -sharedTradeLimit,
+            -roomSize.trades,
           ),
         )
     },

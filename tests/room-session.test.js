@@ -14,7 +14,6 @@ function roomPage(t, invite, sessions) {
       dataset: {},
       classList: { add() {}, remove() {}, toggle() {} },
       querySelector: (selector) => {
-        if (selector === 'input[type=password]') return get('hostCode')
         return get(selector === 'input' ? 'nickname' : 'button/' + id)
       },
       showModal() {
@@ -132,90 +131,77 @@ test('retries keep the same room identity and only expired links clear it', asyn
 })
 
 for (const host of [true, false]) {
-  test(
-    'rooms isolate invite, host code and seat token for a ' + (host ? 'host' : 'guest'),
-    async (t) => {
-      const room = crypto.randomUUID() + '.' + (Date.now() + 86400000) + '.' + 'x'.repeat(43)
-      const invite = '#room=' + room
-      const hostCode = 'h'.repeat(41) + '-_'
-      const seatToken = 's'.repeat(43)
-      const sessions = new Map()
-      const { get, location } = roomPage(t, host ? '' : invite, sessions)
-      const requests = []
-      const board = { symbol: 'SOL', frame: '15m', lines: [], messages: [] }
-      const id = host ? 'A' : 'B'
-      const people = [{ id, draw: Number(host), name: 'Tester' }]
-      t.mock.method(globalThis, 'fetch', async (url, { body }) => {
-        assert.equal(url, '/api/room')
-        const data = JSON.parse(body)
-        requests.push(data)
-        if (data.op === 'sync') return Response.json({ revision: 1, people })
-        return Response.json({
-          id,
-          host: 'A',
-          revision: 1,
-          board,
-          people,
-          seatToken,
-          ...(host ? { room } : {}),
-        })
+  test('rooms isolate invite and seat token for a ' + (host ? 'host' : 'guest'), async (t) => {
+    const room = crypto.randomUUID() + '.' + (Date.now() + 86400000) + '.' + 'x'.repeat(43)
+    const invite = '#room=' + room
+    const seatToken = 's'.repeat(43)
+    const sessions = new Map()
+    const { get, location } = roomPage(t, host ? '' : invite, sessions)
+    const requests = []
+    const board = { symbol: 'SOL', frame: '15m', lines: [], messages: [] }
+    const id = host ? 'A' : 'B'
+    const people = [{ id, draw: Number(host), name: 'Tester' }]
+    t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+      assert.equal(url, '/api/room')
+      const data = JSON.parse(body)
+      requests.push(data)
+      if (data.op === 'sync') return Response.json({ revision: 1, people })
+      return Response.json({
+        id,
+        host: 'A',
+        revision: 1,
+        board,
+        people,
+        seatToken,
+        ...(host ? { room } : {}),
       })
-      const { open } = await import('../src/ui/share.ts')
-      const chart = {
-        sym: 'SOL',
-        frame: '15m',
-        el: get('plot'),
-        setRoom(value) {
-          this.room = value
-        },
-        updateDrawings() {},
-      }
-      const submit = () => get('enterRoom').onsubmit({ preventDefault() {} })
+    })
+    const { open } = await import('../src/ui/share.ts')
+    const chart = {
+      sym: 'SOL',
+      frame: '15m',
+      el: get('plot'),
+      setRoom(value) {
+        this.room = value
+      },
+      updateDrawings() {},
+    }
+    const submit = () => get('enterRoom').onsubmit({ preventDefault() {} })
+    await open({ chart, select() {}, tools() {} })
+    const form = get('content').innerHTML
+    if (host) {
+      assert.match(form, /Copy chart link/)
+      assert.match(form, /Save chart image/)
+      assert.match(form, /Start room/)
+      assert.equal(requests.length, 0)
+      await get('copyChart').onclick()
+      assert.equal(get('chartURL').value, 'https://example.test/app#chart=SOL:15m')
+      location.search = '?seatToken=' + seatToken
+      chart.pinned = [1733263200, 96.9804]
       await open({ chart, select() {}, tools() {} })
-      const form = get('content').innerHTML
-      if (host) {
-        assert.doesNotMatch(form, /type="password"/)
-        assert.match(form, /Copy chart link/)
-        assert.match(form, /Save chart image/)
-        assert.match(form, /Start room/)
-        assert.equal(requests.length, 0)
-        await get('copyChart').onclick()
-        assert.equal(get('chartURL').value, 'https://example.test/app#chart=SOL:15m')
-        location.search = '?seatToken=' + seatToken
-        chart.pinned = [1733263200, 96.9804]
-        await open({ chart, select() {}, tools() {} })
-        await get('copyChart').onclick()
-        assert.equal(get('chartURL').value, 'https://example.test/app#chart=SOL:15m:1733263200:96.980')
-        assert.equal(requests.length, 0)
-        await get('startRoom').onclick()
-        assert.match(get('content').innerHTML, /type="password".*aria-label="Host code"/)
-        get('hostCode').value = 'invalid'
-        await submit()
-        assert.equal(requests.length, 0)
-        assert.match(get('joinError').textContent, /host code/)
-        get('hostCode').value = '  ' + hostCode + '  '
-      } else assert.doesNotMatch(form, /type="password"/)
-      await submit()
-      assert.equal(chart.room.owner, host)
-      assert.equal(location.hash, invite)
-      if (host) {
-        assert.equal(get('hostCode').value, '')
-        assert.equal(get('shareURL').value, location.href)
-      }
-      t.mock.timers.tick(0)
+      await get('copyChart').onclick()
+      assert.equal(get('chartURL').value, 'https://example.test/app#chart=SOL:15m:1733263200:96.980')
+      assert.equal(requests.length, 0)
+      await get('startRoom').onclick()
+      // Without a clipboard, the link is shown to copy by hand.
       await setImmediate()
-      const [start, sync] = requests
-      assert.equal(start.op, host ? 'create' : 'join')
-      assert.equal(start.room, host ? undefined : room)
-      assert.equal(start.hostCode, host ? hostCode : undefined)
-      assert.equal(start.seatToken, undefined)
-      assert.equal(sync.op, 'sync')
-      assert.equal(sync.room, room)
-      assert.equal(sync.hostCode, undefined)
-      assert.equal(sync.seatToken, seatToken)
-      assert.deepEqual([...sessions], [['room:' + room, start.secret]])
-    },
-  )
+    } else await submit()
+    assert.equal(chart.room.owner, host)
+    assert.equal(location.hash, invite)
+    if (host) {
+      assert.equal(get('shareURL').value, location.href)
+    }
+    t.mock.timers.tick(0)
+    await setImmediate()
+    const [start, sync] = requests
+    assert.equal(start.op, host ? 'create' : 'join')
+    assert.equal(start.room, host ? undefined : room)
+    assert.equal(start.seatToken, undefined)
+    assert.equal(sync.op, 'sync')
+    assert.equal(sync.room, room)
+    assert.equal(sync.seatToken, seatToken)
+    assert.deepEqual([...sessions], [['room:' + room, start.secret]])
+  })
 }
 
 test('rooms reject unsigned links and clear expired signed invites', async (t) => {
@@ -362,6 +348,39 @@ test('chat preserves the visible history on rollover and confirms a send in plac
   assert.equal(rows.at(-1).text, '82')
   assert.ok(!has(-1, 'mine') && !has(-1, 'continued') && has(-1, 'fresh'))
   assert.equal(box.scrollTop, box.scrollHeight)
+})
+
+test('removing someone takes their messages out of the chat and leaves the rest in place', async (t) => {
+  const { get } = roomPage(t, '', new Map())
+  const rows = chatRows(get)
+  get('message').value = ''
+  const { attach } = await import('../src/rooms/rooms.ts')
+  const chart = { sym: 'SOL', frame: '15m', el: get('plot'), setRoom() {}, updateDrawings() {} }
+  const say = (id, text) => ({ uid: text, id, name: id, text })
+  const [a, b, c, d] = [say('Sam', 'a'), say('Troll', 'b'), say('Sam', 'c'), say('Troll', 'd')]
+  const board = { symbol: 'SOL', frame: '15m', lines: [], messages: [a, b, c, d] }
+  const people = [{ id: 'me', draw: 1, name: 'Host' }]
+  const start = { host: 'me', id: 'me', board, people, revision: 1 }
+  const replies = [
+    { ...board, messages: [a, c, say('Sam', 'e')] },
+    { ...board, messages: [] },
+  ]
+  let revision = 1
+  const request = async () => ({ revision: ++revision, people, locked: true, board: replies.shift() })
+  attach({ chart, select() {}, tools() {} }, { start, key: 'key', secret: 'seat', request })
+  const kept = [rows[0], rows[2]]
+  t.mock.timers.tick(0)
+  await setImmediate()
+  assert.deepEqual(
+    rows.map((row) => row.text),
+    ['a', 'c', 'e'],
+  )
+  assert.deepEqual(rows.slice(0, 2), kept)
+  assert.equal(get('latestText').textContent, 'e')
+  t.mock.timers.tick(2000)
+  await setImmediate()
+  assert.equal(rows.length, 0)
+  assert.match(get('messages').innerHTML, /Start the conversation/)
 })
 
 test('queued chat failures keep separate retries, recover a dropped reply and preserve a new draft', async (t) => {

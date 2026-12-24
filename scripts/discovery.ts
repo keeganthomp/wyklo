@@ -5,6 +5,7 @@ import { assets, marketPath, symbols } from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 import { repository, siteOrigin } from '../src/shared/hosts.ts'
+import { roomSize, roomTime } from '../src/shared/limits.ts'
 import { renderIcons } from '../src/ui/icons.ts'
 import { card, drawings, icon } from './cards.ts'
 import { legal } from './legal.ts'
@@ -106,7 +107,7 @@ const guides = [
       ],
       [
         'How do I invite someone?',
-        'Open Share, choose Start room and enter your host code if prompted. Select Create &amp; copy link and send the invitation to your guests. A room lasts up to 24 hours. The host can end it early.',
+        `Open Share and choose Start room. Wyklo copies the link, so just paste it to your guests. A room holds ${roomSize.people} people and lasts up to ${roomTime.hours} hours. The host can end it early.`,
       ],
       [
         'How do I see what the host sees?',
@@ -388,7 +389,7 @@ Sitemap: ${origin}/sitemap.xml
 - Drawing tools: ${tools}
 - Paper trading: market and limit orders with $10,000 in simulated dollars, saved in the browser.
 - Price alerts: each fires once, and Wyklo must be open in a visible tab.
-- Chart rooms: up to 12 people follow one chart, chat and draw for up to 24 hours. Anyone with the link can join. On wyklo.com, starting a room needs a host code.
+- Chart rooms: up to ${roomSize.people} people follow one chart, chat and draw for up to ${roomTime.hours} hours. Anyone can start a room, and anyone with the link can join.
 
 ## What it does not do
 

@@ -1,4 +1,5 @@
 import { isViewport, type RequestRoom, type Peer, type Cursor, type Viewport } from './protocol.ts'
+import { roomSize } from '../shared/limits.ts'
 import { canBridge } from './sync.ts'
 
 interface PeerLink {
@@ -199,7 +200,7 @@ export function links(
           if (m.refresh) return requestRefresh(now)
           if (m.relayed && !bridged()) return
           if (Array.isArray(m)) {
-            if (!owner && m.length <= 12)
+            if (!owner && m.length <= roomSize.people)
               for (const [from, seq, symbol, point] of m)
                 accept({ from, seq, cursor: { symbol, p: point } })
           } else if ('cursor' in m) accept(m)

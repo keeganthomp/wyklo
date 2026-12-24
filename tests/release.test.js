@@ -16,11 +16,10 @@ function snapshot(revisionName, tagged = false) {
   const env = [
     { name: 'ROOM_STORE', value: 'firestore' },
     { name: 'LIVE_TRADING', value: 'false' },
-    ...['ROOM_SIGNING_KEY', 'HELIUS_API_KEY', 'BIRDEYE_API_KEY'].map((name) => ({
+    ...['ROOM_SIGNING_KEY', 'HELIUS_API_KEY', 'BIRDEYE_API_KEY', 'EDGE_KEY'].map((name) => ({
       name,
       valueFrom: { secretKeyRef: { name: 'example', key: '1' } },
     })),
-    { name: 'ROOM_HOST_HASHES', value: 'example' },
   ]
   const traffic = [{ revisionName, percent: 100 }]
   if (tagged) traffic.push({ revisionName: next, tag: 'candidate', url: candidate })
@@ -102,7 +101,7 @@ function run(t, fault = '', adjust) {
       PROJECT: 'demo-test',
       SERVICE_URL: origin,
       WYKLO_ID_TOKEN: 'fake',
-      WYKLO_SMOKE_HOST: 'fake',
+      WYKLO_EDGE_KEY: 'fake',
       GH_TOKEN: 'fake',
       GITHUB_REPOSITORY: 'example/demo',
       GITHUB_SHA: 'a'.repeat(40),
@@ -163,13 +162,10 @@ test('a configured Paper service accepts its optional public notification key', 
   assert.deepEqual(events, ['push', 'candidate', 'promote', 'live'])
 })
 
-test('a configured Paper service accepts a pinned edge key', { skip }, (t) => {
+test('a Paper service may still carry its old host hashes', { skip }, (t) => {
   const events = run(t, '', (states) => {
     for (const state of Object.values(states))
-      state.spec.template.spec.containers[0].env.push({
-        name: 'EDGE_KEY',
-        valueFrom: { secretKeyRef: { name: 'example', key: '1' } },
-      })
+      state.spec.template.spec.containers[0].env.push({ name: 'ROOM_HOST_HASHES', value: 'example' })
   })
   assert.deepEqual(events, ['push', 'candidate', 'promote', 'live'])
 })
@@ -190,7 +186,9 @@ for (const [name, change] of Object.entries({
     spec.containers[0].env.push({ name: 'VAPID_PRIVATE_KEY', value: 'invalid' }),
   'invalid notification key': (_, spec) =>
     spec.containers[0].env.push({ name: 'ALERTS_PUBLIC_KEY', value: 'invalid' }),
-  'exposed edge key': (_, spec) => spec.containers[0].env.push({ name: 'EDGE_KEY', value: 'plain' }),
+  'exposed edge key': (_, spec) => (spec.containers[0].env[5] = { name: 'EDGE_KEY', value: 'plain' }),
+  // Rooms are open to anyone, and their limits need to know who is asking.
+  'missing edge key': (_, spec) => spec.containers[0].env.splice(5, 1),
   'stale tag': (_, __, traffic) => traffic.push({ tag: 'old', revisionName: previous }),
 })) {
   test('release stops before pushing an image for ' + name, { skip }, (t) => {

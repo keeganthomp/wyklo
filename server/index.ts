@@ -45,11 +45,10 @@ async function start() {
       connection = undefined
       await (await pending)?.terminate()
     }
-    const { rooms, close } = paperRooms(
-      process.env.ROOM_SIGNING_KEY ?? '',
-      process.env.ROOM_HOST_HASHES?.split(':') ?? [],
-      async () => ({ store: firestoreRooms(await database()), close: disconnect }),
-    )
+    const { rooms, close } = paperRooms(process.env.ROOM_SIGNING_KEY ?? '', async () => ({
+      store: firestoreRooms(await database()),
+      close: disconnect,
+    }))
     const edgeKey = process.env.EDGE_KEY
     if (edgeKey !== undefined && !/^[\w-]{43}$/.test(edgeKey)) throw Error()
     const key = process.env.ALERTS_PUBLIC_KEY
@@ -59,7 +58,11 @@ async function start() {
           return alertStore(await database())
         })
       : undefined
-    const server = createAppServer(worker, { rooms }, { alerts, market, edgeKey })
+    const server = createAppServer(
+      worker,
+      { rooms },
+      { alerts, market, edgeKey, network: emulator && 'local' },
+    )
     server.listen(Number(PORT || 8080), emulator ? '127.0.0.1' : '0.0.0.0')
     process.once('SIGTERM', () => {
       endStreams(server)
