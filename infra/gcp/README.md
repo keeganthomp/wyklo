@@ -45,6 +45,16 @@ Cloudflare's free plan caches scripts and fonts near visitors and limits each ad
 
 To undo it, remove `EDGE_KEY` from the service first, then set the records back to **DNS only**. Without the key nobody can start a room, though open rooms carry on, and releases stop before deploying until it is back. The mapped certificates last 90 days. Check in the month before they expire that Google has renewed them. If not, set the records to **DNS only** until it has, with `EDGE_KEY` removed.
 
+### Relay for chart rooms
+
+Cursors travel between browsers through Cloudflare's TURN relay, which hides people's addresses from each other. Without a relay key rooms still work, but the server carries every cursor, which is slower and costs more Firestore use.
+
+1. In Cloudflare, open **Realtime** and create a TURN key. Note its ID and secret.
+2. Create an API token with only **Account Analytics: Read** on this account. The server uses it to stop before the free 1,000 GB a month runs out. `roomRelay` in [limits.ts](../../src/shared/limits.ts) sets where.
+3. Store `{"account":"…","id":"…","secret":"…","usage":"…"}` in Secret Manager, with the account ID, key ID, key secret and API token. Give the runtime account Secret Accessor on it and bind a pinned version as `RELAY_KEY`. Bind it only once the release that knows this setting is live, because earlier release scripts refuse unknown settings.
+
+If a usage check fails, the server gives no new passes until one succeeds, and logs an error. To turn the relay off, remove `RELAY_KEY`.
+
 ### Outage and error alerts
 
 [alerts.sh](../../scripts/alerts.sh) emails one address when the site needs attention. It needs `jq` and an account that can edit Cloud Monitoring. Run it by hand, and again after changing a rule. It replaces its own checks and rules, which all have names starting with "Wyklo".
@@ -63,7 +73,7 @@ Create a dedicated Workload Identity pool using the GitHub Actions OIDC issuer. 
 
 Restrict the GitHub `production` environment to the `main` branch. Store `GCP_PROJECT`, `GCP_RELEASE_ACCOUNT`, `GCP_WORKLOAD_PROVIDER` (full resource name), `GCP_SERVICE_URL` and `WYKLO_EDGE_KEY` in its secrets. Set the repository variable `WYKLO_PAPER_CD` to `enabled` only after testing the initial private revision. Forks and pull requests skip release. CI runs the Firestore emulator on loopback with a disposable project. To reproduce locally, start that emulator and set `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765` for `npm run check`.
 
-After both checks pass, CD builds before cloud authentication. The release script checks service limits, ingress, Invoker IAM enforcement, the six standard environment variables, including `EDGE_KEY`, plus the optional public key from the [alert pilot](../../docs/alert-monitor.md), the pinned secret versions and traffic tags. If settings have drifted, inspect the service before retrying. Only the current candidate may have a tag during staging.
+After both checks pass, CD builds before cloud authentication. The release script checks service limits, ingress, Invoker IAM enforcement, the six standard environment variables, including `EDGE_KEY`, plus the optional `RELAY_KEY` and public key from the [alert pilot](../../docs/alert-monitor.md), the pinned secret versions and traffic tags. If settings have drifted, inspect the service before retrying. Only the current candidate may have a tag during staging.
 
 Each release keeps one instance warm at service level, about $10/month at [list price](https://cloud.google.com/run/pricing) with request-based CPU. To scale to zero again, change `--min` in the release script.
 

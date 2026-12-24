@@ -1,6 +1,7 @@
 import type { Server } from 'node:http'
 import { firestoreRooms } from './firestore.ts'
 import { paperRooms } from './room-access.ts'
+import { relay, relayedRooms } from './relay.ts'
 import worker from '../worker/index.ts'
 import { createAppServer } from './http.ts'
 import { postgres } from './postgres.ts'
@@ -45,10 +46,12 @@ async function start() {
       connection = undefined
       await (await pending)?.terminate()
     }
-    const { rooms, close } = paperRooms(process.env.ROOM_SIGNING_KEY ?? '', async () => ({
-      store: firestoreRooms(await database()),
-      close: disconnect,
-    }))
+    const { RELAY_KEY } = process.env
+    const issue = RELAY_KEY ? relay(RELAY_KEY) : undefined
+    const { rooms, close } = paperRooms(process.env.ROOM_SIGNING_KEY ?? '', async () => {
+      const store = firestoreRooms(await database())
+      return { store: issue ? relayedRooms(store, issue) : store, close: disconnect }
+    })
     const edgeKey = process.env.EDGE_KEY
     if (edgeKey !== undefined && !/^[\w-]{43}$/.test(edgeKey)) throw Error()
     const key = process.env.ALERTS_PUBLIC_KEY

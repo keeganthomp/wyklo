@@ -21,6 +21,7 @@ import {
   full,
   hostOnly,
   outsider,
+  relayedOnly,
   removed,
   slowDown,
   text,
@@ -528,7 +529,7 @@ export function firestoreRooms(db: Firestore) {
         const version = { lastUpdateTime: member.updateTime }
         if (op === 'offer' || op === 'answer') {
           const controlAt = consume(now, actor.controlAt, roomRates.control)
-          const sdp = text(body.sdp, 12000)
+          const sdp = relayedOnly(text(body.sdp, 12000))
           if (op === 'offer') {
             check(!owner)
             writes().update(me, { controlAt, offer: sdp, answer: null }, version)

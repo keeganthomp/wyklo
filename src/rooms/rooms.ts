@@ -210,7 +210,7 @@ export function attach(
     const status = $('roomStatus')
     views.status(!!person(start.host, room))
     const connection = room.people.some((p) => p.id !== room.me && direct.has(p.id))
-      ? 'Direct connection'
+      ? 'Live connection'
       : 'Server connection'
     if (status.title !== connection) status.title = connection
     const typing = writers()
@@ -671,6 +671,7 @@ export function attach(
         payload.cursor = cursor
         dirty = false
       }
+      if (room.people.length > 1 && direct.needsRelay()) payload.relay = true
       markers.prepare(payload)
       const data = await request('sync', payload)
       if (stopped) return
@@ -681,7 +682,7 @@ export function attach(
       if (payload.trades || (owner && data.revision > revision && room.people.some(relayed)))
         direct.send({ refresh: true })
       apply(data)
-      direct.sync(data.people, performance.now() - started)
+      direct.sync(data.people, performance.now() - started, data.relay)
       for (const p of data.people) {
         if (p.id === room.me || lastPulse.get(p.id) === p.seen) continue
         // Remember superseded HTTP frames while direct, so a disconnect

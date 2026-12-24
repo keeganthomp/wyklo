@@ -103,12 +103,12 @@ export const legal = [
       ],
       [
         'What we store for a chart room',
-        'The market, the names people enter, chat messages, drawings, cursor positions and who can draw. If you turn on sharing for your trades, we also store each marker’s market, minute, side and whether it was paper. We never receive your balance or order sizes. To connect people directly, we also store short connection details, which can include your IP address.',
+        'The market, the names people enter, chat messages, drawings, cursor positions and who can draw. If you turn on sharing for your trades, we also store each marker’s market, minute, side and whether it was paper. We never receive your balance or order sizes. To connect people, we also store short connection details. They hold a relay’s address, never yours.',
         `Anyone with the link can join and see the room unless the host closes it to new people, and could save what they see. A room ends after ${roomTime.hours} hours, or sooner if the host ends it. Ending it deletes its contents right away. Otherwise they are deleted automatically after it ends, usually within another day. Removing someone from a room deletes their messages and drawings.`,
       ],
       [
-        'Direct connections in a room',
-        'Browsers in a room try to connect to the host directly, so cursors move smoothly. This can reveal your IP address to the host, and the host’s to you. Your browser also contacts a Cloudflare server to find its own address. If you don’t want that, don’t join a room, or use a VPN.',
+        'Connections in a room',
+        'Cursors travel between browsers through a Cloudflare relay, so they move smoothly without showing anyone in the room your IP address. Cloudflare receives your IP address to do this. What passes through is encrypted between the browsers. If the relay is unavailable, our own server carries the cursors instead.',
       ],
       [
         'When you visit',

@@ -49,6 +49,19 @@ export const roomSpending = {
   perWrite: 0.09 / 100_000,
 }
 
+// The relay that keeps people in a room from seeing each other's address. Its first
+// 1,000 GB a month are free, and past this limit rooms use our own server instead.
+export const roomRelay = {
+  gigabytes: 900,
+  // Counted over this many days, whenever the billing month starts.
+  days: 31,
+  checkMs: 60_000,
+  // How long one browser may use it before asking again.
+  lifeMs: 2 * 3_600_000,
+  // Browsers let in, for each network.
+  network: { burst: 24, everyMs: 5 * 60_000 },
+}
+
 // Traffic to one server.
 export const traffic = {
   // For each network.

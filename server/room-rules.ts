@@ -50,6 +50,19 @@ export function displayName(value: unknown, others: string[] = [], host = false)
   }
   return name
 }
+// Only the relay's address may reach another visitor or be stored, whatever a browser sends.
+export function relayedOnly(sdp: string) {
+  return sdp
+    .split(/\r?\n/)
+    .filter((line) => !line.startsWith('a=candidate:') || / typ relay( |$)/.test(line))
+    .map((line) =>
+      line
+        .replace(/ raddr \S+ rport \d+/, ' raddr 0.0.0.0 rport 0')
+        .replace(/^c=.*/, 'c=IN IP4 0.0.0.0')
+        .replace(/^m=application \d+/, 'm=application 9'),
+    )
+    .join('\r\n')
+}
 export function view({ symbol, frame }: Input) {
   check(isTicker(symbol) && isFrame(frame))
   return { symbol, frame }

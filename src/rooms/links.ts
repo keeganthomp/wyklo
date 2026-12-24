@@ -1,4 +1,11 @@
-import { isViewport, type RequestRoom, type Peer, type Cursor, type Viewport } from './protocol.ts'
+import {
+  isViewport,
+  type RequestRoom,
+  type Peer,
+  type Cursor,
+  type Relay,
+  type Viewport,
+} from './protocol.ts'
 import { roomSize } from '../shared/limits.ts'
 import { canBridge } from './sync.ts'
 
@@ -18,7 +25,11 @@ interface Sample {
 }
 type Packet = Sample & { seq: number }
 const protocol = 'wyklo.motion.2'
-// One direct data channel per guest. Motion is expendable. The server owns edits and roles.
+// Ask again this long after the relay was refused, and stop using a pass this long before it ends.
+const relayRetryMs = 20_000
+const relayMarginMs = 60_000
+// One data channel per guest, always through the relay, so nobody sees another's address.
+// Motion is expendable. The server owns edits and roles.
 export function links(
   host: string,
   me: string,
@@ -39,6 +50,8 @@ export function links(
   let viewRepairs = 0
   let fast = true
   let announceAt = 0
+  let pass: { server: RTCIceServer; until: number } | undefined
+  let askAt = 0
   function broadcast(data: string, except?: string, modern = false) {
     for (const [id, p] of peers)
       if (
@@ -126,9 +139,16 @@ export function links(
     clearTimeout(p?.refresh)
     p?.pc.close()
   }
-  async function connect(id: string, offer?: string) {
+  // True once each time a pass is due, for the next poll to ask with.
+  function needsRelay() {
+    const now = Date.now()
+    if (!window.RTCPeerConnection || pass || now < askAt) return false
+    askAt = now + relayRetryMs
+    return true
+  }
+  async function connect(id: string, server: RTCIceServer, offer?: string) {
     drop(id)
-    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] })
+    const pc = new RTCPeerConnection({ iceServers: [server], iceTransportPolicy: 'relay' })
     const p: PeerLink = { pc, offer, at: Date.now() }
     peers.set(id, p)
     function attach(channel: RTCDataChannel) {
@@ -215,20 +235,27 @@ export function links(
     }
     if (owner) await pc.setRemoteDescription({ type: 'offer', sdp: offer + '\r\n' })
     else attach(pc.createDataChannel('live', { protocol, ordered: false, maxRetransmits: 0 }))
+    // The first relay address to arrive is a working one. Waiting for more only adds delay.
+    const reached = new Promise<boolean>((resolve) => {
+      pc.onicecandidate = (e) => resolve(!!e.candidate?.candidate)
+      setTimeout(resolve, 4000, false)
+    })
     await pc.setLocalDescription()
-    if (pc.iceGatheringState !== 'complete')
-      await new Promise<void>((resolve) => {
-        pc.onicegatheringstatechange = () => {
-          if (pc.iceGatheringState === 'complete') resolve()
-        }
-        setTimeout(resolve, 1300)
-      })
+    const relayed = await reached
     if (peers.get(id) !== p) return
+    // Leave an unreachable relay for the next attempt. The server carries motion until then.
+    if (!relayed) return
     await request(owner ? 'answer' : 'offer', { peer: id, offer, sdp: pc.localDescription!.sdp })
     p.sent = true
   }
-  function sync(people: Peer[], elapsed = 0) {
+  function sync(people: Peer[], elapsed = 0, granted?: Relay | null) {
     if (!window.RTCPeerConnection) return
+    if (pass && Date.now() >= pass.until) {
+      pass = undefined
+      askAt = 0
+      for (const id of peers.keys()) drop(id)
+    }
+    if (granted) pass = { server: granted.server, until: Date.now() + granted.lifeMs - relayMarginMs }
     for (const id of peers.keys()) if (!people.some((a) => a.id === id)) drop(id)
     const healthy = canBridge(fast, elapsed)
     if (owner && fast !== healthy) {
@@ -238,7 +265,8 @@ export function links(
     fast = healthy
     if (owner) {
       for (const { id, offer } of people) {
-        if (offer && peers.get(id)?.offer !== offer) connect(id, offer).catch(() => drop(id))
+        if (pass && offer && peers.get(id)?.offer !== offer)
+          connect(id, pass.server, offer).catch(() => drop(id))
       }
       const now = performance.now()
       if (!document.hidden && now >= announceAt) {
@@ -254,8 +282,9 @@ export function links(
     } else if (people.some((a) => a.id === host)) {
       const p = peers.get(host)
       const answer = people.find((a) => a.id === me)?.answer
-      if (!p || (!open(p) && Date.now() - p.at > 20000)) connect(host).catch(() => drop(host))
-      else if (p.sent && answer && !p.accepted) {
+      if (pass && (!p || (!open(p) && Date.now() - p.at > 20000)))
+        connect(host, pass.server).catch(() => drop(host))
+      else if (p?.sent && answer && !p.accepted) {
         p.accepted = true
         p.pc.setRemoteDescription({ type: 'answer', sdp: answer + '\r\n' }).catch(() => {
           p.accepted = false
@@ -266,6 +295,7 @@ export function links(
   return {
     send,
     sync,
+    needsRelay,
     view,
     typing,
     relay,
