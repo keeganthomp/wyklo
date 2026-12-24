@@ -1,5 +1,5 @@
 import { ease, reducedMotion } from '../shared/motion.ts'
-import { roomLink, seatKey } from './invite.ts'
+import { roomLink } from './invite.ts'
 import { sameStroke, type Drawing } from '../chart/drawings.ts'
 import type { Ticker } from '../market/assets.ts'
 import type { Frame } from '../market/timeline.ts'
@@ -85,7 +85,7 @@ export function attach(
     view,
     lines,
   }
-  sessionStorage.setItem(seatKey(key), secret)
+  sessionStorage.setItem('room:' + key, secret)
   const panel = document.createElement('aside')
   // A new session can start before the previous panel has finished leaving.
   $('roomPanel')?.remove()
@@ -700,7 +700,7 @@ export function attach(
     direct.close()
     overlay.close()
     if (!canRejoin) {
-      sessionStorage.removeItem(seatKey(key))
+      sessionStorage.removeItem('room:' + key)
       history.replaceState(null, '', '/app')
     }
     chart.setRoom(null)

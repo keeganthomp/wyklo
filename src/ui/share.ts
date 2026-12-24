@@ -6,7 +6,6 @@ import { $, on } from './dom.ts'
 import { dialog, item, modal, close, notify } from './dialogs.ts'
 import { icon } from './icons.ts'
 import { read, save } from '../shared/storage.ts'
-import { seatKey } from '../rooms/invite.ts'
 import { apiUrl, hashTarget, roomHash } from '../shared/hosts.ts'
 
 const signedLink = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.\d{13}\.[\w-]{43}$/
@@ -92,7 +91,7 @@ export async function open(context: RoomContext, create = false) {
   const needsCode = locked && !room
   const saved = read('nickname', '')
   // A retry must reuse the same seat, especially for the host.
-  const returning = room && sessionStorage.getItem(seatKey(room))
+  const returning = room && sessionStorage.getItem('room:' + room)
   const secret = returning || crypto.randomUUID()
   let joined = false
   // Load the room chunk while guests read the prompt or type a name.
@@ -123,7 +122,7 @@ export async function open(context: RoomContext, create = false) {
 
   function expired(error: unknown) {
     if (!room || !(error instanceof Error) || !('status' in error) || error.status !== 410) return false
-    sessionStorage.removeItem(seatKey(room))
+    sessionStorage.removeItem('room:' + room)
     history.replaceState(null, '', '/app')
     notify(error.message)
     return true
