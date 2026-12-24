@@ -1,5 +1,5 @@
 import { clamp } from '../../src/shared/format.ts'
-import { symbols, type Ticker } from '../../src/market/assets.ts'
+import { assets, symbols, type Ticker } from '../../src/market/assets.ts'
 import {
   dayMs,
   daySeconds,
@@ -58,6 +58,26 @@ interface Saved extends History {
 // Everything but the time and the dollar volume is a price.
 const perShare = (shares: number) => (b: Candle) =>
   b.map((n, i) => (i ? Number((i === 5 ? n! : n! / shares).toPrecision(9)) : n)) as Candle
+
+// A stock never doubles or halves and comes straight back, but a tiny pool can trade at any
+// price. Cut such a wick back to the candle's body.
+function withoutStray(candle: Candle): Candle {
+  const [, open, high, low, close, , average] = candle
+  const top = Math.max(open, close)
+  const bottom = Math.min(open, close)
+  const cut: Candle = [...candle]
+  if (high > top * 2) cut[2] = top
+  if (low < bottom / 2) cut[3] = bottom
+  if (average !== undefined) cut[6] = clamp(average, cut[3], cut[2])
+  return cut
+}
+
+function clean(symbol: Ticker, bars: Candle[], shares: number) {
+  const { stock, since } = assets[symbol]
+  const first = since ? Date.parse(since) / 1000 : 0
+  const priced = bars.filter(([time]) => time >= first).map(perShare(shares))
+  return stock ? priced.map(withoutStray) : priced
+}
 
 // Every viewer of a chart shares one copy, and simultaneous readers share one request.
 export function historyCache(
@@ -128,10 +148,10 @@ export function historyCache(
       if (old) return old
       throw Error('History budget reached')
     }
-    const next = await source.candles(symbol, frame, from, now)
+    const next = clean(symbol, await source.candles(symbol, frame, from, now), per)
     const start = next[0]?.[0] ?? Infinity
     const kept = tail && old ? old.bars.filter((b) => b[0] < start) : []
-    const all = kept.concat(next.map(perShare(per)))
+    const all = kept.concat(next)
     if (!normalize(all, step)) throw Error('Invalid history for ' + symbol + ' ' + frame)
     const updated = Date.now()
     // Refresh soon after a candle closes, so it settles at its final values.
@@ -160,7 +180,11 @@ export function historyCache(
     const updated = Date.now()
     // Start a second early, in case the provider leaves out a candle right on the edge.
     const next = await source.candles(symbol, frame, from - 1, Math.min(to, Math.floor(updated / 1000)))
-    const bars = next.filter(([time]) => time >= from && time < to).map(perShare(shares.per(symbol)))
+    const bars = clean(
+      symbol,
+      next.filter(([time]) => time >= from && time < to),
+      shares.per(symbol),
+    )
     if (bars.length && !normalize(bars, step)) throw Error('Invalid page for ' + key)
     // Trades can be indexed after a candle closes. An empty page could also be a hiccup.
     const settled = bars.length > 0 && updated / 1000 > to + tailSize * step

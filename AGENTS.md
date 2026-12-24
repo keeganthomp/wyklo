@@ -20,7 +20,7 @@ npm run market -- TICKER
 npm run check
 ```
 
-The command picks the most traded verified token, or the one whose address you put after the ticker. It finds the best supported pool, compares it with the market price and writes the entry. It refuses quiet tokens, transfer fees, and thin or inaccurate pools. Several tickers at once are fine. Prefer it over editing by hand. Never list markets anywhere else, including in tests. To remove a market, mark it `retired: true`. Deleting it would wipe the paper account of anyone who holds it.
+The command picks the most traded verified token, or the one whose address you put after the ticker. It finds the best supported pool, compares it with the market price and writes the entry. It refuses quiet tokens, transfer fees, and thin or inaccurate pools. Several tickers at once are fine. Prefer it over editing by hand. Never list markets anywhere else, including in tests. If a stock's early trades set prices that were never real, give it a `since` date and its chart starts there. To remove a market, mark it `retired: true`. Deleting it would wipe the paper account of anyone who holds it.
 
 ## Change where prices come from
 

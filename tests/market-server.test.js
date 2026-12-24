@@ -129,6 +129,26 @@ function live(opens = { current: () => ({}), refresh: async () => {} }) {
 const parse = (message) => JSON.parse(message.slice(6))
 const isPrice = (message) => message.startsWith('data:')
 
+test('a stock chart leaves out stray trades and the days before it had a real price', async (t) => {
+  const { read, source } = history(t)
+  const day = Date.parse(assets.GME.since) / 1000
+  source.candles.mock.mockImplementation(async () => [
+    [day - 86400, 25900, 25900, 25800, 25900, 60, 25850],
+    [day, 20, 50000, 19, 22, 100, 900],
+    [day + 86400, 22, 40, 1, 21, 100, 21],
+    [day + 2 * 86400, 21, 22, 20, 21, 100, 21],
+  ])
+  const clean = [
+    [day, 20, 22, 19, 22, 100, 22],
+    [day + 86400, 22, 40, 21, 21, 100, 21],
+    [day + 2 * 86400, 21, 22, 20, 21, 100, 21],
+  ]
+  assert.deepEqual((await read('GME', '1D')).bars, clean)
+  assert.deepEqual((await read('GME', '1D', pageOf(day + 86400, 86400))).bars, clean)
+  // A coin can crash and recover within a candle, so its trades are left alone.
+  assert.equal((await read('SOL', '1D')).bars[1][2], 50000)
+})
+
 test('any number of viewers share one upstream connection, which closes after the last leaves', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: now * 1000 })
   const { runs, hub } = live()
