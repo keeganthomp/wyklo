@@ -55,15 +55,19 @@
   font-weight: 400;
   color: var(--ink);
 }
-.instant .modes {
-  align-self: start;
-  width: 132px;
-}
-.instant .modes button {
+.mode {
+  margin-left: auto;
+  flex: none;
   height: 32px;
+  font-size: var(--body);
+  gap: 4px;
+  color: var(--gray);
+}
+.mode .i {
+  width: 14px;
 }
 /* What each screen leaves out. */
-.instant:not([data-screen='start'], [data-screen='trade']) .modes,
+#dialog:not(:has(.instant:is([data-screen='start'], [data-screen='trade']))) .mode,
 .instant:not([data-screen='trade']) .sides,
 .instant:is([data-screen='start'], [data-screen='account'], [data-screen='how']) :is(.sum, .keys),
 .instant[data-screen='account'][data-phase='idle'] .act,
@@ -200,7 +204,8 @@
   }
 }
 /* While something is on its way, the amount belongs to it. */
-.instant[data-busy] :is(.keys, .sides, .modes) {
+.instant[data-busy] :is(.keys, .sides),
+#dialog:has(.instant[data-busy]) .mode {
   opacity: 0.35;
   pointer-events: none;
 }

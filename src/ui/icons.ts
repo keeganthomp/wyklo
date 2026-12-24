@@ -27,6 +27,7 @@ export const icon = (name: keyof typeof shapes) => svg(name, shapes[name])
 export function renderIcons(html: string) {
   // Icons used only in the initial HTML are removed from the browser bundle.
   const fixed = {
+    swap: 'm8 9 4-4 4 4M8 15l4 4 4-4',
     chat: 'M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-5 3v-3a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM8 11h.01M12 11h.01M16 11h.01',
     cross: 'M12 2v6m0 8v6M2 12h6m8 0h6m-10 0h.01',
     trend: 'M6 17 18 6M7 18.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M21 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0',

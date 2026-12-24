@@ -587,18 +587,15 @@ export function bindTicket(chart: Chart, market: Market) {
     }
   })
   const mode = $('mode')
-  const [paperButton, liveButton] = mode.querySelectorAll('button')
-  if (__INSTANT__) liveButton.onclick = () => openInstant(buy)
+  if (__INSTANT__) mode.onclick = () => openInstant(buy)
   else if (paperOnly) mode.outerHTML = '<small id="mode">Paper</small>'
   else {
-    paperButton.onclick = () => setMode(true)
-    liveButton.onclick = () => setMode(false)
-    liveButton.onpointerenter = () => {
+    mode.onclick = () => setMode(!paper)
+    mode.onpointerenter = () => {
       if (!live) loadTrading()
     }
   }
   function setMode(isPaper: boolean) {
-    if (paper === isPaper) return
     paper = isPaper
     tradePanel.classList.toggle('paper', paper)
     if (paper) {
@@ -614,8 +611,11 @@ export function bindTicket(chart: Chart, market: Market) {
     syncOrders()
     recovery = undefined
     fillsChanged()
-    active(paperButton, paper)
-    active(liveButton, !paper)
+    dropdown('mode', paper ? 'Paper' : 'Live')
+    mode.setAttribute(
+      'aria-label',
+      paper ? 'Paper trading. Switch to Live' : 'Live trading. Switch to Paper',
+    )
     live?.stopQuick()
     for (const id of ['avail', 'presets']) $(id).hidden = !paper
     $('liveHint').hidden = paper

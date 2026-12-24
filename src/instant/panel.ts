@@ -31,9 +31,6 @@ interface Market {
 const protection = '$25 a day'
 
 const markup = `
-  <div class="modes switch" role="group" aria-label="Trading mode">
-    <button aria-pressed="false">Paper</button><button class="active" aria-pressed="true">Live</button>
-  </div>
   <div class="stage"></div>
   <div class="sides" role="group" aria-label="Order side"><button>Buy</button><button>Sell</button></div>
   <label class="sum"><span aria-hidden="true">$</span><input aria-label="Amount USD" autocomplete="off" placeholder="0"></label>
@@ -63,6 +60,9 @@ export function instantPanel(vault: Vault, market: Market) {
   const aside = find<HTMLButtonElement>('.aside')
   const [buyButton, sellButton] = root.querySelectorAll<HTMLButtonElement>('.sides button')
   const keys = find('.keys')
+  const mode = document.createElement('button')
+  mode.className = 'mode'
+  mode.setAttribute('aria-label', 'Live trading. Switch to Paper')
   keys.innerHTML = $('keypad').innerHTML
   orderKeypad(root, keys, input)
 
@@ -180,7 +180,7 @@ export function instantPanel(vault: Vault, market: Market) {
     vault.wallets().length ? '' : 'No wallet found. Open Wyklo in your wallet’s browser.'
 
   const titles: Record<Screen, string> = {
-    start: 'Live trading',
+    start: '',
     add: 'Add money',
     trade: '',
     account: 'Your money',
@@ -465,7 +465,10 @@ export function instantPanel(vault: Vault, market: Market) {
   }
   buyButton.onclick = () => side(true)
   sellButton.onclick = () => side(false)
-  find('.modes button').onclick = () => {
+  // It stays in the shared heading, beside Close. The style sheet hides it in every other dialog.
+  $('close').before(mode)
+  mode.innerHTML = 'Live' + $('mode').querySelector('svg')!.outerHTML
+  mode.onclick = () => {
     close()
     market.paper()
   }

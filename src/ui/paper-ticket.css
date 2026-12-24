@@ -33,7 +33,7 @@
 }
 /* Stack the price beside the mode switch unless it already has its own row. */
 @media (height > 540px), (width >= 640px), (width < 380px) {
-  #tradePanel.paper #ticket .sectionhead:has(#mode.switch) > :first-child {
+  #tradePanel.paper #ticket .sectionhead:has(button#mode) > :first-child {
     display: block;
   }
 }
