@@ -20,3 +20,8 @@ srcDir = "networks/mainnet"
 [[lean_lib]]
 name = "HostileExchange"
 srcDir = "tests"
+
+# Stands in for Pyth on devnet. Never on mainnet.
+[[lean_lib]]
+name = "TestPrices"
+srcDir = "tests"

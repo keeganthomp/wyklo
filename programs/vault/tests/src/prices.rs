@@ -2,6 +2,9 @@
 
 use crate::world::*;
 use solana_address::Address;
+use solana_instruction::{Instruction, account_meta::AccountMeta};
+use solana_keypair::Keypair;
+use solana_signer::Signer;
 
 #[test]
 fn trades_at_a_fair_price() {
@@ -138,4 +141,24 @@ fn a_price_account_cannot_stand_in_for_both() {
     let mut trade = world.trade(Side::Buy, DOLLAR, world.exchange(Side::Buy, DOLLAR, ONE_SOL / 100));
     trade.accounts[7].pubkey = Address::new_unique();
     refused(world.swap(trade), code::BAD_PRICE);
+}
+
+/// Devnet's stand-in for Pyth: only the price account's own key can change its price.
+#[test]
+fn test_prices_need_the_account_to_sign() {
+    let mut world = World::empty();
+    let program = Address::new_unique();
+    let build = concat!(env!("CARGO_MANIFEST_DIR"), "/../build/");
+    world.svm.add_program_from_file(program, format!("{build}test_prices.so")).unwrap();
+    let feed = Keypair::new();
+    let price = Price { owner: program, ..Price::new(SOL_FEED, 100 * PRICE_DOLLAR, START) }.account();
+    world.svm.set_account(feed.pubkey(), rent_free(vec![0; 134], program)).unwrap();
+    let post = |signs| Instruction {
+        program_id: program,
+        accounts: vec![AccountMeta::new(feed.pubkey(), signs)],
+        data: price.data.clone(),
+    };
+    refused(world.send(&[post(false)], &[]), code::NOT_AUTHORIZED);
+    world.send(&[post(true)], &[&feed]).unwrap();
+    assert_eq!(world.svm.get_account(&feed.pubkey()).unwrap().data, price.data);
 }

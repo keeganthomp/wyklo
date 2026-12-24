@@ -3,8 +3,8 @@ import Network
 /-!
 # Everything the program trusts
 
-There is no admin and no settings account. Changing anything here means changing the program. The tokens and the
-exchange differ between mainnet and devnet, so they are in `networks`.
+There is no admin and no settings account. Changing anything here means changing the program. The tokens, the
+exchange and the source of prices differ between mainnet and devnet, so they are in `networks`.
 -/
 
 namespace Vault
@@ -16,9 +16,8 @@ namespace Vault
 
 @[inline] def instructionsSysvar : Key := pubkey! "Sysvar1nstructions1111111111111111111111111"
 
-/-! ## Prices: Pyth updates checked by its receiver program -/
+/-! ## Prices, from the network's `priceProgram` -/
 
-@[inline] def priceProgram : Key := pubkey! "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ"
 /-- USDC has its own feed, so a trade is still valued correctly if USDC loses its peg. -/
 @[inline] def usdcFeed : Key := feed! "eaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c94a"
 
