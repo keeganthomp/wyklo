@@ -3230,6 +3230,16 @@ dialog[open][inert]::backdrop {
   color: var(--ink);
   font-weight: 500;
 }
+/* Jupiter's license asks for this wherever its prices set an order. Paper limits don't use them. */
+#credit {
+  align-self: center;
+  color: var(--quiet);
+  font-size: var(--small);
+  text-align: center;
+}
+#limitLabel:not([hidden]) ~ #credit {
+  display: none;
+}
 #difference {
   min-height: 1.4em;
   font-size: var(--small);
