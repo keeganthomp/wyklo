@@ -172,6 +172,86 @@ h2 {
 .step:not(.active) :is(h2, p) {
   color: var(--quiet);
 }
+#vault {
+  padding: 18svh var(--edge-space) 0;
+}
+#vault p {
+  font-size: 1.125rem;
+  line-height: 1.55;
+  color: var(--gray);
+  text-wrap: pretty;
+}
+#vault .lead {
+  max-width: 34rem;
+  margin-top: 22px;
+}
+#vault h3 {
+  margin: 0 0 6px;
+  font-size: 1.125rem;
+  font-weight: 500;
+}
+.points {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 32px clamp(24px, 5vw, 80px);
+}
+.path {
+  display: flex;
+  max-width: 880px;
+  margin: clamp(56px, 10svh, 110px) auto;
+}
+.path span {
+  flex: none;
+  width: 100px;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  font-size: 0.925rem;
+}
+.path .i {
+  box-sizing: border-box;
+  width: 84px;
+  height: 84px;
+  padding: 25px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.path .lock {
+  color: var(--bg);
+  background: var(--ink);
+}
+/* Money goes in and out rarely, dashed. Trades run back and forth. */
+.path b {
+  flex: 1;
+  height: 1px;
+  margin-top: 42px;
+  position: relative;
+  background: repeating-linear-gradient(90deg, var(--edge) 0 4px, transparent 4px 8px);
+}
+.path b:last-of-type {
+  background: var(--up);
+}
+.path b:last-of-type::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--up);
+  animation: trade 2.6s ease-in-out infinite alternate;
+}
+@keyframes trade {
+  to {
+    left: calc(100% - 7px);
+  }
+}
 #faq {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
@@ -290,6 +370,31 @@ footer {
   .step p {
     margin-top: 16px;
   }
+  #vault {
+    padding-top: 10svh;
+  }
+  #vault p {
+    font-size: 1.06rem;
+  }
+  .points {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .path {
+    margin-block: 48px;
+  }
+  .path span {
+    width: 78px;
+    font-size: 0.85rem;
+  }
+  .path .i {
+    width: 64px;
+    height: 64px;
+    padding: 19px;
+  }
+  .path b {
+    margin-top: 32px;
+  }
   #faq {
     display: block;
     padding: 12svh var(--edge-space) 10svh;
@@ -311,6 +416,7 @@ footer {
   ::after,
   ::details-content {
     transition: none !important;
+    animation: none !important;
   }
 }
 
