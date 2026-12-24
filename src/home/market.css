@@ -121,11 +121,6 @@
     display: none;
   }
 }
-.guide.market p a,
-.others a {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .others {
   display: flex;
   flex-wrap: wrap;

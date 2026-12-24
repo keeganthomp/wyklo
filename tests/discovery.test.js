@@ -38,7 +38,17 @@ test('only public pages appear in the sitemap and have readable metadata', async
   const urls = Array.from(sitemap.matchAll(/<loc>(.*?)<\/loc>/g), (m) => m[1])
   assert.deepEqual(
     urls.map((u) => new URL(u).pathname),
-    ['/', '/app', '/charts', '/paper-trading', '/chart-rooms', ...symbols.map(marketPath)],
+    [
+      '/',
+      '/app',
+      '/charts',
+      '/paper-trading',
+      '/chart-rooms',
+      '/terms',
+      '/privacy',
+      '/risks',
+      ...symbols.map(marketPath),
+    ],
   )
   for (const url of urls) {
     const page = await (await get(new URL(url).pathname)).text()
@@ -78,6 +88,21 @@ test('a reader without JavaScript gets the full list of markets and tools from t
   assert.match(built['index.html'][1].split('<body>')[1], /<a href="\/llms\.txt"/)
   const [, link] = guide.match(/For example, \S+#chart=(\S+)/)
   assert.ok(parseChart(link))
+})
+
+test('the legal pages name who runs the site and every company a visitor reaches', async () => {
+  const text = async (path) => (await get(path)).text()
+  for (const path of ['/terms', '/privacy', '/risks']) {
+    const page = await text(path)
+    assert.match(page, /Last updated [A-Z][a-z]+ \d+, \d{4}</)
+    for (const [, target] of page.matchAll(/href="\/([a-z][a-z-]*)"/g))
+      assert.equal((await get('/' + target)).status, 200, path + ' links to ' + target)
+    assert.ok((await text('/charts')).includes(`href="${path}"`))
+  }
+  for (const path of ['/terms', '/privacy']) assert.match(await text(path), /href="mailto:[^"@]+@[^"]+"/)
+  const privacy = await text('/privacy')
+  for (const name of ['Google Cloud', 'Cloudflare', 'Jupiter', 'Helius', 'Birdeye'])
+    assert.ok(privacy.includes(name), name)
 })
 
 test('public copy says markets without naming a chain', async () => {

@@ -2431,6 +2431,18 @@ dialog[open][inert]::backdrop {
   line-height: 1.45;
   text-align: center;
 }
+#content .legal {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  margin-top: 12px;
+  font-size: var(--small);
+  text-transform: capitalize;
+}
+#content .legal a {
+  color: var(--gray);
+  text-decoration: none;
+}
 #dialog[data-view='share'] {
   width: min(370px, calc(100vw - 32px));
 }

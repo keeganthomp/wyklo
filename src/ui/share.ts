@@ -153,7 +153,7 @@ export async function open(context: RoomContext, create = false) {
       <p id="joinError" role="alert" hidden></p>
       <button class="primary">${action}</button>
     </form>
-    <p class="roomNote">24-hour room · Direct connections may reveal your IP.</p>`,
+    <p class="roomNote">24-hour room · Direct connections may reveal your IP. <a href="/privacy" target="_blank">Privacy</a></p>`,
   )
   if (!navigator.connection?.saveData) loadRoom().catch(() => {})
   const input = $('nickname')
