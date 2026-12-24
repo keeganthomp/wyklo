@@ -168,7 +168,7 @@ export function bindTicket(chart: Chart, market: Market) {
     orderType('limit', text)
     openOrder(isBuy)
   }
-  // Off unless the build asks for it. It runs on pretend money, or on devnet's.
+  // Off unless the build asks for it. It runs on pretend money, or on devnet's test money.
   let instant: ReturnType<typeof instantPanel> | undefined
   let instantMode = false
   async function openInstant(isBuy: boolean) {

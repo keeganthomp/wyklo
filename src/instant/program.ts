@@ -92,10 +92,31 @@ export const markets: Record<Ticker, Market> = {
   ),
 }
 
+// The token program's checked transfer, which names the token so that a wallet can show it.
+const transferTag = 12
+const closeAccountTag = 9
+const usdcDecimals = 6
+
+// What went wrong, from the code in an error's text. Vault/Errors.lean numbers all but the first, which is the
+// token program's.
+const refusals: Record<number, string> = {
+  1: 'Not enough in your account.',
+  5: 'Another device took over.',
+  6: 'Instant trading ran out.',
+  9: 'The price wasn’t ready.',
+  10: 'The price was too old.',
+  12: 'The price moved.',
+  13: 'Bad-swap protection is used up for today.',
+  14: 'You reached today’s trading limit.',
+}
+export const refusal = (message: string) =>
+  refusals[parseInt(/custom program error: (0x[\da-f]+)/i.exec(message)?.[1] ?? '')]
+
 // The vault's instructions.
 const approveTag = 0
 const revokeTag = 1
 const withdrawTag = 2
+const closeTag = 3
 const swapTag = 4
 
 const read = (key: Address): AccountMeta => ({ address: key, role: AccountRole.READONLY })
@@ -166,6 +187,19 @@ export const sendSol = (from: Address, to: Address, lamports: number): Instructi
   data: join([2, 0, 0, 0], u64(lamports)),
 })
 
+// Move USDC from the owner's own account to the vault's.
+export async function deposit(at: Addresses, amount: bigint): Promise<Instruction> {
+  const [[from], [to]] = await Promise.all([
+    tokenAccount(at.owner, devnet.usdc),
+    tokenAccount(at.vault, devnet.usdc),
+  ])
+  return {
+    programAddress: tokenProgram,
+    accounts: [write(from), read(devnet.usdc), write(to), signs(at.owner)],
+    data: join([transferTag], u64(amount), [usdcDecimals]),
+  }
+}
+
 export interface Limits {
   // Millionths of a USDC a day. What is used comes back steadily.
   loss: number
@@ -210,6 +244,27 @@ export async function withdraw(at: Addresses, mint: Address, amount: bigint): Pr
       read(tokenProgram),
     ],
     data: join([withdrawTag], u64(amount), [at.bump]),
+  }
+}
+
+// Asking to withdraw this much also closes the vault's token account, which returns its rent.
+export const everything = 0xffffffffffffffffn
+
+// Close the vault and send its rent to the owner. Its token accounts are separate, and approving a key opens it
+// again.
+export const close = (at: Addresses): Instruction => ({
+  programAddress: devnet.program,
+  accounts: [pays(at.owner), write(at.vault), read(instructionsSysvar)],
+  data: Uint8Array.of(closeTag),
+})
+
+// Close the owner's own empty token account for `mint`.
+export async function closeTokenAccount(owner: Address, mint: Address): Promise<Instruction> {
+  const [account] = await tokenAccount(owner, mint)
+  return {
+    programAddress: tokenProgram,
+    accounts: [write(account), write(owner), signs(owner)],
+    data: Uint8Array.of(closeAccountTag),
   }
 }
 

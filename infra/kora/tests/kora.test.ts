@@ -169,7 +169,7 @@ test('the sponsor will not pay for tiny trades', async () => {
 test('nobody can use up a vault’s free trades but its own trading key', async () => {
   const stranger = await newSigner()
   const forged = chain.buy({ ...vault, trader: stranger }, 10 * DOLLAR)
-  await refused(await build([forged], {}, [stranger]), /Not the trading key/)
+  await refused(await build([forged], {}, [stranger]), /Another device took over/)
   await refused(await build([buy()], {}, []), /must sign/)
   const nowhere = chain.buy({ ...vault, address: await newAddress() }, 10 * DOLLAR)
   await refused(await build([nowhere]), /Not a vault/)
@@ -186,7 +186,7 @@ test('logging out is free, and then nothing is', async () => {
     data: Uint8Array.of(1),
   }
   await sponsor(wyklo, await build([revoke], {}, [other.trader]))
-  await refused(await build([revoke], { priorityFee: 1n }, [other.trader]), /Not the trading key/)
+  await refused(await build([revoke], { priorityFee: 1n }, [other.trader]), /Another device took over/)
 })
 
 test('free trades run out per vault, and one vault’s do not affect another’s', async () => {

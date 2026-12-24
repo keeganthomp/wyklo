@@ -12,6 +12,9 @@ export class Stopped extends Error {
   }
 }
 
+// The network or Wyklo's gate did not help. Its message is fit to show.
+export class Unreachable extends Error {}
+
 export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export const patience = { wallet: 120000, network: 60000 }
@@ -30,7 +33,8 @@ export function attempt<T>(act: (step: Step) => Promise<T>, sent: () => void, ca
       controller.abort()
       if (e instanceof Stopped) reject(e)
       else if (sending) reject(new Stopped('unknown'))
-      else reject(new Stopped(declined(e) ? 'canceled' : 'failed'))
+      else if (declined(e)) reject(new Stopped('canceled'))
+      else reject(new Stopped('failed', e instanceof Unreachable ? e.message : ''))
     }
     timer = setTimeout(() => stop(new Stopped('silent')), patience.wallet)
     cancel?.addEventListener('abort', () => {

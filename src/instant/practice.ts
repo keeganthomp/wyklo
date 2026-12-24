@@ -1,7 +1,7 @@
 import type { Ticker } from '../market/assets.ts'
 import { dayMs } from '../market/timeline.ts'
 import { Stopped, wait } from './attempt.ts'
-import type { Account, Step, Vault } from './vault.ts'
+import { testMoney, type Account, type Step, type Vault } from './vault.ts'
 
 const week = 7 * dayMs
 
@@ -9,7 +9,15 @@ const week = 7 * dayMs
 //
 // The cents pick the ending: .01 is declined in the wallet, .02 fails, .03 loses the connection after sending.
 export function practiceVault(price: (symbol: Ticker) => number | undefined): Vault {
-  let account: Account = { wallet: 1000, cash: 0, held: {}, until: 0 }
+  let account: Account = {
+    wallet: 0,
+    cash: 0,
+    held: {},
+    until: 0,
+    sol: 50000000,
+    costs: { turnOn: 6831175, fund: 759475, add: 5000, withdraw: 5000, close: 10000 },
+    refund: 0,
+  }
   let lost: Account | undefined
 
   async function run(dollars: number, step: Step, popup: boolean, change: (next: Account) => void) {
@@ -19,7 +27,7 @@ export function practiceVault(price: (symbol: Ticker) => number | undefined): Va
     step.sent()
     await wait(popup ? 1100 : 600)
     if (ending === 2) throw new Stopped('failed', popup ? '' : 'The price moved.')
-    const next = { ...account, held: { ...account.held } }
+    const next = { ...account, held: { ...account.held }, costs: { ...account.costs } }
     change(next)
     if (ending === 3) {
       lost = next
@@ -29,32 +37,46 @@ export function practiceVault(price: (symbol: Ticker) => number | undefined): Va
   }
 
   return {
-    practice: true,
+    label: 'Practice',
     wallets: () => ['Practice wallet'],
     async connect() {
       await wait(900)
       return account
     },
+    read: async () => account,
+    // Not a real address, so nothing can be sent to it.
+    address: () => 'PracticeVaultWithNoRealMoney',
+    fund: (step) => run(0, step, true, (next) => (next.wallet += testMoney)),
     add: (dollars, step) =>
       run(dollars, step, true, (next) => {
         next.wallet -= dollars
         next.cash += dollars
-        if (next.until < Date.now()) next.until = Date.now() + week
       }),
     withdraw: (dollars, step) =>
       run(dollars, step, true, (next) => {
         next.wallet += dollars
         next.cash -= dollars
       }),
-    turnOn: (step) => run(0, step, true, (next) => (next.until = Date.now() + week)),
+    turnOn: (step) =>
+      run(0, step, true, (next) => {
+        next.until = Date.now() + week
+        next.costs.turnOn = 5000
+        next.refund = 6811175
+      }),
     turnOff: (step) => run(0, step, false, (next) => (next.until = 0)),
-    trade: ({ symbol, buy, dollars }, step) =>
+    close: (step) =>
+      run(0, step, true, (next) => {
+        next.wallet += next.cash
+        Object.assign(next, { cash: 0, held: {}, until: 0, refund: 0 })
+        next.costs.turnOn = 6831175
+      }),
+    trade: ({ symbol, buy, dollars, all }, step) =>
       run(dollars, step, false, (next) => {
         const mark = price(symbol)
         if (!mark) throw new Stopped('failed', 'No price right now.')
         const units = (buy ? dollars : -dollars) / mark
         next.cash -= buy ? dollars : -dollars
-        next.held[symbol] = Math.max(0, (next.held[symbol] ?? 0) + units)
+        next.held[symbol] = all ? 0 : Math.max(0, (next.held[symbol] ?? 0) + units)
       }),
     async check() {
       await wait(1500)

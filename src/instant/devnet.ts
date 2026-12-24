@@ -10,17 +10,15 @@ import { daySeconds } from '../market/timeline.ts'
 import { fromBase64, sameBytes, toBase64 } from '../shared/bytes.ts'
 import { keys } from '../shared/keys.ts'
 import { signing, type TradingWallet } from '../trading/wallet.ts'
-import { Stopped, wait } from './attempt.ts'
+import { Stopped, Unreachable, wait } from './attempt.ts'
 import { forgetTradingKey, newTradingKey, tradingKey } from './keys.ts'
 import * as program from './program.ts'
 import { buildTransaction, type Options } from './transaction.ts'
-import type { Account, Step, Vault } from './vault.ts'
+import { testMoney, type Account, type Step, type Vault } from './vault.ts'
 
 const rpcUrl = 'https://api.devnet.solana.com'
 const devnetChain = 'solana:devnet'
 const millionths = 1000000
-// Test dollars are free, so there is always this much to add.
-const testMoney = 1000
 // Seven days, less two minutes in case this computer's clock is ahead of Solana's.
 const sessionSeconds = 7 * daySeconds - 120
 // What the panel promises: $25 a day lost to bad prices.
@@ -28,24 +26,41 @@ const sessionLimits = {
   loss: 25 * millionths,
   volume: 100000 * millionths,
 }
+// What Solana charges for a transaction with one signature, in billionths of a SOL.
+const signatureFee = 5000
+const tokenSize = 165
 // The most a version 0 transaction can hold, in bytes.
 const maxSize = 1232
-// Solana allows 64 calls in a transaction, and creating a token account takes six.
-const maxInstructions = 10
+// The most calls Solana allows in a transaction.
+const maxCalls = 64
 // How old a price can be when an order starts, in milliseconds. The vault refuses it at ten seconds.
 const priceAge = 7000
 // How old it gets, while an order is likely, before the next one is on its way.
 const renewAfter = 3500
-// How long an order stays likely after a keystroke.
+// How long an order stays likely after the ticket opens or a keystroke.
 const likelyFor = 30000
 // A blockhash works for about a minute.
 const blockAge = 30000
 
+// How long to wait before each new try when the network turns a request away for being one too many.
+const retries = [400, 1000, 2000]
 // Solana tried a transaction and did not send it.
 const rejected = -32002
 
+async function reach(url: string, init?: RequestInit) {
+  for (let tries = 0; ; tries++) {
+    const response = await fetch(url, init).catch(() => {
+      throw new Unreachable('No connection.')
+    })
+    // It was turned away unread, so asking again can never do anything twice.
+    if (response.status !== 429) return response
+    if (tries === retries.length) throw new Unreachable('Solana is busy.')
+    await wait(retries[tries])
+  }
+}
+
 async function rpc<T>(method: string, ...params: unknown[]): Promise<T> {
-  const response = await fetch(rpcUrl, {
+  const response = await reach(rpcUrl, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
@@ -57,7 +72,11 @@ async function rpc<T>(method: string, ...params: unknown[]): Promise<T> {
   if (error?.code === rejected) {
     throw new Stopped(
       'failed',
-      /insufficient|prior credit/i.test(error.message) ? 'Your wallet needs a little devnet SOL.' : '',
+      /insufficient (?:lamports|funds for)|prior credit/i.test(error.message)
+        ? 'Your wallet needs more SOL.'
+        : /blockhash/i.test(error.message)
+          ? 'That took too long.'
+          : program.refusal(error.message),
     )
   }
   if (error) throw Error(error.message)
@@ -121,6 +140,8 @@ async function outcome({ latest, signature }: Sent) {
 }
 
 async function settled(sent: Sent) {
+  // Nothing is final sooner than this, and devnet turns away anyone who asks too often.
+  await wait(800)
   for (;;) {
     // A lost connection is not an answer. Whoever is waiting has a time limit of their own.
     const landed = await outcome(sent).catch(() => undefined)
@@ -180,6 +201,20 @@ interface Posted {
   accounts: [Address, Address]
 }
 
+// An account as the network returns it.
+type Stored = { data: [string]; owner: string; lamports: number } | null
+
+// Instructions that belong in one transaction, and how many calls they make in all.
+interface Part {
+  instructions: Instruction[]
+  calls: number
+}
+// Creating a token account takes six calls, and withdrawing all of a token takes three.
+const callsToOpen = 6
+const callsToEmpty = 3
+
+const mints = [program.devnet.usdc, ...Object.values(program.markets).map(({ mint }) => mint)]
+
 interface Connected {
   wallet: TradingWallet
   account: WalletAccount
@@ -188,9 +223,13 @@ interface Connected {
 
 export function devnetVault(gate: string): Vault {
   let connected: Connected | undefined
-  let account: Account = { wallet: testMoney, cash: 0, held: {}, until: 0 }
+  let account: Account
   let trader: Address | undefined
   let opened = false
+  // Opened, with a token account for every market.
+  let complete = false
+  // The vault's token accounts, and what emptying each of them takes.
+  let leftover: { mint: Address; make: boolean; empty: boolean }[] = []
   let last: Sent | undefined
 
   const usable = () =>
@@ -204,45 +243,76 @@ export function devnetVault(gate: string): Vault {
       )
 
   async function ask<T>(path: string, content: object): Promise<T> {
-    const response = await fetch(gate + path, { method: 'POST', body: JSON.stringify(content) })
+    const response = await reach(gate + path, { method: 'POST', body: JSON.stringify(content) })
     const answer = (await response.json()) as T & { error?: string }
     // Only a 400 says that nothing was sent.
     if (response.status === 400) throw new Stopped('failed', answer.error)
-    if (!response.ok) throw Error(answer.error)
+    if (!response.ok) throw new Unreachable('Trading is down for a moment.')
     return answer
   }
 
-  // Read the vault and what it holds.
+  // What it takes for an account of this many bytes to exist.
+  const rent = (bytes: number) => rpc<number>('getMinimumBalanceForRentExemption', bytes)
+  const rents = fresh(Infinity, () => Promise.all([rent(0), rent(tokenSize), rent(program.vaultSize)]))
+
+  // Read the vault, what it holds and what is in the wallet.
   async function refresh() {
     const { at } = connected!
     const symbols = keys(program.markets)
-    const mints = [program.devnet.usdc, ...symbols.map((symbol) => program.markets[symbol].mint)]
-    const tokens = await Promise.all(
-      mints.map(async (mint) => (await program.tokenAccount(at.vault, mint))[0]),
-    )
-    const { value } = await rpc<{ value: ({ data: [string]; owner: string } | null)[] }>(
-      'getMultipleAccounts',
-      [at.vault, ...tokens],
-      { encoding: 'base64', ...whenFinal },
-    )
-    const [vault, ...balances] = value.map((found) => found && fromBase64(found.data[0]))
-    const amount = (data: Uint8Array | null | undefined) =>
-      data ? Number(new DataView(data.buffer).getBigUint64(64, true)) : 0
+    const mine = await Promise.all(mints.map((mint) => program.tokenAccount(at.owner, mint)))
+    const vaults = await Promise.all(mints.map((mint) => program.tokenAccount(at.vault, mint)))
+    const [{ value }, [least, tokenRent, vaultRent]] = await Promise.all([
+      rpc<{ value: Stored[] }>(
+        'getMultipleAccounts',
+        [at.vault, at.owner, ...[...mine, ...vaults].map(([key]) => key)],
+        { encoding: 'base64', ...whenFinal },
+      ),
+      rents(),
+    ])
+    const [vault, owner, ...tokens] = value
+    const own = tokens.slice(0, mints.length)
+    const kept = tokens.slice(mints.length)
+    const amount = (found: Stored) =>
+      found ? Number(new DataView(fromBase64(found.data[0]).buffer).getBigUint64(64, true)) : 0
     const state =
-      value[0]?.owner === program.devnet.program && vault ? program.readVault(vault) : undefined
+      vault?.owner === program.devnet.program ? program.readVault(fromBase64(vault.data[0])) : undefined
     opened = !!state
+    complete = opened && kept.every(Boolean)
     trader = state && (await tradingKey(state.tradingKey)) ? state.tradingKey : undefined
     const held: Account['held'] = {}
     symbols.forEach((symbol, i) => {
-      const units = amount(balances[i + 1]) / 10 ** program.markets[symbol].decimals
+      const units = amount(kept[i + 1]) / 10 ** program.markets[symbol].decimals
       if (units) held[symbol] = units
     })
+    const missing = kept.filter((found) => !found).length
+    const opening = complete ? 0 : (await openAccounts()).length * signatureFee + missing * tokenRent
+    const receiving = own[0] ? 0 : tokenRent
+
+    // Emptying a token account needs one of the wallet's own to send to. One made only for that is closed again.
+    leftover = mints.flatMap((mint, i) =>
+      kept[i] ? [{ mint, make: !own[i], empty: !amount(kept[i]) }] : [],
+    )
+    const closing = opened ? (await closeAccounts()).length * signatureFee : 0
+    const lent = [vault, ...kept].reduce((sum, found) => sum + (found?.lamports ?? 0), 0)
+    const spent = leftover.filter(({ make, empty }) => make && !empty).length * tokenRent
+
     account = {
-      wallet: testMoney,
-      cash: amount(balances[0]) / millionths,
+      wallet: amount(own[0]) / millionths,
+      cash: amount(kept[0]) / millionths,
       held,
       // A key from another browser is no use in this one.
       until: trader ? state!.until : 0,
+      // An account may be emptied, but not left with less than its own rent.
+      sol: Math.max(0, (owner?.lamports ?? 0) - least),
+      costs: {
+        turnOn: opening + (opened ? 0 : vaultRent) + signatureFee,
+        fund: receiving + signatureFee,
+        add: opening + signatureFee,
+        withdraw: opening + receiving + signatureFee,
+        // The first account made is paid for before any rent comes back.
+        close: closing + (leftover[0]?.make ? tokenRent : 0),
+      },
+      refund: opened ? lent - spent - closing : 0,
     }
     return account
   }
@@ -305,7 +375,7 @@ export function devnetVault(gate: string): Vault {
     if (!(landed ?? (await settled(last)))) throw new Stopped('failed')
   }
   const feeWallet = fresh(Infinity, async () => {
-    const response = await fetch(gate + '/wallet')
+    const response = await reach(gate + '/wallet')
     if (!response.ok) throw Error('No fee wallet')
     return ((await response.json()) as { feeWallet: Address }).feeWallet
   })
@@ -316,7 +386,7 @@ export function devnetVault(gate: string): Vault {
   async function keepReady() {
     for (;;) {
       if (!likely || Date.now() > likely.until || document.visibilityState !== 'visible') break
-      await Promise.all([prices.renew(likely.symbol), block(), feeWallet()]).catch(() => {})
+      await Promise.all([prices.renew(likely.symbol), block(), feeWallet()]).catch(() => wait(1500))
       await wait(500)
     }
     likely = undefined
@@ -329,57 +399,94 @@ export function devnetVault(gate: string): Vault {
     const until = Math.floor(Date.now() / 1000) + sessionSeconds
     const approval = program.approve(at, key, until, sessionLimits)
     if (opened) return [approval]
-    const rent = await rpc<number>('getMinimumBalanceForRentExemption', program.vaultSize)
-    return [program.sendSol(at.owner, at.vault, rent), approval]
+    const [, , vaultRent] = await rents()
+    return [program.sendSol(at.owner, at.vault, vaultRent), approval]
   }
 
-  // A token account for every market, in as few transactions as fit.
-  async function openAccounts() {
-    const { at } = connected!
+  // Put parts in as few transactions as they fit.
+  async function pack(parts: Part[]) {
     const size = async (instructions: Instruction[]) =>
       (
         await buildTransaction(instructions, [], {
           version: 0,
-          feePayer: at.owner,
-          latest: lifetime({ blockhash: at.owner, lastValidBlockHeight: 0 }),
+          feePayer: connected!.at.owner,
+          latest: lifetime({ blockhash: connected!.at.owner, lastValidBlockHeight: 0 }),
         })
       ).length
-    const mints = [program.devnet.usdc, ...Object.values(program.markets).map(({ mint }) => mint)]
-    const groups: Instruction[][] = [[]]
-    for (const mint of mints) {
-      const group = groups[groups.length - 1]
-      const next = await program.openTokenAccount(at.owner, at.vault, mint)
-      const fits = group.length < maxInstructions && (await size([...group, next])) <= maxSize
-      if (fits) group.push(next)
-      else groups.push([next])
+    const groups: Part[] = []
+    for (const part of parts) {
+      const group = groups.at(-1)
+      const calls = part.calls + (group?.calls ?? 0)
+      const instructions = [...(group?.instructions ?? []), ...part.instructions]
+      if (group && calls <= maxCalls && (await size(instructions)) <= maxSize)
+        groups[groups.length - 1] = { instructions, calls }
+      else groups.push(part)
     }
-    return groups
+    return groups.map(({ instructions }) => instructions)
+  }
+  // A token account for every market.
+  async function openAccounts() {
+    const { at } = connected!
+    return pack(
+      await Promise.all(
+        mints.map(async (mint) => ({
+          instructions: [await program.openTokenAccount(at.owner, at.vault, mint)],
+          calls: callsToOpen,
+        })),
+      ),
+    )
+  }
+  // Send whatever is left to the wallet and close every token account, then the vault. If it stops halfway, the
+  // vault is still open and closing it again finishes the job.
+  async function closeAccounts() {
+    const { at } = connected!
+    const parts = leftover.map(async ({ mint, make, empty }) => ({
+      instructions: [
+        ...(make ? [await program.openTokenAccount(at.owner, at.owner, mint)] : []),
+        await program.withdraw(at, mint, program.everything),
+        ...(make && empty ? [await program.closeTokenAccount(at.owner, mint)] : []),
+      ],
+      calls: callsToEmpty + (make ? callsToOpen : 0) + (make && empty ? 1 : 0),
+    }))
+    return pack([...(await Promise.all(parts)), { instructions: [program.close(at)], calls: 1 }])
   }
 
   async function change(instructions: Instruction[], step: Step) {
     // The first time, open its token accounts too. It all fits in one approval.
-    const groups = opened ? [] : await openAccounts()
+    const groups = complete ? [] : await openAccounts()
     await approve([...groups, instructions], step)
     return refresh()
   }
 
   return {
-    practice: true,
+    label: 'Devnet',
     wallets: () => usable().map(({ name }) => name),
-    async connect(name) {
+    async connect(name, silent) {
       const wallet = usable().find((found) => found.name === name)
       if (!wallet) throw Error('Wallet not found')
-      const { accounts } = await wallet.features['standard:connect'].connect()
+      const { accounts } = await wallet.features['standard:connect'].connect({ silent })
       const chosen = accounts[0] ?? wallet.accounts[0]
       if (!chosen) throw Error('No account')
       connected = { wallet, account: chosen, at: await program.addresses(address(chosen.address)) }
       return refresh()
     },
+    read: refresh,
+    address: () => connected!.at.vault,
+    async fund(step) {
+      const { owner } = connected!.at
+      const { usdc } = program.devnet
+      const instructions = await Promise.all([
+        program.openTokenAccount(owner, owner, usdc),
+        program.mintTestTokens(owner, usdc, BigInt(testMoney * millionths)),
+      ])
+      await approve([instructions], step)
+      return refresh()
+    },
     async add(dollars, step) {
-      const { at } = connected!
-      const amount = BigInt(Math.round(dollars * millionths))
-      const mint = await program.mintTestTokens(at.vault, program.devnet.usdc, amount)
-      return change(account.until > Date.now() ? [mint] : [mint, ...(await allow())], step)
+      return change(
+        [await program.deposit(connected!.at, BigInt(Math.round(dollars * millionths)))],
+        step,
+      )
     },
     async withdraw(dollars, step) {
       const { at } = connected!
@@ -400,20 +507,25 @@ export function devnetVault(gate: string): Vault {
       if (key) await forgetTradingKey(key)
       return refresh()
     },
+    async close(step) {
+      const key = trader
+      await approve(await closeAccounts(), step)
+      if (key) await forgetTradingKey(key)
+      return refresh()
+    },
     prepare(symbol) {
       if (!trader) return
       const running = likely
       likely = { symbol, until: Date.now() + likelyFor }
       if (!running) void keepReady()
     },
-    async trade({ symbol, buy, dollars }, step) {
+    async trade({ symbol, buy, dollars, all }, step) {
       const market = program.markets[symbol]
       const { dollars: price, accounts } = await prices.get(symbol)
       const scale = 10 ** market.decimals
       const owned = Math.round((account.held[symbol] ?? 0) * scale)
       const asked = Math.floor((dollars / price) * scale)
-      // The chart's price is a moment older. Selling within 1% of everything means everything.
-      const units = !buy && asked > owned * 0.99 ? owned : asked
+      const units = buy ? asked : all ? owned : Math.min(asked, owned)
       const cash = buy
         ? Math.round(dollars * millionths)
         : Math.floor((units / scale) * price * millionths)

@@ -70,7 +70,7 @@ export async function sponsor(
   require(account.exists && account.programAddress === vaultProgram, 'Not a vault')
   require(account.data.length === vaultSize, 'Not a vault')
   require(getAddressDecoder().decode(account.data, tradingKeyOffset) ===
-    signer.address, 'Not the trading key')
+    signer.address, 'Another device took over.')
 
   // Anyone can copy a trade from the chain and send it here again. Simulating it still works until its blockhash
   // expires, so without this each copy would use up one of the vault's free trades.
