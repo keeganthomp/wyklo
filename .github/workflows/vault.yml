@@ -1,0 +1,46 @@
+name: Vault
+
+on:
+  push:
+    branches: [main]
+    paths: &paths [programs/**, infra/kora/**, .github/workflows/vault.yml]
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vault-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vault:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Lean
+        run: |
+          archive="$RUNNER_TEMP/elan.tar.gz"
+          curl -fsSL --retry 3 https://github.com/leanprover/elan/releases/download/v4.2.2/elan-x86_64-unknown-linux-gnu.tar.gz -o "$archive"
+          echo "40ec208731c4696ac80982ca29e7ad4c2c7c4fe410964d0131c581dd3240de79  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Check the proofs and attack the vault
+        run: programs/vault/check.sh
+      - name: Install Kora and Redis
+        run: |
+          sudo apt-get update && sudo apt-get install -y redis-server libssl-dev pkg-config
+          sudo systemctl stop redis-server
+          cargo +1.97.1 install kora-cli --version 3.1.0 --locked
+      - name: Attack the fee wallet
+        working-directory: infra/kora
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm test

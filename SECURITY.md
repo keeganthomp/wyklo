@@ -36,7 +36,7 @@ Only the repository owner can trigger the production job, including reruns. It r
 
 Protect `main` and restrict the production environment to that branch. Use a dedicated Workload Identity provider restricted by numeric owner and repository, workflow, event, ref and environment. Never give a pull request or fork the production environment. To freeze releases, disable the repository opt-in and revoke the provider's impersonation binding.
 
-Never configure a wallet seed, private key or signing service. The user's wallet signs the original transaction. The Worker receives signed bytes in transit. Never log request bodies, authorization headers, RPC URLs, signed transactions or room links. A public Solana transaction signature can reveal on-chain financial activity. Protect database access and backups accordingly.
+Never configure a wallet seed, private key or signing service that can move a user's funds. The one signing service allowed is [Kora](infra/kora), whose wallet only pays network fees and keeps its key in a KMS. The user's wallet signs the original transaction. The Worker receives signed bytes in transit. Never log request bodies, authorization headers, RPC URLs, signed transactions or room links. A public Solana transaction signature can reveal on-chain financial activity. Protect database access and backups accordingly.
 
 ## Review before a public source release
 

@@ -1,0 +1,17 @@
+name = "vault"
+version = "0.1.0"
+defaultTargets = ["Vault"]
+
+# Checked building blocks for Solana programs. Brings in lean-svm, which compiles Lean to sBPF.
+[[require]]
+name = "lean-solana-kit"
+git = "https://github.com/Lean-Client/lean-solana-kit"
+rev = "878a2c0f63dcd30517332a6bad6ef2b483fabcc1" # v0.2.0
+
+[[lean_lib]]
+name = "Vault"
+
+# Stands in for the exchange in tests. Never deployed.
+[[lean_lib]]
+name = "HostileExchange"
+srcDir = "tests"

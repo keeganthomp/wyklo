@@ -1,0 +1,76 @@
+# Kora pays network fees for vault transactions and nothing else.
+#
+# It is the last of three checks. sponsor.ts decides who gets a free transaction, and the vault program
+# refuses to hand any signer to an exchange. Each one alone keeps the fee wallet from being drained.
+
+[kora]
+rate_limit = 50
+# Only Wyklo's server talks to Kora. Browsers never do.
+cors_allow_origins = []
+max_request_body_size = 16384
+# Kora simulates before it signs, so it cannot check signatures then. sponsor.ts has already checked them.
+force_sig_verify = false
+
+[kora.auth]
+# Set KORA_API_KEY and KORA_HMAC_SECRET in the environment.
+max_timestamp_age = 30
+
+[kora.enabled_methods]
+liveness = true
+get_payer_signer = true
+sign_and_send_transaction = true
+sign_transaction = false
+estimate_transaction_fee = false
+get_supported_tokens = false
+get_blockhash = false
+get_config = false
+get_version = false
+
+# sponsor.ts sends the vault's address as the user, so this counts per vault and not per login.
+[kora.usage_limit]
+enabled = true
+fallback_if_unavailable = false
+
+[[kora.usage_limit.rules]]
+type = "transaction"
+max = 100
+window_seconds = 86400
+
+[validation]
+# The most one transaction can cost, in lamports: two signatures and the priority fee.
+max_allowed_lamports = 60000
+max_priority_fee_lamports = 50000
+# The fee wallet and the trading key or owner.
+max_signatures = 2
+allowed_transaction_versions = [1]
+allow_durable_transactions = false
+price_source = "Mock"
+allowed_tokens = []
+allowed_spl_paid_tokens = []
+disallowed_accounts = []
+
+# No program may touch the fee wallet, at the top level or inside a call. Exchange routes pass through many
+# programs, so any may run, as long as the vault is called and the fee wallet stays out of it.
+allowed_programs = []
+sponsor_only_programs = "All"
+# The vault program's address. It has none until it is deployed.
+require_one_of_programs = ["VAULT_PROGRAM"]
+
+[validation.price]
+type = "free"
+
+[validation.token_2022]
+transfer_hook_policy = "deny_all"
+
+# Everything the fee wallet could be asked to sign for. Kora's defaults allow none of it, so none is listed.
+[validation.fee_payer_policy]
+
+[metrics]
+enabled = true
+endpoint = "/metrics"
+port = 8080
+
+# Publishes the fee wallet's balance, for an alert when it runs low.
+[metrics.fee_payer_balance]
+enabled = true
+expiry_seconds = 30
