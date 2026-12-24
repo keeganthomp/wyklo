@@ -91,6 +91,8 @@ export function instantPanel(vault: Vault, market: Market) {
   let job: Job | undefined
   let cancel: AbortController | undefined
   let problem = ''
+  // Max was pressed on a sale. Its price keeps moving, so the amount follows it.
+  let sellingAll = false
   let settle: ReturnType<typeof setTimeout>
   let watching: ReturnType<typeof setTimeout>
   let checks = 0
@@ -131,6 +133,7 @@ export function instantPanel(vault: Vault, market: Market) {
     return wholeCents(most)
   }
   function dollars() {
+    if (sellingAll) return limit()
     try {
       return Number(dollarCents(decimalText(input))) / 100
     } catch {
@@ -247,6 +250,7 @@ export function instantPanel(vault: Vault, market: Market) {
   }
   // Start with an amount the wallet can cover. Typing replaces it.
   function suggest() {
+    sellingAll = false
     input.value = screen === 'add' && limit() ? groupDecimal(String(Math.min(100, limit()))) : ''
     selectField(input, true)
   }
@@ -294,6 +298,7 @@ export function instantPanel(vault: Vault, market: Market) {
       input.focus({ preventScroll: true })
       input.select()
     }
+    if (screen === 'trade' && limit()) vault.prepare?.(market.symbol())
     void look()
   }
   function fill() {
@@ -566,7 +571,8 @@ export function instantPanel(vault: Vault, market: Market) {
       })
     if (outOfCash()) return show('deposit')
     const value = dollars()
-    if (!value || value > limit() || (screen === 'trade' && value < smallestTrade)) return
+    // What is held may be worth less than when it was typed, so say so.
+    if (!value || value > limit() || (screen === 'trade' && value < smallestTrade)) return refresh()
     if (screen === 'add')
       return run({
         doing: 'Depositing ' + usdc(value),
@@ -582,7 +588,9 @@ export function instantPanel(vault: Vault, market: Market) {
         next: 'account',
       })
     const text = usdc(value)
-    const order = { symbol: market.symbol(), buy, dollars: value }
+    // Within 1% of everything means everything, so no dust is left behind.
+    const all = !buy && value > limit() * 0.99
+    const order = { symbol: market.symbol(), buy, dollars: value, all }
     return run(
       {
         doing: (buy ? 'Buying ' : 'Selling ') + text,
@@ -597,6 +605,7 @@ export function instantPanel(vault: Vault, market: Market) {
   find('.max').onclick = () => {
     if (phase !== 'idle') return
     input.value = groupDecimal(String(limit()))
+    sellingAll = screen === 'trade' && !buy
     selectField(input, true)
     problem = ''
     refresh()
@@ -608,6 +617,7 @@ export function instantPanel(vault: Vault, market: Market) {
   }
   bindDecimal(input, () => {
     if (busy() || phase === 'unknown') return
+    sellingAll = false
     // Typing the next order skips the rest of the tick.
     if (phase === 'done' && job!.next === screen) {
       clearTimeout(settle)

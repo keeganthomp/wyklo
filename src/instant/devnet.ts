@@ -37,20 +37,26 @@ const maxInstructions = 10
 const priceAge = 7000
 // How old it gets, while an order is likely, before the next one is on its way.
 const renewAfter = 3500
-// How long an order stays likely after a keystroke.
+// How long an order stays likely after the ticket opens or a keystroke.
 const likelyFor = 30000
 // A blockhash works for about a minute.
 const blockAge = 30000
 
+// How long to wait before each new try when the network turns a request away for being one too many.
+const retries = [400, 1000, 2000]
 // Solana tried a transaction and did not send it.
 const rejected = -32002
 
 async function reach(url: string, init?: RequestInit) {
-  const response = await fetch(url, init).catch(() => {
-    throw new Unreachable('No connection.')
-  })
-  if (response.status === 429) throw new Unreachable('Solana is busy.')
-  return response
+  for (let tries = 0; ; tries++) {
+    const response = await fetch(url, init).catch(() => {
+      throw new Unreachable('No connection.')
+    })
+    // It was turned away unread, so asking again can never do anything twice.
+    if (response.status !== 429) return response
+    if (tries === retries.length) throw new Unreachable('Solana is busy.')
+    await wait(retries[tries])
+  }
 }
 
 async function rpc<T>(method: string, ...params: unknown[]): Promise<T> {
@@ -221,7 +227,7 @@ export function devnetVault(gate: string): Vault {
     const answer = (await response.json()) as T & { error?: string }
     // Only a 400 says that nothing was sent.
     if (response.status === 400) throw new Stopped('failed', answer.error)
-    if (!response.ok) throw Error(answer.error)
+    if (!response.ok) throw new Unreachable('Trading is down for a moment.')
     return answer
   }
 
@@ -350,7 +356,7 @@ export function devnetVault(gate: string): Vault {
   async function keepReady() {
     for (;;) {
       if (!likely || Date.now() > likely.until || document.visibilityState !== 'visible') break
-      await Promise.all([prices.renew(likely.symbol), block(), feeWallet()]).catch(() => {})
+      await Promise.all([prices.renew(likely.symbol), block(), feeWallet()]).catch(() => wait(1500))
       await wait(500)
     }
     likely = undefined
@@ -452,14 +458,13 @@ export function devnetVault(gate: string): Vault {
       likely = { symbol, until: Date.now() + likelyFor }
       if (!running) void keepReady()
     },
-    async trade({ symbol, buy, dollars }, step) {
+    async trade({ symbol, buy, dollars, all }, step) {
       const market = program.markets[symbol]
       const { dollars: price, accounts } = await prices.get(symbol)
       const scale = 10 ** market.decimals
       const owned = Math.round((account.held[symbol] ?? 0) * scale)
       const asked = Math.floor((dollars / price) * scale)
-      // The chart's price is a moment older. Selling within 1% of everything means everything.
-      const units = !buy && asked > owned * 0.99 ? owned : asked
+      const units = buy ? asked : all ? owned : Math.min(asked, owned)
       const cash = buy
         ? Math.round(dollars * millionths)
         : Math.floor((units / scale) * price * millionths)

@@ -62,13 +62,13 @@ export function practiceVault(price: (symbol: Ticker) => number | undefined): Va
         next.costs.turnOn = 5000
       }),
     turnOff: (step) => run(0, step, false, (next) => (next.until = 0)),
-    trade: ({ symbol, buy, dollars }, step) =>
+    trade: ({ symbol, buy, dollars, all }, step) =>
       run(dollars, step, false, (next) => {
         const mark = price(symbol)
         if (!mark) throw new Stopped('failed', 'No price right now.')
         const units = (buy ? dollars : -dollars) / mark
         next.cash -= buy ? dollars : -dollars
-        next.held[symbol] = Math.max(0, (next.held[symbol] ?? 0) + units)
+        next.held[symbol] = all ? 0 : Math.max(0, (next.held[symbol] ?? 0) + units)
       }),
     async check() {
       await wait(1500)

@@ -81,23 +81,31 @@ export function priceKeeper({ payer, seed, rent, exists, send, dollars }: Keeper
   }
 }
 
-// What Jupiter says a token is worth, asked at most once a second for all of them.
+// What Jupiter says a token is worth. All tokens share one request, sent at most every two seconds. When Jupiter
+// turns one away, the last answer stands in for a little while, which is fine for fake money.
 export function jupiterPrices() {
   const ids = Object.values(assets).map(({ mint }) => mint)
-  let at = 0
-  let prices: Promise<Record<string, { usdPrice: number }>>
+  let asked = 0
+  let answered = 0
+  let prices: Record<string, { usdPrice: number }> = {}
+  let asking: Promise<void>
+  async function ask() {
+    const response = await fetch(`https://api.jup.ag/price/v3?ids=${ids}`, {
+      signal: AbortSignal.timeout(3000),
+    })
+    if (!response.ok) throw new Error(`Jupiter prices: ${response.status}`)
+    prices = (await response.json()) as typeof prices
+    answered = Date.now()
+  }
   return async (symbol: Ticker) => {
-    if (Date.now() - at > 1000) {
-      at = Date.now()
-      prices = fetch(`https://api.jup.ag/price/v3?ids=${ids}`, {
-        signal: AbortSignal.timeout(3000),
-      }).then((response) => {
-        if (!response.ok) throw new Error(`Jupiter prices: ${response.status}`)
-        return response.json() as Promise<Record<string, { usdPrice: number }>>
-      })
-      prices.catch(() => (at = 0))
+    if (Date.now() - asked > 2000) {
+      asked = Date.now()
+      asking = ask()
     }
-    const price = (await prices)[assets[symbol].mint]?.usdPrice
+    await asking.catch((error) => {
+      if (Date.now() - answered > 30000) throw error
+    })
+    const price = prices[assets[symbol].mint]?.usdPrice
     if (!price) throw new Error(`No price for ${symbol}`)
     return price
   }

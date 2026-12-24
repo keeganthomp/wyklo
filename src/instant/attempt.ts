@@ -12,7 +12,7 @@ export class Stopped extends Error {
   }
 }
 
-// The network never answered. Its message is fit to show.
+// The network or Wyklo's gate did not help. Its message is fit to show.
 export class Unreachable extends Error {}
 
 export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
