@@ -29,6 +29,8 @@ for (const key of await readdir('public')) {
 }
 // Trading without popups is unfinished, so only a local build with --instant contains it.
 const instant = process.argv.includes('--instant')
+// Where its vault's gate is, for real trades on devnet. Without one it runs on pretend money.
+const gate = process.env.INSTANT_GATE ?? ''
 // Build each entry independently so the homepage doesn't import the workspace cache.
 const client = (entryPoints: string[]) =>
   build({
@@ -43,7 +45,7 @@ const client = (entryPoints: string[]) =>
     external: ['*.woff2'],
     format: 'esm',
     target: 'es2022',
-    define: { __INSTANT__: String(instant) },
+    define: { __INSTANT__: String(instant), __GATE__: JSON.stringify(gate) },
   })
 const [app, home, market, push] = await Promise.all([
   client(['src/app.ts', 'src/style.css', ...(instant ? ['src/instant/instant.css'] : [])]),

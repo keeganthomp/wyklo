@@ -52,7 +52,7 @@ The owner sets the allowances and an expiry when approving the key. The program 
 - A thief can also gain from a price being up to ten seconds old, on as much volume as the volume allowance permits.
 - Bitcoin and Ether here are Wormhole's versions, priced by feeds for the originals. If Wormhole failed, the vault would not notice, and a thief could sell it worthless ones up to the volume allowance.
 - Each approval starts with full allowances.
-- Prices must be under ten seconds old. Pyth's public price accounts are often older, so an app has to post a fresh Pyth price before a trade. That part is not built.
+- Prices must be under ten seconds old. Pyth's public price accounts are often older, so an app has to post a fresh Pyth price before a trade. That part is not built, and fetching those prices needs a paid Pyth plan.
 - A vault stays open. Its rent, and that of its token accounts, is not returned. It needs two accounts for USDC and two for each token it trades.
 - The owner cannot be changed, and must be a wallet. Multisigs and other programs cannot approve or withdraw, because the vault refuses those calls when they come from inside another program.
 - Whoever can upgrade the program can change all of this. Give that up, or put it behind a multisig and a delay, before real money goes in.
@@ -65,7 +65,7 @@ One command deploys the vault, and the same one updates it. It needs [elan](http
 ./deploy.sh devnet
 ```
 
-The program's address is kept in `networks/<network>/program`. Delete that file to deploy a copy of your own. On devnet there is no Jupiter, so trades go through a stand-in and use [test tokens](networks/devnet/Network.lean) that anyone can mint. Prices are Pyth's real ones.
+The program's address is kept in `networks/<network>/program`. Delete that file to deploy a copy of your own. On devnet there is no Jupiter, so trades go through a stand-in and use [test tokens](networks/devnet/Network.lean) that anyone can mint. Pyth charges for fresh signed prices, so devnet's come from [a stand-in](tests/TestPrices.lean) that anyone can post to.
 
 **With a multisig.** Give a [Squads](https://squads.so) vault the upgrade key once:
 

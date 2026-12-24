@@ -64,7 +64,9 @@ else
   elif [ "$authority" = none ]; then
     stop "$program is locked. No one can change it."
   else
-    [ "$size" -le "$(fact 'Data Length')" ] || stop "The new version needs more room than $program has."
+    # An upgrade leaves a program exactly the room it needs. Anyone can add more, 10 KB at the least.
+    more=$((size - $(fact 'Data Length')))
+    [ "$more" -le 0 ] || cli program extend "$program" "$((more > 10240 ? more : 10240))"
     buffer=$(cli program write-buffer "$code" --use-rpc | sed -n 's/^Buffer: //p')
     cli program set-buffer-authority "$buffer" --new-buffer-authority "$authority" >/dev/null
     cat <<MESSAGE

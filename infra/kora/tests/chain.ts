@@ -10,29 +10,24 @@ import { setTimeout as wait } from 'node:timers/promises'
 import {
   AccountRole,
   address,
-  appendTransactionMessageInstructions,
   createSolanaRpc,
-  createTransactionMessage,
   generateKeyPair,
   getAddressDecoder,
   getAddressEncoder,
   getAddressFromPublicKey,
   getBase58Decoder,
-  getBase64EncodedWireTransaction,
   getProgramDerivedAddress,
-  partiallySignTransactionMessageWithSigners,
-  pipe,
   createSignerFromKeyPair,
-  setTransactionMessageConfig,
-  setTransactionMessageFeePayer,
-  setTransactionMessageFeePayerSigner,
-  setTransactionMessageLifetimeUsingBlockhash,
   type AccountMeta,
   type Address,
+  type Base64EncodedWireTransaction,
+  type GetLatestBlockhashApi,
   type Instruction,
   type KeyPairSigner,
+  type Rpc,
 } from '@solana/kit'
 import { Surfnet } from '@solana/surfpool'
+import { buildTransaction as build, type Options } from '../../../src/instant/transaction.ts'
 
 export const SYSTEM = address('11111111111111111111111111111111')
 export const TOKEN = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
@@ -54,7 +49,7 @@ const USDC_FEED = 'eaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c
 export const DOLLAR = 1_000_000
 
 const infra = join(import.meta.dirname, '..')
-const build = join(infra, '../../programs/vault/build')
+const built = join(infra, '../../programs/vault/build')
 const encode = getAddressEncoder().encode
 const u64 = (value: number | bigint) => {
   const bytes = Buffer.alloc(8)
@@ -68,15 +63,12 @@ export const newAddress = async () => (await newSigner()).address
 export const newSigner = async () => createSignerFromKeyPair(await generateKeyPair())
 
 export type Vault = Awaited<ReturnType<Chain['openVault']>>
-type Send = {
-  version?: 0 | 1 | 'legacy'
-  priorityFee?: bigint
-  feePayer?: Address
-}
+type Send = Partial<Omit<Options, 'latest'>>
 
 export class Chain {
   readonly surfnet: Surfnet
   readonly rpc: ReturnType<typeof createSolanaRpc>
+  readonly rpcUrl: string
   readonly payer: KeyPairSigner
   readonly program: Address
   readonly tokenPrice: Address
@@ -94,14 +86,15 @@ export class Chain {
   }) {
     const { mainnet } = keys
     this.surfnet = Surfnet.startWithConfig(mainnet ? { remoteRpcUrl: mainnet } : { offline: true })
-    this.rpc = createSolanaRpc(this.surfnet.rpcUrl)
+    this.rpcUrl = this.surfnet.rpcUrl
+    this.rpc = createSolanaRpc(this.rpcUrl)
     this.payer = keys.payer
     ;[this.program, this.tokenPrice, this.usdcPrice] = keys.addresses as [Address, Address, Address]
     ;[this.pool, this.poolBump] = keys.pool
     this.surfnet.fundSol(this.payer.address, 1_000_000_000)
-    this.surfnet.deploy({ programId: this.program, soPath: join(build, 'vault.so') })
+    this.surfnet.deploy({ programId: this.program, soPath: join(built, 'vault.so') })
     if (!mainnet) {
-      this.surfnet.deploy({ programId: EXCHANGE, soPath: join(build, 'hostile_exchange.so') })
+      this.surfnet.deploy({ programId: EXCHANGE, soPath: join(built, 'hostile_exchange.so') })
       this.setMint(USDC, 6)
       this.setMint(SOL, 9)
     }
@@ -280,44 +273,12 @@ export class Chain {
     }
   }
 
-  /** Build and sign a transaction with every key but the fee payer's, as a browser would. */
-  async build(
-    instructions: Instruction[],
-    signers: KeyPairSigner[],
-    { version = 1, priorityFee = 5_000n, feePayer = this.payer.address }: Send = {},
-  ) {
-    const { value: blockhash } = await this.rpc.getLatestBlockhash().send()
-    const known = new Map(signers.map((signer) => [signer.address, signer]))
-    const signed = instructions.map((instruction) => ({
-      ...instruction,
-      accounts: instruction.accounts?.map((account) => {
-        const signer = known.get(account.address)
-        return signer && account.role >= AccountRole.READONLY_SIGNER ? { ...account, signer } : account
-      }),
-    }))
-    const finish = <T extends ReturnType<typeof createTransactionMessage>>(message: T) =>
-      pipe(
-        message,
-        (m) => {
-          const signer = known.get(feePayer)
-          return signer
-            ? setTransactionMessageFeePayerSigner(signer, m)
-            : setTransactionMessageFeePayer(feePayer, m)
-        },
-        (m) => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
-        (m) => appendTransactionMessageInstructions(signed as Instruction[], m),
-        partiallySignTransactionMessageWithSigners,
-      )
-    // Version 1 has no defaults: a limit left out is zero, and the transaction fails.
-    const config = {
-      computeUnitLimit: 600_000,
-      loadedAccountsDataSizeLimit: 2 ** 25,
-      priorityFeeLamports: priorityFee,
-    }
-    const transaction = await (version === 1
-      ? finish(setTransactionMessageConfig(config, createTransactionMessage({ version: 1 })))
-      : finish(createTransactionMessage({ version })))
-    return getBase64EncodedWireTransaction(transaction)
+  /** As `buildTransaction`, paid for by the test unless told otherwise. */
+  build(instructions: Instruction[], signers: KeyPairSigner[], options: Send = {}) {
+    return buildTransaction(this.rpc, instructions, signers, {
+      feePayer: this.payer.address,
+      ...options,
+    })
   }
 
   /** Send without Kora: the test's own payer covers the fee. */
@@ -340,7 +301,19 @@ export class Chain {
   }
 }
 
-const freePort = () =>
+/** A signed transaction in base64. Without the fee payer's key, it is what a browser sends to Wyklo. */
+export async function buildTransaction(
+  rpc: Rpc<GetLatestBlockhashApi>,
+  instructions: Instruction[],
+  signers: KeyPairSigner[],
+  options: Send & { feePayer: Address },
+) {
+  const { value: latest } = await rpc.getLatestBlockhash().send()
+  const bytes = await build(instructions, signers, { ...options, latest })
+  return Buffer.from(bytes).toString('base64') as Base64EncodedWireTransaction
+}
+
+export const freePort = () =>
   new Promise<number>((resolve) => {
     const server = createServer().listen(0, '127.0.0.1', () => {
       const { port } = server.address() as { port: number }
@@ -349,11 +322,14 @@ const freePort = () =>
   })
 
 /** Kora with this folder's real settings. Only the vault's address, the limits and where the key lives differ. */
-export async function startKora(chain: Chain, { tradesPerDay = 100 } = {}) {
+export async function startKora(
+  { program, rpcUrl }: { program: Address; rpcUrl: string },
+  { tradesPerDay = 100 } = {},
+) {
   const folder = mkdtempSync(join(tmpdir(), 'wyklo-kora-'))
   const [port, metrics, redisPort] = await Promise.all([freePort(), freePort(), freePort()])
   const settings = readFileSync(join(infra, 'kora.toml'), 'utf8')
-    .replace('VAULT_PROGRAM', chain.program)
+    .replace('VAULT_PROGRAM', program)
     .replace('max = 100', `max = ${tradesPerDay}`)
     .replace('port = 8080', `port = ${metrics}`)
   writeFileSync(join(folder, 'kora.toml'), settings)
@@ -363,21 +339,20 @@ export async function startKora(chain: Chain, { tradesPerDay = 100 } = {}) {
   )
   const { publicKey, secretKey } = Surfnet.newKeypair()
   const feeWallet = address(publicKey)
-  chain.surfnet.fundSol(feeWallet, 1_000_000_000)
 
   const apiKey = crypto.randomUUID()
   const hmacSecret = crypto.randomUUID() + crypto.randomUUID()
   const url = `http://127.0.0.1:${port}`
   const redis = spawn('redis-server', ['--port', `${redisPort}`, '--bind', '127.0.0.1', '--save', ''])
   for await (const line of redis.stdout) if (`${line}`.includes('Ready to accept connections')) break
-  const args = ['--config', 'kora.toml', '--rpc-url', chain.surfnet.rpcUrl]
+  const args = ['--config', 'kora.toml', '--rpc-url', rpcUrl]
   const kora = spawn(
     process.env.KORA_BIN ?? 'kora',
     [...args, 'rpc', 'start', '--signers-config', 'signers.toml', '-p', `${port}`],
     {
       cwd: folder,
       env: {
-        PATH: process.env.PATH,
+        ...process.env,
         KORA_API_KEY: apiKey,
         KORA_HMAC_SECRET: hmacSecret,
         KORA_REDIS_URL: `redis://127.0.0.1:${redisPort}`,
@@ -399,7 +374,8 @@ export async function startKora(chain: Chain, { tradesPerDay = 100 } = {}) {
     }
     await wait(100)
   }
-  return { url, apiKey, hmacSecret, feeWallet, log, stop }
+  const redisUrl = `redis://127.0.0.1:${redisPort}`
+  return { url, redisUrl, apiKey, hmacSecret, feeWallet, log, stop }
 }
 
 function collect(child: ChildProcess) {

@@ -7,6 +7,9 @@ namespace Vault
 /-- Jupiter's swap program: the only exchange a trade can call. -/
 @[inline] def exchangeProgram : Key := pubkey! "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
 
+/-- Pyth's receiver, which only stores prices that Pyth signed. -/
+@[inline] def priceProgram : Key := pubkey! "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ"
+
 @[inline] def usdcMint : Key := pubkey! "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
 @[inline] def solMint : Key := pubkey! "So11111111111111111111111111111111111111112"
 @[inline] def bitcoinMint : Key := pubkey! "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh"

@@ -20,6 +20,7 @@ let vault: Vault
 before(async () => {
   chain = await Chain.start()
   kora = await startKora(chain)
+  chain.surfnet.fundSol(kora.feeWallet, 1_000_000_000)
   client = new KoraClient({ rpcUrl: kora.url, apiKey: kora.apiKey, hmacSecret: kora.hmacSecret })
   const seen = new Set<string>()
   const claim = async (id: string) => !seen.has(id) && Boolean(seen.add(id))
@@ -184,6 +185,7 @@ test('logging out is free, and then nothing is', async () => {
 
 test('free trades run out per vault, and one vault’s do not affect another’s', async () => {
   const limited = await startKora(chain, { tradesPerDay: 2 })
+  chain.surfnet.fundSol(limited.feeWallet, 1_000_000_000)
   try {
     const keys = { rpcUrl: limited.url, apiKey: limited.apiKey, hmacSecret: limited.hmacSecret }
     const own = { ...wyklo, kora: new KoraClient(keys), feeWallet: limited.feeWallet }
