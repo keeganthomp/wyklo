@@ -15,7 +15,8 @@ export function practiceVault(price: (symbol: Ticker) => number | undefined): Va
     held: {},
     until: 0,
     sol: 50000000,
-    costs: { turnOn: 6831175, fund: 759475, add: 5000, withdraw: 5000 },
+    costs: { turnOn: 6831175, fund: 759475, add: 5000, withdraw: 5000, close: 10000 },
+    refund: 0,
   }
   let lost: Account | undefined
 
@@ -60,8 +61,15 @@ export function practiceVault(price: (symbol: Ticker) => number | undefined): Va
       run(0, step, true, (next) => {
         next.until = Date.now() + week
         next.costs.turnOn = 5000
+        next.refund = 6811175
       }),
     turnOff: (step) => run(0, step, false, (next) => (next.until = 0)),
+    close: (step) =>
+      run(0, step, true, (next) => {
+        next.wallet += next.cash
+        Object.assign(next, { cash: 0, held: {}, until: 0, refund: 0 })
+        next.costs.turnOn = 6831175
+      }),
     trade: ({ symbol, buy, dollars, all }, step) =>
       run(dollars, step, false, (next) => {
         const mark = price(symbol)

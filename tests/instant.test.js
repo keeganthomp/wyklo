@@ -101,4 +101,9 @@ test('the practice vault keeps its sums straight and settles a lost trade once',
   assert.equal(first.landed, true)
   assert.equal(first.account.cash, 75 - 10.03)
   assert.equal((await finish(vault.check())).landed, false)
+
+  assert.ok(first.account.refund > 0)
+  const closed = await run(vault.close)
+  assert.deepEqual([closed.cash, closed.until, closed.refund, closed.held], [0, 0, 0, {}])
+  assert.equal(closed.wallet, 900 + 75 - 10.03)
 })

@@ -94,6 +94,7 @@ export const markets: Record<Ticker, Market> = {
 
 // The token program's checked transfer, which names the token so that a wallet can show it.
 const transferTag = 12
+const closeAccountTag = 9
 const usdcDecimals = 6
 
 // What went wrong, from the code in an error's text. Vault/Errors.lean numbers all but the first, which is the
@@ -115,6 +116,7 @@ export const refusal = (message: string) =>
 const approveTag = 0
 const revokeTag = 1
 const withdrawTag = 2
+const closeTag = 3
 const swapTag = 4
 
 const read = (key: Address): AccountMeta => ({ address: key, role: AccountRole.READONLY })
@@ -242,6 +244,27 @@ export async function withdraw(at: Addresses, mint: Address, amount: bigint): Pr
       read(tokenProgram),
     ],
     data: join([withdrawTag], u64(amount), [at.bump]),
+  }
+}
+
+// Asking to withdraw this much also closes the vault's token account, which returns its rent.
+export const everything = 0xffffffffffffffffn
+
+// Close the vault and send its rent to the owner. Its token accounts are separate, and approving a key opens it
+// again.
+export const close = (at: Addresses): Instruction => ({
+  programAddress: devnet.program,
+  accounts: [pays(at.owner), write(at.vault), read(instructionsSysvar)],
+  data: Uint8Array.of(closeTag),
+})
+
+// Close the owner's own empty token account for `mint`.
+export async function closeTokenAccount(owner: Address, mint: Address): Promise<Instruction> {
+  const [account] = await tokenAccount(owner, mint)
+  return {
+    programAddress: tokenProgram,
+    accounts: [write(account), write(owner), signs(owner)],
+    data: Uint8Array.of(closeAccountTag),
   }
 }
 

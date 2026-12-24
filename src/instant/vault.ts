@@ -14,10 +14,12 @@ export interface Account {
   // Billionths of a SOL the wallet can spend, and exactly what each approval would take right now.
   sol: number
   costs: Record<Approval, number>
+  // What closing the vault puts back in the wallet, after its fee. Zero when there is no vault.
+  refund: number
 }
 
 // What the wallet approves and pays for. Wyklo pays for the rest.
-export type Approval = 'turnOn' | 'fund' | 'add' | 'withdraw'
+export type Approval = 'turnOn' | 'fund' | 'add' | 'withdraw' | 'close'
 
 interface Order {
   symbol: Ticker
@@ -45,6 +47,8 @@ export interface Vault {
   withdraw(dollars: number, step: Step): Promise<Account>
   turnOn(step: Step): Promise<Account>
   turnOff(step: Step): Promise<Account>
+  // Close the vault and return its SOL. Anything still in it goes to the wallet too.
+  close(step: Step): Promise<Account>
   // An order is likely soon, so fetch what it needs. Called when the ticket opens and on every keystroke.
   prepare?(symbol: Ticker): void
   trade(order: Order, step: Step): Promise<Account>
