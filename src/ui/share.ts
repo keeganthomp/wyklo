@@ -5,7 +5,7 @@ import { saveChart } from './export.ts'
 import { $, on, pageSetting } from './dom.ts'
 import { dialog, item, modal, close, notify } from './dialogs.ts'
 import { icon } from './icons.ts'
-import { roomText, roomTime } from '../shared/limits.ts'
+import { roomText } from '../shared/limits.ts'
 import { read, save } from '../shared/storage.ts'
 import { HttpError, post } from '../shared/api.ts'
 import { roomLink } from '../rooms/invite.ts'
@@ -37,7 +37,6 @@ function preloadRoom() {
 }
 const failure = (e: unknown) =>
   e instanceof HttpError ? e.message : 'Could not connect. Check your connection.'
-const roomNote = `<p class="roomNote">Rooms last ${roomTime.hours} hours and can reveal your IP. <a href="/privacy" target="_blank">Privacy</a></p>`
 
 // Safari lets a page copy only during the tap itself, so promise the link before it exists.
 function copyLater() {
@@ -135,7 +134,7 @@ export async function open(context: RoomContext) {
               'Copies a link to chat and draw together',
               'id="startRoom"',
               icon('people'),
-            ) + roomNote
+            )
           : ''),
     )
     on('copyChart', async () => {
@@ -196,7 +195,7 @@ export async function open(context: RoomContext) {
       <p id="joinError" role="alert" hidden></p>
       <button class="primary">${action}</button>
     </form>
-    ${roomNote}`,
+    <p class="legal"><a href="/privacy" target="_blank">Privacy</a></p>`,
   )
   preloadRoom()
   const input = $('nickname')

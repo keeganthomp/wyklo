@@ -2426,11 +2426,6 @@ dialog[open][inert]::backdrop {
   display: grid;
   gap: 10px;
 }
-#content .roomNote {
-  font-size: var(--small);
-  line-height: 1.45;
-  text-align: center;
-}
 #content .legal {
   display: flex;
   justify-content: center;
