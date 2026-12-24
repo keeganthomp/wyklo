@@ -8,6 +8,7 @@ import { marketData } from '../server/market/index.ts'
 import { priceBoard } from '../server/market/pools.ts'
 import { dailyOpens } from '../server/market/opens.ts'
 import { priceHub } from '../server/market/prices.ts'
+import { recentPrices } from '../server/market/recent.ts'
 import { createAppServer } from '../server/http.ts'
 import { assets, symbols } from '../src/market/assets.ts'
 import { stats } from '../src/market/market.ts'
@@ -66,7 +67,8 @@ function live(opens = { current: () => ({}), refresh: async () => {} }) {
         signal.addEventListener('abort', resolve)
       }),
   }
-  return { runs, hub: priceHub(source, opens) }
+  const recent = recentPrices()
+  return { runs, recent, hub: priceHub(source, opens, recent) }
 }
 const parse = (message) => JSON.parse(message.slice(6))
 const isPrice = (message) => message.startsWith('data:')
@@ -159,7 +161,8 @@ function history(t, dailyBudget = 100000) {
       ])
     }),
   }
-  return { source, calls, read: historyCache(source) }
+  const recent = recentPrices()
+  return { source, calls, recent, read: historyCache(source, recent) }
 }
 
 test('a thousand simultaneous readers cost one request, and a refresh only reads the tail', async (t) => {
@@ -183,13 +186,16 @@ test('a thousand simultaneous readers cost one request, and a refresh only reads
 })
 
 test('one read of each market gives its 24-hour start for half a day, matching the chart', async (t) => {
-  const { source } = history(t)
+  const { source, recent } = history(t)
   // Give every candle its own open.
-  const get = historyCache({
-    ...source,
-    candles: async (...args) =>
-      (await source.candles(...args)).map(([time]) => [time, time / 1e6, time / 1e6, 1, 1.5, 1]),
-  })
+  const get = historyCache(
+    {
+      ...source,
+      candles: async (...args) =>
+        (await source.candles(...args)).map(([time]) => [time, time / 1e6, time / 1e6, 1, 1.5, 1]),
+    },
+    recent,
+  )
   const opens = dailyOpens(get)
   const loaded = t.mock.fn()
   assert.deepEqual(opens.current(), {})
@@ -264,7 +270,7 @@ test('one-minute history covers a whole UTC day and settles just after each cand
 })
 
 test('an outage or a spent budget keeps the last good history', async (t) => {
-  const { read, source, calls } = history(t, 1000)
+  const { read, source, calls } = history(t, 4000)
   const good = await read('SOL', '1h')
   source.candles.mock.mockImplementationOnce(async () => {
     throw Error('Birdeye returned HTTP 500')
@@ -280,6 +286,76 @@ test('an outage or a spent budget keeps the last good history', async (t) => {
   assert.ok(calls.length <= 6)
   t.mock.timers.tick(86400000)
   assert.ok((await read('SOL', '1h')).updated > good.updated)
+})
+
+test('live prices carry a chart forward between reads, until exact candles replace them', async (t) => {
+  const { read, calls, recent } = history(t)
+  recent.record('SOL', 1.5)
+  t.mock.timers.tick(1000)
+  const first = await read('SOL', '15m')
+  t.mock.timers.tick(20000)
+  recent.record('SOL', 1.7)
+  t.mock.timers.tick(20000)
+  recent.record('SOL', 1.6)
+  const moved = await read('SOL', '15m')
+  assert.deepEqual(moved.bars.at(-1).slice(0, 6), [now, 1.23456789, 2, 1, 1.6, 1])
+  assert.equal(moved.updated, Date.now())
+  // The copy as read stays intact, and readers a moment later share this one.
+  assert.equal(first.bars.at(-1)[4], 1.5)
+  recent.record('SOL', 1.61)
+  assert.equal(await read('SOL', '15m'), moved)
+  assert.equal(calls.length, 1)
+  const minute = await read('SOL', '1m')
+  // A new candle opens at the last close, as it does in the browser.
+  t.mock.timers.tick(25000)
+  recent.record('SOL', 1.61)
+  t.mock.timers.tick(25000)
+  recent.record('SOL', 2.5)
+  const next = await read('SOL', '1m')
+  assert.deepEqual(next.bars.at(-1), [now + 120, 1.61, 2.5, 1.61, 2.5, 0])
+  assert.equal(next.bars.length, 1440)
+  assert.equal(next.bars[0][0], minute.bars[1][0])
+  assert.equal(calls.length, 2)
+})
+
+test('a break in live prices needs a new read instead of leaving a hole', async (t) => {
+  const { read, calls, recent } = history(t)
+  recent.record('SOL', 1.5)
+  t.mock.timers.tick(1000)
+  const first = await read('SOL', '1h')
+  t.mock.timers.tick(30001)
+  recent.record('SOL', 9)
+  assert.equal(await read('SOL', '1h'), first)
+  t.mock.timers.tick(300000)
+  assert.equal((await read('SOL', '1h')).bars.at(-1)[4], 1.5)
+  assert.equal(calls.length, 2)
+})
+
+test('six hours with many charts open stays within budget and never shows an old price', async (t) => {
+  const { source, recent } = history(t)
+  const { cost, dailyBudget } = birdeye('secret')
+  let units = 0
+  const spent = async (symbol, frame, from, to) => {
+    units += cost((to - from) / frames[frame])
+    return source.candles(symbol, frame, from, to)
+  }
+  const read = historyCache({ candles: spent, cost, dailyBudget }, recent)
+  const charts = ['SOL', 'BTC', 'BONK', 'WIF'].flatMap((s) => Object.keys(frames).map((f) => [s, f]))
+  let oldest = 0
+  for (let minute = 0; minute < 360; minute++) {
+    for (const [symbol] of charts) recent.record(symbol, 1.5)
+    t.mock.timers.tick(30000)
+    for (const [symbol] of charts) recent.record(symbol, 1.5)
+    for (const [symbol, frame] of charts) {
+      const { bars, updated } = await read(symbol, frame)
+      if (minute > 0) oldest = Math.max(oldest, Date.now() - updated)
+      assert.ok(bars.at(-1)[0] + frames[frame] > Date.now() / 1000, frame)
+    }
+    t.mock.timers.tick(30000)
+  }
+  assert.ok(oldest <= 30000, 'oldest ' + oldest)
+  // Six hours of refill, and the allowance a new server starts with.
+  assert.ok(units > dailyBudget * 0.3 && units <= dailyBudget * 0.5, 'spent ' + units)
 })
 
 test('Birdeye requests exact ranges, keeps the key in a header and reports dollar volume', async (t) => {

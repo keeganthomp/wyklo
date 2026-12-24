@@ -3,6 +3,7 @@ import { frames } from '../src/market/timeline.ts'
 import { historyCache } from '../server/market/history.ts'
 import { dailyOpens } from '../server/market/opens.ts'
 import { priceHub } from '../server/market/prices.ts'
+import { recentPrices } from '../server/market/recent.ts'
 import { fixtureBars } from './fixtures.js'
 
 // Synthetic sources behind the real cache, stream and routes. No keys or network.
@@ -39,6 +40,7 @@ const demoHistory = {
   dailyBudget: 1,
 }
 export const demoMarket = () => {
-  const history = historyCache(demoHistory)
-  return { prices: priceHub(demoLive(), dailyOpens(history)), history }
+  const recent = recentPrices()
+  const history = historyCache(demoHistory, recent)
+  return { prices: priceHub(demoLive(), dailyOpens(history), recent), history }
 }
