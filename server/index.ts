@@ -51,6 +51,8 @@ async function start() {
       process.env.ROOM_HOST_HASHES?.split(':') ?? [],
       async () => ({ store: firestoreRooms(await database()), close: disconnect }),
     )
+    const edgeKey = process.env.EDGE_KEY
+    if (edgeKey !== undefined && !/^[\w-]{43}$/.test(edgeKey)) throw Error()
     const key = process.env.ALERTS_PUBLIC_KEY
     const alerts = key
       ? alertApi(key, async () => {
@@ -58,7 +60,7 @@ async function start() {
           return alertStore(await database())
         })
       : undefined
-    const server = createAppServer(worker, { rooms }, { alerts, market })
+    const server = createAppServer(worker, { rooms }, { alerts, market, edgeKey })
     server.listen(Number(PORT || 8080), emulator ? '127.0.0.1' : '0.0.0.0')
     process.once('SIGTERM', () => {
       endStreams(server)

@@ -1,9 +1,10 @@
 // node scripts/smoke-paper.mjs SERVICE_ORIGIN [SECOND_REVISION_ORIGIN]
-// Use WYKLO_SMOKE_HOST and optionally WYKLO_ID_TOKEN. Never pass credentials in argv.
+// Use WYKLO_SMOKE_HOST and optionally WYKLO_ID_TOKEN and WYKLO_EDGE_KEY. Never pass credentials in argv.
 import assert from 'node:assert/strict'
 
 const token = process.env.WYKLO_ID_TOKEN
 const hostCode = process.env.WYKLO_SMOKE_HOST
+const edgeKey = process.env.WYKLO_EDGE_KEY
 const credential = /^[A-Za-z0-9_-]{43}$/
 const uuid = () => crypto.randomUUID()
 const market = { symbol: 'SOL', frame: '15m' }
@@ -25,6 +26,7 @@ function target(raw) {
 async function request(origin, path, status = 200, data, anonymous = false) {
   const label = data?.op ? 'Room ' + data.op : path.endsWith('.js') ? 'Script' : path
   const headers = token && !anonymous ? { Authorization: 'Bearer ' + token } : {}
+  if (edgeKey) headers['x-wyklo-edge'] = edgeKey
   if (data) Object.assign(headers, { 'Content-Type': 'application/json', Origin: origin })
   const response = await fetch(origin + path, {
     headers,
@@ -155,6 +157,7 @@ async function checkRooms(first, second) {
 let phase = 'configuration'
 try {
   assert.match(hostCode, credential)
+  if (edgeKey) assert.match(edgeKey, credential)
   assert.ok(process.argv.length === 3 || process.argv.length === 4)
   const first = target(process.argv[2])
   const second = process.argv[3] === undefined ? first : target(process.argv[3])

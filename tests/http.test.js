@@ -66,6 +66,10 @@ test('the preview serves protected compressed static assets without caching API 
   assert.equal(page.headers.get('referrer-policy'), 'no-referrer')
   assert.equal(page.headers.get('x-content-type-options'), 'nosniff')
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/)
+  assert.match(
+    page.headers.get('content-security-policy'),
+    /script-src 'self' https:\/\/static\.cloudflareinsights\.com;/,
+  )
   assert.equal(await page.text(), paper)
   for (const [accepted, zipped] of [
     ['gzip;q=0', false],
@@ -317,4 +321,18 @@ test('other sites can embed link previews but not pages', async (t) => {
     ['/', 'same-origin'],
   ])
     assert.equal((await fetch(base + path)).headers.get('cross-origin-resource-policy'), policy)
+})
+
+test('with an edge key, only requests that came through Cloudflare are answered', async (t) => {
+  const edgeKey = 'k'.repeat(43)
+  const server = createAppServer({ fetch: () => new Response('app') }, {}, { edgeKey })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const get = async (path, headers) =>
+    (await fetch('http://127.0.0.1:' + server.address().port + path, { headers })).status
+  assert.equal(await get('/app'), 403)
+  assert.equal(await get('/api/prices', { 'x-wyklo-edge': 'k'.repeat(42) }), 403)
+  assert.equal(await get('/app', { 'x-wyklo-edge': edgeKey }), 200)
+  assert.equal(await get('/healthz'), 200)
 })
