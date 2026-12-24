@@ -1,29 +1,32 @@
 import { createHmac, createSecretKey, timingSafeEqual } from 'node:crypto'
 import { dayMs } from '../src/market/timeline.ts'
+import { hasKey } from '../src/shared/keys.ts'
 import { isUuid } from '../src/shared/checks.ts'
-import { deadlines } from '../worker/deadlines.ts'
+import { deadlines } from './deadlines.ts'
 import { sha256 } from './hash.ts'
-import { roomGate } from '../worker/room-gate.ts'
-import { budgets, expired, slowDown, type Input } from '../worker/room-rules.ts'
+import { budgets, expired, slowDown, type Input } from './room-rules.ts'
 
-type Store = (body: Input, client: string) => Promise<unknown>
+// The store also learns which approved host is creating a room.
+type Store = (body: Input, host: string) => Promise<unknown>
 const token = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.length === 43 &&
   Buffer.from(value, 'base64url').toString('base64url') === value
-const edit = ['edit', ...budgets.edit] as const
-const control = ['control', ...budgets.control] as const
-const mutations = new Map<unknown, readonly [string, number, number]>([
-  ['chat', ['chat', ...budgets.chat]],
-  ['add', edit],
-  ['replace', edit],
-  ['undo', edit],
-  ['clear', edit],
-  ['view', control],
-  ['access', control],
-  ['offer', control],
-  ['answer', control],
-])
+// Which allowance each request from a seat spends.
+const kinds = {
+  sync: 'sync',
+  chat: 'chat',
+  add: 'edit',
+  replace: 'edit',
+  undo: 'edit',
+  clear: 'edit',
+  view: 'control',
+  access: 'control',
+  offer: 'control',
+  answer: 'control',
+  leave: 'control',
+  end: 'control',
+} as const
 
 function deny(status = 403): never {
   throw new Response(status === 410 ? expired : 'Room access denied. Check your host code or invite.', {
@@ -45,7 +48,7 @@ function roomLimits() {
   }
 }
 
-export function lockedRooms(rooms: Store, signingKey: string, hostHashes: string[]) {
+export function signedRooms(rooms: Store, signingKey: string, hostHashes: string[]) {
   if (!token(signingKey) || !Array.isArray(hostHashes) || !hostHashes.length || !hostHashes.every(token))
     throw Error('Missing or invalid room configuration.')
   const key = createSecretKey(Buffer.from(signingKey, 'base64url'))
@@ -55,7 +58,7 @@ export function lockedRooms(rooms: Store, signingKey: string, hostHashes: string
     token(given) && timingSafeEqual(Buffer.from(given), Buffer.from(expected))
   const take = roomLimits()
 
-  return async (body: Input, client: string) => {
+  return async (body: Input) => {
     const { hostCode, seatToken, room, ...data } = body
     const { op, secret } = data
     if (!isUuid(secret) || typeof op !== 'string') deny()
@@ -69,7 +72,7 @@ export function lockedRooms(rooms: Store, signingKey: string, hostHashes: string
       // Key the downstream admission budget by approval, independent of
       // client-supplied network headers, seat secrets and replica affinity.
       const host = 'host-' + digest.toString('hex')
-      take(host, 4, 30000)
+      take(host, ...budgets.create)
       const result = (await rooms(data, host)) as Input
       if (!isUuid(result.room)) throw Error('Invalid room response.')
       const payload = result.room + '.' + expires
@@ -91,19 +94,17 @@ export function lockedRooms(rooms: Store, signingKey: string, hostHashes: string
     const proof = sign('seat:' + room + ':' + secret)
     if (op === 'join') {
       if (seatToken !== undefined) deny()
-      take('join:' + id, 20, 1000)
+      take('join:' + id, ...budgets.join)
     } else {
       if (!matches(seatToken, proof)) deny()
-      const budget = mutations.get(op)
-      if (budget) {
-        const [group, burst, interval] = budget
-        // A denied mutation must not spend another member's room capacity.
-        const seat = sha256(proof).toString('hex')
-        take(group + ':' + seat, burst, interval)
-      } else if (op !== 'sync' && op !== 'leave' && op !== 'end') deny()
+      if (!hasKey(kinds, op)) deny()
+      // A denied request must not spend another member's room capacity.
+      const kind = kinds[op]
+      const [burst, interval] = budgets[kind]
+      take(kind + ':' + sha256(proof).toString('hex'), burst, interval)
     }
     take(id, 180, 1000, 180)
-    const result = await rooms({ ...data, room: id }, client)
+    const result = await rooms({ ...data, room: id }, '')
     return op === 'join' ? { ...(result as Input), seatToken: proof } : result
   }
 }
@@ -117,9 +118,8 @@ export function paperRooms(
 ) {
   let pending: ReturnType<typeof open> | undefined
   let stopped = false
-  const rooms = lockedRooms(
-    async (body, client) => {
-      const key = mutations.has(body.op) ? 'shared' : await roomGate(client, body)
+  const rooms = signedRooms(
+    async (body, host) => {
       if (stopped) throw Error()
       pending ??= open().catch((error) => {
         pending = undefined
@@ -127,7 +127,7 @@ export function paperRooms(
       })
       const db = await pending
       if (stopped) throw Error()
-      return db.store(body, key)
+      return db.store(body, host)
     },
     signingKey,
     hostHashes,

@@ -1,5 +1,5 @@
 // What a room request must look like, how often one is allowed and how it is refused.
-// Both room stores and the access check follow these.
+// The room store and the access check follow these.
 import { isTicker } from '../src/market/assets.ts'
 import { dayMs, isFrame } from '../src/market/timeline.ts'
 import { sharedTradeLimit } from '../src/rooms/protocol.ts'
@@ -14,17 +14,17 @@ export const denied = 'The host controls drawing access.'
 export const full = 'Room full. Clear a few drawings first.'
 export const chartChanged = 'The chart changed. Try again.'
 
-// Each seat has its own allowance for each kind of request.
 export const budgets = {
+  // For each host code.
+  create: [4, 30000],
+  // For each room.
+  join: [20, 1000],
+  // For each seat.
+  sync: [6, 75],
   chat: [4, 1000],
   edit: [18, 167],
   control: [24, 250],
 } as const satisfies Record<string, Budget>
-// Callers without a trusted address share one larger allowance.
-export function admission(op: 'create' | 'join', shared: boolean): Budget {
-  if (op === 'create') return shared ? [24, 1000] : [4, 30000]
-  return shared ? [60, 100] : [16, 3000]
-}
 
 export function slowDown(ms: number): never {
   throw new Response('Slow down and try again shortly.', {

@@ -26,7 +26,6 @@ async function start() {
       JUPITER_API_KEY ||
       process.env.VAPID_PRIVATE_KEY ||
       process.env.ALERT_MONITOR ||
-      process.env.TRUST_EDGE === 'true' ||
       (emulator && (process.env.K_SERVICE || !/^127\.0\.0\.1:\d+$/.test(emulator)))
     )
       throw Error()
@@ -73,7 +72,7 @@ async function start() {
     })
     return
   }
-  if (process.env.ROOM_STORE && process.env.ROOM_STORE !== 'postgres') throw Error()
+  if (process.env.ROOM_STORE) throw Error()
   if (!INSTANCE_CONNECTION_NAME || !DB_USER) throw Error()
   if (liveTrading && !JUPITER_API_KEY?.trim()) throw Error()
 
@@ -101,7 +100,6 @@ async function start() {
   const server = createAppServer(worker, env, {
     liveTrading,
     market,
-    trustedEdge: process.env.TRUST_EDGE === 'true',
   })
   server.listen(Number(PORT || 8080), '0.0.0.0')
   process.once('SIGTERM', () => {

@@ -14,6 +14,6 @@ export const rpcUrl = (key?: string) =>
 export type RuntimeEnv =
   | Env
   | {
-      rooms(body: Record<string, unknown>, client: string): Promise<unknown>
+      rooms(body: Record<string, unknown>): Promise<unknown>
     }
 export type Lifetime = Pick<ExecutionContext, 'waitUntil'>

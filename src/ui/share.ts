@@ -27,7 +27,7 @@ async function send<T>(data: object): Promise<T> {
 
 export async function open(context: RoomContext, create = false) {
   const { chart } = context
-  const locked = !!pageSetting('locked-rooms')
+  const hasRooms = !!pageSetting('locked-rooms')
   const invite = () => hashTarget(roomHash)
   const room = invite()
   function saveImage(event: MouseEvent) {
@@ -53,7 +53,9 @@ export async function open(context: RoomContext, create = false) {
       item('Copy chart link', describe(target), 'id="copyChart"', icon('link')) +
         '<div id="manualCopy" hidden><label class="field"><input id="chartURL" aria-label="Chart link" readonly></label></div>' +
         item('Save chart image', 'PNG', 'id="saveImage"', icon('download')) +
-        item('Start room', 'Invite others to draw and chat', 'id="startRoom"', icon('share')),
+        (hasRooms
+          ? item('Start room', 'Invite others to draw and chat', 'id="startRoom"', icon('share'))
+          : ''),
     )
     on('copyChart', async () => {
       const field = $('chartURL') as HTMLInputElement
@@ -71,14 +73,18 @@ export async function open(context: RoomContext, create = false) {
       notify('Chart link copied')
     })
     on('saveImage', saveImage)
-    on('startRoom', () => open(context, true))
+    if (hasRooms) on('startRoom', () => open(context, true))
     return
   }
-  if (room !== undefined && !(locked ? signedLink : /^[a-f0-9-]{36}$/).test(room)) {
+  if (!hasRooms) {
+    history.replaceState(null, '', '/app')
+    return notify('This server has no chart rooms.')
+  }
+  if (room !== undefined && !signedLink.test(room)) {
     history.replaceState(null, '', '/app')
     return notify('Invalid room link. Ask the host for a new invite.')
   }
-  const needsCode = locked && !room
+  const needsCode = !room
   const saved = read('nickname', '')
   // A retry must reuse the same seat, especially for the host.
   const returning = room && sessionStorage.getItem('room:' + room)
@@ -93,7 +99,7 @@ export async function open(context: RoomContext, create = false) {
     const [start, { attach }] = await Promise.all([send<Joined>({ ...data, name, secret }), loadRoom()])
     const key = room || start.room
     const seatToken = start.seatToken
-    if (!key || (locked && (!signedLink.test(key) || !seatToken || !codeFormat.test(seatToken))))
+    if (!key || !signedLink.test(key) || !seatToken || !codeFormat.test(seatToken))
       throw Error('Invalid room credentials.')
     // Keep the seat token in memory. Only the guest invitation goes in the link.
     const request: RequestRoom = (op, params = {}) =>
@@ -135,9 +141,7 @@ export async function open(context: RoomContext, create = false) {
       ? ['Join chart room', 'Follow the chart and chat. The host can let you draw.', 'Join room']
       : [
           'Start room',
-          locked
-            ? 'Use your host code to create a room. Guests need only the invite link. You choose who can draw.'
-            : 'Anyone with the link can join this live room and chat. You choose who can draw.',
+          'Use your host code to create a room. Guests need only the invite link. You choose who can draw.',
           icon('link') + 'Create &amp; copy link',
         ]
   modal(

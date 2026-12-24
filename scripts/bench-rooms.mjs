@@ -12,15 +12,18 @@ const query = (revision) => ({ revision, delta: true, replay: true })
 const seats = 12
 
 async function open(replicas, hostCode) {
-  // Distinct synthetic sources. Room and member quotas stay enabled.
+  // Room and member quotas stay enabled.
   const secrets = Array.from({ length: seats }, uuid)
-  const start = await replicas[0].rooms(
-    { op: 'create', hostCode, secret: secrets[0], name: 'Host', ...market },
-    secrets[0],
-  )
+  const start = await replicas[0].rooms({
+    op: 'create',
+    hostCode,
+    secret: secrets[0],
+    name: 'Host',
+    ...market,
+  })
   const { room } = start
   const call = (i, op, data, replica = i % 2) =>
-    replicas[replica].rooms({ ...data, room, op, secret: secrets[i] }, secrets[i])
+    replicas[replica].rooms({ ...data, room, op, secret: secrets[i] })
   const join = (i) => call(i, 'join', { name: 'Seat ' + i }, 0)
   const peers = await Promise.all(secrets.map((_, i) => (i ? join(i) : start)))
   const send = (i, op, data, replica) => call(i, op, { ...data, seatToken: peers[i].seatToken }, replica)

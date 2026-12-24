@@ -1,6 +1,5 @@
 import { createServer, type IncomingMessage } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
-import { isIP } from 'node:net'
 import { Readable } from 'node:stream'
 import { setTimeout as wait } from 'node:timers/promises'
 import { promisify } from 'node:util'
@@ -52,17 +51,11 @@ function requestUrl(req: IncomingMessage) {
   return url
 }
 
-function requestFrom(req: IncomingMessage, url: URL, trustedEdge: boolean, shared: boolean) {
+function requestFrom(req: IncomingMessage, url: URL) {
   const headers = new Headers()
   for (const key of ['content-type', 'content-length', 'content-encoding', 'origin', 'sec-fetch-site']) {
     const value = req.headers[key]
     if (typeof value === 'string') headers.set(key, value)
-  }
-  if (url.pathname === '/api/room' && !shared) {
-    // Only the public deployment's load balancer sets this header. Never parse forwarded chains.
-    const ip = trustedEdge ? req.headers['x-wyklo-client-ip'] : req.socket.remoteAddress
-    if (typeof ip === 'string' && isIP(ip)) headers.set('cf-connecting-ip', ip)
-    else if (trustedEdge) throw Error()
   }
   if ((url.pathname === '/api/trade' || url.pathname === '/api/alerts') && req.headers.authorization)
     headers.set('authorization', req.headers.authorization)
@@ -85,14 +78,12 @@ export function createAppServer(
   env: RuntimeEnv,
   {
     liveTrading: requested = false,
-    trustedEdge = false,
     edgeKey,
     alerts,
     market,
     connect = [],
   }: {
     liveTrading?: boolean
-    trustedEdge?: boolean
     // Only Cloudflare and the release check know this. Anyone else has gone around it.
     edgeKey?: string
     alerts?: ReturnType<typeof alertApi>
@@ -113,14 +104,11 @@ export function createAppServer(
     return history ? marketQuote(symbol, history) : ''
   }
   const liveTrading = requested && !('rooms' in env)
-  // Direct Cloud Run has no trusted client-IP header. Apply the shared
-  // admission pool rather than keying quotas by a proxy or a supplied header.
-  const shared = 'rooms' in env && !trustedEdge
-  const locked = 'rooms' in env
+  const hasRooms = 'rooms' in env
   const meta =
     '<meta name="wyklo-paper-only" content="true">' +
-    (locked ? '<meta name="wyklo-locked-rooms" content="true">' : '') +
-    (locked && alerts ? '<meta name="wyklo-alerts-key" content="' + alerts.key + '">' : '')
+    (hasRooms ? '<meta name="wyklo-locked-rooms" content="true">' : '') +
+    (hasRooms && alerts ? '<meta name="wyklo-alerts-key" content="' + alerts.key + '">' : '')
   // Limit work before reading a body or compressing a response. Separate API
   // and static budgets keep a room spike from also blocking the chart bundle.
   const available = { api: 0, alerts: 0, assets: 0, download: 0 }
@@ -185,23 +173,24 @@ export function createAppServer(
     }
     if (serveMarket?.(req, res, path)) return
     if (!liveTrading && path === '/api/trade') return stop(403)
-    const room = locked && path === '/api/room'
+    if (!hasRooms && path === '/api/room') return stop(403)
+    const room = hasRooms && path === '/api/room'
     const alert = path === '/api/alerts'
-    if (alert && !(locked && alerts)) return stop(404)
+    if (alert && !(hasRooms && alerts)) return stop(404)
     if (room || alert) {
       if (req.headers.origin !== origin) return stop(403)
       if (req.method !== 'POST') return stop(405)
       if (activeRooms + activeAlerts >= 24) return stop(429)
       if (alert ? activeAlerts >= 4 || !admit('alerts', 200, 2400) : !admit('api', 6, 1000))
         return stop(429)
-    } else if (locked) {
+    } else if (hasRooms) {
       if (!read) return stop(405)
       if (!admit('assets', 3, 1000)) return stop(429)
     }
     // Only allocate a streaming request once it has passed admission.
     let request
     try {
-      request = requestFrom(req, url, trustedEdge, shared)
+      request = requestFrom(req, url)
     } catch {
       return stop(400)
     }
@@ -254,7 +243,7 @@ export function createAppServer(
       }
       // Budget the actual static payload after compression. Two seconds of
       // burst capacity let simultaneous cold page loads through.
-      if (locked && req.method === 'GET' && response.status === 200) {
+      if (hasRooms && req.method === 'GET' && response.status === 200) {
         if (!admit('download', (body.length * 1000) / assetBytesPerSecond, 2000)) return stop(429)
       }
       if (encoded) res.setHeader('content-encoding', 'gzip')

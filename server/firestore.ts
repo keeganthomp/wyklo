@@ -11,7 +11,6 @@ import { isTicker } from '../src/market/assets.ts'
 import { dayMs } from '../src/market/timeline.ts'
 import { type Board, type Cursor, type Update, isViewport, point, shape } from '../src/rooms/protocol.ts'
 import {
-  admission,
   budgets,
   chartChanged,
   check,
@@ -27,7 +26,7 @@ import {
   validId,
   view,
   type Input,
-} from '../worker/room-rules.ts'
+} from './room-rules.ts'
 import { atomic, isConflict } from './atomic.ts'
 import { sha256 } from './hash.ts'
 
@@ -258,28 +257,28 @@ export function firestoreRooms(db: Firestore) {
       if (queued.get(key) === next) queued.delete(key)
     }
   }
-  return async (body: Input, client = 'shared') => {
+  // Each host has one allowance for new rooms, whichever server they reach.
+  async function admit(creator: string) {
+    const bucket = db.collection('roomLimits').doc('create:' + encodeURIComponent(creator))
+    await sequence(bucket.path, () =>
+      change(async (tx, writes) => {
+        const prior = await tx.get(bucket)
+        const next = consume(Date.now(), prior.get('available'), ...budgets.create)
+        const value = { available: next, expiresAt: new Date(next + 60000) }
+        if (prior.exists) writes().update(bucket, value, { lastUpdateTime: prior.updateTime })
+        else writes().create(bucket, value)
+      }),
+    )
+  }
+  return async (body: Input, creator: string) => {
     const { op, secret, room } = body
     check(validId(secret))
     const id = sha256(secret).toString('hex').slice(0, 32)
-    const shared = client === 'shared'
-    async function admit(burst: number, spacing: number) {
-      const bucket = db.collection('roomLimits').doc(op + ':' + encodeURIComponent(client))
-      await sequence(bucket.path, () =>
-        change(async (tx, writes) => {
-          const prior = await tx.get(bucket)
-          const next = consume(Date.now(), prior.get('available'), burst, spacing)
-          const value = { available: next, expiresAt: new Date(next + 60000) }
-          if (prior.exists) writes().update(bucket, value, { lastUpdateTime: prior.updateTime })
-          else writes().create(bucket, value)
-        }),
-      )
-    }
     if (op === 'create') {
       const ref = db.collection('rooms').doc(randomUUID())
       const board = { ...view(body), lines: [], messages: [] }
       const name = text(body.name, 24)
-      await admit(...admission(op, shared))
+      await admit(creator)
       const now = Date.now()
       // The SDK serializes Date to a Timestamp, also used for TTL on every child.
       const expiresAt = new Date(now + dayMs)
@@ -400,14 +399,12 @@ export function firestoreRooms(db: Firestore) {
 
     if (op === 'join') {
       const name = text(body.name, 24)
-      // Invalid invites still debit the caller, without allocating a room bucket.
-      await admit(...admission(op, shared))
       const joined = await sequence(room, () =>
         change(async (tx, writes) => {
           const state = await header(tx)
           const { host, revision, expiresAt } = state
           const now = Date.now()
-          const joinAt = consume(now, state.joinAt, 20, 1000)
+          const joinAt = consume(now, state.joinAt, ...budgets.join)
           const { seats, versionOf } = await seatsFor(tx, state)
           for (const [peer, p] of seats) {
             if (peer === host || p.seen > now - 30000) continue

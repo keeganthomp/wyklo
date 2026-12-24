@@ -82,7 +82,6 @@ resource "google_cloud_run_v2_service" "app" {
         for_each = {
           INSTANCE_CONNECTION_NAME = google_sql_database_instance.main.connection_name
           DB_USER                  = google_sql_user.runtime.name
-          TRUST_EDGE               = tostring(local.public)
           LIVE_TRADING             = tostring(var.live_trading)
         }
         content {

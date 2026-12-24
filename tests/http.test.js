@@ -57,7 +57,7 @@ test('health checks bypass app work and the adapter drains nested receipt writes
   assert.deepEqual(steps, ['request', 'receipt'])
 })
 
-test('the preview serves protected compressed static assets without caching API replies', async (t) => {
+test('the preview serves protected compressed static assets and has no rooms or orders', async (t) => {
   const base = await serve(t)
   assert.equal(await (await fetch(base)).text(), '<h1>Wyklo</h1>')
   const page = await fetch(base + '/app')
@@ -81,87 +81,68 @@ test('the preview serves protected compressed static assets without caching API 
     assert.equal(reply.headers.get('content-encoding'), zipped ? 'gzip' : null, accepted.slice(0, 30))
     assert.equal(await reply.text(), paper)
   }
-  const room = JSON.stringify({
-    op: 'create',
-    secret: crypto.randomUUID(),
-    name: 'Test',
-    symbol: 'SOL',
-    frame: '15m',
-  })
-  const reply = await post(base + '/api/room', room, { origin: base })
-  assert.equal(reply.status, 200)
-  assert.equal(reply.headers.get('cache-control'), 'no-store')
-  assert.equal(reply.headers.has('content-encoding'), false)
-  assert.equal((await reply.json()).board.symbol, 'SOL')
-  assert.equal((await post(base + '/api/trade', '{}')).status, 403)
+  for (const path of ['/api/room', '/api/trade']) {
+    const reply = await post(base + path, '{}', { origin: base })
+    assert.equal(reply.status, 403)
+    assert.equal(reply.headers.get('cache-control'), 'no-store')
+  }
 })
 
 test('both APIs reject foreign origins, malformed JSON and oversized chunked UTF-8', async (t) => {
-  const base = await serve(t, worker, { liveTrading: true })
-  assert.equal(await (await fetch(base + '/app')).text(), html)
-  for (const path of ['/api/room', '/api/trade']) {
+  const live = await serve(t, worker, { liveTrading: true })
+  assert.equal(await (await fetch(live + '/app')).text(), html)
+  const paperOnly = await serve(t, worker, {}, { rooms: assert.fail })
+  for (const [base, path] of [
+    [paperOnly, '/api/room'],
+    [live, '/api/trade'],
+  ]) {
     const url = base + path
-    assert.equal((await post(url, '{}', { origin: 'https://example.org' })).status, 403)
-    assert.equal((await post(url, '{}', { 'sec-fetch-site': 'same-site' })).status, 403)
-    assert.equal((await post(url, '{}', { 'content-type': 'application/jsonp' })).status, 415)
-    assert.equal((await post(url, '{')).status, 400)
-    assert.equal((await post(url, '[]')).status, 400)
-    assert.equal((await post(url, 'x'.repeat(64001))).status, 413)
+    const send = (data, headers) => post(url, data, { origin: base, ...headers })
+    assert.equal((await send('{}', { origin: 'https://example.org' })).status, 403)
+    assert.equal((await send('{}', { 'sec-fetch-site': 'same-site' })).status, 403)
+    assert.equal((await send('{}', { 'content-type': 'application/jsonp' })).status, 415)
+    assert.equal((await send('{')).status, 400)
+    assert.equal((await send('[]')).status, 400)
+    assert.equal((await send('x'.repeat(64001))).status, 413)
     async function* streamed() {
       yield '{"value":"'
       yield 'é'.repeat(32000)
       yield '"}'
     }
-    assert.equal((await post(url, streamed())).status, 413)
+    assert.equal((await send(streamed())).status, 413)
   }
 })
 
-test('live requests require opt-in and internal errors and sensitive request metadata stay private', async (t) => {
+test('internal errors, client addresses and sensitive headers stay private', async (t) => {
   const calls = []
-  const base = await serve(
-    t,
-    {
-      async fetch(request) {
-        calls.push({
-          url: request.url,
-          auth: request.headers.get('authorization'),
-          cookie: request.headers.get('cookie'),
-        })
-        throw Error('internal diagnostic')
-      },
+  const app = {
+    async fetch(request) {
+      const { 'content-length': _, ...headers } = Object.fromEntries(request.headers)
+      calls.push({ path: new URL(request.url).pathname, headers })
+      throw Error('internal diagnostic')
     },
-    { liveTrading: true },
-  )
-  for (const path of ['/api/room', '/api/trade']) {
+  }
+  const live = await serve(t, app, { liveTrading: true })
+  const paperOnly = await serve(t, app, {}, { rooms: assert.fail })
+  for (const [base, path] of [
+    [paperOnly, '/api/room'],
+    [live, '/api/trade'],
+  ]) {
     const response = await post(base + path + '?discard', '{}', {
+      origin: base,
       authorization: 'Bearer fixture',
       cookie: 'fixture',
+      'cf-connecting-ip': '192.0.2.1',
+      'x-forwarded-for': '192.0.2.2',
     })
     assert.equal(response.status, 503)
     assert.equal(await response.text(), '')
   }
+  const shared = { 'content-type': 'application/json' }
   assert.deepEqual(calls, [
-    { url: base + '/api/room', auth: null, cookie: null },
-    { url: base + '/api/trade', auth: 'Bearer fixture', cookie: null },
+    { path: '/api/room', headers: { ...shared, origin: paperOnly } },
+    { path: '/api/trade', headers: { ...shared, origin: live, authorization: 'Bearer fixture' } },
   ])
-})
-
-test('the Node adapter ignores forwarded identities and accepts only the configured edge header', async (t) => {
-  const app = {
-    async fetch(req) {
-      return new Response(req.headers.get('cf-connecting-ip'))
-    },
-  }
-  const plain = await serve(t, app)
-  const edge = await serve(t, app, { trustedEdge: true })
-  const headers = {
-    'cf-connecting-ip': '192.0.2.1',
-    'x-forwarded-for': '192.0.2.2',
-    'x-wyklo-client-ip': '192.0.2.3',
-  }
-  assert.equal(await (await post(plain + '/api/room', '{}', headers)).text(), '127.0.0.1')
-  assert.equal(await (await post(edge + '/api/room', '{}', headers)).text(), '192.0.2.3')
-  assert.equal((await post(edge + '/api/room', '{}', { 'x-wyklo-client-ip': 'invalid' })).status, 400)
 })
 
 test('Paper meters static downloads after compression without blocking rooms or health', async (t) => {
@@ -252,8 +233,8 @@ test('public charts reject unauthorized room and trade calls before storage', as
   const env = paperRooms(randomBytes(32).toString('base64url'), [digest], async () => {
     opens++
     return {
-      async store(body, client) {
-        calls.push([body.op, client])
+      async store(body, host) {
+        calls.push([body.op, host])
         return { room: crypto.randomUUID() }
       },
       async close() {},
@@ -278,21 +259,14 @@ test('public charts reject unauthorized room and trade calls before storage', as
   assert.equal((await post(url, '{"op":"invalid"}', { origin: base })).status, 403)
   assert.equal(calls.length, 0)
   assert.equal(opens, 0)
-  assert.equal(
-    (
-      await post(url, data, {
-        origin: base,
-        'cf-connecting-ip': '192.0.2.1',
-        'x-forwarded-for': '192.0.2.2',
-        'x-wyklo-client-ip': '192.0.2.3',
-      })
-    ).status,
-    200,
-  )
+  const created = await post(url, data, { origin: base })
+  assert.equal(created.status, 200)
+  assert.equal(created.headers.get('cache-control'), 'no-store')
+  assert.equal(created.headers.has('content-encoding'), false)
   assert.equal(calls.length, 1)
   assert.equal(opens, 1)
   assert.equal(calls[0][0], 'create')
-  assert.match(calls[0][1], /^[a-f0-9]{32}$/)
+  assert.match(calls[0][1], /^host-[a-f0-9]{64}$/)
 
   const now = Date.now()
   t.mock.method(Date, 'now', () => now)
