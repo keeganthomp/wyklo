@@ -4,10 +4,14 @@
 
 > For local and devnet use. Nothing in the app calls it yet.
 
-## Top up the fee wallet
+## Fee wallet
+
+Wyklo's fee wallet is `9sZbPk5D2W7D5jGA6wDwsU9cFvtQywSeeL2Dn12GGosQ`. Its key was made in Google Cloud KMS and cannot be exported. Kora does not use it yet, so do not send it real SOL.
+
+To check its balance:
 
 ```sh
-KORA_WALLET=<address> SOLANA_RPC_URL=<url> npm run wallet
+KORA_WALLET=9sZbPk5D2W7D5jGA6wDwsU9cFvtQywSeeL2Dn12GGosQ SOLANA_RPC_URL=<url> npm run wallet
 ```
 
 This prints the address to send SOL to, its balance and about how many trades that covers. Send SOL to it from any wallet. It keeps no more than you put in, so a week's worth is a sensible balance and also the most that could ever be lost.
@@ -27,7 +31,7 @@ What is left is waste. Someone with a funded vault can make 100 pointless trades
 Install Kora with `cargo install kora-cli --version 3.1.0 --locked`. It also needs Redis, shared by every copy of Kora, to count trades.
 
 1. Deploy the vault to devnet and put its address in `kora.toml` in place of `VAULT_PROGRAM`. Kora will not start without it.
-2. Create an Ed25519 signing key in Google Cloud KMS. The key never leaves it.
+2. Create an Ed25519 signing key in Google Cloud KMS, or use the one above. Let the account Kora runs as sign with that key only, by granting it `roles/cloudkms.signerVerifier` on the key and not on the project.
 3. Set these from a secret store:
 
 | Variable                           | Holds                                       |
