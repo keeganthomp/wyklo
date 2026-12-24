@@ -35,7 +35,7 @@ const protection = '$25 a day'
 const markup = `
   <div class="stage"></div>
   <div class="sides" role="group" aria-label="Order side"><button>Buy</button><button>Sell</button></div>
-  <label class="sum"><span aria-hidden="true">$</span><input autocomplete="off" placeholder="0"><small>USDC</small></label>
+  <label class="sum"><input aria-label="Amount USDC" autocomplete="off" placeholder="0"><small>USDC</small></label>
   <button class="max">Max</button>
   <p class="note" role="status"></p>
   <div class="keys" role="group" aria-label="Amount keypad"></div>
@@ -146,7 +146,6 @@ export function instantPanel(vault: Vault, market: Market) {
     const value = dollars()
     const most = limit()
     const symbol = market.symbol()
-    aside.hidden = screen === 'trade' && !root.hasAttribute('data-blocked')
     // Hidden without giving up its space, so the button above never moves.
     aside.inert = phase === 'sent' || phase === 'done' || phase === 'unknown'
     setText(
@@ -195,15 +194,8 @@ export function instantPanel(vault: Vault, market: Market) {
       )
     }
     if (outOfCash()) return say('Deposit USDC', problem || 'No USDC left to spend', { tone })
-    const hint =
-      problem ||
-      (over
-        ? 'You have ' + (screen === 'trade' && !buy ? money(most) + ' of ' + symbol : usdc(most))
-        : screen !== 'trade'
-          ? ''
-          : buy
-            ? usdc(most) + ' to spend'
-            : money(most) + ' of ' + symbol)
+    const available = usdc(most) + (screen === 'trade' && !buy ? ' in ' + symbol : '')
+    const hint = problem || (over ? 'Only ' : '') + available + (over ? '' : ' available')
     const label =
       screen === 'trade'
         ? (buy ? 'Buy ' : 'Sell ') + symbol
@@ -262,7 +254,6 @@ export function instantPanel(vault: Vault, market: Market) {
     problem = ''
     root.dataset.screen = next
     heading()
-    input.setAttribute('aria-label', next === 'trade' ? 'Amount USD' : 'Amount USDC')
     suggest()
     active(buyButton, buy)
     active(sellButton, !buy)
@@ -558,7 +549,7 @@ export function instantPanel(vault: Vault, market: Market) {
         act: (step) => vault.withdraw(value, step),
         next: 'account',
       })
-    const text = money(value, value % 1 ? 2 : 0)
+    const text = usdc(value)
     const order = { symbol: market.symbol(), buy, dollars: value }
     return run(
       {

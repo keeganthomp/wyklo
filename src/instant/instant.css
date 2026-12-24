@@ -25,6 +25,7 @@
   --side-ink: var(--down);
 }
 .instant .stage {
+  margin-bottom: auto;
   display: grid;
   gap: 14px;
   animation: settle 220ms var(--ease);
@@ -71,24 +72,20 @@
 #dialog:not(:has(.instant:is([data-screen='start'], [data-screen='deposit'], [data-screen='trade'])))
   .mode,
 .instant:not([data-screen='trade']) .sides,
-.instant[data-blocked] :is(.sides, .sum, .keys),
-.instant[data-screen='trade'] .sum small,
-.instant:not([data-screen='trade']) .sum span,
-.instant:not([data-screen='add'], [data-screen='withdraw']) .max,
+.instant[data-blocked] :is(.sides, .sum, .max, .keys),
 .instant:is([data-screen='start'], [data-screen='deposit'], [data-screen='account'], [data-screen='how'])
-  :is(.sum, .keys),
-.instant[data-screen='account'][data-phase='idle'] .act,
-.instant[data-screen='how'] .act,
-.instant[data-screen='how'] .note,
+  :is(.sum, .max, .keys),
 .instant .stage:empty {
   display: none;
 }
 .instant:is([data-screen='start'], [data-screen='deposit'], [data-blocked]) .stage {
   margin-block: auto;
 }
-.instant[data-screen='how'] .aside,
-.instant[data-screen='account'] .note {
-  margin-top: auto;
+/* The amount, button and link sit at the same height on every screen, used or not. */
+.instant[data-screen='account'][data-phase='idle'] .act,
+.instant[data-screen='how'] :is(.note, .act),
+.instant .aside[inert] {
+  visibility: hidden;
 }
 .instant[data-screen='trade'] {
   position: relative;
@@ -158,9 +155,6 @@
   margin: 0;
   text-align: center;
   transition: color var(--base);
-}
-.instant:is([data-screen='add'], [data-screen='trade'], [data-screen='withdraw']) .note {
-  margin-bottom: auto;
 }
 #content .instant .note[data-tone='issue'] {
   color: var(--down);
@@ -237,9 +231,6 @@
 .instant[data-busy] .sum {
   color: var(--gray);
   pointer-events: none;
-}
-.instant .aside[inert] {
-  visibility: hidden;
 }
 .instant .aside {
   display: inline-flex;
