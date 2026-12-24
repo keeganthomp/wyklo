@@ -247,7 +247,11 @@ export function bindTicket(chart: Chart, market: Market) {
     if (!pricing) throw Error('Estimates unavailable. Try again.')
     const fixed =
       paper && fraction && !buy
-        ? pricing.holdingUnits(market.symbol, available(account, market.symbol) * fraction)
+        ? pricing.holdingUnits(
+            market.symbol,
+            available(account, market.symbol) * fraction,
+            quote(market.symbol)?.shares,
+          )
         : undefined
     return pricing.marketOrder(market, market.symbol, buy, decimalText($('amount')), fixed)
   }
@@ -534,6 +538,8 @@ export function bindTicket(chart: Chart, market: Market) {
     try {
       if (!paper) {
         if (!live) return
+        if (assets[market.symbol].token2022)
+          throw Error('Live trading doesn’t cover ' + market.symbol + ' yet. Use Paper.')
         const text = limit ? decimalText($('limit')) : ''
         const target = val(text)
         const dollars = recovery ? 0 : Number(dollarCents(decimalText(field))) / 100

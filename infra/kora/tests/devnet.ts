@@ -10,7 +10,7 @@ const DOLLAR = 1_000_000n
 const [owner, trader] = await Promise.all([newSigner(), newSigner()])
 
 const at = await vault.addresses(owner.address)
-const { SOL } = vault.markets
+const SOL = vault.markets.SOL!
 const { usdc } = vault.devnet
 const held = async (mint: Address) => {
   const [account] = await vault.tokenAccount(at.vault, mint)

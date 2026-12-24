@@ -46,7 +46,8 @@ const listing = (
   exponent,
 })
 
-export const markets: Record<Ticker, Market> = {
+// Markets the vault doesn't know can still be charted and traded on paper.
+export const markets: Partial<Record<Ticker, Market>> = {
   SOL: listing(
     1,
     'APcLYvcrikF648kneSkNqQhhHzvxvPZ7bK9qhUba1noz',

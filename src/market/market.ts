@@ -1,3 +1,4 @@
+import { keys } from '../shared/keys.ts'
 import { isTicker, type Ticker } from './assets.ts'
 import { candles, livePrices } from './feed.ts'
 import {
@@ -21,6 +22,8 @@ export interface Quote {
   price: number
   tickTime?: number
   updated: number
+  // How many shares of a stock one token counts as, if not one.
+  shares?: number
   open: number
   high: number
   low: number
@@ -201,10 +204,11 @@ export class Market {
   symbol!: Ticker
   frame!: Frame
   key!: string
-  private readonly live = livePrices(
-    (prices) => this.receive(prices),
-    (opens) => this.receiveOpens(opens),
-  )
+  private readonly live = livePrices((prices) => this.receive(prices), {
+    shares: (shares) => this.receiveShares(shares),
+    opens: (opens) => this.receiveOpens(opens),
+  })
+  private shares: Partial<Record<Ticker, number>> = {}
   // Every market's price 24 hours ago, whether or not its chart has loaded.
   private readonly opens: Partial<Record<Ticker, number>> = {}
   private readonly update: () => void
@@ -462,6 +466,7 @@ export class Market {
       if (frame === '15m') {
         const q: Quote = { ...stats(bars), updated }
         if (price !== undefined) q.tickTime = old!.tickTime
+        q.shares = this.shares[symbol]
         this.quotes[symbol] = q
       }
     } catch {
@@ -478,6 +483,22 @@ export class Market {
     for (const [symbol, price] of Object.entries(prices))
       if (isTicker(symbol)) this.applyPrice(symbol, price)
     this.update()
+  }
+  // A dividend or split changes every candle, so read those charts again.
+  private receiveShares(shares: Partial<Record<Ticker, number>>) {
+    const old = this.shares
+    this.shares = shares
+    for (const symbol of keys(shares)) {
+      if (!old[symbol] || old[symbol] === shares[symbol]) continue
+      delete this.quotes[symbol]
+      for (const frame of frameKeys) {
+        const key = symbol + frame
+        this.cache.delete(key)
+        this.pending.get(key)?.controller.abort()
+        this.pending.delete(key)
+      }
+      if (symbol === this.symbol) this.select(symbol, this.frame)
+    }
   }
   private receiveOpens(opens: Partial<Record<Ticker, number>>) {
     for (const [symbol, open] of Object.entries(opens)) {
@@ -502,6 +523,7 @@ export class Market {
     })
     q.price = price
     q.tickTime = time
+    q.shares = this.shares[s]
     q.high = Math.max(q.high, price)
     q.low = Math.min(q.low, price)
     for (const f of frameKeys) {

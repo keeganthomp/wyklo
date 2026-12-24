@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { studies } from '../src/chart/indicators.ts'
 import { drawingModes } from '../src/chart/drawings.ts'
-import { assets, marketPath, symbols } from '../src/market/assets.ts'
+import { assets, listed, marketPath, nameParts, symbols, type Ticker } from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 import { missingPage, repository, siteOrigin } from '../src/shared/hosts.ts'
@@ -12,7 +12,12 @@ import { legal } from './legal.ts'
 
 const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' })
 const list = new Intl.ListFormat('en-GB', { type: 'conjunction' })
-const markets = list.format(symbols)
+const coins = listed.filter((s) => !assets[s].stock)
+const stocks = listed.filter((s) => assets[s].stock)
+// Naming every stock would bury the sentence.
+const describeMarkets = (name: (symbol: Ticker) => string) =>
+  `${coins.map(name).join(', ')} and ${stocks.length} onchain stocks, including ${list.format(stocks.slice(0, 5).map(name))}`
+const markets = describeMarkets((s) => s)
 const indicators = list.format(Object.values(studies).map(([name]) => name))
 const tools = list.format(
   Object.entries(drawingModes)
@@ -27,7 +32,7 @@ const guides = [
     label: 'Live charts',
     caption: 'Candles, indicators and drawing tools',
     title: 'How to read a candlestick chart',
-    updated: '2026-12-23',
+    updated: '2026-12-24',
     description:
       'Each candle shows where a price opened, closed and traveled in one interval. See how to read them, compare trends and mark levels on a live chart.',
     sections: [
@@ -37,7 +42,7 @@ const guides = [
       ],
       [
         'Which price am I seeing?',
-        'BTC and ETH track wrapped assets on Solana. Their prices can differ from native Bitcoin and Ether. The chart shows market history. The price available for your order also depends on its size.',
+        'BTC, ETH, ZEC and HYPE track wrapped assets on Solana, so their prices can differ from the native coins. Stocks are tokens that follow a share and trade around the clock, so they can drift from the stock market while it is closed. The price available for your order also depends on its size.',
       ],
       [
         'Which markets and intervals are there?',
@@ -136,7 +141,7 @@ const pages = [
     caption: 'Open source charts and paper trading',
     title: 'Wyklo — Open source crypto charts and paper trading',
     description:
-      'Free, open source charts for SOL, BTC, ETH and more. Draw, use indicators, practice with simulated dollars and share a live chart. No account required.',
+      'Free, open source charts for SOL, BTC, ETH and onchain stocks. Draw, use indicators, practice with simulated dollars and share a live chart. No account required.',
   },
   {
     slug: 'app',
@@ -150,31 +155,33 @@ const pages = [
   ...legal,
 ]
 
-const linkTo = (symbol: (typeof symbols)[number]) => `<a href="${marketPath(symbol)}">${symbol}</a>`
+const linkTo = (symbol: Ticker) => `<a href="${marketPath(symbol)}">${symbol}</a>`
 const chartLink = (symbol: (typeof symbols)[number]) => `/app#chart=${symbol}:15m`
-const marketLinks = list.format(symbols.map(linkTo))
+const marketLinks = describeMarkets(linkTo)
 const copyButton = renderIcons(
   '<button id="copy" aria-label="Copy token address"><i data-i="copy"></i><i data-i="check"></i></button>',
 )
 
-const marketPages = symbols.map((symbol) => {
-  // Wrapped markets are named "Bitcoin · Portal WBTC".
-  const [name, wrapped] = assets[symbol].name.split(' · ')
+const marketPages = listed.map((symbol) => {
+  const [name, wrapped] = nameParts(symbol)
+  const { stock } = assets[symbol]
   const title = `${name} (${symbol}) price chart in USD | Wyklo`
   const description = `See the live ${symbol} price in US dollars with a 90-day candlestick chart, daily range, volume and change. Free, with no account.`
-  const token = wrapped
-    ? `Wyklo follows ${wrapped}, a wrapped version of ${name} on Solana, so its price can differ from native ${name}.`
-    : symbol === 'SOL'
-      ? 'SOL is the native token of the Solana network. Trading pools use its wrapped form, which is always worth one SOL.'
-      : `Wyklo follows ${name} on Solana.`
-  const others = symbols.filter((other) => other !== symbol).map(linkTo)
+  const token = stock
+    ? `Wyklo follows a token on Solana that ${wrapped} issues to track ${name}. It trades around the clock, so its price can drift from the stock market, most of all while that is closed.`
+    : wrapped
+      ? `Wyklo follows ${wrapped}, a wrapped version of ${name} on Solana, so its price can differ from native ${name}.`
+      : symbol === 'SOL'
+        ? 'SOL is the native token of the Solana network. Trading pools use its wrapped form, which is always worth one SOL.'
+        : `Wyklo follows ${name} on Solana.`
+  const others = listed.filter((other) => other !== symbol).map(linkTo)
   return {
     slug: marketPath(symbol).slice(1),
     label: symbol + '/USD',
     caption: name + ' price chart',
     title,
     description,
-    body: `<h1>${name} price chart</h1><!--quote--><a class="start" href="${chartLink(symbol)}">Open live chart</a><h2>Which ${symbol} is this?</h2><p>${token} The token address is <code>${assets[symbol].mint}</code>${copyButton}</p><h2>Where does the price come from?</h2><p>The live price follows one of the deepest ${symbol} trading pools on Solana. Candles and volume combine trades from every pool. Prices are in USDC, counted as one dollar.</p><h2>Can I practice trading ${symbol}?</h2><p>Yes. <a href="/paper-trading">Paper trading</a> gives you $10,000 in simulated dollars, with no account or wallet.</p><h2>Other markets</h2><p class="others">${others.join('')}</p>`,
+    body: `<h1>${name} price chart</h1><!--quote--><a class="start" href="${chartLink(symbol)}">Open live chart</a><h2>Which ${symbol} is this?</h2><p>${token} The token address is <code>${assets[symbol].mint}</code>${copyButton}</p><h2>Where does the price come from?</h2><p>The live price follows one of the deepest ${symbol} trading pools on Solana. Candles and volume combine trades from every pool.${stock ? ' Older candles are adjusted for dividends and splits.' : ''} Prices are in USDC, counted as one dollar.</p><h2>Can I practice trading ${symbol}?</h2><p>Yes. <a href="/paper-trading">Paper trading</a> gives you $10,000 in simulated dollars, with no account or wallet.</p><h2>Other markets</h2><p class="others">${others.join('')}</p>`,
   }
 })
 
@@ -394,11 +401,11 @@ Sitemap: ${origin}/sitemap.xml
     'text/plain',
     `# Wyklo
 
-> Wyklo is a free, open source charting app that runs in the browser. It is for people who want to follow crypto markets, practice trades with simulated dollars or look at a live chart with friends. It is in beta.
+> Wyklo is a free, open source charting app that runs in the browser. It is for people who want to follow crypto and stocks, practice trades with simulated dollars or look at a live chart with friends. It is in beta.
 
 ## What it does
 
-- Charts ${markets} in US dollars. BTC and ETH follow wrapped tokens on Solana and can differ from native prices.
+- Charts ${markets} in US dollars. BTC, ETH, ZEC and HYPE follow wrapped tokens on Solana and can differ from native prices. Stocks are tokens that track a share and trade around the clock.
 - Intervals: ${frameKeys.join(', ')}
 - Indicators: ${indicators}
 - Drawing tools: ${tools}
@@ -410,7 +417,7 @@ Sitemap: ${origin}/sitemap.xml
 
 - wyklo.com does not trade real money. The code supports live orders through a Solana wallet for people who run their own copy.
 - It has no accounts, so nothing syncs between devices.
-- It does not cover stocks or forex, run custom indicators or offer a public data API.
+- It covers stocks only as tokens on Solana. It does not cover forex, run custom indicators or offer a public data API.
 
 ## Link to a chart
 

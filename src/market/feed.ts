@@ -45,8 +45,11 @@ export async function candles(
 
 // The browser reconnects a dropped stream by itself. It gives up after an HTTP
 // error, so retry that here, spread out to avoid a rush on a busy server.
-type Dollars = Partial<Record<Ticker, number>>
-export function livePrices(on: (prices: Dollars) => void, onOpens: (opens: Dollars) => void) {
+type Figures = Partial<Record<Ticker, number>>
+export function livePrices(
+  on: (prices: Figures) => void,
+  events: Record<string, (figures: Figures) => void> = {},
+) {
   let source: EventSource | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   function close() {
@@ -58,7 +61,8 @@ export function livePrices(on: (prices: Dollars) => void, onOpens: (opens: Dolla
     close()
     const next = (source = new EventSource(apiUrl('/api/prices')))
     next.onmessage = (event) => on(JSON.parse(event.data))
-    next.addEventListener('opens', (event) => onOpens(JSON.parse(event.data)))
+    for (const [name, receive] of Object.entries(events))
+      next.addEventListener(name, (event) => receive(JSON.parse((event as MessageEvent).data)))
     next.onerror = () => {
       if (next.readyState === EventSource.CLOSED) retry = setTimeout(open, 3000 + Math.random() * 4000)
     }

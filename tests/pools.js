@@ -26,8 +26,24 @@ export function poolAccount(symbol, price, { flip = false, owner, quote } = {}) 
     space: bytes.length,
   }
 }
-export const poolReply = (id, prices, slot = 500) => ({
-  jsonrpc: '2.0',
-  id,
-  result: { context: { slot }, value: symbols.map((s) => poolAccount(s, prices[s] ?? 1)) },
-})
+// A Token-2022 mint with one extension that doesn't matter here, then its share count.
+export function mintAccount({ now = 1, next = now, at = 0 } = {}) {
+  const bytes = Buffer.alloc(166 + 4 + 3 + 4 + 56)
+  bytes.writeUInt16LE(6, 166)
+  bytes.writeUInt16LE(3, 168)
+  bytes.writeUInt16LE(25, 173)
+  bytes.writeUInt16LE(56, 175)
+  bytes.writeDoubleLE(now, 177 + 32)
+  bytes.writeBigInt64LE(BigInt(at), 177 + 40)
+  bytes.writeDoubleLE(next, 177 + 48)
+  return { data: [bytes.toString('base64'), 'base64'] }
+}
+// Answers for whichever accounts the request names.
+export function poolReply({ id, params }, prices, shares = {}, slot = 500) {
+  const value = params[0].map((key) => {
+    const pool = symbols.find((s) => assets[s].pool === key)
+    if (pool) return poolAccount(pool, prices[pool] ?? 1)
+    return mintAccount(shares[symbols.find((s) => assets[s].mint === key)])
+  })
+  return { jsonrpc: '2.0', id, result: { context: { slot }, value } }
+}

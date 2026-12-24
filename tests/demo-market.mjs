@@ -43,8 +43,9 @@ const demoHistory = {
   cost: () => 0,
   dailyBudget: 1,
 }
+export const oneShare = { ready: async () => {}, per: () => 1, current: () => ({}) }
 export function demoMarket() {
   const recent = recentPrices()
-  const history = historyCache(demoHistory, recent)
-  return { prices: priceHub(demoLive(), dailyOpens(history), recent), history }
+  const history = historyCache(demoHistory, recent, oneShare)
+  return { prices: priceHub(demoLive(), dailyOpens(history), recent, oneShare), history }
 }

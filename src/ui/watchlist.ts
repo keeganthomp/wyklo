@@ -1,5 +1,5 @@
 import { showPrice } from '../shared/motion.ts'
-import { assets, isTicker, symbols, type Ticker } from '../market/assets.ts'
+import { assetName, assets, isTicker, listed, type Ticker } from '../market/assets.ts'
 import { fresh, stats, windowStart, type Market, type Quote } from '../market/market.ts'
 import type { Candle, Frame } from '../market/timeline.ts'
 import { price, percent } from '../shared/format.ts'
@@ -48,13 +48,13 @@ function drawSpark(graph: HTMLElement, bars: Candle[], updated: number) {
 
 export function matchingMarkets(input: string) {
   const raw = input.trim()
-  if (!raw) return symbols
+  if (!raw) return listed
   const term = raw.toUpperCase().replace(/^\$|\/USD$/g, '')
   if (!term) return []
   const tickers: Ticker[] = []
   const names: Ticker[] = []
   const partial: Ticker[] = []
-  for (const s of symbols) {
+  for (const s of listed) {
     const { name, mint } = assets[s]
     // Addresses are case-sensitive. A substring is almost always a false positive.
     if (raw === mint || s === term) return [s]
@@ -66,6 +66,10 @@ export function matchingMarkets(input: string) {
   return tickers.concat(names, partial)
 }
 
+// A new visitor starts with the leading coins and stocks.
+const firstWatch = [false, true].flatMap((stock) =>
+  listed.filter((s) => !!assets[s].stock === stock).slice(0, 3),
+)
 type MarketFrame = (symbol: Ticker) => Frame
 
 export function anticipate(
@@ -94,7 +98,7 @@ export function bindWatchlist(
 ) {
   const select = (s: Ticker) => choose(s, frameFor(s))
   const warm = (s: Ticker) => market.warm(s, frameFor(s))
-  let watch = read('watch', symbols.slice(0, 5)).filter(isTicker)
+  let watch = read('watch', firstWatch).filter(isTicker)
   function updateStar(animate = false) {
     const star = $('star')
     const watched = watch.includes(market.symbol)
@@ -128,7 +132,7 @@ export function bindWatchlist(
       'rows',
       rows(
         watch,
-        (s) => `<button id="watch${s}" title="${assets[s].name}" class="watchrow">
+        (s) => `<button id="watch${s}" title="${assetName(s)}" class="watchrow">
     <span>${s}<span role="img" aria-label="Cached price" title="Cached price" hidden>${icon('clock')}</span></span>
     <span class="spark">${spark(s)}</span><span>–</span><span>–</span></button>`,
       ) || '<button class="minor" id="empty">Add a market</button>',
@@ -211,7 +215,7 @@ export function bindWatchlist(
             : '<span style="text-align:right"><span>—</span><small>—</small></span>'
           return item(
             s,
-            assets[s].name,
+            assetName(s),
             `id="match${s}" role="option" tabindex="-1" data-symbol="${s}" aria-selected="${selected}"`,
             right,
           )

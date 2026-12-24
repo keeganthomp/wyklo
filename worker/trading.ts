@@ -120,6 +120,7 @@ async function signed(body: Input) {
       validId(requestId) &&
       validId(intent) &&
       isTicker(symbol) &&
+      !assets[symbol].token2022 &&
       typeof buy === 'boolean' &&
       typeof cents === 'number' &&
       Number.isSafeInteger(cents) &&

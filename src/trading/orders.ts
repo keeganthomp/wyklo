@@ -13,6 +13,7 @@ export function liveOrder(
   input: string,
   mark: number | undefined,
   fixedSale?: string,
+  shares = 1,
 ) {
   if (typeof buy !== 'boolean' || !isTicker(symbol)) throw Error('Invalid order')
   const cents = dollarCents(input)
@@ -20,12 +21,13 @@ export function liveOrder(
     throw Error('Waiting for a fresh dollar price. Try again.')
   const { mint, decimals } = assets[symbol]
   if (fixedSale !== undefined && (buy || !validUnits(fixedSale))) throw Error('Invalid sale size')
-  const amount = fixedSale ?? spendUnits(cents, buy ? 1 : mark, buy ? 6 : decimals)
+  const amount = fixedSale ?? spendUnits(cents, buy ? 1 : mark * shares, buy ? 6 : decimals)
   const [inputMint, outputMint] = buy ? [usdc, mint] : [mint, usdc]
   return {
     symbol,
     buy,
     mark,
+    shares,
     dollars: Number(cents) / 100,
     inputMint,
     outputMint,
@@ -40,13 +42,13 @@ export function marketOrder(
   fixedSale?: string,
 ) {
   const asset = market.quotes[symbol]
-  const order = liveOrder(symbol, buy, input, fresh(asset), fixedSale)
+  const order = liveOrder(symbol, buy, input, fresh(asset), fixedSale, asset?.shares)
   return { ...order, validUntil: validUntil(asset) }
 }
 function dollarValue(order: Order, units: unknown, assetSide: boolean) {
   if (!validUnits(units)) return NaN
   const decimals = assetSide ? assets[order.symbol].decimals : 6
-  return usdValue(units, assetSide ? order.mark : 1, decimals)
+  return usdValue(units, assetSide ? order.mark * (order.shares ?? 1) : 1, decimals)
 }
 export const proceeds = (order: Order, units: unknown) => dollarValue(order, units, order.buy)
 const spent = (order: Order) => dollarValue(order, order.amount, !order.buy)

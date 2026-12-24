@@ -8,8 +8,8 @@ function unitPrice(rate: number, decimals: number): [bigint, number] {
   return [BigInt(whole + fraction), decimals + fraction.length - Number(exponent)]
 }
 // A paper holding may have finer precision than its on-chain representation.
-export function holdingUnits(symbol: Ticker, quantity: number) {
-  const [coefficient, scale] = unitPrice(quantity, -assets[symbol].decimals)
+export function holdingUnits(symbol: Ticker, quantity: number, shares = 1) {
+  const [coefficient, scale] = unitPrice(quantity / shares, -assets[symbol].decimals)
   return String(scale > 0 ? coefficient / 10n ** BigInt(scale) : coefficient * 10n ** BigInt(-scale))
 }
 export function usdValue(units: string | bigint, rate: number, decimals: number) {

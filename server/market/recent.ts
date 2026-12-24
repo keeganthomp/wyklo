@@ -29,6 +29,10 @@ export function recentPrices() {
       run.minutes.shift()
       run.since = run.minutes[0][0] * 1000
     },
+    // After a split, earlier prices are no longer comparable.
+    forget(symbol: Ticker) {
+      held.delete(symbol)
+    },
     // The time of the latest price, if prices have arrived without a break since
     // a chart was read. A break would leave a hole in its candles.
     through(symbol: Ticker, read: number) {

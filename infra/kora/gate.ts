@@ -5,7 +5,9 @@
 //   POST /send   {"transaction":"…"}   Wyklo pays for it if it is one trade or one log out, and answers when final
 import { createServer, type IncomingMessage } from 'node:http'
 import { KoraError, KoraErrorCode } from '@solana/kora'
-import { isTicker, type Ticker } from '../../src/market/assets.ts'
+import { markets } from '../../src/instant/program.ts'
+import { hasKey } from '../../src/shared/keys.ts'
+import type { Ticker } from '../../src/market/assets.ts'
 import { refusal } from '../../src/instant/program.ts'
 import type { Posted } from './prices.ts'
 import { Refused } from './sponsor.ts'
@@ -29,7 +31,7 @@ export function gate({ origins, feeWallet, prices, send }: Gate) {
   async function answer(path: string | undefined, req: IncomingMessage) {
     if (path === '/prices') {
       const { symbol } = await body(req)
-      if (typeof symbol !== 'string' || !isTicker(symbol)) throw new Refused('No such market')
+      if (!hasKey(markets, symbol)) throw new Refused('No such market')
       const { time, ...posted } = await prices(symbol)
       // An age, because the browser's clock may be wrong.
       return { ...posted, age: Date.now() - time * 1000 }

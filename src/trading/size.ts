@@ -1,5 +1,6 @@
 import type { Chart } from '../chart/chart.ts'
 import { type Estimate, marketOrder, watchQuote } from './orders.ts'
+import { assets } from '../market/assets.ts'
 import { $, moveY, setText } from '../ui/dom.ts'
 import { money, price, clamp, val, levelInput } from '../shared/format.ts'
 import { holdingUnits } from './units.ts'
@@ -49,7 +50,8 @@ function display(chart: Chart, q: Estimate | null | undefined, buy: boolean, has
     return
   }
   guide.classList.toggle('sale', !buy)
-  bell.hidden = buy
+  // This alert follows a number of tokens, and a split would change how many shares that is.
+  bell.hidden = buy || !!assets[chart.sym].stock
   setText($('get'), money(q.value))
   const target = price(chart.sym, q.fill)
   label = 'Est. fill  ' + target

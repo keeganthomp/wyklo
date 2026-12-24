@@ -6,6 +6,7 @@ import { available, newAccount, place, paperSize } from '../src/trading/paper.ts
 import { money, price as formatPrice } from '../src/shared/format.ts'
 import {
   prepareOrder,
+  proceeds,
   reviewOrder,
   liveOrder,
   getOrder,
@@ -47,6 +48,11 @@ test('both sides accept dollars and round down with different decimals', () => {
   assert.equal(liveOrder('SOL', false, '30.55', 50).amount, '611000000')
   assert.equal(liveOrder('ETH', true, '100.05', 3000).amount, '100050000')
   assert.equal(liveOrder('BONK', false, '1', 0.00000123).amount, '81300813008')
+  // One token counts as two shares, so half as many are sold and each is worth twice as much.
+  const split = liveOrder('NVDA', false, '100', 50, undefined, 2)
+  assert.equal(split.amount, '100000000')
+  assert.equal(proceeds({ ...split, buy: true }, '100000000'), 100)
+  assert.equal(holdingUnits('NVDA', 2, 2), '100000000')
   assert.throws(() => liveOrder('BTC', true, '10.222', 50000))
   assert.throws(() => liveOrder('BTC', false, '1', undefined))
   assert.throws(() => liveOrder('SOL', true, '1', 0))

@@ -1,4 +1,4 @@
-import { assets } from '../src/market/assets.ts'
+import { assets, listed, nameParts } from '../src/market/assets.ts'
 import { repository, siteOrigin } from '../src/shared/hosts.ts'
 import { roomTime } from '../src/shared/limits.ts'
 
@@ -10,10 +10,9 @@ const operator = 'Keegan Thompson'
 const email = 'whereiskeegan@gmail.com'
 const contact = `Email ${link('mailto:' + email, email)}. Report security problems ${link(repository + '/security/advisories/new', 'privately on GitHub')}.`
 
-const portal = Object.values(assets)
-  .map(({ name }) => name.split(' · ')[1])
-  .filter((name) => name)
-  .join(' and ')
+const names = new Intl.ListFormat('en-GB', { type: 'conjunction' })
+const wrapped = listed.filter((s) => !assets[s].stock && nameParts(s)[1])
+const issuers = new Set(listed.filter((s) => assets[s].stock).map((s) => nameParts(s)[1]))
 
 // What wyklo.com does today, in plain words. Change these pages in the same pull request as anything
 // that changes what is collected, where it goes or whether real money can move. Set `updated` too.
@@ -33,7 +32,7 @@ export const legal = [
       ],
       [
         'What Wyklo is',
-        'Wyklo shows crypto prices and charts, and lets you practice trades with simulated dollars, set price alerts and share a chart in a room. It is free, has no accounts and is in beta, so it can change, break or stop at any time.',
+        'Wyklo shows prices and charts for crypto and for tokens that track stocks, and lets you practice trades with simulated dollars, set price alerts and share a chart in a room. It is free, has no accounts and is in beta, so it can change, break or stop at any time.',
       ],
       [
         'No real trading',
@@ -156,7 +155,8 @@ export const legal = [
       ],
       [
         'A dollar here is a USDC',
-        `Prices are measured in USDC, which Wyklo counts as one dollar. If USDC moves away from a dollar, the prices shown will be off. BTC and ETH follow ${portal}, wrapped tokens that depend on a bridge. They can trade away from native Bitcoin and Ether, and could lose their value if the bridge fails.`,
+        `Prices are measured in USDC, which Wyklo counts as one dollar. If USDC moves away from a dollar, the prices shown will be off. ${names.format(wrapped)} follow wrapped tokens that depend on a bridge: ${names.format(wrapped.map((s) => nameParts(s)[1]))}. They can trade away from the native coins, and could lose their value if the bridge fails.`,
+        `Stock charts follow tokens issued by ${names.format(issuers)}. A token may not carry the rights of a share, and Wyklo has no connection to the issuers or the companies. These tokens trade around the clock, so prices can drift from the stock market, most of all on nights, weekends and holidays. An issuer can pause or freeze its token, and may not allow it where you live. A split can leave a paper position or alert out of step with the new price.`,
       ],
       [
         'Paper results aren’t real results',

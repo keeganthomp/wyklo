@@ -71,6 +71,27 @@ test('bad feed inputs cannot produce synthetic or unordered bars', () => {
   assert.ok(normalize(bars, 60))
   assert.deepEqual(bars[0], [60, 2, 9, 2, 9, 3])
 })
+test('a split replaces the saved candles, and an unchanged share count leaves them alone', async (t) => {
+  const { market, fetch } = setup(t, midnight, () => [row(midnight - 900)])
+  market.select('NVDA', '15m')
+  await market.pending.get('NVDA15m').done
+  market.reconnect()
+  const [stream] = Stream.all
+  stream.send({ NVDA: 1.01 }, 'shares')
+  stream.send({ NVDA: 11 })
+  assert.equal(market.quotes.NVDA.shares, 1.01)
+  const { bars } = market
+  stream.send({ NVDA: 1.01 }, 'shares')
+  assert.equal(market.bars, bars)
+  const reads = fetch.mock.callCount()
+  stream.send({ NVDA: 10.1 }, 'shares')
+  assert.equal(market.bars.length, 0)
+  await market.pending.get('NVDA15m').done
+  assert.equal(fetch.mock.callCount(), reads + 1)
+  assert.equal(market.bars.length, 1)
+  stream.send({ NVDA: 1.1 })
+  assert.equal(market.quotes.NVDA.shares, 10.1)
+})
 test('24h summary and range cutoffs respect missing intervals', () => {
   const history = [[midnight, 1, 1000, 1, 1, 1e8], row(midnight + 900), row(midnight + 86400)]
   assert.equal(windowStart(history), 1)
