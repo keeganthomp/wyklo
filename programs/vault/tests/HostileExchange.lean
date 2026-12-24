@@ -3,7 +3,7 @@ import Vault.Accounts
 /-!
 # An exchange that does whatever it is told
 
-Tests load this at the real exchange's address. Its data is a list of calls to make with the accounts and
+Tests load this at the real exchange's address, and it stands in for Jupiter on devnet. Its data is a list of calls to make with the accounts and
 signature the vault gave it, so a test can write any attack a dishonest exchange could try, or an honest trade.
 
 Each call: program index, account count, data length, then an index and flags (1 writable, 2 signer) per

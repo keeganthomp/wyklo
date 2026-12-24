@@ -11,7 +11,12 @@ rev = "878a2c0f63dcd30517332a6bad6ef2b483fabcc1" # v0.2.0
 [[lean_lib]]
 name = "Vault"
 
-# Stands in for the exchange in tests. Never deployed.
+# The tokens and exchange it trusts. lakefile.devnet.toml swaps in devnet's.
+[[lean_lib]]
+name = "Network"
+srcDir = "networks/mainnet"
+
+# Stands in for Jupiter in tests and on devnet. Never on mainnet.
 [[lean_lib]]
 name = "HostileExchange"
 srcDir = "tests"
