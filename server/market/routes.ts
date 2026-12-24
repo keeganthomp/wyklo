@@ -2,11 +2,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import { isTicker } from '../../src/market/assets.ts'
-import { isFrame } from '../../src/market/timeline.ts'
+import { frames, hasTrades, isFrame, pageStart, type Frame } from '../../src/market/timeline.ts'
 import { traffic } from '../../src/shared/limits.ts'
 import { encodeHistory } from '../../src/market/feed.ts'
 import { occupancy } from '../allowances.ts'
-import type { History, historyCache } from './history.ts'
+import { SpentError, type History, type historyCache } from './history.ts'
 import type { priceHub } from './prices.ts'
 
 export interface MarketData {
@@ -15,6 +15,10 @@ export interface MarketData {
 }
 const compress = promisify(gzip)
 const maxBacklog = 64 * 1024
+// Never spend anything on candles that cannot exist.
+const isPage = (frame: Frame, page?: number) =>
+  page === undefined ||
+  (hasTrades(page, frames[frame]) && pageStart(page, frames[frame]) * 1000 < Date.now())
 
 export function marketRoutes({ prices, history }: MarketData) {
   // Compress each history once, however many people read it.
@@ -44,12 +48,19 @@ export function marketRoutes({ prices, history }: MarketData) {
     req.on('error', leave)
   }
 
-  async function candles(req: IncomingMessage, res: ServerResponse, symbol: string, frame: string) {
-    if (!isTicker(symbol) || !isFrame(frame)) return void res.writeHead(404).end()
-    const entry = await history(symbol, frame)
+  async function candles(
+    req: IncomingMessage,
+    res: ServerResponse,
+    symbol: string,
+    frame: string,
+    page?: number,
+  ) {
+    if (!isTicker(symbol) || !isFrame(frame) || !isPage(frame, page))
+      return void res.writeHead(404).end()
+    const entry = await history(symbol, frame, page)
     const etag = `"${entry.updated}"`
     res.setHeader('etag', etag)
-    res.setHeader('cache-control', 'no-cache')
+    res.setHeader('cache-control', entry.settled ? 'private, max-age=86400' : 'no-cache')
     if (req.headers['if-none-match'] === etag) return void res.writeHead(304).end()
     const body = bodies.get(entry) ?? compress(encodeHistory(entry))
     bodies.set(entry, body)
@@ -65,15 +76,16 @@ export function marketRoutes({ prices, history }: MarketData) {
 
   // Returns false for a path that belongs to someone else.
   return (req: IncomingMessage, res: ServerResponse, path: string, network?: string) => {
-    const [, symbol, frame] = /^\/api\/candles\/(\w+)\/(\w+)$/.exec(path) ?? []
+    const [, symbol, frame, page] = /^\/api\/candles\/(\w+)\/(\w+)(?:\/(\d{1,6}))?$/.exec(path) ?? []
     if (path !== '/api/prices' && !symbol) return false
     const site = req.headers['sec-fetch-site']
     if (site && site !== 'same-origin') res.writeHead(403).end()
     else if (req.method !== 'GET') res.writeHead(405).end()
     else if (!symbol) stream(req, res, network)
     else
-      candles(req, res, symbol, frame).catch(() => {
-        if (!res.headersSent) res.writeHead(503, { 'cache-control': 'no-store', 'retry-after': '5' })
+      candles(req, res, symbol, frame, page ? Number(page) : undefined).catch((error: unknown) => {
+        const code = error instanceof SpentError ? 429 : 503
+        if (!res.headersSent) res.writeHead(code, { 'cache-control': 'no-store', 'retry-after': '5' })
         res.end()
       })
     return true

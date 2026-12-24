@@ -12,7 +12,8 @@ interface ChartHistory {
 
 // A new visitor starts here. The page requests this history before any script runs.
 export const firstChart: { symbol: Ticker; frame: Frame } = { symbol: 'SOL', frame: '15m' }
-export const historyPath = (symbol: Ticker, frame: Frame) => `/api/candles/${symbol}/${frame}`
+export const historyPath = (symbol: Ticker, frame: Frame, page?: number) =>
+  `/api/candles/${symbol}/${frame}` + (page === undefined ? '' : '/' + page)
 
 // Averages travel beside the candles, so a tab opened before they existed can
 // still read its history.
@@ -29,8 +30,9 @@ export async function candles(
   frame: Frame,
   signal: AbortSignal,
   priority: RequestPriority = 'auto',
+  page?: number,
 ): Promise<ChartHistory> {
-  const response = await fetch(apiUrl(historyPath(symbol, frame)), {
+  const response = await fetch(apiUrl(historyPath(symbol, frame, page)), {
     priority,
     signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
   })

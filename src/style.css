@@ -421,7 +421,9 @@ dialog {
   transform: translateX(calc(-100% - var(--rail-inset) - 24px));
   transition: transform var(--rail-out);
 }
-#tools:not([inert]) + #plot :is(#legend, #chartState.switching:has(button[hidden]) #chartMessage) {
+#tools:not([inert])
+  + #plot
+  :is(#legend, #older, #chartState.switching:has(button[hidden]) #chartMessage) {
   transform: translateX(calc(var(--rail) + var(--rail-inset)));
   transition: transform var(--rail-in);
 }
@@ -728,6 +730,22 @@ canvas {
   transition:
     opacity var(--dock-motion),
     translate var(--base) var(--ease);
+}
+#older {
+  position: absolute;
+  bottom: 46px;
+  left: 16px;
+  color: var(--gray);
+  background: var(--raise);
+  padding: 6px 10px;
+  border-radius: var(--r2);
+  font-size: var(--small);
+  pointer-events: none;
+  /* A quick read never shows it. */
+  transition: opacity var(--fast) ease-out 250ms;
+  @starting-style {
+    opacity: 0;
+  }
 }
 /* Leave the tray clear and keep Latest in the corner between the axes. */
 #plot:has(+ #levelActions:not([hidden])) #return {

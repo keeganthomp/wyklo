@@ -4,6 +4,10 @@ import {
   frames,
   candleIndex,
   daySeconds,
+  hasTrades,
+  pageOf,
+  pageSize,
+  warmupSize,
   frameKeys,
   historySize,
   normalize,
@@ -28,6 +32,11 @@ interface History {
   // When this tab last read it, and when the server did. Zero marks a saved copy.
   updated: number
   known: number
+  // Set once someone scrolls back. The oldest candles read settle the averages
+  // unseen, until a page before them arrives and they can be shown.
+  older?: Candle[]
+  // It goes back to the market's first candle.
+  whole?: boolean
 }
 interface HistoryRequest {
   controller: AbortController
@@ -41,6 +50,9 @@ declare global {
 }
 
 const watchConcurrency = 2
+// Returning to an earlier time may read this many candles at once. Any further is a new search.
+const reachSize = 5 * pageSize
+const olderRetryMs = 5000
 const empty: never[] = []
 export const savedPath = (symbol: Ticker, frame: Frame) => '/data/' + symbol + '-' + frame + '.json'
 function updateBar({ bars, known }: History, step: number, price: number, time: number) {
@@ -62,6 +74,54 @@ function updateBar({ bars, known }: History, step: number, price: number, time: 
   bar[3] = low
   bar[4] = price
   return true
+}
+const oldest = ({ bars, older }: History) => (older?.[0] ?? bars[0])[0]
+const canReach = ({ bars, whole }: History, time: number, step: number) =>
+  !whole && time < bars[0][0] && bars[0][0] - time <= reachSize * step
+// Enough candles before a time to center it and settle the averages.
+const before = (time: number, step: number) => time - (warmupSize + historySize / 2) * step
+
+// Read back from the oldest candle held to an earlier time, and further if trades were sparse.
+async function readOlder(
+  symbol: Ticker,
+  frame: Frame,
+  end: number,
+  from: number,
+  signal: AbortSignal,
+): Promise<Pick<History, 'bars' | 'whole'>> {
+  const step = frames[frame]
+  const bars: Candle[] = []
+  let page = pageOf(end - 1, step)
+  let last = pageOf(from, step)
+  for (;;) {
+    const pages: Promise<{ bars: Candle[] }>[] = []
+    for (; page >= last && hasTrades(page, step); page--)
+      pages.push(candles(symbol, frame, signal, 'auto', page))
+    const read = (await Promise.all(pages)).map((p) => p.bars)
+    bars.unshift(...read.toReversed().flat())
+    const whole = !read.at(-1)?.length || !hasTrades(page, step)
+    const found = bars.filter((b) => b[0] < end)
+    if (!whole && found.length < 2 * warmupSize) {
+      last = page
+      continue
+    }
+    if (found.length && (!normalize(found, step) || (end - found[0][0]) % step))
+      throw Error('Invalid history')
+    return { bars: found, whole }
+  }
+}
+function prepend(entry: History, { bars, whole }: Awaited<ReturnType<typeof readOlder>>) {
+  const all = bars.concat(entry.older ?? [], entry.bars)
+  const older = whole ? [] : all.slice(0, warmupSize)
+  return { ...entry, older, whole, ...trim(all, [], all.length - older.length) }
+}
+// A refresh only brings the newest candles. Keep the ones someone scrolled back to.
+function join(held: History | undefined, next: History, step: number): History {
+  const first = next.bars[0][0]
+  if (!held?.older || held.bars.at(-1)![0] < first - step) return next
+  const kept = held.bars.slice(0, candleIndex(held.bars, first - 1) + 1)
+  const { older, whole, warmup } = held
+  return { ...next, older, whole, warmup, bars: kept.concat(next.bars) }
 }
 export function windowStart(bars: Candle[], seconds = daySeconds) {
   return candleIndex(bars, bars.at(-1)![0] - seconds) + 1
@@ -154,6 +214,10 @@ export class Market {
   private warmTimer?: ReturnType<typeof setTimeout>
   private warmStarts: number[] = []
   private watchQueue: [Ticker, Frame][] = []
+  // A time the selected chart has to include before it appears.
+  private goal?: number
+  private reading?: { controller: AbortController; done: Promise<void> }
+  private olderFailed = -Infinity
   constructor(update: Market['update'], tick: Market['tick']) {
     this.update = update
     this.tick = tick
@@ -167,18 +231,70 @@ export class Market {
   get current() {
     return this.cache.get(this.key)
   }
-  select(symbol: Ticker, frame: Frame, allowSaved = true) {
+  select(symbol: Ticker, frame: Frame, goal?: number) {
     this.symbol = symbol
     this.frame = frame
     this.key = symbol + frame
+    this.goal = goal
+    this.reading?.controller.abort()
+    this.reading = undefined
+    this.olderFailed = -Infinity
+    const held = this.current
+    if (held && goal !== undefined && canReach(held, goal, frames[frame])) this.cache.delete(this.key)
     this.cancelWarm()
     this.watchQueue = []
     this.abortUnused()
     // Race the selected request, even when a hover already started it.
-    if (allowSaved) void this.restore(symbol, frame)
+    // A saved copy is too short to hold an earlier time.
+    if (goal === undefined) void this.restore(symbol, frame)
     this.load(symbol, frame)
     if (frame !== '15m') this.load(symbol, '15m')
     this.update()
+  }
+  get olderState() {
+    if (this.reading) return 'loading'
+    return Date.now() - this.olderFailed < olderRetryMs ? 'failed' : undefined
+  }
+  // Safe to call on every paint. One read runs at a time, and a failure waits before the next.
+  older() {
+    const { current, frame } = this
+    if (!current?.updated || current.whole || this.olderState) return
+    const step = frames[frame]
+    void this.extend(current, oldest(current) - 2 * warmupSize * step)
+  }
+  // Bring an earlier time into the selected chart. False if it is too far back or unavailable.
+  async reach(time: number) {
+    const { key, frame } = this
+    await this.reading?.done
+    const { current } = this
+    const step = frames[frame]
+    if (key !== this.key || !current) return false
+    if (canReach(current, time, step)) await this.extend(current, before(time, step))
+    return key === this.key && this.bars[0][0] <= time
+  }
+  private extend(entry: History, from: number) {
+    const { symbol, frame, key } = this
+    const end = oldest(entry)
+    const controller = new AbortController()
+    const { signal } = controller
+    const read = async () => {
+      try {
+        const more = await readOlder(symbol, frame, end, from, signal)
+        const held = this.cache.get(key)
+        // A refresh can move the oldest candle meanwhile. The next paint asks again.
+        if (!signal.aborted && held && oldest(held) === end) this.cache.set(key, prepend(held, more))
+      } catch {
+        if (!signal.aborted) this.olderFailed = Date.now()
+      } finally {
+        if (!signal.aborted) {
+          this.reading = undefined
+          this.update()
+        }
+      }
+    }
+    const done = read()
+    this.reading = { controller, done }
+    return done
   }
   // Keep the new chart and its daily summary, including any speculative read
   // the user just chose. Remove obsolete entries before a rapid switch back.
@@ -324,12 +440,23 @@ export class Market {
       // The server keeps its last good copy through an outage. Show it as saved.
       const updated = now - read < step * 1000 + 120000 ? now : 0
       if (!updated && existing) return
+      let next: History = { bars, warmup, updated, known: read / 1000 }
+      const { goal } = this
+      if (key === this.key && !existing && goal !== undefined && canReach(next, goal, step)) {
+        // Without the older candles, the chart still opens at the nearest time.
+        const more = await readOlder(symbol, frame, bars[0][0], before(goal, step), signal).catch(
+          () => {},
+        )
+        if (signal.aborted) return
+        if (more) next = prepend(next, more)
+      }
+      const held = this.cache.get(key)
+      next = join(held, next, step)
       const old = this.quotes[symbol]
-      const next: History = { bars, warmup, updated, known: read / 1000 }
       const price = fresh(old)
       if (price !== undefined) updateBar(next, step, price, old!.tickTime! / 1000)
-      if (existing?.updated && existing.bars.at(-1)![0] > bars.at(-1)![0]) return
-      this.cache.set(key, { ...next, bars: merge(existing, next) })
+      if (held?.updated && held.bars.at(-1)![0] > next.bars.at(-1)![0]) return
+      this.cache.set(key, { ...next, bars: merge(held, next) })
       if (!updated) return
       if (key === this.key || frame === '15m') void rememberBars(symbol, frame, bars, warmup)
       if (frame === '15m') {
@@ -386,7 +513,7 @@ export class Market {
       // Background ticks can run for days without a history refresh. Preserve
       // a full UTC session for VWAP and leave the visible chart's anchors alone.
       const limit = Math.max(historySize, daySeconds / frames[f])
-      if (key !== this.key) Object.assign(entry, trim(entry.bars, entry.warmup, limit))
+      if (key !== this.key && !entry.older) Object.assign(entry, trim(entry.bars, entry.warmup, limit))
       if (f === '15m') {
         const { open, high, low, volume } = stats(entry.bars)
         Object.assign(q, { open, high, low, volume })

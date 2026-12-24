@@ -17,6 +17,11 @@ export const dayMs = daySeconds * 1000
 export const isTime = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= 8.64e15
 // The most candles a chart keeps, except where a full day needs more.
 export const historySize = 400
+// Older candles come in pages on a fixed grid, so every visitor reads the same ones.
+// One page is just under a price step at Birdeye, with room for a candle at each end.
+export const pageSize = 960
+// Solana's first block. No market has a candle before it.
+const genesis = Date.UTC(2020, 2, 16) / 1000
 export type Frame = keyof typeof frames
 export type Period = keyof typeof periods
 export const frames = {
@@ -84,6 +89,9 @@ export function trim(bars: Candle[], warmup: number[], size: number) {
   const closes = bars.slice(0, extra).map((b) => b[4])
   return { bars: bars.slice(extra), warmup: warmup.concat(closes).slice(-warmupSize) }
 }
+export const pageOf = (time: number, step: number) => Math.floor(time / (step * pageSize))
+export const pageStart = (page: number, step: number) => page * step * pageSize
+export const hasTrades = (page: number, step: number) => pageStart(page + 1, step) > genesis
 export function candleIndex(bars: Candle[], time: number) {
   let lo = -1
   let hi = bars.length

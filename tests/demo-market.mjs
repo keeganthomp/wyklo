@@ -30,11 +30,15 @@ const demoLive = (everyMs = 400) => ({
 const demoHistory = {
   async candles(symbol, frame, from, to) {
     const step = frames[frame]
-    const end = Math.floor(to / step) * step
-    const bars = fixtureBars(symbol, frame)
+    const end = Math.floor(Date.now() / 1000 / step) * step
+    // Walk back from the first fixture candle for a long history that joins up.
+    const older = fixtureBars(symbol, frame, 5000)
+      .map(([time, open, high, low, close, volume]) => [time, close, high, low, open, volume])
+      .reverse()
+    const bars = older.concat(fixtureBars(symbol, frame))
     return bars
       .map(([, ...rest], i) => [end - step * (bars.length - 1 - i), ...rest])
-      .filter(([time]) => time >= from)
+      .filter(([time]) => time >= from && time <= to)
   },
   cost: () => 0,
   dailyBudget: 1,

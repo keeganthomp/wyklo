@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { test } from 'node:test'
 import { birdeye } from '../server/market/birdeye.ts'
 import { heliusPrices } from '../server/market/helius.ts'
-import { historyCache } from '../server/market/history.ts'
+import { historyCache, SpentError } from '../server/market/history.ts'
 import { marketData } from '../server/market/index.ts'
 import { priceBoard } from '../server/market/pools.ts'
 import { dailyOpens } from '../server/market/opens.ts'
@@ -12,7 +12,7 @@ import { recentPrices } from '../server/market/recent.ts'
 import { createAppServer } from '../server/http.ts'
 import { assets, symbols } from '../src/market/assets.ts'
 import { stats } from '../src/market/market.ts'
-import { frames } from '../src/market/timeline.ts'
+import { frames, pageOf, pageSize, pageStart } from '../src/market/timeline.ts'
 import { demoMarket } from './demo-market.mjs'
 import { poolAccount, poolReply } from './pools.js'
 
@@ -267,6 +267,58 @@ test('a chart that cannot load is asked for once every few seconds, however many
   assert.equal(failed.callCount(), 2)
 })
 
+test('everyone scrolling back shares one read of each page, which is kept once it can no longer change', async (t) => {
+  const { read, source } = history(t)
+  const open = pageOf(now, 3600)
+  const [first, second] = await Promise.all([read('SOL', '1h', open - 1), read('SOL', '1h', open - 1)])
+  assert.equal(first, second)
+  assert.equal(source.candles.mock.callCount(), 1)
+  assert.equal(first.bars.length, pageSize)
+  assert.equal(first.bars[0][0], pageStart(open - 1, 3600))
+  assert.ok(first.settled)
+  // The page being written now is read again before a chart could need what it lacks.
+  assert.ok(!(await read('SOL', '1h', open)).settled)
+  t.mock.timers.tick(86400000)
+  await read('SOL', '1h', open)
+  await read('SOL', '1h', open - 1)
+  assert.equal(source.candles.mock.callCount(), 3)
+})
+
+test('an empty page is checked again the next day', async (t) => {
+  const { read, source } = history(t)
+  source.candles.mock.mockImplementation(async () => [])
+  const page = pageOf(now, 3600) - 9
+  assert.deepEqual((await read('SOL', '1h', page)).bars, [])
+  await read('SOL', '1h', page)
+  assert.equal(source.candles.mock.callCount(), 1)
+  t.mock.timers.tick(86400000)
+  await read('SOL', '1h', page)
+  assert.equal(source.candles.mock.callCount(), 2)
+})
+
+test('scrolling back forever spends a quarter of the budget and never blocks a live chart', async (t) => {
+  const { source, recent } = history(t)
+  const { cost, dailyBudget } = birdeye('secret')
+  let units = 0
+  async function spent(symbol, frame, from, to) {
+    const candles = await source.candles(symbol, frame, from, to)
+    units += cost(candles.length)
+    return candles
+  }
+  const read = historyCache({ candles: spent, cost, dailyBudget }, recent)
+  let page = pageOf(now, 60)
+  for (let hour = 0; hour < 24; hour++) {
+    for (let i = 0; i < 60; i++)
+      await read('SOL', '1m', --page).catch((error) => assert.ok(error instanceof SpentError))
+    t.mock.timers.tick(3600000)
+  }
+  // Running out is expected, so it must not set off the error alerts.
+  assert.equal(console.error.mock.callCount(), 0)
+  const allowed = (dailyBudget / 4) * 1.25
+  assert.ok(units > allowed * 0.9 && units <= allowed, 'spent ' + units)
+  assert.equal((await read('BTC', '1h')).bars.length, 400)
+})
+
 test('one-minute history covers a whole UTC day and settles just after each candle closes', async (t) => {
   const { read, calls } = history(t)
   assert.equal((await read('SOL', '1m')).bars.length, 1440)
@@ -407,6 +459,26 @@ test('a burst over the Birdeye rate limit waits its turn instead of failing', as
   assert.equal(sent.length, 7)
 })
 
+test('a spent budget for older candles asks visitors to wait, and is not a server error', async (t) => {
+  const market = demoMarket()
+  const spent = async () => {
+    throw new SpentError()
+  }
+  const server = createAppServer(
+    { fetch: () => new Response('app') },
+    {},
+    { market: { ...market, history: spent } },
+  )
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => (server.closeAllConnections(), server.close()))
+  const page = pageOf(Date.now() / 1000, 900) - 1
+  const url = `http://127.0.0.1:${server.address().port}/api/candles/SOL/15m/${page}`
+  const { status, headers } = await fetch(url, { headers: { 'sec-fetch-site': 'same-origin' } })
+  assert.equal(status, 429)
+  assert.equal(headers.get('retry-after'), '5')
+})
+
 test('the server streams prices and serves compressed, revalidated history to its own pages only', async (t) => {
   const server = createAppServer({ fetch: () => new Response('app') }, {}, { market: demoMarket() })
   server.listen(0, '127.0.0.1')
@@ -434,17 +506,25 @@ test('the server streams prices and serves compressed, revalidated history to it
   const { bars, averages, warmup, updated } = await first.json()
   assert.ok(bars.every((b) => b.length === 6))
   assert.equal(averages.length, 400)
-  assert.deepEqual(warmup, [])
+  assert.equal(warmup.length, 250)
   assert.equal(bars.length, 400)
   assert.ok(Date.now() - updated < 5000)
   const headers = { ...own, 'if-none-match': first.headers.get('etag') }
   assert.equal((await fetch(path, { headers })).status, 304)
+  assert.equal(first.headers.get('cache-control'), 'no-cache')
+  const page = pageOf(bars[0][0], 900) - 1
+  const older = await fetch(path + '/' + page, { headers: own })
+  assert.match(older.headers.get('cache-control'), /max-age/)
+  assert.equal((await older.json()).bars.at(-1)[0] + 900, pageStart(page + 1, 900))
   for (const [target, options, status] of [
     ['/api/candles/HNT/15m', {}, 404],
     ['/api/candles/SOL/2m', {}, 404],
     ['/api/candles/SOL/15m', { method: 'POST' }, 405],
     ['/api/prices', { headers: { 'sec-fetch-site': 'cross-site' } }, 403],
     ['/api/candles/SOL/15m/x', {}, 200],
+    // Before Solana existed, and in the future.
+    ['/api/candles/SOL/15m/1', {}, 404],
+    ['/api/candles/SOL/15m/999999', {}, 404],
   ])
     assert.equal((await fetch(base + target, options)).status, status, target)
   await settle()
