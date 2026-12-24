@@ -470,7 +470,7 @@ on('feed', () => {
     close()
   })
 })
-on('settings', () =>
+on('settings', () => {
   choice(
     'Chart settings',
     [
@@ -501,8 +501,12 @@ on('settings', () =>
       if (k === 'default') close()
     },
     true,
-  ),
-)
+  )
+  const links = ['terms', 'privacy', 'risks']
+    .map((name) => `<a href="/${name}" target="_blank">${name}</a>`)
+    .join('')
+  $('content').insertAdjacentHTML('beforeend', `<p class="legal">${links}</p>`)
+})
 const commands: Record<string, string> = {
   d: 'draw',
   w: 'markets',

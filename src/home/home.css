@@ -420,18 +420,33 @@ footer {
   }
 }
 
-.guides {
+.links {
+  display: grid;
+  gap: 14px;
+}
+.guides,
+.legal {
   display: flex;
+  justify-content: center;
   gap: clamp(16px, 3vw, 42px);
   font-size: 0.9rem;
   color: var(--gray);
 }
-.guides a:hover {
+.legal {
+  font-size: 0.85rem;
+  color: var(--quiet);
+}
+.guides a:hover,
+.legal a:hover {
   color: white;
 }
 .guide {
   width: min(89%, 700px);
   margin: clamp(52px, 8vw, 112px) auto 120px;
+}
+.guide .updated {
+  font-size: 0.9rem;
+  color: var(--quiet);
 }
 .guide h1 {
   text-wrap: balance;
@@ -448,6 +463,10 @@ footer {
   color: var(--gray);
   margin-top: 1rem;
 }
+.guide p a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .guide .drawing {
   margin: 3.5rem 0 4rem;
 }
@@ -458,9 +477,15 @@ footer {
     gap: 28px;
     padding: 24px var(--edge-space) 40px;
   }
-  .guides {
+  .links {
     order: 1;
     width: 100%;
+    gap: 20px;
+  }
+  .legal {
+    justify-content: flex-start;
+  }
+  .guides {
     justify-content: space-between;
     flex-wrap: wrap;
   }

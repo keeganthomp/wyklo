@@ -4,11 +4,12 @@ import { drawingModes } from '../src/chart/drawings.ts'
 import { assets, marketPath, symbols } from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
-import { siteOrigin } from '../src/shared/hosts.ts'
+import { repository, siteOrigin } from '../src/shared/hosts.ts'
 import { renderIcons } from '../src/ui/icons.ts'
 import { card, drawings, icon } from './cards.ts'
+import { legal } from './legal.ts'
 
-const repository = 'https://github.com/keeganthomp/wyklo'
+const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' })
 const list = new Intl.ListFormat('en-GB', { type: 'conjunction' })
 const markets = list.format(symbols)
 const indicators = list.format(Object.values(studies).map(([name]) => name))
@@ -145,6 +146,7 @@ const pages = [
       'Open a live crypto chart in your browser. Add indicators, draw levels, set alerts and practice trades with simulated dollars. No account required.',
   },
   ...guides,
+  ...legal,
 ]
 
 const linkTo = (symbol: (typeof symbols)[number]) => `<a href="${marketPath(symbol)}">${symbol}</a>`
@@ -174,14 +176,18 @@ const marketPages = symbols.map((symbol) => {
   }
 })
 
+const sketch = ({ main, other, dotted, ring }: (typeof drawings)[string]) =>
+  `<svg class="drawing" viewBox="0 60 600 300" aria-hidden="true"><path d="${other}"${dotted ? ' stroke-dasharray="0.1 8"' : ''}/><path d="${main}"/><circle cx="${ring[0]}" cy="${ring[1]}" r="5"/></svg>`
+
 export function discover(
   files: Record<string, [string, string]>,
   css: string,
   origin = siteOrigin,
   marketHead = '',
 ) {
-  const nav = guides.map((g) => `<a href="/${g.slug}">${g.label}</a>`).join('')
-  const footer = `<footer><a class="brand" href="/">Wyklo</a><div class="guides">${nav}</div><a class="open" href="/app">Open app</a></footer>`
+  const nav = (entries: typeof legal) =>
+    entries.map((p) => `<a href="/${p.slug}">${p.label}</a>`).join('')
+  const footer = `<footer><a class="brand" href="/">Wyklo</a><div class="links"><div class="guides">${nav(guides)}</div><div class="legal">${nav(legal)}</div></div><a class="open" href="/app">Open app</a></footer>`
   for (const size of [48, 180, 192, 512])
     files['wyklo-' + size + '.png'] = ['image/png', icon(size).toString('base64')]
   const publisher = { '@id': origin + '/#organization' }
@@ -307,9 +313,13 @@ export function discover(
     const image = addCard('wyklo-' + style + '.jpg', label, style, caption)
     const head = metadata('/' + slug, title, description, image, 'Wyklo — ' + label)
     if ('sections' in page) {
-      const { main, other, dotted, ring } = drawings[slug]
-      const art = `<svg class="drawing" viewBox="0 60 600 300" aria-hidden="true"><path d="${other}"${dotted ? ' stroke-dasharray="0.1 8"' : ''}/><path d="${main}"/><circle cx="${ring[0]}" cy="${ring[1]}" r="5"/></svg>`
-      const sections = page.sections.map(([q, a]) => `<h2>${q}</h2><p>${a}</p>`).join('')
+      const drawing = drawings[slug]
+      const art = drawing
+        ? sketch(drawing)
+        : `<p class="updated">Last updated ${day.format(new Date(page.updated))}</p>`
+      const sections = page.sections
+        .map(([heading, ...text]) => `<h2>${heading}</h2>` + text.map((t) => `<p>${t}</p>`).join(''))
+        .join('')
       files[slug] = [
         'text/html',
         layout(head, `<h1>${title}</h1><p>${description}</p>${art}${sections}`),
@@ -403,6 +413,10 @@ ${links(marketPages)}
 ## Guides
 
 ${links(guides)}
+
+## Terms, privacy and risks
+
+${links(legal)}
 
 ## Source
 
