@@ -45,3 +45,23 @@ if (quote) {
   addEventListener('pagehide', stream.close)
   addEventListener('pageshow', sync)
 }
+
+const copy = document.querySelector<HTMLButtonElement>('#copy')!
+const address = document.querySelector('code')!
+const label = copy.ariaLabel
+let reset: ReturnType<typeof setTimeout> | undefined
+copy.onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(address.textContent)
+  } catch {
+    // Leave the address selected, ready to copy by hand.
+    return getSelection()?.selectAllChildren(address)
+  }
+  clearTimeout(reset)
+  copy.classList.add('done')
+  copy.ariaLabel = 'Copied'
+  reset = setTimeout(() => {
+    copy.classList.remove('done')
+    copy.ariaLabel = label
+  }, 1600)
+}

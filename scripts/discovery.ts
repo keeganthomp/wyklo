@@ -5,6 +5,7 @@ import { assets, marketPath, symbols } from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 import { siteOrigin } from '../src/shared/hosts.ts'
+import { renderIcons } from '../src/ui/icons.ts'
 import { card, drawings, icon } from './cards.ts'
 
 const repository = 'https://github.com/keeganthomp/wyklo'
@@ -148,6 +149,10 @@ const pages = [
 
 const linkTo = (symbol: (typeof symbols)[number]) => `<a href="${marketPath(symbol)}">${symbol}</a>`
 const marketLinks = list.format(symbols.map(linkTo))
+const copyButton = renderIcons(
+  '<button id="copy" aria-label="Copy token address"><i data-i="copy"></i><i data-i="check"></i></button>',
+)
+
 const marketPages = symbols.map((symbol) => {
   // Wrapped markets are named "Bitcoin · Portal WBTC".
   const [name, wrapped] = assets[symbol].name.split(' · ')
@@ -165,7 +170,7 @@ const marketPages = symbols.map((symbol) => {
     caption: name + ' price chart',
     title,
     description,
-    body: `<h1>${name} price chart</h1><!--quote--><a class="start" href="/app#chart=${symbol}:15m">Open live chart</a><h2>Which ${symbol} is this?</h2><p>${token} The token address is <code>${assets[symbol].mint}</code>.</p><h2>Where does the price come from?</h2><p>The live price follows one of the deepest ${symbol} trading pools on Solana. Candles and volume combine trades from every pool. Prices are in USDC, counted as one dollar.</p><h2>Can I practice trading ${symbol}?</h2><p>Yes. <a href="/paper-trading">Paper trading</a> gives you $10,000 in simulated dollars, with no account or wallet.</p><h2>Other markets</h2><p class="others">${others.join('')}</p>`,
+    body: `<h1>${name} price chart</h1><!--quote--><a class="start" href="/app#chart=${symbol}:15m">Open live chart</a><h2>Which ${symbol} is this?</h2><p>${token} The token address is <code>${assets[symbol].mint}</code>${copyButton}</p><h2>Where does the price come from?</h2><p>The live price follows one of the deepest ${symbol} trading pools on Solana. Candles and volume combine trades from every pool. Prices are in USDC, counted as one dollar.</p><h2>Can I practice trading ${symbol}?</h2><p>Yes. <a href="/paper-trading">Paper trading</a> gives you $10,000 in simulated dollars, with no account or wallet.</p><h2>Other markets</h2><p class="others">${others.join('')}</p>`,
   }
 })
 
