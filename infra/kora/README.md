@@ -50,3 +50,5 @@ Build the vault first with [check.sh](../../programs/vault/check.sh), and have `
 npm ci --ignore-scripts
 npm test
 ```
+
+`npm run test:jupiter` trades a vault through the real Jupiter on a local copy of mainnet. It needs the internet, reads mainnet and never sends to it. Run it after changing what the vault gives the exchange.

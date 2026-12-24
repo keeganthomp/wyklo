@@ -28,43 +28,76 @@ fn cannot_move_the_vaults_own_tokens() {
     assert_eq!(world.worth(), 2_000 * DOLLAR);
 }
 
-/// Taking over the escrow would give the thief the next trade.
+/// The swap authority owns an escrow for each direction. Taking either over would give the thief a later trade.
 #[test]
-fn cannot_keep_control_of_the_escrow() {
-    let mut world = World::new();
-    let (escrow, swap_authority) = (world.vault.swap_usdc, world.vault.swap_authority);
-    let thief = world.thief.pubkey();
-    let approve = [&[4][..], &u64::MAX.to_le_bytes()].concat();
-    let trade = fair_then(&world, |route| {
-        route.call(TOKEN, &[(escrow, true, false), (thief, false, false), (swap_authority, false, true)], &approve)
-    });
-    refused(world.swap(trade), code::BAD_TOKEN_ACCOUNT);
-    // 2 is the account's owner, 3 the right to close it. Standard accounts lock the owner on their own.
-    for authority in [2, 3] {
-        let set = [&[6, authority, 1][..], thief.as_ref()].concat();
+fn cannot_keep_control_of_an_escrow() {
+    for bought in [false, true] {
+        let mut world = World::new();
+        let escrow = if bought { world.vault.swap_sol } else { world.vault.swap_usdc };
+        let swap_authority = world.vault.swap_authority;
+        let thief = world.thief.pubkey();
+        let approve = [&[4][..], &u64::MAX.to_le_bytes()].concat();
         let trade = fair_then(&world, |route| {
-            route.call(TOKEN, &[(escrow, true, false), (swap_authority, false, true)], &set)
+            route.call(TOKEN, &[(escrow, true, false), (thief, false, false), (swap_authority, false, true)], &approve)
         });
-        refused_by_runtime(world.swap(trade));
+        refused(world.swap(trade), code::BAD_TOKEN_ACCOUNT);
+        // 2 is the account's owner, 3 the right to close it. Standard accounts lock the owner on their own.
+        for authority in [2, 3] {
+            let set = [&[6, authority, 1][..], thief.as_ref()].concat();
+            let trade = fair_then(&world, |route| {
+                route.call(TOKEN, &[(escrow, true, false), (swap_authority, false, true)], &set)
+            });
+            refused_by_runtime(world.swap(trade));
+        }
+        let trade = fair_then(&world, |route| {
+            route.call(TOKEN, &[(escrow, true, false), (thief, true, false), (swap_authority, false, true)], &[9])
+        });
+        refused(world.swap(trade), code::BAD_TOKEN_ACCOUNT);
+        world.swap_fairly(BUY, 100 * DOLLAR).unwrap();
     }
-    let trade = fair_then(&world, |route| {
-        route.call(TOKEN, &[(escrow, true, false), (thief, true, false), (swap_authority, false, true)], &[9])
-    });
-    refused(world.swap(trade), code::BAD_TOKEN_ACCOUNT);
-    world.swap_fairly(BUY, 100 * DOLLAR).unwrap();
 }
 
-/// The swap authority also owns the escrow for the other direction. A route may not touch it.
+/// Jupiter collects what it buys in the second escrow, then pays the vault from there.
 #[test]
-fn cannot_touch_the_other_escrow() {
+fn can_be_paid_through_the_other_escrow() {
     let mut world = World::new();
-    let (other, swap_authority) = (world.vault.swap_sol, world.vault.swap_authority);
-    let thief = world.thief.pubkey();
-    let approve = [&[4][..], &u64::MAX.to_le_bytes()].concat();
-    let trade = fair_then(&world, |route| {
-        route.call(TOKEN, &[(other, true, false), (thief, false, false), (swap_authority, false, true)], &approve)
-    });
-    refused(world.swap(trade), code::BAD_ROUTE);
+    let (other, vault, authority) = (world.vault.swap_sol, world.vault.sol, world.vault.swap_authority);
+    let route = world
+        .exchange(BUY, 100 * DOLLAR, 0)
+        .transfer(world.pool_sol, other, world.pool, ONE_SOL)
+        .transfer(other, vault, authority, ONE_SOL);
+    world.swap(world.trade(BUY, 100 * DOLLAR, route)).unwrap();
+    assert_eq!(world.balance(vault), 11 * ONE_SOL);
+    assert_eq!(world.state(112), LIMITS.loss_cap);
+}
+
+/// What a route leaves in the second escrow counts as lost right away. Paying a later trade with it does not
+/// hide a theft: over both trades, no more leaves the vault than was charged.
+#[test]
+fn cannot_hide_a_loss_in_the_other_escrow() {
+    let mut world = World::new();
+    let (other, vault, authority) = (world.vault.swap_sol, world.vault.sol, world.vault.swap_authority);
+    let part = ONE_SOL / 10;
+    let leave = world.exchange(BUY, 10 * DOLLAR, 0).transfer(world.pool_sol, other, world.pool, part);
+    world.swap(world.trade(BUY, 10 * DOLLAR, leave)).unwrap();
+    assert_eq!(world.state(112), LIMITS.loss_cap - 10 * DOLLAR);
+    let steal = world.exchange(BUY, 10 * DOLLAR, 0).transfer(other, vault, authority, part);
+    world.swap(world.trade(BUY, 10 * DOLLAR, steal)).unwrap();
+    assert_eq!(world.worth(), 1_990 * DOLLAR);
+    assert_eq!(world.state(112), LIMITS.loss_cap - 10 * DOLLAR);
+}
+
+/// Anything left there comes back to the vault with the next trade the other way.
+#[test]
+fn gets_back_what_was_left_in_the_other_escrow() {
+    let mut world = World::new();
+    let part = ONE_SOL / 10;
+    let leave =
+        world.exchange(BUY, 10 * DOLLAR, 0).transfer(world.pool_sol, world.vault.swap_sol, world.pool, part);
+    world.swap(world.trade(BUY, 10 * DOLLAR, leave)).unwrap();
+    world.swap_fairly(Side::Sell, ONE_SOL).unwrap();
+    assert_eq!(world.worth(), 2_000 * DOLLAR);
+    assert_eq!(world.balance(world.vault.swap_sol), 0);
 }
 
 /// With Kora paying the fee, its wallet signs every transaction. The exchange must never see it.
@@ -205,9 +238,9 @@ fn refuses_every_account_out_of_place() {
         let place = |at, other: Address| match at {
             1 if other == theirs.address => Some(code::NOT_AUTHORIZED),
             1 => Some(code::NOT_A_VAULT),
-            7 | 8 => Some(code::BAD_PRICE),
+            8 | 9 => Some(code::BAD_PRICE),
             // The token program refuses the wrong mint itself.
-            6 => None,
+            7 => None,
             _ => Some(code::WRONG_ACCOUNTS),
         };
         for at in 1..good.len() {
@@ -237,7 +270,7 @@ fn refuses_a_bad_shape() {
     short.data.truncate(18);
     refused_by_runtime(world.send(&[short], &[&trader]));
     let mut bare = trade(&world);
-    bare.accounts.truncate(11);
+    bare.accounts.truncate(12);
     refused(world.send(&[bare], &[&trader]), code::WRONG_ACCOUNTS);
     let mut full = trade(&world);
     full.accounts.resize(64, AccountMeta::new_readonly(SYSTEM, false));

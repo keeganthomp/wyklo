@@ -494,9 +494,9 @@ impl World {
     }
 
     pub fn trade(&self, side: Side, amount: u64, route: Route) -> Trade {
-        let (escrow, mint) = match side {
-            Side::Buy => (self.vault.swap_usdc, USDC),
-            Side::Sell => (self.vault.swap_sol, SOL),
+        let (escrow, other_escrow, mint) = match side {
+            Side::Buy => (self.vault.swap_usdc, self.vault.swap_sol, USDC),
+            Side::Sell => (self.vault.swap_sol, self.vault.swap_usdc, SOL),
         };
         let accounts = vec![
             AccountMeta::new_readonly(self.trader.pubkey(), true),
@@ -505,6 +505,7 @@ impl World {
             AccountMeta::new(self.vault.sol, false),
             AccountMeta::new_readonly(self.vault.swap_authority, false),
             AccountMeta::new(escrow, false),
+            AccountMeta::new(other_escrow, false),
             AccountMeta::new_readonly(mint, false),
             AccountMeta::new_readonly(self.sol_price, false),
             AccountMeta::new_readonly(self.usdc_price, false),

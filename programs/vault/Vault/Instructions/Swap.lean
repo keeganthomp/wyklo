@@ -8,7 +8,7 @@ namespace Vault
 open LeanSVM
 
 /-- Accounts before the exchange's own. -/
-abbrev swapAccounts : UInt64 := 11
+abbrev swapAccounts : UInt64 := 12
 /-- Data before the exchange's own. -/
 abbrev swapSize : UInt64 := 18
 
@@ -19,9 +19,11 @@ abbrev sellSol : UInt8 := 1
 
 The vault never signs to the exchange. It moves `amount` to an escrow, the exchange spends the escrow, and
 whatever is left comes back. Then the vault counts its own balances and ignores what the exchange reported.
+Jupiter collects what it buys in the second escrow before paying the vault. Anything it left there would count
+as lost, and come back with the next trade the other way.
 
 Accounts: trading key (signer), vault (writable), vault USDC (writable), vault SOL (writable), swap authority,
-escrow of the token sold (writable), mint of the token sold, SOL price, USDC price, token program, exchange,
+escrow of the token sold (writable), escrow of the token bought (writable), mint of the token sold, SOL price, USDC price, token program, exchange,
 then the exchange's accounts.
 Data: tag, side, `amount` to sell, `minimumOut`, then the exchange's data. -/
 @[noinline] def swap (data dataLen count programId : UInt64) : SolanaM Unit := do
@@ -39,19 +41,21 @@ Data: tag, side, `amount` to sell, `minimumOut`, then the exchange's data. -/
   let vaultSol ← account 3
   let swapAuthority ← account 4
   let escrow ← account 5
-  let mint ← account 6
-  let program ← account 9
-  let exchange ← account 10
+  let otherEscrow ← account 6
+  let mint ← account 7
+  let program ← account 10
+  let exchange ← account 11
   Kit.requireKey vaultUsdc (field vault Field.vaultUsdc) Error.wrongAccounts
   Kit.requireKey vaultSol (field vault Field.vaultSol) Error.wrongAccounts
   Kit.requireKey swapAuthority (field vault Field.swapAuthority) Error.wrongAccounts
   Kit.requireKey escrow (field vault (if buying then Field.swapUsdc else Field.swapSol)) Error.wrongAccounts
+  Kit.requireKey otherEscrow (field vault (if buying then Field.swapSol else Field.swapUsdc)) Error.wrongAccounts
   SolanaM.require (← keyIs program.keyPtr tokenProgram) Error.wrongAccounts
   SolanaM.require (← keyIs exchange.keyPtr exchangeProgram) Error.wrongAccounts
 
   -- Read before the exchange runs, so nothing it does can change them.
-  let solPrice ← account 7
-  let usdcPrice ← account 8
+  let solPrice ← account 8
+  let usdcPrice ← account 9
   SolanaM.require (← keyIs (field solPrice PriceField.feed) solFeed) Error.badPrice
   SolanaM.require (← keyIs (field usdcPrice PriceField.feed) usdcFeed) Error.badPrice
   let prices ← stackAlloc 32
@@ -65,11 +69,11 @@ Data: tag, side, `amount` to sell, `minimumOut`, then the exchange's data. -/
   let targetBefore ← balance target
   transferSigned program source mint escrow vault (← loadU64 data 2)
     vaultTag (field vault Field.owner) (← vault.readDataU8 Field.vaultBump)
-  callExchange exchange vault swapAuthority (field vault (if buying then Field.swapSol else Field.swapUsdc))
-    swapAccounts count (data + swapSize) (dataLen - swapSize)
+  callExchange exchange vault swapAuthority swapAccounts count (data + swapSize) (dataLen - swapSize)
 
   -- The exchange could have changed who controls an account it could sign for or write to.
   requireSoleControl escrow swapAuthority.keyPtr
+  requireSoleControl otherEscrow swapAuthority.keyPtr
   requireSoleControl vaultUsdc vault.keyPtr
   requireSoleControl vaultSol vault.keyPtr
   transferSigned program escrow mint source swapAuthority (← balance escrow)

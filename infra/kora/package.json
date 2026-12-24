@@ -7,7 +7,8 @@
   },
   "scripts": {
     "wallet": "node wallet.ts",
-    "test": "tsc && node --test tests/kora.test.ts"
+    "test": "tsc && node --test tests/kora.test.ts",
+    "test:jupiter": "node --test tests/jupiter.ts"
   },
   "dependencies": {
     "@solana-program/token": "0.18.0",

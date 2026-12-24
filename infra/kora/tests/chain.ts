@@ -1,5 +1,6 @@
-// A local Solana with the vault, a dishonest exchange in Jupiter's place, prices and Kora. Nothing leaves this
-// machine and every key is made up for one run.
+// A local Solana with the vault, a dishonest exchange in Jupiter's place, prices and Kora. Every key is made up
+// for one run. Given a mainnet RPC, it reads the real Jupiter, pools and prices from there instead. Nothing is
+// ever sent to mainnet.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -37,8 +38,8 @@ export const SYSTEM = address('11111111111111111111111111111111')
 export const TOKEN = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
 const ASSOCIATED = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
 const INSTRUCTIONS = address('Sysvar1nstructions1111111111111111111111111')
-const USDC = address('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
-const SOL = address('So11111111111111111111111111111111111111112')
+export const USDC = address('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
+export const SOL = address('So11111111111111111111111111111111111111112')
 const EXCHANGE = address('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4')
 const PRICES = address('rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ')
 const SOL_FEED = 'ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d'
@@ -67,8 +68,8 @@ type Send = {
 }
 
 export class Chain {
-  readonly surfnet = Surfnet.startWithConfig({ offline: true })
-  readonly rpc = createSolanaRpc(this.surfnet.rpcUrl)
+  readonly surfnet: Surfnet
+  readonly rpc: ReturnType<typeof createSolanaRpc>
   readonly payer: KeyPairSigner
   readonly program: Address
   readonly solPrice: Address
@@ -82,44 +83,56 @@ export class Chain {
     payer: KeyPairSigner
     addresses: Address[]
     pool: readonly [Address, number]
+    mainnet: string | undefined
   }) {
+    const { mainnet } = keys
+    this.surfnet = Surfnet.startWithConfig(mainnet ? { remoteRpcUrl: mainnet } : { offline: true })
+    this.rpc = createSolanaRpc(this.surfnet.rpcUrl)
     this.payer = keys.payer
     ;[this.program, this.solPrice, this.usdcPrice] = keys.addresses as [Address, Address, Address]
     ;[this.pool, this.poolBump] = keys.pool
     this.surfnet.fundSol(this.payer.address, 1_000_000_000)
     this.surfnet.deploy({ programId: this.program, soPath: join(build, 'vault.so') })
-    this.surfnet.deploy({ programId: EXCHANGE, soPath: join(build, 'hostile_exchange.so') })
-    this.setMint(USDC, 6)
-    this.setMint(SOL, 9)
+    if (!mainnet) {
+      this.surfnet.deploy({ programId: EXCHANGE, soPath: join(build, 'hostile_exchange.so') })
+      this.setMint(USDC, 6)
+      this.setMint(SOL, 9)
+    }
     this.poolUsdc = this.fund(this.pool, USDC, 1_000_000 * DOLLAR)
     this.poolSol = this.fund(this.pool, SOL, 10_000_000_000_000)
     this.publishPrices()
   }
 
-  static async start() {
+  static async start(mainnet?: string) {
     const addresses = await Promise.all([newAddress(), newAddress(), newAddress()])
     const pool = await getProgramDerivedAddress({
       programAddress: EXCHANGE,
       seeds: ['pool', new Uint8Array(32)],
     })
-    return new Chain({ payer: await newSigner(), addresses, pool })
+    return new Chain({ payer: await newSigner(), addresses, pool, mainnet })
   }
 
-  /** SOL at $100 and USDC at $1, as of now. */
-  publishPrices() {
+  /** Catch up with the real time, which pools copied from mainnet compare their last trade with. */
+  syncClock() {
+    const { slot, unixTimestamp } = this.surfnet.vm.clock()
+    this.surfnet.vm.setClock(slot + 1, Math.max(unixTimestamp, Math.ceil(Date.now() / 1000) + 5))
+  }
+
+  /** Prices in dollars, as of now. */
+  publishPrices(sol = 100, usdc = 1) {
     const time = this.surfnet.vm.clock().unixTimestamp
     const price = (key: Address, feed: string, dollars: number) => {
       const data = Buffer.alloc(134)
       data.set([0x22, 0xf1, 0x23, 0x63, 0x9d, 0x7e, 0xf4, 0xcd])
       data[40] = 1
       data.write(feed, 41, 'hex')
-      data.writeBigInt64LE(BigInt(dollars * 1e8), 73)
+      data.writeBigInt64LE(BigInt(Math.round(dollars * 1e8)), 73)
       data.writeInt32LE(-8, 89)
       data.writeBigInt64LE(BigInt(time), 93)
       this.surfnet.setAccount(key, 10_000_000, data, PRICES)
     }
-    price(this.solPrice, SOL_FEED, 100)
-    price(this.usdcPrice, USDC_FEED, 1)
+    price(this.solPrice, SOL_FEED, sol)
+    price(this.usdcPrice, USDC_FEED, usdc)
   }
 
   fund(owner: Address, mint: Address, amount: number) {
@@ -153,7 +166,12 @@ export class Chain {
       token(swapAuthority[0], USDC),
       token(swapAuthority[0], SOL),
     ])
-    const [usdc, sol, swapUsdc] = accounts.map(([key]) => key) as [Address, Address, Address, Address]
+    const [usdc, sol, swapUsdc, swapSol] = accounts.map(([key]) => key) as [
+      Address,
+      Address,
+      Address,
+      Address,
+    ]
     this.fund(vault[0], USDC, 1_000 * DOLLAR)
     this.fund(vault[0], SOL, 0)
     this.fund(swapAuthority[0], USDC, 0)
@@ -184,12 +202,21 @@ export class Chain {
       ],
       [owner],
     )
-    return { owner, trader, address: vault[0], usdc, sol, swapAuthority: swapAuthority[0], swapUsdc }
+    return {
+      owner,
+      trader,
+      address: vault[0],
+      usdc,
+      sol,
+      swapAuthority: swapAuthority[0],
+      swapUsdc,
+      swapSol,
+    }
   }
 
-  /** Spend `amount` of USDC on SOL at the feed's price. `extra` accounts and empty calls fill out the route. */
+  /** Spend `amount` of USDC on SOL at the feed's price, through the dishonest exchange. */
   buy(vault: Vault, amount: number, { extra = [] as AccountMeta[], minimumOut = 0 } = {}): Instruction {
-    const route = [
+    const keys = [
       TOKEN,
       vault.swapUsdc,
       this.poolUsdc,
@@ -202,6 +229,21 @@ export class Chain {
       ...[0, 3, 9, from, 1, to, 1, authority, 2, 3],
       ...u64(sum),
     ]
+    const route = keys.map((key, at) => ([1, 2, 4, 5].includes(at) ? write(key) : read(key)))
+    const data = [this.poolBump, ...transfer(1, 2, 3, amount), ...transfer(4, 5, 6, amount * 10)]
+    return this.swap(vault, 'buy', amount, minimumOut, [...route, ...extra], data)
+  }
+
+  /** Sell `amount` through the exchange, which gets `route` and `data`. */
+  swap(
+    vault: Vault,
+    side: 'buy' | 'sell',
+    amount: number,
+    minimumOut: number,
+    route: AccountMeta[],
+    data: Iterable<number>,
+  ): Instruction {
+    const buying = side === 'buy'
     return {
       programAddress: this.program,
       accounts: [
@@ -210,20 +252,16 @@ export class Chain {
         write(vault.usdc),
         write(vault.sol),
         read(vault.swapAuthority),
-        write(vault.swapUsdc),
-        read(USDC),
+        write(buying ? vault.swapUsdc : vault.swapSol),
+        write(buying ? vault.swapSol : vault.swapUsdc),
+        read(buying ? USDC : SOL),
         read(this.solPrice),
         read(this.usdcPrice),
         read(TOKEN),
         read(EXCHANGE),
-        ...route.map((key, at) => ([1, 2, 4, 5].includes(at) ? write(key) : read(key))),
-        ...extra,
+        ...route,
       ],
-      data: Uint8Array.of(
-        ...[5, 0, ...u64(amount), ...u64(minimumOut), this.poolBump],
-        ...transfer(1, 2, 3, amount),
-        ...transfer(4, 5, 6, amount * 10),
-      ),
+      data: Uint8Array.of(5, buying ? 0 : 1, ...u64(amount), ...u64(minimumOut), ...data),
     }
   }
 
@@ -257,8 +295,8 @@ export class Chain {
       )
     // Version 1 has no defaults: a limit left out is zero, and the transaction fails.
     const config = {
-      computeUnitLimit: 200_000,
-      loadedAccountsDataSizeLimit: 2 ** 21,
+      computeUnitLimit: 600_000,
+      loadedAccountsDataSizeLimit: 2 ** 25,
       priorityFeeLamports: priorityFee,
     }
     const transaction = await (version === 1

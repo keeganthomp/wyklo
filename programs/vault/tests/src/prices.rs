@@ -133,9 +133,9 @@ fn rounds_against_the_trade() {
 fn a_price_account_cannot_stand_in_for_both() {
     let mut world = World::new();
     let mut trade = world.trade(Side::Buy, DOLLAR, world.exchange(Side::Buy, DOLLAR, ONE_SOL / 100));
-    trade.accounts[8].pubkey = world.sol_price;
+    trade.accounts[9].pubkey = world.sol_price;
     refused(world.swap(trade), code::BAD_PRICE);
     let mut trade = world.trade(Side::Buy, DOLLAR, world.exchange(Side::Buy, DOLLAR, ONE_SOL / 100));
-    trade.accounts[7].pubkey = Address::new_unique();
+    trade.accounts[8].pubkey = Address::new_unique();
     refused(world.swap(trade), code::BAD_PRICE);
 }

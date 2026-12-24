@@ -4,7 +4,7 @@ import Vault.State
 # Calling the exchange
 
 The route comes from whoever holds the trading key, so treat it as hostile. The exchange gets one signature,
-from the swap authority, which holds only the tokens being sold.
+from the swap authority, which holds only the tokens being sold and, for a moment, those being bought.
 -/
 
 namespace Vault
@@ -14,19 +14,17 @@ open LeanSVM
 /-- Hand accounts `i` up to `count` to the exchange, writing them from `metas` and `infos` on.
 
 Refuses an account that signed the transaction, which keeps the fee payer and the owner's wallet out of the
-exchange's reach. Refuses the vault, and the escrow this trade does not use, since the swap authority owns it. -/
-def writeRoute (i count metas infos : UInt64) (vault swapAuthority : AccountView) (otherEscrow : Ptr) :
-    SolanaM Unit := do
+exchange's reach. Refuses the vault too. -/
+def writeRoute (i count metas infos : UInt64) (vault swapAuthority : AccountView) : SolanaM Unit := do
   if h : i < count then
     let acc ← account i
     SolanaM.require (!(← acc.isSigner)) Error.badRoute
     SolanaM.require (acc != vault) Error.badRoute
-    SolanaM.require (!(← pubkeyEq acc.keyPtr otherEscrow)) Error.badRoute
     -- Never writable: with its signature, the exchange could give the swap authority to another program.
     if acc == swapAuthority then CPI.writeMeta metas acc 0 1
     else CPI.writeMeta metas acc (← rawLoadU8 (acc + ABI.accIsWritableOffset)) 0
     CPI.writeAccountInfo infos acc
-    writeRoute (i + 1) count (metas + 16) (infos + 56) vault swapAuthority otherEscrow
+    writeRoute (i + 1) count (metas + 16) (infos + 56) vault swapAuthority
   else
     return ()
 termination_by count.toNat - i.toNat
@@ -37,9 +35,9 @@ decreasing_by
   omega
 
 /-- Call `program` with accounts `first` up to `count` and the given data, signed by the swap authority. -/
-@[inline] def callExchange (program vault swapAuthority : AccountView) (otherEscrow : Ptr) (first count data
-    dataLen : UInt64) : SolanaM Unit := do
-  writeRoute first count Heap.callMetas Heap.callInfos vault swapAuthority otherEscrow
+@[inline] def callExchange (program vault swapAuthority : AccountView) (first count data dataLen : UInt64) :
+    SolanaM Unit := do
+  writeRoute first count Heap.callMetas Heap.callInfos vault swapAuthority
   CPI.writeInstruction Heap.call program.keyPtr Heap.callMetas (count - first) data dataLen
   let buf ← stackAlloc 72
   let seeds := buf + 8

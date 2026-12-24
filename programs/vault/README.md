@@ -38,7 +38,7 @@ The owner sets the allowances and an expiry when approving the key. The program 
 - Swaps need the trading key, and approvals and withdrawals need the owner, for every possible input.
 - Price arithmetic always rounds against the trader.
 
-**Tested** in [tests](tests), against the compiled program in a local Solana runtime. The exchange there does [whatever an attacker tells it to](tests/HostileExchange.lean). The tests cover theft, bad prices, account substitution, copies of vaults, replays of limits and withdrawals.
+**Tested** in [tests](tests), against the compiled program in a local Solana runtime. The exchange there does [whatever an attacker tells it to](tests/HostileExchange.lean). The tests cover theft, bad prices, account substitution, copies of vaults, replays of limits and withdrawals. [Another test](../../infra/kora/tests/jupiter.ts) trades through the real Jupiter on a local copy of mainnet.
 
 **Assumed**, and worth attacking first:
 
@@ -51,6 +51,7 @@ The owner sets the allowances and an expiry when approving the key. The program 
 - The loss allowance measures a trade against the price at that moment. It does not protect against the market falling.
 - A thief can also gain from a price being up to ten seconds old, on as much volume as the volume allowance permits.
 - Each approval starts with full allowances.
+- Prices must be under ten seconds old. Pyth's public price accounts are often older, so an app has to post a fresh Pyth price before a trade. That part is not built.
 - A vault stays open. Its rent, and that of its four token accounts, is not returned.
 - The owner cannot be changed, and must be a wallet. Multisigs and other programs cannot approve or withdraw, because the vault refuses those calls when they come from inside another program.
 - Whoever can upgrade the program can change all of this. Give that up, or put it behind a multisig and a delay, before real money goes in.
