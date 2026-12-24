@@ -1,7 +1,15 @@
 import { eachAnchor, fibLevels, moveAnchor, type Anchor } from './anchors.ts'
 import type { ChartOptions } from './options.ts'
 import { assets, type Ticker } from '../market/assets.ts'
-import { type Candle, type Frame, candleIndex, timeline, frames } from '../market/timeline.ts'
+import {
+  type Candle,
+  type Frame,
+  candleIndex,
+  historySize,
+  latestCandle,
+  timeline,
+  frames,
+} from '../market/timeline.ts'
 import { palette } from '../shared/palette.ts'
 import { autoRange } from './autoscale.ts'
 import {
@@ -348,7 +356,7 @@ export class Chart {
     this.restored = undefined
     this.offset = 0
   }
-  setData(s: Ticker, f: Frame, bars: Candle[], warmup: number[] = []) {
+  setData(s: Ticker, f: Frame, bars: Candle[], warmup: number[] = [], quote?: number) {
     if (!bars.length && this.bars?.length) this.unpin(false)
     if (s !== this.sym || f !== this.frame) {
       const sameMarket = s === this.sym
@@ -360,9 +368,10 @@ export class Chart {
       this.resetDrawings(sameMarket)
     }
     const last = bars.at(-1)
+    const lastPrice = price(s, last?.[4] ?? quote)
     const enabled = this.opts.enabled
     if (bars === this.bars && this.enabled === enabled && this.size === bars.length) {
-      if (!last || last.every((v, i) => v === this.lastBar![i])) return
+      if (last ? last.every((v, i) => v === this.lastBar![i]) : lastPrice === this.lastPrice) return
       this.history.refresh()
       this.readouts[bars.length - 1] = this.panelValues[bars.length - 1] = null
     } else {
@@ -402,7 +411,7 @@ export class Chart {
     }
     this.lastBar = last && [...last]
     this.legendKey = null
-    this.lastPrice = price(s, last?.[4])
+    this.lastPrice = lastPrice
     this.render()
   }
   refreshTrades(render = true) {
@@ -427,6 +436,77 @@ export class Chart {
       if (this.glide || this.motion) this.render()
     })
   }
+  private layout(size: number) {
+    const { c, w, h } = this
+    const small = w < 570
+    // Proportional digits would shift every candle as a quote changes. Reserve
+    // room for wide digits and only grow until a resize or market change.
+    if (this.axisChars < this.lastPrice.length) {
+      this.axisChars = this.lastPrice.length
+      const sample = this.lastPrice.replace(/\d/g, '0')
+      this.axis = Math.max(small ? 55 : 72, Math.ceil(c.measureText(sample).width) + 16)
+    }
+    const W = w - this.axis
+    return {
+      W,
+      H: h < 155 ? h : h - 31,
+      count: clamp(this.count || Math.round(clamp(W / 10.3, small ? 42 : 72, 136)), 12, size),
+    }
+  }
+  private paintTimes(
+    W: number,
+    H: number,
+    first: number,
+    last: number,
+    dx: number,
+    x: Transform,
+    time: Transform,
+  ) {
+    const { c, w } = this
+    const spacing =
+      [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128].find((v) => v * dx > (w < 570 ? 63 : 94)) ||
+      160
+    const interval = frames[this.frame]
+    const times: number[] = []
+    for (let i = first; i <= last; i++) {
+      const t = time(i),
+        px = round(x(i))
+      if (Math.floor(t / interval) % spacing || px < 20 || px > W - 16) continue
+      if (this.opts.grid) line(c, px, 0, px, H, grid)
+      label(c, date(t, false, interval >= 86400), px, H + 16, quiet, 'center')
+      times.push(px)
+    }
+    line(c, 0, H + 0.5, w, H + 0.5, raise)
+    return times
+  }
+  // Candle times are known before their prices, so the time axis can already sit
+  // where the chart will draw it. Price lines depend on the candles and wait for them.
+  private paintPending() {
+    const { W, H, count } = this.layout(Infinity)
+    const step = frames[this.frame]
+    const dx = spacingFor(W, count)
+    const now = latestCandle(Date.now() / 1000, step)
+    // Count back from the newest candle, at zero.
+    let start = 1 - count
+    if (this.switching && this.inspection) {
+      const { time, fraction, value } = this.inspection
+      const index = (time - now) / step
+      const target = value === undefined ? index : Math.floor(index)
+      start = Math.min(start, target + 0.5 - (fraction * W) / dx)
+    }
+    // All of history starts wherever the market did, so its spacing isn't known yet.
+    const first = count < historySize ? Math.floor(start) : 1
+    const last = Math.min(0, Math.ceil(start + W / dx) - 1)
+    this.paintTimes(
+      W,
+      H,
+      first,
+      last,
+      dx,
+      (i) => (i - start + 0.5) * dx,
+      (i) => now + i * step,
+    )
+  }
   paint() {
     const { c, w, h, bars, opts, ind, sym, frame } = this
     // Axes and indicator panels can move on base redraws.
@@ -446,24 +526,16 @@ export class Chart {
       this.legend.replaceChildren()
       this.legendKey = null
       this.legendStudies = null
+      if (!this.backdrop && this.sym) this.paintPending()
       return
     }
     const n = bars.length,
       small = w < 570
-    // Proportional digits would shift every candle as a quote changes. Reserve
-    // room for wide digits and only grow until a resize or market change.
-    if (this.axisChars < this.lastPrice.length) {
-      this.axisChars = this.lastPrice.length
-      const sample = this.lastPrice.replace(/\d/g, '0')
-      this.axis = Math.max(small ? 55 : 72, Math.ceil(c.measureText(sample).width) + 16)
-    }
-    const axis = this.axis
-    const W = w - axis,
-      H = h < 155 ? h : h - 31,
+    const { W, H, count } = this.layout(n)
+    const axis = this.axis,
       panels = h < 280 ? [] : this.panels
     const ph = Math.floor(H * (panels.length > 1 ? 0.15 : 0.2)),
       bottom = H - panels.length * ph
-    const count = clamp(this.count || Math.round(clamp(W / 10.3, small ? 42 : 72, 136)), 12, n)
     const dx = spacingFor(W, count)
     const anchor = this.switching && this.inspection
     let restorePin: Point | undefined
@@ -540,19 +612,7 @@ export class Chart {
         }
       }
     }
-    const spacing =
-      [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128].find((v) => v * dx > (small ? 63 : 94)) || 160
-    const interval = frames[frame]
-    const times: number[] = (this.timeLabels = [])
-    for (let i = first; i <= last; i++) {
-      const t = bars[i][0],
-        px = round(x(i))
-      if (Math.floor(t / interval) % spacing || px < 20 || px > W - 16) continue
-      if (opts.grid) line(c, px, 0, px, H, grid)
-      label(c, date(t, false, interval >= 86400), px, H + 16, quiet, 'center')
-      times.push(px)
-    }
-    line(c, 0, H + 0.5, w, H + 0.5, raise)
+    this.timeLabels = this.paintTimes(W, H, first, last, dx, x, (i) => bars[i][0])
     c.save()
     c.beginPath()
     c.rect(0, 0, W, bottom)

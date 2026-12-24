@@ -11,6 +11,8 @@ export type Candle = [
   average?: number,
 ]
 export const daySeconds = 86400
+// The most candles a chart keeps, except where a full day needs more.
+export const historySize = 400
 export type Frame = keyof typeof frames
 export type Period = keyof typeof periods
 export const frames = {
@@ -35,6 +37,11 @@ export const periods = {
   All: ['1W', 400],
 } as const satisfies Record<string, readonly [Frame, number]>
 export const frameKeys = keys(frames)
+// Intervals line up with UTC, and weeks open on Monday. The Unix epoch was a Thursday.
+export function latestCandle(time: number, step: number) {
+  const opens = step === frames['1W'] ? 4 * daySeconds : 0
+  return Math.floor((time - opens) / step) * step + opens
+}
 // Some feeds publish a close just beyond the wick. Retain both endpoints,
 // reject invalid rows, and keep real gaps instead of synthesizing history.
 export function normalize(bars: unknown, step: number): bars is Candle[] {
