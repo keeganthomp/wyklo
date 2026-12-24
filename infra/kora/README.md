@@ -26,7 +26,19 @@ A transaction passes three checks. Each one alone keeps the fee wallet's SOL fro
 
 What is left is waste. Someone with a funded vault can make 100 pointless trades a day, which costs at most 0.006 SOL a day and earns them nothing. Creating a vault, approving a key and withdrawing are paid by the owner's wallet, so withdrawals never depend on Kora.
 
-## Run it
+## Deploy it to devnet
+
+One command runs Kora on Google Cloud, and updates it later:
+
+```sh
+GCP_PROJECT=<project> KORA_WALLET=<address> KORA_KMS_KEY=<key version name> ./deploy.sh devnet
+```
+
+It needs `gcloud`, signed in, and an Ed25519 signing key in Google Cloud KMS. Kora gets its own account, which may sign with that key and read its own two secrets, and nothing else. Only accounts you allow can call it. It takes the vault's address from [programs/vault/networks](../../programs/vault/networks), so [deploy the vault](../../programs/vault/README.md) first.
+
+The first run compiles Kora, which takes a while. Kora shuts down when nobody uses it, and its count of free trades starts again from zero. Mainnet needs a lasting Redis for that count, so the command does not offer it yet.
+
+## Run it yourself
 
 Install Kora with `cargo install kora-cli --version 3.1.0 --locked`. It also needs Redis, shared by every copy of Kora, to count trades.
 

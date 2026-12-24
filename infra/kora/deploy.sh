@@ -41,7 +41,7 @@ done
 # Compiling Kora takes a while, so only build when its version or settings change.
 tag=$(cat Dockerfile kora.toml signers.toml | openssl dgst -sha256 | sed 's/.*= *//' | cut -c1-12)
 exists artifacts docker images describe "$image:$tag" ||
-  cloud builds submit . --tag="$image:$tag" --machine-type=e2-highcpu-8 --timeout=30m
+  cloud builds submit . --tag="$image:$tag" --timeout=90m
 
 # One copy only: its Redis counts each vault's free trades, and starts from zero when Kora restarts.
 cloud run deploy "$name" --region="$region" --service-account="$account" \
