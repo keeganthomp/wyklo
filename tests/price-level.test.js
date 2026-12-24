@@ -43,6 +43,9 @@ test('sale minimum uses the exact size, only with a valid ExactIn threshold', as
 
 // Bind the actual ticket, alert dialog and keypad to the same nodes across mode changes.
 function page(t) {
+  // The build sets this.
+  globalThis.__INSTANT__ = false
+  t.after(() => delete globalThis.__INSTANT__)
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const nodes = new Map()
   function get(id) {
@@ -287,7 +290,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(watcher.mock.callCount(), 1)
 
       get('side-0').onclick()
-      get('mode-1').onclick()
+      get('mode').onclick()
       await sheet.waitFor(() => assert.equal(get('submit').disabled, false))
       assert.equal(get('unitEstimate').textContent, '')
       enter('amount', '11.00')
@@ -305,7 +308,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(get('amount').value, '11.00')
       assert.equal(watcher.mock.callCount(), 2)
       viewport.matches = true
-      get('mode-0').onclick()
+      get('mode').onclick()
       get('tradePanel').close()
       market.quotes.BONK = { price: 0.00001234 }
     },
@@ -352,10 +355,10 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
 
       chart.pinned = [2200, 0.000012345]
       get('mobileBuy').onclick()
-      get('mode-1').onclick()
+      get('mode').onclick()
       assert.equal(get('kind').getAttribute('aria-label'), 'Price trigger order type')
       assert.equal(get('limit').value, '0.000012345')
-      get('mode-0').onclick()
+      get('mode').onclick()
       get('tradePanel').open = false
       chart.pinned = [2300, 0.000012346]
       get('mobileSell').onclick()
@@ -446,10 +449,10 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
         assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')
         const buy = /buy/i.test(button)
         assert.equal(get(buy ? 'side-0' : 'side-1').getAttribute('aria-pressed'), 'true')
-        get('mode-1').onclick()
+        get('mode').onclick()
         assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')
         assert.equal(get('limit').value, '')
-        get('mode-0').onclick()
+        get('mode').onclick()
         get('tradePanel').close()
         assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')
         assert.equal(get('limit').value, '')
@@ -502,18 +505,18 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(get('limit').value, '0.000012345')
       assert.equal(get('amount').value, '2.00')
 
-      get('mode-1').onclick()
+      get('mode').onclick()
       await new Promise(setImmediate)
       panel.close()
       ticket.sharedDraft(level)
       assert.equal(panel.open, false)
-      assert.equal(get('mode-1').getAttribute('aria-pressed'), 'true')
+      assert.match(get('mode').getAttribute('aria-label'), /^Live/)
       assert.match(get('toast').textContent, /Switch to Paper/)
       assert.equal(review.mock.callCount(), 0)
       assert.equal(shareTrade.mock.callCount(), 0)
       assert.equal(saved.size, 0)
       assert.equal(network.mock.callCount(), 0)
-      get('mode-0').onclick()
+      get('mode').onclick()
       delete chart.room
     },
   )
@@ -547,13 +550,13 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   assert.equal(get('amount').value, '11')
   assert.equal(get('limit').value, '0.000012345')
 
-  get('mode-1').onclick()
+  get('mode').onclick()
   await t.waitFor(() => assert.equal(get('submit').disabled, false))
   get('tradePanel').close()
   chart.sym = market.symbol = 'BTC'
   ticket.switchMarket('BTC')
   ticket.orderAt(45321.005, true)
-  assert.equal(get('mode-1').getAttribute('aria-pressed'), 'true')
+  assert.match(get('mode').getAttribute('aria-label'), /^Live/)
   assert.equal(get('kind').getAttribute('aria-label'), 'Price trigger order type')
   assert.equal(get('limit').value, '45,321.01')
   assert.equal(get('submit').textContent, 'Review price trigger')
@@ -605,7 +608,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   await t.test('Paper order shortcuts follow fills and cancel only the selected order', () => {
     saved.delete(pending)
     chart.unpin()
-    get('mode-0').onclick()
+    get('mode').onclick()
     chart.sym = market.symbol = 'BONK'
     ticket.switchMarket('BONK')
     tick(0.000012)

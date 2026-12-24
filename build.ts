@@ -27,6 +27,8 @@ for (const key of await readdir('public')) {
     throw Error('Unexpected public asset: ' + key)
   include(key, await readFile('public/' + key, key.endsWith('.woff2') ? 'base64' : 'utf8'))
 }
+// Trading without popups is unfinished, so only a local build with --instant contains it.
+const instant = process.argv.includes('--instant')
 // Build each entry independently so the homepage doesn't import the workspace cache.
 const client = (entryPoints: string[]) =>
   build({
@@ -41,9 +43,10 @@ const client = (entryPoints: string[]) =>
     external: ['*.woff2'],
     format: 'esm',
     target: 'es2022',
+    define: { __INSTANT__: String(instant) },
   })
 const [app, home, market, push] = await Promise.all([
-  client(['src/app.ts', 'src/style.css']),
+  client(['src/app.ts', 'src/style.css', ...(instant ? ['src/instant/instant.css'] : [])]),
   client(['src/home/home.ts', 'src/home/home.css']),
   client(['src/home/market.ts', 'src/home/market.css']),
   build({
@@ -98,6 +101,7 @@ include(
     .replace(/<link rel="stylesheet"[^>]+>/, () => inline('home/home.css'))
     .replace('home.ts', asset('home/home.ts')),
 )
+const styles = inline('style.css') + (instant ? inline('instant/instant.css') : '')
 for (const key of [
   'app.html',
   ...Object.keys(files).filter((k) => k.endsWith('.html') && k !== 'index.html'),
@@ -106,7 +110,7 @@ for (const key of [
   include(
     key,
     page
-      .replace(/<link rel="stylesheet"[^>]+>/, () => inline('style.css'))
+      .replace(/<link rel="stylesheet"[^>]+>/, () => styles)
       .replace('src="app.ts"', 'src="' + script + '"')
       .replace('<!-- preload -->', preload + `<meta name="wyklo-later" content="${later}">`),
   )
