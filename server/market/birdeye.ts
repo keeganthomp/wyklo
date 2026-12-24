@@ -64,7 +64,8 @@ export function birdeye(apiKey: string): HistorySource {
       return data.items.map(candle)
     },
     cost: (candles) => tiers.find(([limit]) => candles <= limit)?.[1] ?? Infinity,
-    // The Lite plan includes 2.5M units a month. Share them between two servers.
-    dailyBudget: 40000,
+    // The Lite plan includes 2.5M units a month. Two servers use 2.2M between them.
+    // The rest covers the allowance each release starts with.
+    dailyBudget: 36000,
   }
 }
