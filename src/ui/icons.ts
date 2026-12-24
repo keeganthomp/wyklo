@@ -52,6 +52,9 @@ export function renderIcons(html: string) {
     plus: 'M12 4v16M4 12h16',
     copy: 'M11 8h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2',
     keyboard: 'M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M9 15h6',
+    wallet: 'M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 7a2 2 0 0 1 2-2h10v2M16 13.5h.01',
+    lock: 'M8 11V8a4 4 0 0 1 8 0v3M6 11h12v9H6zM12 14.5v2',
+    candles: 'M7 4v3m0 8v4M4.500 7h5v8h-5zM17 5v4m0 7v3M14.500 9h5v7h-5z',
   }
   const paths: Record<string, string> = { ...fixed, ...shapes }
   return html.replace(/<i data-i="([^"]+)"><\/i>/g, (_, name: string) => {
