@@ -2,7 +2,7 @@
 
 [Kora](https://github.com/solana-foundation/kora) 3.1 pays Solana's network fee for trades from a [trading vault](../../programs/vault), so nobody needs SOL for fees. It holds one **fee wallet** and nothing that belongs to users.
 
-> For local and devnet use. Nothing in the app calls it yet.
+> For local and devnet use. Only a build made for it calls it, never the public app.
 
 ## Fee wallet
 
@@ -26,19 +26,28 @@ A transaction passes three checks. Each one alone keeps the fee wallet's SOL fro
 
 What is left is waste. Someone with a funded vault can make 100 pointless trades a day, which costs at most 0.006 SOL a day and earns them nothing. Creating a vault, approving a key and withdrawing are paid by the owner's wallet, so withdrawals never depend on Kora.
 
+## The gate
+
+[server.ts](server.ts) is a small server that sits in front of Kora, and the only part that browsers reach.
+
+- `POST /prices` puts a new price on chain and answers with the accounts that hold it. People who ask within 2.5 seconds share one. They are Jupiter's prices, and nobody signs them, so **this part is only for devnet**.
+- `POST /send` hands a transaction to `sponsor.ts` and answers once it is final. One socket to Solana watches everyone's.
+
+If the answer to `/send` never arrives, the app looks for that exact transaction on chain. It never sends an order twice.
+
 ## Deploy it to devnet
 
-One command runs Kora on Google Cloud, and updates it later:
+One command runs the gate, Kora and Redis on Google Cloud, and updates them later:
 
 ```sh
-GCP_PROJECT=<project> KORA_WALLET=<address> KORA_KMS_KEY=<key version name> ./deploy.sh devnet
+GCP_PROJECT=<project> KORA_WALLET=<address> KORA_KMS_KEY=<key version name> ORIGINS=<sites> ./deploy.sh devnet
 ```
 
-It needs `gcloud`, signed in, and an Ed25519 signing key in Google Cloud KMS. Kora gets its own account, which may sign with that key and read its own two secrets, and nothing else. Only accounts you allow can call it. It takes the vault's address from [programs/vault/networks](../../programs/vault/networks), so [deploy the vault](../../programs/vault/README.md) first.
+It needs `npm ci` in the top folder and here, `gcloud`, signed in, and an Ed25519 signing key in Google Cloud KMS. Kora gets its own account, which may sign with that key and read its own three secrets, and nothing else. Browsers reach only the gate. The vault's address comes from [programs/vault/networks](../../programs/vault/networks), so [deploy the vault](../../programs/vault/README.md) first.
 
-The first run compiles Kora, which takes a while. Kora shuts down when nobody uses it, and its count of free trades starts again from zero. Mainnet needs a lasting Redis for that count, so the command does not offer it yet.
+The first run compiles Kora, which can take an hour. Then send a little devnet SOL to the fee wallet and to the wallet that posts prices, whose address is in the gate's log. It all shuts down when nobody uses it, and the count of free trades starts again from zero. Mainnet needs signed prices and a lasting Redis, so the command does not offer it.
 
-## Run it yourself
+## Run Kora yourself
 
 Install Kora with `cargo install kora-cli --version 3.1.0 --locked`. It also needs Redis, shared by every copy of Kora, to count trades.
 
@@ -69,4 +78,10 @@ npm test
 
 `npm run test:jupiter` trades a vault through the real Jupiter on a local copy of mainnet. It needs the internet, reads mainnet and never sends to it. Run it after changing what the vault gives the exchange.
 
-`npm run test:devnet` opens a vault on devnet, then buys, sells, tries a terrible trade, logs out and withdraws, with a local Kora paying. Set `PAYER` to a keypair file with about 0.05 devnet SOL.
+`npm run test:devnet` opens a vault on devnet, then buys, sells, tries a terrible trade, logs out and withdraws, with a local Kora and gate. Set `PAYER` to a keypair file with about 0.05 devnet SOL.
+
+## Try the app on devnet
+
+1. Here, run `PAYER=<keypair file> npm run local`. It starts Kora and the gate at `http://127.0.0.1:8787`.
+2. In the top folder, run `export INSTANT_GATE=http://127.0.0.1:8787`, then `npm run build -- --instant && npm run dev`.
+3. Set your wallet to devnet with about 0.02 devnet SOL in it, open the app and choose Buy, then **Live**. Test dollars are free.

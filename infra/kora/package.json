@@ -7,7 +7,7 @@
   },
   "scripts": {
     "wallet": "node wallet.ts",
-    "test": "tsc && node --test tests/kora.test.ts",
+    "test": "tsc && node --test tests/kora.test.ts tests/gate.test.ts",
     "test:jupiter": "node --test tests/jupiter.ts",
     "test:devnet": "node tests/devnet.ts",
     "local": "node tests/local.ts"

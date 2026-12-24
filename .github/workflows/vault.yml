@@ -3,7 +3,7 @@ name: Vault
 on:
   push:
     branches: [main]
-    paths: &paths [programs/**, infra/kora/**, .github/workflows/vault.yml]
+    paths: &paths [programs/**, infra/kora/**, src/instant/**, .github/workflows/vault.yml]
   pull_request:
     paths: *paths
 
@@ -42,5 +42,8 @@ jobs:
           sudo systemctl stop redis-server
           cargo +1.97.1 install kora-cli --version 3.1.0 --locked
       - name: Attack the fee wallet
-        working-directory: infra/kora
-        run: npm ci --ignore-scripts --no-audit --no-fund && npm test
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          cd infra/kora
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
