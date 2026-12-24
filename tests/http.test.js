@@ -318,3 +318,17 @@ test('other sites can embed link previews but not pages', async (t) => {
   ])
     assert.equal((await fetch(base + path)).headers.get('cross-origin-resource-policy'), policy)
 })
+
+test('with an edge key, only requests that came through Cloudflare are answered', async (t) => {
+  const edgeKey = 'k'.repeat(43)
+  const server = createAppServer({ fetch: () => new Response('app') }, {}, { edgeKey })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const get = async (path, headers) =>
+    (await fetch('http://127.0.0.1:' + server.address().port + path, { headers })).status
+  assert.equal(await get('/app'), 403)
+  assert.equal(await get('/api/prices', { 'x-wyklo-edge': 'k'.repeat(42) }), 403)
+  assert.equal(await get('/app', { 'x-wyklo-edge': edgeKey }), 200)
+  assert.equal(await get('/healthz'), 200)
+})

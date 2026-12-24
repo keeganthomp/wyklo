@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage } from 'node:http'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { isIP } from 'node:net'
 import { Readable } from 'node:stream'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -82,16 +83,21 @@ export function createAppServer(
   {
     liveTrading: requested = false,
     trustedEdge = false,
+    edgeKey,
     alerts,
     market,
   }: {
     liveTrading?: boolean
     trustedEdge?: boolean
+    // Only Cloudflare and the release check know this. Anyone else has gone around it.
+    edgeKey?: string
     alerts?: ReturnType<typeof alertApi>
     market?: MarketData
   } = {},
 ) {
   const serveMarket = market && marketRoutes(market)
+  const digest = (text: string) => createHash('sha256').update(text).digest()
+  const edge = edgeKey ? digest(edgeKey) : undefined
   // The page still stands without its figures, so never hold it up for a slow provider.
   async function quote(path: string) {
     const symbol = quoted.get(path)
@@ -142,6 +148,10 @@ export function createAppServer(
     }
     const path = url.pathname
     if (url.protocol === 'https:') res.setHeader('strict-transport-security', 'max-age=31536000')
+    if (edge && path !== '/healthz') {
+      const given = req.headers['x-wyklo-edge']
+      if (typeof given !== 'string' || !timingSafeEqual(digest(given), edge)) return stop(403)
+    }
     if (url.origin === apiOrigin && path !== '/healthz') {
       if (!path.startsWith('/api/')) return stop(404)
       res.setHeader('vary', 'Origin')

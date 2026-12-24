@@ -35,6 +35,19 @@ Unchanged sync reads one header and up to twelve seat documents, skipping the bo
 
 `wyklo.com` serves the pages and `api.wyklo.com` serves `/api/*`. Both are Cloud Run domain mappings to the `wyklo` service, with DNS in the `wyklo-com` Cloud DNS zone. [hosts.ts](../../src/shared/hosts.ts) is the only place that names them. The API host accepts browser requests from `https://wyklo.com` only and serves no pages. The `run.app` address still serves both from one origin. Keep `GCP_SERVICE_URL` set to it, because the release checks use it. Canonical links, previews and the sitemap always name `wyklo.com`. Domain mappings are in preview. Move both names to the load balancer before Live.
 
+### Cloudflare in front
+
+Cloudflare's free plan caches scripts and fonts near visitors and limits each address before traffic reaches Cloud Run. The Cloud Run domain mappings stay underneath. Do the steps in this order. The site keeps working at every point.
+
+1. Add `wyklo.com` to Cloudflare on the Free plan. Compare the imported DNS records with the `wyklo-com` Cloud DNS zone and add any that are missing. Set every record to **DNS only**. If the domain has DNSSEC on, turn it off at the registrar and wait for the old DS record to expire. Then point the registrar's nameservers at Cloudflare and wait until the zone is active.
+2. Set SSL/TLS to **Full (strict)**. Keep **Always Use HTTPS** off, so Google can still renew its certificate over HTTP. Google already redirects visitors to HTTPS. Turn off Web Analytics script injection, Email Address Obfuscation and Bot Fight Mode. In the AI crawler policies allow Search, Agents and Training, so the site stays readable to search engines and AI agents.
+3. Add one rate limiting rule for `not starts_with(http.request.uri.path, "/api/room")`: block an address for 10 seconds after 200 requests in 10 seconds. Rooms send cursor updates faster than that and have their own limits.
+4. Generate a 32-byte random value encoded as unpadded base64url (43 characters). Add a request header transform rule for all requests that **sets** `x-wyklo-edge` to it.
+5. Switch `wyklo.com` and `api.wyklo.com` to **Proxied**. Check the pages, live prices, a chart and a room. For `www`, add a proxied record and a redirect rule to `https://wyklo.com`.
+6. Store the same value in the `production` GitHub environment as `WYKLO_EDGE_KEY` and in Secret Manager. Give the runtime account Secret Accessor on it and bind a pinned version to the service as `EDGE_KEY`. From then on Wyklo refuses requests that skip Cloudflare, including the `run.app` address. Do this last. Every visitor gets HTTP 403 if the header is missing.
+
+To undo it, remove `EDGE_KEY` from the service first, then set the records back to **DNS only**. The mapped certificates last 90 days. Check in the month before they expire that Google has renewed them. If not, set the records to **DNS only** until it has, with `EDGE_KEY` removed.
+
 ### Keyless delivery
 
 Use a separate release service account. Grant Artifact Registry Writer on the release repository, Service Account User on the runtime account, and Cloud Run Invoker on this service. Grant a custom role on this service with `run.services.get`, `run.services.update`, `run.revisions.get`, `run.revisions.list` and `run.operations.get`. The release account needs no project administration, direct database grants or IAM policy writes.
@@ -43,7 +56,7 @@ Create a dedicated Workload Identity pool using the GitHub Actions OIDC issuer. 
 
 Restrict the GitHub `production` environment to the `main` branch. Store `GCP_PROJECT`, `GCP_RELEASE_ACCOUNT`, `GCP_WORKLOAD_PROVIDER` (full resource name), `GCP_SERVICE_URL` and the separate `WYKLO_SMOKE_HOST` code in its secrets. Set the repository variable `WYKLO_PAPER_CD` to `enabled` only after testing the initial private revision. Forks and pull requests skip release. CI runs the Firestore emulator on loopback with a disposable project. To reproduce locally, start that emulator and set `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765` for `npm run check`.
 
-After both checks pass, CD builds before cloud authentication. The release script checks service limits, ingress, Invoker IAM enforcement, the six standard environment variables plus the optional public key from the [alert pilot](../../docs/alert-monitor.md), the pinned secret versions and traffic tags. If settings have drifted, inspect the service before retrying. Only the current candidate may have a tag during staging.
+After both checks pass, CD builds before cloud authentication. The release script checks service limits, ingress, Invoker IAM enforcement, the six standard environment variables plus the optional `EDGE_KEY` and public key from the [alert pilot](../../docs/alert-monitor.md), the pinned secret versions and traffic tags. If settings have drifted, inspect the service before retrying. Only the current candidate may have a tag during staging.
 
 Each release keeps one instance warm at service level, about $10/month at [list price](https://cloud.google.com/run/pricing) with request-based CPU. To scale to zero again, change `--min` in the release script.
 
