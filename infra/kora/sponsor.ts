@@ -56,7 +56,8 @@ export async function sponsor(
   const [{ programAddress, accounts = [], data = new Uint8Array() }] = instructions
   require(programAddress === vaultProgram, 'Only vault instructions are free')
   require(accounts.every((account) => account.address !== feeWallet), 'The fee wallet only pays the fee')
-  require(isTrade(data) || (data[0] === revokeTag && data.length === 1), 'Trades start at 1 USDC.')
+  require(isTrade(data) ||
+    (data[0] === revokeTag && data.length === 1), 'Only trades and log out are free')
 
   const [signer, vault] = accounts
   require(signer && vault, 'Missing accounts')
