@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { attempt, patience, Stopped } from '../src/instant/attempt.ts'
+import { attempt, patience, Stopped, Unreachable } from '../src/instant/attempt.ts'
 import { testMoney } from '../src/instant/vault.ts'
 import { practiceVault } from '../src/instant/practice.ts'
 
@@ -60,6 +60,9 @@ test('only a clear failure says nothing moved once it was sent', async (t) => {
   await assert.rejects(attempt(fails(Error('User rejected the request')), quiet), reason('canceled'))
   await assert.rejects(attempt(fails(Object.assign(Error(), { code: 4001 })), quiet), reason('canceled'))
   await assert.rejects(attempt(fails(Error('Wallet is locked')), quiet), reason('failed'))
+  await assert.rejects(attempt(fails(new Unreachable('No connection.')), quiet), {
+    message: 'No connection.',
+  })
   // The same words after sending prove nothing.
   await assert.rejects(attempt(sent(fails(Error('Request rejected'))), quiet), reason('unknown'))
   await assert.rejects(attempt(sent(fails(new Stopped('failed'))), quiet), reason('failed'))

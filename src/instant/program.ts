@@ -96,6 +96,21 @@ export const markets: Record<Ticker, Market> = {
 const transferTag = 12
 const usdcDecimals = 6
 
+// What went wrong, from the code in an error's text. Vault/Errors.lean numbers all but the first, which is the
+// token program's.
+const refusals: Record<number, string> = {
+  1: 'Not enough in your account.',
+  5: 'Another device took over.',
+  6: 'Instant trading ran out.',
+  9: 'The price wasn’t ready.',
+  10: 'The price was too old.',
+  12: 'The price moved.',
+  13: 'Bad-swap protection is used up for today.',
+  14: 'You reached today’s trading limit.',
+}
+export const refusal = (message: string) =>
+  refusals[parseInt(/custom program error: (0x[\da-f]+)/i.exec(message)?.[1] ?? '')]
+
 // The vault's instructions.
 const approveTag = 0
 const revokeTag = 1

@@ -11,7 +11,13 @@ export interface Account {
   held: Partial<Record<Ticker, number>>
   // When trading without popups ends, in milliseconds. Zero when it is off.
   until: number
+  // Billionths of a SOL the wallet can spend, and exactly what each approval would take right now.
+  sol: number
+  costs: Record<Approval, number>
 }
+
+// What the wallet approves and pays for. Wyklo pays for the rest.
+export type Approval = 'turnOn' | 'fund' | 'add' | 'withdraw'
 
 interface Order {
   symbol: Ticker

@@ -9,7 +9,14 @@ const week = 7 * dayMs
 //
 // The cents pick the ending: .01 is declined in the wallet, .02 fails, .03 loses the connection after sending.
 export function practiceVault(price: (symbol: Ticker) => number | undefined): Vault {
-  let account: Account = { wallet: 0, cash: 0, held: {}, until: 0 }
+  let account: Account = {
+    wallet: 0,
+    cash: 0,
+    held: {},
+    until: 0,
+    sol: 50000000,
+    costs: { turnOn: 6831175, fund: 759475, add: 5000, withdraw: 5000 },
+  }
   let lost: Account | undefined
 
   async function run(dollars: number, step: Step, popup: boolean, change: (next: Account) => void) {
@@ -19,7 +26,7 @@ export function practiceVault(price: (symbol: Ticker) => number | undefined): Va
     step.sent()
     await wait(popup ? 1100 : 600)
     if (ending === 2) throw new Stopped('failed', popup ? '' : 'The price moved.')
-    const next = { ...account, held: { ...account.held } }
+    const next = { ...account, held: { ...account.held }, costs: { ...account.costs } }
     change(next)
     if (ending === 3) {
       lost = next
@@ -49,7 +56,11 @@ export function practiceVault(price: (symbol: Ticker) => number | undefined): Va
         next.wallet += dollars
         next.cash -= dollars
       }),
-    turnOn: (step) => run(0, step, true, (next) => (next.until = Date.now() + week)),
+    turnOn: (step) =>
+      run(0, step, true, (next) => {
+        next.until = Date.now() + week
+        next.costs.turnOn = 5000
+      }),
     turnOff: (step) => run(0, step, false, (next) => (next.until = 0)),
     trade: ({ symbol, buy, dollars }, step) =>
       run(dollars, step, false, (next) => {

@@ -9,7 +9,7 @@ import { icon, svg, vaultShapes } from '../ui/icons.ts'
 import { orderKeypad } from '../ui/keypad.ts'
 import { attempt, Stopped } from './attempt.ts'
 import { qrCode } from './qr.ts'
-import { testMoney, type Account, type Step, type Vault } from './vault.ts'
+import { testMoney, type Account, type Approval, type Step, type Vault } from './vault.ts'
 
 type Screen = 'start' | 'deposit' | 'add' | 'trade' | 'account' | 'withdraw' | 'how'
 type Phase = 'idle' | 'connecting' | 'wallet' | 'sent' | 'done' | 'unknown'
@@ -31,6 +31,8 @@ interface Market {
 
 // The most a trade without popups can lose to bad prices in a day. The vault enforces it.
 const protection = '$25 a day'
+// Wyklo pays the network fee, so a trade has to be worth it.
+const smallestTrade = 1
 
 const markup = `
   <div class="stage"></div>
@@ -55,6 +57,12 @@ const wholeCents = (value: number) => Math.floor(value * 100 + 1e-6) / 100
 function usdc(value: number) {
   const amount = wholeCents(value)
   return number(amount, amount % 1 ? 2 : 0) + ' USDC'
+}
+
+// Three digits are plenty, rounded up so that it is always enough.
+function sol(billionths: number) {
+  const unit = 10 ** Math.max(0, Math.floor(Math.log10(billionths)) - 2)
+  return quantity('SOL', (Math.ceil(billionths / unit) * unit) / 1e9)
 }
 
 export function instantPanel(vault: Vault, market: Market) {
@@ -98,6 +106,18 @@ export function instantPanel(vault: Vault, market: Market) {
   // Nothing can be traded until instant trading is on.
   const blocked = () => screen === 'trade' && !on()
   const outOfCash = () => screen === 'trade' && buy && !limit()
+
+  // What the wallet would approve next on this screen, and any SOL it lacks for that.
+  function approval(): Approval | undefined {
+    if (screen === 'trade' || screen === 'account') return on() ? undefined : 'turnOn'
+    if (screen === 'deposit') return limit() ? undefined : 'fund'
+    return screen === 'add' || screen === 'withdraw' ? screen : undefined
+  }
+  function cost() {
+    const next = approval()
+    return account && next ? account.costs[next] : 0
+  }
+  const short = () => (cost() ? Math.max(0, cost() - account!.sol) : 0)
 
   // The most this screen can spend, in whole cents.
   function limit() {
@@ -178,29 +198,35 @@ export function instantPanel(vault: Vault, market: Market) {
     }
 
     const tone = problem && !problem.startsWith('Canceled') ? 'issue' : ''
-    if (screen === 'account' || screen === 'how') return say('', problem, { tone })
+    if (screen === 'how') return say('', '')
     if (screen === 'start')
       return say(vault.wallets().length ? 'Connect wallet' : 'Check again', problem || noWallet(), {
         tone,
       })
-    const over = value > most
-    const enabled = value > 0 && !over
-    if (blocked()) return say('Turn on instant trading', problem || 'Lasts 7 days', { tone })
-    if (screen === 'deposit') {
+    const missing = short() ? 'Add ' + sol(short()) + ' to your wallet' : ''
+    const price = cost() ? 'Costs ' + sol(cost()) : ''
+    const ready = { enabled: !missing, tone: missing ? 'issue' : tone }
+    if (screen === 'account') return say('', problem || missing || price, ready)
+    if (blocked())
+      return say('Turn on instant trading', problem || missing || 'Lasts 7 days · ' + price, ready)
+    if (screen === 'deposit')
       return say(
         most ? 'Deposit from wallet' : 'Get ' + usdc(testMoney),
-        problem || (most ? usdc(most) : 'No USDC') + ' in wallet',
-        { tone },
+        problem || missing || (most ? usdc(most) + ' in wallet' : price),
+        ready,
       )
-    }
     if (outOfCash()) return say('Deposit USDC', problem || 'No USDC left to spend', { tone })
-    const available = usdc(most) + (screen === 'trade' && !buy ? ' in ' + symbol : '')
-    const hint = problem || (over ? 'Only ' : '') + available + (over ? '' : ' available')
+    const over = value > most
+    const small = screen === 'trade' && value > 0 && value < smallestTrade
+    const enabled = value > 0 && !over && !small && !missing
+    const available = usdc(most) + (screen === 'trade' && !buy ? ' of ' + symbol : '')
+    const wrong = missing || (over ? 'Only ' + available : small ? usdc(smallestTrade) + ' minimum' : '')
+    const hint = problem || wrong || available + ' available' + (cost() ? ` · ${sol(cost())} fee` : '')
     const label =
       screen === 'trade'
         ? (buy ? 'Buy ' : 'Sell ') + symbol
         : (screen === 'add' ? 'Deposit ' : 'Withdraw ') + (value ? usdc(value) : 'USDC')
-    say(label, hint, { enabled, tone: over ? 'issue' : tone })
+    say(label, hint, { enabled, tone: wrong ? 'issue' : tone })
   }
   const noWallet = () =>
     vault.wallets().length ? '' : 'No wallet found. Open Wyklo in your wallet’s browser.'
@@ -224,14 +250,16 @@ export function instantPanel(vault: Vault, market: Market) {
     input.value = screen === 'add' && limit() ? groupDecimal(String(Math.min(100, limit()))) : ''
     selectField(input, true)
   }
-  // Money sent to the address can come from anywhere, so keep looking while it is on screen.
+  // Another computer can trade, withdraw or take over, and anyone can send money to the address. So look again
+  // on every screen, and keep looking while the address is showing.
   async function look() {
-    if (!shown() || screen !== 'deposit') return
+    clearTimeout(watching)
+    const before = account
+    if (!before || !shown()) return
     if (phase === 'idle' && !document.hidden) {
-      const before = account!
       const now = await vault.read().catch(() => before)
-      if (phase === 'idle' && account === before && screen === 'deposit') {
-        if (now.cash > before.cash) {
+      if (phase === 'idle' && account === before) {
+        if (screen === 'deposit' && now.cash > before.cash) {
           job = {
             doing: '',
             done: usdc(now.cash - before.cash) + ' arrived',
@@ -241,11 +269,13 @@ export function instantPanel(vault: Vault, market: Market) {
           return finish(now)
         }
         account = now
+        // The address never changes, and the rest is only drawn again for something new.
+        if (screen !== 'deposit' && JSON.stringify(now) !== JSON.stringify(before)) fill()
         refresh()
       }
     }
     clearTimeout(watching)
-    watching = setTimeout(look, 3000)
+    if (screen === 'deposit' || short()) watching = setTimeout(look, 3000)
   }
 
   function show(next: Screen) {
@@ -384,7 +414,7 @@ export function instantPanel(vault: Vault, market: Market) {
   }
 
   async function run(next: Job, popup = true) {
-    if (busy() || phase === 'done') return
+    if (busy() || phase === 'done' || short()) return
     clearTimeout(settle)
     job = next
     checks = 0
@@ -436,6 +466,8 @@ export function instantPanel(vault: Vault, market: Market) {
     if (!shown()) notify(problem)
     if (phase === 'unknown') checkLater()
     refresh()
+    // It may have failed because something changed elsewhere.
+    if (reason === 'failed') void look()
   }
   // Usually answers before anyone reads the message. Slows down while the connection stays lost.
   function checkLater() {
@@ -502,7 +534,7 @@ export function instantPanel(vault: Vault, market: Market) {
         ? ''
         : (e as Stopped).reason === 'canceled'
           ? 'Canceled. Connect when you’re ready.'
-          : 'Your wallet didn’t connect. Try again.'
+          : (e as Stopped).message || 'Your wallet didn’t connect. Try again.'
       refresh()
     }
   }
@@ -515,7 +547,7 @@ export function instantPanel(vault: Vault, market: Market) {
 
   function submit() {
     if (phase === 'unknown') return check()
-    if (phase !== 'idle') return
+    if (phase !== 'idle' || short()) return
     if (screen === 'start') return start()
     if (screen === 'trade' && !on())
       return run({
@@ -534,7 +566,7 @@ export function instantPanel(vault: Vault, market: Market) {
       })
     if (outOfCash()) return show('deposit')
     const value = dollars()
-    if (!value || value > limit()) return
+    if (!value || value > limit() || (screen === 'trade' && value < smallestTrade)) return
     if (screen === 'add')
       return run({
         doing: 'Depositing ' + usdc(value),

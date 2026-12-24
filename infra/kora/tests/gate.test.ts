@@ -55,6 +55,8 @@ test('says that nothing was sent only when that is certain', async () => {
   assert.deepEqual(await answer(new Refused('Already sent')), [400, 'Already sent'])
   const refused = new KoraError(KoraErrorCode.InvalidTransaction, 'simulation failed for secret-key')
   assert.deepEqual(await answer(refused), [400, 'The vault refused it.'])
+  const moved = new KoraError(KoraErrorCode.InvalidTransaction, 'secret-key custom program error: 0xc')
+  assert.deepEqual(await answer(moved), [400, 'The price moved.'])
   // The connection to Kora or Solana broke, so the order may be on its way.
   for (const error of [
     new KoraError(KoraErrorCode.RpcError, 'rpc.example/secret'),

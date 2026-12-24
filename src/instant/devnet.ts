@@ -10,7 +10,7 @@ import { daySeconds } from '../market/timeline.ts'
 import { fromBase64, sameBytes, toBase64 } from '../shared/bytes.ts'
 import { keys } from '../shared/keys.ts'
 import { signing, type TradingWallet } from '../trading/wallet.ts'
-import { Stopped, wait } from './attempt.ts'
+import { Stopped, Unreachable, wait } from './attempt.ts'
 import { forgetTradingKey, newTradingKey, tradingKey } from './keys.ts'
 import * as program from './program.ts'
 import { buildTransaction, type Options } from './transaction.ts'
@@ -26,6 +26,9 @@ const sessionLimits = {
   loss: 25 * millionths,
   volume: 100000 * millionths,
 }
+// What Solana charges for a transaction with one signature, in billionths of a SOL.
+const signatureFee = 5000
+const tokenSize = 165
 // The most a version 0 transaction can hold, in bytes.
 const maxSize = 1232
 // Solana allows 64 calls in a transaction, and creating a token account takes six.
@@ -42,8 +45,16 @@ const blockAge = 30000
 // Solana tried a transaction and did not send it.
 const rejected = -32002
 
+async function reach(url: string, init?: RequestInit) {
+  const response = await fetch(url, init).catch(() => {
+    throw new Unreachable('No connection.')
+  })
+  if (response.status === 429) throw new Unreachable('Solana is busy.')
+  return response
+}
+
 async function rpc<T>(method: string, ...params: unknown[]): Promise<T> {
-  const response = await fetch(rpcUrl, {
+  const response = await reach(rpcUrl, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
@@ -55,7 +66,11 @@ async function rpc<T>(method: string, ...params: unknown[]): Promise<T> {
   if (error?.code === rejected) {
     throw new Stopped(
       'failed',
-      /insufficient|prior credit/i.test(error.message) ? 'Your wallet needs a little devnet SOL.' : '',
+      /insufficient (?:lamports|funds for)|prior credit/i.test(error.message)
+        ? 'Your wallet needs more SOL.'
+        : /blockhash/i.test(error.message)
+          ? 'That took too long.'
+          : program.refusal(error.message),
     )
   }
   if (error) throw Error(error.message)
@@ -186,7 +201,7 @@ interface Connected {
 
 export function devnetVault(gate: string): Vault {
   let connected: Connected | undefined
-  let account: Account = { wallet: 0, cash: 0, held: {}, until: 0 }
+  let account: Account
   let trader: Address | undefined
   let opened = false
   let last: Sent | undefined
@@ -202,7 +217,7 @@ export function devnetVault(gate: string): Vault {
       )
 
   async function ask<T>(path: string, content: object): Promise<T> {
-    const response = await fetch(gate + path, { method: 'POST', body: JSON.stringify(content) })
+    const response = await reach(gate + path, { method: 'POST', body: JSON.stringify(content) })
     const answer = (await response.json()) as T & { error?: string }
     // Only a 400 says that nothing was sent.
     if (response.status === 400) throw new Stopped('failed', answer.error)
@@ -210,7 +225,11 @@ export function devnetVault(gate: string): Vault {
     return answer
   }
 
-  // Read the vault, what it holds and the USDC in the wallet.
+  // What it takes for an account of this many bytes to exist.
+  const rent = (bytes: number) => rpc<number>('getMinimumBalanceForRentExemption', bytes)
+  const rents = fresh(Infinity, () => Promise.all([rent(0), rent(tokenSize), rent(program.vaultSize)]))
+
+  // Read the vault, what it holds and what is in the wallet.
   async function refresh() {
     const { at } = connected!
     const symbols = keys(program.markets)
@@ -219,11 +238,14 @@ export function devnetVault(gate: string): Vault {
       program.tokenAccount(at.owner, program.devnet.usdc),
       ...mints.map((mint) => program.tokenAccount(at.vault, mint)),
     ])
-    const { value } = await rpc<{ value: ({ data: [string]; owner: string } | null)[] }>(
-      'getMultipleAccounts',
-      [at.vault, ...accounts.map(([key]) => key)],
-      { encoding: 'base64', ...whenFinal },
-    )
+    const [{ value }, [least, tokenRent, vaultRent]] = await Promise.all([
+      rpc<{ value: ({ data: [string]; owner: string; lamports: number } | null)[] }>(
+        'getMultipleAccounts',
+        [at.vault, ...accounts.map(([key]) => key), at.owner],
+        { encoding: 'base64', ...whenFinal },
+      ),
+      rents(),
+    ])
     const [vault, wallet, cash, ...balances] = value.map((found) => found && fromBase64(found.data[0]))
     const amount = (data: Uint8Array | null | undefined) =>
       data ? Number(new DataView(data.buffer).getBigUint64(64, true)) : 0
@@ -236,12 +258,25 @@ export function devnetVault(gate: string): Vault {
       const units = amount(balances[i]) / 10 ** program.markets[symbol].decimals
       if (units) held[symbol] = units
     })
+    const missing = value.slice(2, -1).filter((found) => !found).length
+    const opening = opened
+      ? 0
+      : (await openAccounts()).length * signatureFee + missing * tokenRent + vaultRent
+    const receiving = signatureFee + (wallet ? 0 : tokenRent)
     account = {
       wallet: amount(wallet) / millionths,
       cash: amount(cash) / millionths,
       held,
       // A key from another browser is no use in this one.
       until: trader ? state!.until : 0,
+      // An account may be emptied, but not left with less than its own rent.
+      sol: Math.max(0, (value.at(-1)?.lamports ?? 0) - least),
+      costs: {
+        turnOn: opening + signatureFee,
+        fund: receiving,
+        add: signatureFee,
+        withdraw: receiving,
+      },
     }
     return account
   }
@@ -304,7 +339,7 @@ export function devnetVault(gate: string): Vault {
     if (!(landed ?? (await settled(last)))) throw new Stopped('failed')
   }
   const feeWallet = fresh(Infinity, async () => {
-    const response = await fetch(gate + '/wallet')
+    const response = await reach(gate + '/wallet')
     if (!response.ok) throw Error('No fee wallet')
     return ((await response.json()) as { feeWallet: Address }).feeWallet
   })
@@ -328,8 +363,8 @@ export function devnetVault(gate: string): Vault {
     const until = Math.floor(Date.now() / 1000) + sessionSeconds
     const approval = program.approve(at, key, until, sessionLimits)
     if (opened) return [approval]
-    const rent = await rpc<number>('getMinimumBalanceForRentExemption', program.vaultSize)
-    return [program.sendSol(at.owner, at.vault, rent), approval]
+    const [, , vaultRent] = await rents()
+    return [program.sendSol(at.owner, at.vault, vaultRent), approval]
   }
 
   // A token account for every market, in as few transactions as fit.

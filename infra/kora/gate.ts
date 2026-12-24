@@ -6,6 +6,7 @@
 import { createServer, type IncomingMessage } from 'node:http'
 import { KoraError, KoraErrorCode } from '@solana/kora'
 import { isTicker, type Ticker } from '../../src/market/assets.ts'
+import { refusal } from '../../src/instant/program.ts'
 import type { Posted } from './prices.ts'
 import { Refused } from './sponsor.ts'
 
@@ -64,7 +65,7 @@ export function gate({ origins, feeWallet, prices, send }: Gate) {
       reply(200, await answer(req.url, req))
     } catch (error) {
       // Kora's and the RPC's own errors stay here. They can name addresses and settings.
-      const reason = refusal(error)
+      const reason = reasonFor(error)
       if (reason) reply(400, { error: reason })
       else {
         console.error(error instanceof Error ? error.message : error)
@@ -77,10 +78,11 @@ export function gate({ origins, feeWallet, prices, send }: Gate) {
 }
 
 // Why nothing was sent. Undefined when it might have been, so nobody is told that it is safe to try again.
-function refusal(error: unknown) {
+function reasonFor(error: unknown) {
   if (error instanceof Refused) return error.message
   if (!(error instanceof KoraError)) return
-  if (error.code === KoraErrorCode.InvalidTransaction) return 'The vault refused it.'
+  if (error.code === KoraErrorCode.InvalidTransaction)
+    return refusal(error.message) ?? 'The vault refused it.'
   if (error.code === KoraErrorCode.UsageLimitExceeded) return 'No free trades left today.'
 }
 

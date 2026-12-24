@@ -56,8 +56,7 @@ export async function sponsor(
   const [{ programAddress, accounts = [], data = new Uint8Array() }] = instructions
   require(programAddress === vaultProgram, 'Only vault instructions are free')
   require(accounts.every((account) => account.address !== feeWallet), 'The fee wallet only pays the fee')
-  require(isTrade(data) ||
-    (data[0] === revokeTag && data.length === 1), 'Only trades and log out are free')
+  require(isTrade(data) || (data[0] === revokeTag && data.length === 1), 'Trades start at 1 USDC.')
 
   const [signer, vault] = accounts
   require(signer && vault, 'Missing accounts')
@@ -70,7 +69,7 @@ export async function sponsor(
   require(account.exists && account.programAddress === vaultProgram, 'Not a vault')
   require(account.data.length === vaultSize, 'Not a vault')
   require(getAddressDecoder().decode(account.data, tradingKeyOffset) ===
-    signer.address, 'Not the trading key')
+    signer.address, 'Another device took over.')
 
   // Anyone can copy a trade from the chain and send it here again. Simulating it still works until its blockhash
   // expires, so without this each copy would use up one of the vault's free trades.
