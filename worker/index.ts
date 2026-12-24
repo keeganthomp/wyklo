@@ -3,8 +3,6 @@ import { isObject } from '../src/shared/checks.ts'
 import type { RuntimeEnv, Lifetime } from './env.ts'
 import { isJson, readJson } from './json.ts'
 import { trade } from './trading.ts'
-import { roomGate, source } from './room-gate.ts'
-import { roomRequest } from './rooms.ts'
 
 declare const __FILES__: Record<string, [string, string]>
 const files = __FILES__
@@ -29,8 +27,9 @@ export default {
   async fetch(request: Request, env: RuntimeEnv, ctx: Lifetime) {
     const url = new URL(request.url)
     const trading = url.pathname === '/api/trade'
-    if (trading && 'rooms' in env) return new Response(null, { status: 403 })
     if (trading || url.pathname === '/api/room') {
+      // A server either has rooms or places real orders, never both.
+      if (trading === 'rooms' in env) return new Response(null, { status: 403 })
       const site = request.headers.get('sec-fetch-site')
       const origin = request.headers.get('origin')
       if ((site && site !== 'same-origin') || (origin && origin !== url.origin))
@@ -38,18 +37,12 @@ export default {
       if (request.method !== 'POST') return new Response(null, { status: 405 })
       if (!isJson(request.headers)) return new Response(null, { status: 415 })
       try {
-        const key = trading ? '' : source(request)
         const data = await input(request)
-        return Response.json(
+        const result =
           'rooms' in env
-            ? await env.rooms(data, key)
-            : trading
-              ? await trade(env, data, request.headers.get('authorization'), ctx)
-              : await roomRequest(env.DB, data, await roomGate(key, data)),
-          {
-            headers: { 'cache-control': 'no-store' },
-          },
-        )
+            ? await env.rooms(data)
+            : await trade(env, data, request.headers.get('authorization'), ctx)
+        return Response.json(result, { headers: { 'cache-control': 'no-store' } })
       } catch (e) {
         if (e instanceof Response) return e
         return new Response(trading ? 'Trading unavailable.' : 'Room unavailable. Try again.', {

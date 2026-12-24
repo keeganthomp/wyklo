@@ -44,7 +44,8 @@ function roomPage(t, invite, sessions) {
       getElementById: get,
       createElement: get,
       body: get('body'),
-      querySelector: () => null,
+      querySelector: (selector) =>
+        selector.includes('wyklo-locked-rooms') ? { content: 'true' } : null,
     }),
     location,
     history: { replaceState: (_, __, path) => (location.href = new URL(path, location).href) },
@@ -64,7 +65,8 @@ function roomPage(t, invite, sessions) {
 }
 
 test('retries keep the same room identity and only expired links clear it', async (t) => {
-  const room = crypto.randomUUID()
+  const room = crypto.randomUUID() + '.' + (Date.now() + 86400000) + '.' + 'x'.repeat(43)
+  const seatToken = 's'.repeat(43)
   const key = 'room:' + room
   const secret = crypto.randomUUID()
   const sessions = new Map([[key, secret]])
@@ -76,7 +78,7 @@ test('retries keep the same room identity and only expired links clear it', asyn
   t.mock.method(globalThis, 'fetch', async (_, { body }) => {
     requests.push(JSON.parse(body))
     const status = statuses.shift()
-    if (status === 200) return Response.json({ host: 'A', id: 'A', revision: 1, board })
+    if (status === 200) return Response.json({ host: 'A', id: 'A', revision: 1, board, seatToken })
     return new Response('Room ended', { status })
   })
   const { open } = await import('../src/ui/share.ts')
@@ -131,7 +133,7 @@ test('retries keep the same room identity and only expired links clear it', asyn
 
 for (const host of [true, false]) {
   test(
-    'locked rooms isolate invite, host code and seat token for a ' + (host ? 'host' : 'guest'),
+    'rooms isolate invite, host code and seat token for a ' + (host ? 'host' : 'guest'),
     async (t) => {
       const room = crypto.randomUUID() + '.' + (Date.now() + 86400000) + '.' + 'x'.repeat(43)
       const invite = '#room=' + room
@@ -139,8 +141,6 @@ for (const host of [true, false]) {
       const seatToken = 's'.repeat(43)
       const sessions = new Map()
       const { get, location } = roomPage(t, host ? '' : invite, sessions)
-      document.querySelector = (selector) =>
-        selector.includes('wyklo-locked-rooms') ? { content: 'true' } : null
       const requests = []
       const board = { symbol: 'SOL', frame: '15m', lines: [], messages: [] }
       const id = host ? 'A' : 'B'
@@ -218,11 +218,9 @@ for (const host of [true, false]) {
   )
 }
 
-test('locked rooms reject unsigned links and clear expired signed invites', async (t) => {
+test('rooms reject unsigned links and clear expired signed invites', async (t) => {
   const uuid = crypto.randomUUID()
   const { get, location } = roomPage(t, '#room=' + uuid, new Map())
-  document.querySelector = (selector) =>
-    selector.includes('wyklo-locked-rooms') ? { content: 'true' } : null
   const expired = t.mock.method(
     globalThis,
     'fetch',

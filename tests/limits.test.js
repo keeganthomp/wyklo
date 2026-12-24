@@ -1,20 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { database } from './db.mjs'
-import { roomRequest } from '../worker/rooms.ts'
+import { rooms, withFirestore } from './firestore.mjs'
 
 const uuid = () => crypto.randomUUID()
-function fixture(t) {
-  const db = database()
+async function fixture(t) {
+  const store = await rooms(t)
   let now = Date.now()
   t.mock.method(Date, 'now', () => now)
-  const create = (source = 'one') =>
-    roomRequest(db, { op: 'create', name: 'Host', secret: uuid(), symbol: 'SOL', frame: '15m' }, source)
-  const client =
-    (room, source = 'one', secret = uuid()) =>
-    (op, data = {}) =>
-      roomRequest(db, { room, op, secret, name: 'Guest', ...data }, source)
-  return { db, client, create, advance: (ms) => (now += ms) }
+  return { ...store, advance: (ms) => (now += ms) }
 }
 
 function statuses(results) {
@@ -27,45 +20,43 @@ function statuses(results) {
   return counts
 }
 
-test('parallel chat bursts have independent member budgets, including across rejoin', async (t) => {
-  const { client, create, advance } = fixture(t)
-  const { room } = await create()
-  const a = client(room)
-  const b = client(room)
-  await a('join')
-  await b('join')
-  const results = await Promise.allSettled(
-    Array.from({ length: 100 }, () => a('chat', { text: 'hello' })),
-  )
-  assert.deepEqual(statuses(results), { 200: 4, 429: 96 })
-  await a('join')
-  await assert.rejects(a('chat', { text: 'hi' }), { status: 429 })
-  await b('chat', { text: 'hello too' })
-  advance(1000)
-  const result = await a('chat', { text: 'hi' })
-  assert.equal(result.board.messages.length, 6)
-  await assert.rejects(a('chat', { text: 'again' }), { status: 429 })
-})
+test(
+  'parallel chat bursts have independent member budgets, including across rejoin',
+  withFirestore,
+  async (t) => {
+    const { client, create, advance } = await fixture(t)
+    const { room } = await create()
+    const a = client(room)
+    const b = client(room)
+    await a('join')
+    await b('join')
+    const results = await Promise.allSettled(
+      Array.from({ length: 100 }, () => a('chat', { text: 'hello' })),
+    )
+    assert.deepEqual(statuses(results), { 200: 4, 429: 96 })
+    await a('join')
+    await assert.rejects(a('chat', { text: 'hi' }), { status: 429 })
+    await b('chat', { text: 'hello too' })
+    advance(1000)
+    const result = await a('chat', { text: 'hi' })
+    assert.equal(result.board.messages.length, 6)
+    await assert.rejects(a('chat', { text: 'again' }), { status: 429 })
+  },
+)
 
-test('create and join quotas survive identity rotation and clean up old keys', async (t) => {
-  const { db, client, create, advance } = fixture(t)
+test('a room admits a bounded burst of joins and fills its seats once', withFirestore, async (t) => {
+  const { client, create, advance } = await fixture(t)
   const { room } = await create()
-  await Promise.all([create(), create(), create()])
-  await assert.rejects(create(), { status: 429 })
   const joins = await Promise.allSettled(Array.from({ length: 100 }, () => client(room)('join')))
-  assert.deepEqual(statuses(joins), { 200: 11, 403: 5, 429: 84 })
-  const distributed = await Promise.allSettled(
-    Array.from({ length: 10 }, (_, i) => client(room, 'source' + i)('join')),
-  )
-  assert.deepEqual(statuses(distributed), { 403: 4, 429: 6 })
-  advance(200000)
-  await create('new')
-  const counts = await db.prepare('SELECT count(*) as n FROM room_limits').bind().first()
-  assert.equal(counts.n, 1)
+  assert.deepEqual(statuses(joins), { 200: 11, 403: 9, 429: 80 })
+  const other = await create()
+  await client(other.room)('join')
+  advance(1000)
+  await assert.rejects(client(room)('join'), { status: 403 })
 })
 
-test('a fresh join evicts stale guests and reserves the host seat', async (t) => {
-  const { client, create, advance } = fixture(t)
+test('a fresh join evicts stale guests and reserves the host seat', withFirestore, async (t) => {
+  const { client, create, advance } = await fixture(t)
   const { room } = await create()
   const stale = client(room)
   await stale('join')
@@ -75,17 +66,9 @@ test('a fresh join evicts stale guests and reserves the host seat', async (t) =>
   await assert.rejects(stale('sync'), { status: 403 })
 })
 
-test('edits, chat and fast cursor updates are isolated', async (t) => {
-  const { client, db } = fixture(t)
-  const secret = uuid()
-  const { room } = await roomRequest(db, {
-    op: 'create',
-    name: 'Host',
-    symbol: 'SOL',
-    frame: '15m',
-    secret,
-  })
-  const host = client(room, 'one', secret)
+test('edits, chat and fast cursor updates are isolated', withFirestore, async (t) => {
+  const { create } = await fixture(t)
+  const { host } = await create()
   const draw = () =>
     host('add', { symbol: 'SOL', uid: uuid(), line: { kind: 'horizontal', points: [[1, 2]] } })
   const outcomes = await Promise.allSettled(Array.from({ length: 20 }, draw))
@@ -95,12 +78,9 @@ test('edits, chat and fast cursor updates are isolated', async (t) => {
   await assert.rejects(host('undo', { symbol: 'SOL' }), { status: 429 })
 })
 
-test('unknown links cannot allocate arbitrary per-room budgets', async (t) => {
-  const { db, client } = fixture(t)
+test('unknown links are refused without writing anything', withFirestore, async (t) => {
+  const { db, client } = await fixture(t)
+  const batch = t.mock.method(db, 'batch')
   for (let i = 0; i < 5; i++) await assert.rejects(client(uuid())('join'), { status: 410 })
-  const keys = await db.prepare('SELECT bucket FROM room_limits').bind().all()
-  assert.deepEqual(
-    keys.results.map((r) => r.bucket),
-    ['join:one'],
-  )
+  assert.equal(batch.mock.callCount(), 0)
 })

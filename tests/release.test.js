@@ -185,7 +185,7 @@ for (const [name, change] of Object.entries({
   'exposed market key': (_, spec) =>
     (spec.containers[0].env[3] = { name: 'HELIUS_API_KEY', value: 'plain' }),
   'missing market key': (_, spec) => spec.containers[0].env.splice(4, 1),
-  'unexpected env': (_, spec) => spec.containers[0].env.push({ name: 'TRUST_EDGE', value: 'true' }),
+  'unexpected env': (_, spec) => spec.containers[0].env.push({ name: 'DEBUG', value: 'true' }),
   'push signing secret': (_, spec) =>
     spec.containers[0].env.push({ name: 'VAPID_PRIVATE_KEY', value: 'invalid' }),
   'invalid notification key': (_, spec) =>

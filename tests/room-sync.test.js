@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { canBridge, syncDelay } from '../src/rooms/sync.ts'
-import { roomRequest } from '../worker/rooms.ts'
-import { database } from './db.mjs'
+import { rooms, withFirestore } from './firestore.mjs'
 
 const idle = {
   errors: 0,
@@ -30,26 +29,18 @@ test('moving guests keep sending, ink has priority and stalled requests never pi
   assert.equal(delay({ errors: 10 }), 8000)
 })
 
-// Measure the serialized roster for one actual Worker poll, not a guessed
+// Measure the serialized roster for one actual poll, not a guessed
 // bytes-per-seat constant. Excludes compression, headers, signaling and edits.
-async function responseBytes(n, route) {
-  const db = database()
-  const secret = crypto.randomUUID()
-  const { room } = await roomRequest(db, {
-    op: 'create',
-    name: 'Host',
-    symbol: 'SOL',
-    frame: '15m',
-    secret,
-  })
+async function responseBytes({ create, client }, n, route) {
+  const { room, host } = await create()
   for (let i = 1; i < n; i++) {
-    const seat = { room, secret: crypto.randomUUID() }
-    await roomRequest(db, { ...seat, op: 'join', name: 'Guest ' + i })
+    const guest = client(room)
+    await guest('join', { name: 'Guest ' + i })
     const linked = route === 'direct' || (route === 'mixed' && i < n - 1)
     const cursor = !linked && i === n - 1 ? { symbol: 'SOL', p: [1800000000, 59.123] } : undefined
-    await roomRequest(db, { ...seat, op: 'sync', revision: 1, linked, cursor })
+    await guest('sync', { revision: 1, linked, cursor })
   }
-  const result = await roomRequest(db, { room, secret, op: 'sync', revision: 1 })
+  const result = await host('sync', { revision: 1 })
   assert.equal(result.people.length, n)
   return Buffer.byteLength(JSON.stringify(result))
 }
@@ -105,10 +96,11 @@ function model(n, route, rtt) {
   return { requests, p95: ages[Math.ceil(ages.length * 0.95) - 1] }
 }
 
-test('room cadence model at 2, 6 and 12 seats with a single active cursor', async (t) => {
+test('room cadence model at 2, 6 and 12 seats with a single active cursor', withFirestore, async (t) => {
+  const store = await rooms(t)
   for (const seats of [2, 6, 12]) {
     for (const route of ['direct', 'mixed', 'relay']) {
-      const bytes = await responseBytes(seats, route)
+      const bytes = await responseBytes(store, seats, route)
       for (const rtt of [40, 160]) {
         const { requests, p95 } = model(seats, route, rtt)
         if (route === 'direct' && rtt === 40) assert.ok(p95 < 150)
@@ -118,7 +110,7 @@ test('room cadence model at 2, 6 and 12 seats with a single active cursor', asyn
           else assert.deepEqual({ requests, p95 }, relay)
         }
         t.diagnostic(
-          `${seats} seats ${route}, RTT ${rtt}ms: ${bytes}B measured SQLite reply; ` +
+          `${seats} seats ${route}, RTT ${rtt}ms: ${bytes}B measured reply; ` +
             `modeled p95 cursor age ${p95}ms, ${requests} polls/min, ${requests * bytes}B/min, ` +
             `${requests * (seats + 1)} unbatched header/seat reads/min`,
         )

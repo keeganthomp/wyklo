@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { connect, withFirestore } from './firestore.mjs'
 
-const emulator = process.env.FIRESTORE_EMULATOR_HOST
 const uuid = () => crypto.randomUUID()
 const source = () => uuid().replaceAll('-', '')
 const market = { symbol: 'SOL', frame: '15m' }
@@ -15,14 +15,11 @@ const trend = (price = 30) => ({
 const stroke = () => ({ symbol: 'SOL', line: trend(), uid: uuid() })
 const denied = (status) => (error) => error instanceof Response && error.status === status
 
-test('Firestore room storage', { skip: !emulator }, async (t) => {
-  // Never initialize a real database or use a project from the operator environment.
-  const port = /^(?:127\.0\.0\.1|localhost|\[::1\]):([1-9]\d{0,4})$/.exec(emulator)?.[1]
-  assert.ok(port && Number(port) <= 65535, 'Use a disposable loopback Firestore emulator')
-  const { Firestore, Timestamp } = await import('@google-cloud/firestore')
+test('Firestore room storage', withFirestore, async (t) => {
+  const { Timestamp } = await import('@google-cloud/firestore')
   const { firestoreRooms } = await import('../server/firestore.ts')
-  const db = new Firestore({ projectId: 'demo-wyklo-test' })
-  const replica = new Firestore({ projectId: 'demo-wyklo-test' })
+  const db = await connect()
+  const replica = await connect()
   t.after(() => Promise.all([db.terminate(), replica.terminate()]))
   const first = firestoreRooms(db)
   const second = firestoreRooms(replica)
@@ -32,8 +29,7 @@ test('Firestore room storage', { skip: !emulator }, async (t) => {
     const key = uuid()
     const { room, host: hostId } = await create(source(), first, key)
     function client(secret = uuid(), handler = second) {
-      const sender = source()
-      return (op, data) => handler({ ...data, op, room, secret }, sender)
+      return (op, data) => handler({ ...data, op, room, secret }, '')
     }
     const guestKey = uuid()
     const guest = client(guestKey)

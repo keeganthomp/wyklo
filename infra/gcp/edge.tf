@@ -45,14 +45,8 @@ resource "google_compute_security_policy" "edge" {
         requests   = 90
         seconds    = 60
       }
-      room = {
-        priority   = 300
-        expression = "request.method == 'POST' && request.path == '/api/room'"
-        requests   = 1350
-        seconds    = 10
-      }
       static = {
-        priority   = 400
+        priority   = 300
         expression = "(request.method == 'GET' || request.method == 'HEAD') && request.path.matches('^/(?:app|charts|paper-trading|chart-rooms|room/[A-Z0-9]+/[0-9]+[mhDW]|[a-zA-Z0-9_-]+[.](?:js|css|woff2|svg|txt|html|jpg|png|xml)|api/prices|api/candles/[A-Z]+/[0-9]+[mhDW])?$')"
         requests   = 600
         seconds    = 60
@@ -94,12 +88,11 @@ resource "google_compute_security_policy" "edge" {
 }
 
 resource "google_compute_backend_service" "edge" {
-  count                  = local.edge_count
-  name                   = "${local.name}-run"
-  load_balancing_scheme  = "EXTERNAL_MANAGED"
-  protocol               = "HTTP"
-  security_policy        = google_compute_security_policy.edge[0].id
-  custom_request_headers = ["X-Wyklo-Client-IP:{client_ip_address}"]
+  count                 = local.edge_count
+  name                  = "${local.name}-run"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  protocol              = "HTTP"
+  security_policy       = google_compute_security_policy.edge[0].id
 
   backend {
     group = google_compute_region_network_endpoint_group.edge[0].id

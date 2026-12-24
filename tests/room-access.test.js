@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID as uuid } from 'node:crypto'
 import { test } from 'node:test'
-import { lockedRooms, paperRooms } from '../server/room-access.ts'
+import { signedRooms, paperRooms } from '../server/room-access.ts'
 
 const code = () => randomBytes(32).toString('base64url')
 const hash = (value) => createHash('sha256').update(value).digest('base64url')
@@ -17,24 +17,24 @@ function setup() {
   const hostCode = code()
   const fallbackCode = code()
   const calls = []
-  async function store(body, client) {
-    calls.push({ body, client })
+  async function store(body, host) {
+    calls.push({ body, host })
     return body.op === 'create' ? { room: uuid(), id: 'host' } : { revision: 1 }
   }
   const instance = (signingKey = key) =>
-    lockedRooms(store, signingKey, [hash(fallbackCode), hash(hostCode)])
+    signedRooms(store, signingKey, [hash(fallbackCode), hash(hostCode)])
   const first = instance()
-  const create = (secret = uuid()) => first({ op: 'create', hostCode, secret }, 'shared')
+  const create = (secret = uuid()) => first({ op: 'create', hostCode, secret })
   return { key, hostCode, fallbackCode, calls, first, instance, create }
 }
 
 test('room signing fails closed on missing or malformed server configuration', () => {
   const storage = async () => assert.fail()
   for (const value of ['', undefined, code() + '=', ' '.repeat(43), 'a'.repeat(43)]) {
-    assert.throws(() => lockedRooms(storage, value, [code()]))
-    assert.throws(() => lockedRooms(storage, code(), [code(), value]))
+    assert.throws(() => signedRooms(storage, value, [code()]))
+    assert.throws(() => signedRooms(storage, code(), [code(), value]))
   }
-  assert.throws(() => lockedRooms(storage, code(), []))
+  assert.throws(() => signedRooms(storage, code(), []))
   assert.throws(() => paperRooms('', [code()], storage))
   assert.throws(() => paperRooms(code(), [], storage))
 })
@@ -61,7 +61,7 @@ test('Paper rooms retry a failed open, share one client and never replay failed 
       },
     }
   })
-  const create = () => rooms({ op: 'create', secret: uuid(), hostCode }, 'shared')
+  const create = () => rooms({ op: 'create', secret: uuid(), hostCode })
   await assert.rejects(create(), /connection failed/)
   assert.equal(calls, 0)
   await assert.rejects(create(), /write failed/)
@@ -89,7 +89,7 @@ test('simultaneous Paper admissions share a pending open and shutdown drains it'
     return connection.promise
   })
   const admissions = Promise.allSettled(
-    Array.from({ length: 3 }, () => rooms({ op: 'join', secret: uuid(), room }, 'shared')),
+    Array.from({ length: 3 }, () => rooms({ op: 'join', secret: uuid(), room })),
   )
   await started.promise
   const closing = close()
@@ -121,9 +121,9 @@ test('only approved codes create rooms and credentials stay outside storage', as
   assert.match(room, /^[a-f0-9-]{36}\.\d{13}\.[\w-]{43}$/)
   assert.match(seatToken, /^[\w-]{43}$/)
   assert.deepEqual(calls, [
-    { body, client: 'host-' + createHash('sha256').update(hostCode).digest('hex') },
+    { body, host: 'host-' + createHash('sha256').update(hostCode).digest('hex') },
   ])
-  assert.deepEqual(await first({ op: 'sync', room, secret, seatToken }, 'shared'), { revision: 1 })
+  assert.deepEqual(await first({ op: 'sync', room, secret, seatToken }), { revision: 1 })
   assert.deepEqual(calls.at(-1).body, { op: 'sync', secret, room: id })
 })
 
@@ -132,10 +132,10 @@ test('host admission is stable across replicas and independent for each approved
   await create()
   const other = instance()
   const secret = uuid()
-  await other({ op: 'create', secret, hostCode }, 'other client')
-  await other({ op: 'create', secret, hostCode: fallbackCode }, 'other client')
-  assert.equal(calls[0].client, calls[1].client)
-  assert.notEqual(calls[0].client, calls[2].client)
+  await other({ op: 'create', secret, hostCode })
+  await other({ op: 'create', secret, hostCode: fallbackCode })
+  assert.equal(calls[0].host, calls[1].host)
+  assert.notEqual(calls[0].host, calls[2].host)
 })
 
 test('approved hosts have independent creation budgets with exact retry delays before storage', async (t) => {
@@ -143,7 +143,7 @@ test('approved hosts have independent creation budgets with exact retry delays b
   t.mock.method(Date, 'now', () => now)
   const { first, create, calls, hostCode, fallbackCode } = setup()
   await Promise.all(Array.from({ length: 4 }, () => create()))
-  const other = (value) => first({ op: 'create', secret: uuid(), hostCode: value }, 'other client')
+  const other = (value) => first({ op: 'create', secret: uuid(), hostCode: value })
   await assert.rejects(other(hostCode), throttled(30))
   await other(fallbackCode)
   now += 12500
@@ -172,8 +172,8 @@ test('Paper sheds excess mutations per signed seat before storage and keeps sync
   }))
   t.after(close)
   const host = uuid()
-  const { room, seatToken } = await rooms({ op: 'create', secret: host, hostCode }, 'shared')
-  const send = (op) => rooms({ room, secret: host, seatToken, op }, 'shared')
+  const { room, seatToken } = await rooms({ op: 'create', secret: host, hostCode })
+  const send = (op) => rooms({ room, secret: host, seatToken, op })
   async function burst(ops, count) {
     const before = calls.length
     for (let i = 0; i < count; i++) await send(ops[i % ops.length])
@@ -184,14 +184,14 @@ test('Paper sheds excess mutations per signed seat before storage and keeps sync
   await burst(['add', 'replace', 'undo', 'clear'], 18)
   await burst(['view', 'access', 'offer', 'answer'], 24)
   await burst(['sync'], 6)
-  await rooms({ op: 'join', room, secret: host }, 'shared')
+  await rooms({ op: 'join', room, secret: host })
   // A throttled seat cannot consume the shared room allocation by retrying.
   for (let i = 0; i < 180; i++) await assert.rejects(send('chat'), throttled(1))
   assert.equal(calls.filter((op) => op === 'chat').length, 4)
   const secret = uuid()
-  const guest = await rooms({ op: 'join', room, secret }, 'shared')
+  const guest = await rooms({ op: 'join', room, secret })
   const seat = { room, secret, seatToken: guest.seatToken }
-  await rooms({ ...seat, op: 'chat' }, 'shared')
+  await rooms({ ...seat, op: 'chat' })
   now = start + 75
   await burst(['sync'], 1)
   now = start + 167
@@ -200,7 +200,7 @@ test('Paper sheds excess mutations per signed seat before storage and keeps sync
   await burst(['view'], 1)
   now = start + 1000
   await burst(['chat'], 1)
-  await rooms({ ...seat, op: 'leave' }, 'shared')
+  await rooms({ ...seat, op: 'leave' })
   await send('end')
 })
 
@@ -226,7 +226,7 @@ test('invites work across replicas and cannot be forged, extended or reused afte
   await assert.rejects(instance(code())(join), denied(403))
   assert.equal(calls.length, 1)
   now = Number(expires) - 1
-  const { seatToken } = await second(join, 'shared')
+  const { seatToken } = await second(join)
   assert.deepEqual(calls.at(-1).body, { ...join, room: id })
   now++
   await assert.rejects(second(join), denied(410))
@@ -265,11 +265,17 @@ test('each signed room limits joins and aggregate traffic before storage', async
   const { first, create, calls } = setup()
   const secret = uuid()
   const { room, seatToken } = await create(secret)
-  const join = () => first({ op: 'join', room, secret: uuid() })
+  const join = (guest = uuid()) => first({ op: 'join', room, secret: guest })
   const sync = () => first({ op: 'sync', room, secret, seatToken })
-  for (let i = 0; i < 20; i++) await join()
+  // Spend every seat's own allowance to reach the room's.
+  const seats = []
+  for (let i = 0; i < 20; i++) {
+    const guest = uuid()
+    seats.push({ room, secret: guest, seatToken: (await join(guest)).seatToken })
+  }
   await assert.rejects(join(), throttled(1))
-  for (let i = 0; i < 160; i++) await sync()
+  for (const seat of seats)
+    for (const op of ['sync', 'chat']) for (let i = 0; i < 4; i++) await first({ ...seat, op })
   await assert.rejects(sync(), throttled(1))
   assert.equal(calls.length, 181)
   await first({ op: 'join', room: (await create()).room, secret: uuid() })

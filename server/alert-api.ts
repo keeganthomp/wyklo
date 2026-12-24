@@ -3,7 +3,7 @@ import { isObject } from '../src/shared/checks.ts'
 import { sha256 } from './hash.ts'
 import { areRemoteRules, type AlertRule, type AlertSync } from '../src/shared/alert.ts'
 import { isTime } from '../src/market/timeline.ts'
-import { deadlines } from '../worker/deadlines.ts'
+import { deadlines } from './deadlines.ts'
 import { isJson, readJson } from '../worker/json.ts'
 
 export interface Subscription {
