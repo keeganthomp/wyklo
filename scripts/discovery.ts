@@ -4,7 +4,7 @@ import { drawingModes } from '../src/chart/drawings.ts'
 import { assets, marketPath, symbols } from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
-import { repository, siteOrigin } from '../src/shared/hosts.ts'
+import { missingPage, repository, siteOrigin } from '../src/shared/hosts.ts'
 import { roomSize, roomTime } from '../src/shared/limits.ts'
 import { renderIcons } from '../src/ui/icons.ts'
 import { card, drawings, icon } from './cards.ts'
@@ -151,6 +151,7 @@ const pages = [
 ]
 
 const linkTo = (symbol: (typeof symbols)[number]) => `<a href="${marketPath(symbol)}">${symbol}</a>`
+const chartLink = (symbol: (typeof symbols)[number]) => `/app#chart=${symbol}:15m`
 const marketLinks = list.format(symbols.map(linkTo))
 const copyButton = renderIcons(
   '<button id="copy" aria-label="Copy token address"><i data-i="copy"></i><i data-i="check"></i></button>',
@@ -173,12 +174,18 @@ const marketPages = symbols.map((symbol) => {
     caption: name + ' price chart',
     title,
     description,
-    body: `<h1>${name} price chart</h1><!--quote--><a class="start" href="/app#chart=${symbol}:15m">Open live chart</a><h2>Which ${symbol} is this?</h2><p>${token} The token address is <code>${assets[symbol].mint}</code>${copyButton}</p><h2>Where does the price come from?</h2><p>The live price follows one of the deepest ${symbol} trading pools on Solana. Candles and volume combine trades from every pool. Prices are in USDC, counted as one dollar.</p><h2>Can I practice trading ${symbol}?</h2><p>Yes. <a href="/paper-trading">Paper trading</a> gives you $10,000 in simulated dollars, with no account or wallet.</p><h2>Other markets</h2><p class="others">${others.join('')}</p>`,
+    body: `<h1>${name} price chart</h1><!--quote--><a class="start" href="${chartLink(symbol)}">Open live chart</a><h2>Which ${symbol} is this?</h2><p>${token} The token address is <code>${assets[symbol].mint}</code>${copyButton}</p><h2>Where does the price come from?</h2><p>The live price follows one of the deepest ${symbol} trading pools on Solana. Candles and volume combine trades from every pool. Prices are in USDC, counted as one dollar.</p><h2>Can I practice trading ${symbol}?</h2><p>Yes. <a href="/paper-trading">Paper trading</a> gives you $10,000 in simulated dollars, with no account or wallet.</p><h2>Other markets</h2><p class="others">${others.join('')}</p>`,
   }
 })
 
 const sketch = ({ main, other, dotted, ring }: (typeof drawings)[string]) =>
   `<svg class="drawing" viewBox="0 60 600 300" aria-hidden="true"><path d="${other}"${dotted ? ' stroke-dasharray="0.1 8"' : ''}/><path d="${main}"/><circle cx="${ring[0]}" cy="${ring[1]}" r="5"/></svg>`
+
+// The line stops at a ring and only dots carry on. It stretches to any screen, so the ring is
+// drawn as two round line ends, which keep their shape.
+const { main: known, other: unknown, ring: end } = drawings['paper-trading']
+const dot = `M${end.map((at) => at.toFixed(1)).join(' ')}h0`
+const missing = `<svg class="drawing" viewBox="0 60 600 300" preserveAspectRatio="none" aria-hidden="true"><path d="${unknown}" stroke-dasharray="0.1 8"/><path d="${known}"/><path class="ring" d="${dot}"/><path class="hole" d="${dot}"/></svg><h1>Nothing<br>to chart.</h1><div class="intro"><p>This page doesn’t exist, or it has moved.</p><div class="actions"><a class="start" href="/app">Open charts</a><a class="source" href="/">Go home</a></div><nav aria-label="Markets">${symbols.map((symbol) => `<a href="${chartLink(symbol)}">${symbol}</a>`).join('')}</nav></div>`
 
 // Browsers, Cloudflare and link previews keep images by address. A new drawing needs a new one.
 const versioned = (name: string, image: string | Buffer) =>
@@ -233,6 +240,8 @@ export function discover(
     files[name] = ['image/jpeg', image.toString('base64')]
     return versioned(name, image)
   }
+  const identity = (title: string) =>
+    `<meta name="color-scheme" content="dark"><title>${title}</title><link rel="icon" href="/wyklo.svg" type="image/svg+xml"><link rel="icon" href="/wyklo-48.png" sizes="48x48"><link rel="apple-touch-icon" href="/wyklo-180.png">`
   const layout = (head: string, body: string, kind = 'guide') =>
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preload" as="font" href="/inter-core.woff2" type="font/woff2" crossorigin>${head}<link rel="stylesheet" href="/${css}"></head><body>
  <header><a class="brand" href="/">Wyklo</a><a class="open" href="/app">Open app</a></header>
@@ -289,7 +298,7 @@ export function discover(
       robots: room ? 'noindex,follow' : 'max-image-preview:large',
     }
     return (
-      `<meta name="color-scheme" content="dark"><title>${title}</title><link rel="canonical" href="${url}"><link rel="icon" href="/wyklo.svg" type="image/svg+xml"><link rel="icon" href="/wyklo-48.png" sizes="48x48"><link rel="apple-touch-icon" href="/wyklo-180.png"><link rel="alternate" type="text/plain" href="/llms.txt" title="Wyklo for AI agents">` +
+      `${identity(title)}<link rel="canonical" href="${url}"><link rel="alternate" type="text/plain" href="/llms.txt" title="Wyklo for AI agents">` +
       Object.entries(tags)
         .map(
           ([key, value]) =>
@@ -341,6 +350,7 @@ export function discover(
         .replace(/(href|src)="(?!https?:|\/|#)/g, '$1="/')
     }
   }
+  files[missingPage] = ['text/html', layout(identity('Page not found | Wyklo'), missing, 'hero missing')]
   // The preview set is bounded by the market catalog. No room state enters the build.
   for (const symbol of symbols)
     for (const frame of frameKeys) {

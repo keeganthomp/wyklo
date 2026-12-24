@@ -7,6 +7,7 @@ import { parseChart } from '../src/chart/location.ts'
 import { assets, marketPath, symbols } from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
+import { missingPage } from '../src/shared/hosts.ts'
 
 const origin = 'https://example.org'
 const font = Buffer.from([0, 127, 128, 255])
@@ -118,6 +119,22 @@ test('a reader without JavaScript gets the full list of markets and tools from t
   assert.match(built['index.html'][1].split('<body>')[1], /<a href="\/llms\.txt"/)
   const [, link] = guide.match(/For example, \S+#chart=(\S+)/)
   assert.ok(parseChart(link))
+})
+
+test('an unknown address answers 404 with a page that leads back to every chart', async () => {
+  for (const path of ['/nope', '/markets/nope', '/room/UNKNOWN/15m', '/' + missingPage]) {
+    const response = await get(path)
+    assert.equal(response.status, 404, path)
+    assert.equal(response.headers.get('content-type'), 'text/html')
+    const page = await response.text()
+    assert.match(page, /<a class="start" href="\/app">/)
+    assert.doesNotMatch(page, /rel="canonical"/)
+    // The page answers at any depth, so relative links would break.
+    assert.doesNotMatch(page, /(href|src)="(?!\/)/)
+    const charts = Array.from(page.matchAll(/#chart=([^"]+)/g), ([, link]) => parseChart(link)?.symbol)
+    assert.deepEqual(charts, symbols)
+  }
+  assert.equal(await (await get('/api/nope')).text(), '')
 })
 
 test('the legal pages name who runs the site and every company a visitor reaches', async () => {
