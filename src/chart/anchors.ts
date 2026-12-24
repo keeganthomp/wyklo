@@ -6,7 +6,7 @@ export const fibLevels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1] as const
 // A box corner can take time from one endpoint and price from the other.
 export type Anchor = { index: number; x: number; y: number }
 
-function inside(chart: Chart, x: number, y: number) {
+export function inside(chart: Chart, x: number, y: number) {
   return x >= 0 && x < chart.W && y >= 0 && y < chart.bottom
 }
 

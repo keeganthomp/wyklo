@@ -1,11 +1,8 @@
 import { createHash, ECDH } from 'node:crypto'
-import {
-  isAlertRule,
-  maxRemoteRules,
-  maxRemoteSales,
-  type AlertRule,
-  type AlertSync,
-} from '../src/shared/alert.ts'
+import { areRemoteRules, type AlertRule, type AlertSync } from '../src/shared/alert.ts'
+import { isTime } from '../src/market/timeline.ts'
+import { deadlines } from '../worker/deadlines.ts'
+import { isJson, readJson } from '../worker/json.ts'
 
 export interface Subscription {
   endpoint: string
@@ -56,10 +53,7 @@ export function isSubscription(input: unknown): input is Subscription {
     typeof endpoint === 'string' &&
     endpoint.length <= 2048 &&
     endpoints.some((pattern) => pattern.test(endpoint)) &&
-    (expirationTime == null ||
-      (Number.isSafeInteger(expirationTime) &&
-        expirationTime > Date.now() &&
-        expirationTime <= 8.64e15)) &&
+    (expirationTime == null || (isTime(expirationTime) && expirationTime > Date.now())) &&
     !!keys &&
     typeof keys === 'object' &&
     Object.keys(keys).length === 2 &&
@@ -75,44 +69,16 @@ function valid(input: unknown): input is SyncRequest {
     op === 'sync' &&
     Number.isSafeInteger(revision) &&
     revision >= 0 &&
-    Array.isArray(rules) &&
-    rules.length <= maxRemoteRules &&
-    rules.every(isAlertRule) &&
-    new Set(rules.map((rule) => rule.id)).size === rules.length &&
-    new Set(rules.filter((r) => r.amount).map((r) => r.s + ':' + r.amount)).size <= maxRemoteSales &&
+    areRemoteRules(rules) &&
     isSubscription(subscription)
   )
-}
-
-const limit = 8192
-async function parse(request: Request) {
-  if (Number(request.headers.get('content-length')) > limit) throw new Response(null, { status: 413 })
-  if (!request.body) throw new Response(null, { status: 400 })
-  const reader = request.body.getReader()
-  const bytes = Buffer.allocUnsafe(limit)
-  let n = 0
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (n + value.length > limit) throw new Response(null, { status: 413 })
-      bytes.set(value, n)
-      n += value.length
-    }
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, n))) as unknown
-  } catch (error) {
-    if (error instanceof Response) throw error
-    throw new Response(null, { status: 400 })
-  } finally {
-    reader.releaseLock()
-  }
 }
 
 // The public key only enables subscription management. The private signing key
 // and provider credentials belong to the separate, private evaluator.
 export function alertApi(key: string, open: () => Promise<Store>) {
   if (!publicKey(key)) throw Error('Invalid Web Push public key.')
-  const limits = new Map<string, number>()
+  const limits = deadlines(512)
   return {
     key,
     async handle(request: Request) {
@@ -121,22 +87,16 @@ export function alertApi(key: string, open: () => Promise<Store>) {
       if (headers.get('origin') !== new URL(request.url).origin || (site && site !== 'same-origin'))
         return new Response(null, { status: 403 })
       if (request.method !== 'POST') return new Response(null, { status: 405 })
-      if (
-        !/^application\/json(?:;|$)/i.test(headers.get('content-type') ?? '') ||
-        headers.has('content-encoding')
-      )
-        return new Response(null, { status: 415 })
+      if (!isJson(headers)) return new Response(null, { status: 415 })
       const token = /^Bearer ([\w-]{43})$/.exec(headers.get('authorization') ?? '')?.[1]
       if (!encoded(token, 32)) return new Response(null, { status: 403 })
       const device = createHash('sha256').update(token).digest('hex')
       const now = Date.now()
-      const next = Math.max(now, limits.get(device) ?? 0)
+      const next = limits.next(device, now)
       if (next > now + 7000) return new Response(null, { status: 429, headers: { 'retry-after': '1' } })
-      limits.delete(device)
-      if (limits.size >= 512) limits.delete(limits.keys().next().value!)
       limits.set(device, next + 1000)
       try {
-        const body = await parse(request)
+        const body = await readJson(request, 8192)
         if (
           body &&
           typeof body === 'object' &&

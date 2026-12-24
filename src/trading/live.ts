@@ -4,6 +4,7 @@ import {
   type Order,
   type ActiveTrigger,
   type Submission,
+  isAddress,
   triggerSlippageBps,
   triggerLifetimeDays,
 } from './contracts.ts'
@@ -150,7 +151,7 @@ function flow(title: string, changed: Action, ready: Action, sheet?: 'portfolio'
           const account = accounts.find(
             (a) => a.chains.includes('solana:mainnet') && a.features.includes(signing),
           )
-          if (!account || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(account.address)) throw Error()
+          if (!account || !isAddress(account.address)) throw Error()
           connected = { wallet, account }
           unsubscribe = wallet.features['standard:events']?.on('change', () => {
             if (!connectedAddress()) stopQuick()

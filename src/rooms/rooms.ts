@@ -1,5 +1,5 @@
 import { ease, reducedMotion } from '../shared/motion.ts'
-import { roomPath } from './invite.ts'
+import { roomLink, seatKey } from './invite.ts'
 import { sameStroke, type Drawing } from '../chart/drawings.ts'
 import type { Ticker } from '../market/assets.ts'
 import type { Frame } from '../market/timeline.ts'
@@ -85,7 +85,7 @@ export function attach(
     view,
     lines,
   }
-  sessionStorage.setItem('room:' + key, secret)
+  sessionStorage.setItem(seatKey(key), secret)
   const panel = document.createElement('aside')
   // A new session can start before the previous panel has finished leaving.
   $('roomPanel')?.remove()
@@ -413,7 +413,7 @@ export function attach(
     }
     revision = data.revision
     if (old?.symbol !== board.symbol || old?.frame !== board.frame)
-      history.replaceState(null, '', roomPath(board.symbol, board.frame) + '#room=' + key)
+      history.replaceState(null, '', roomLink(board.symbol, board.frame, key))
     if (old?.messages !== board.messages) chat(board.messages, old?.messages)
     if (follow(!old)) return
     if (old?.lines !== board.lines) lines()
@@ -700,7 +700,7 @@ export function attach(
     direct.close()
     overlay.close()
     if (!canRejoin) {
-      sessionStorage.removeItem('room:' + key)
+      sessionStorage.removeItem(seatKey(key))
       history.replaceState(null, '', '/app')
     }
     chart.setRoom(null)
@@ -822,7 +822,7 @@ export function attach(
   })
   let copiedTimer: number
   async function copyLink() {
-    const url = location.origin + roomPath(board.symbol, board.frame) + '#room=' + key
+    const url = location.origin + roomLink(board.symbol, board.frame, key)
     const input = $('shareURL')
     const label = $('copyLink').querySelector('span')!
     try {

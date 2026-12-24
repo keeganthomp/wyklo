@@ -1,4 +1,4 @@
-const storageKey = (key: string) => 'wyklo:' + key
+export const storageKey = (key: string) => 'wyklo:' + key
 export function read<T>(k: string, fallback: T, valid?: (value: unknown) => value is T): T {
   try {
     if (pending.has(k)) return pending.get(k) as T

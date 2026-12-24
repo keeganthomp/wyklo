@@ -1,21 +1,19 @@
 import { createHash, createHmac, createSecretKey, timingSafeEqual } from 'node:crypto'
+import { dayMs } from '../src/market/timeline.ts'
+import { isUuid } from '../src/shared/uuid.ts'
+import { deadlines } from '../worker/deadlines.ts'
 import { roomGate } from '../worker/room-gate.ts'
+import { budgets, expired, slowDown, type Input } from '../worker/room-rules.ts'
 
-type Input = Record<string, unknown>
 type Store = (body: Input, client: string) => Promise<unknown>
-const day = 86400000
-const uuid = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value)
 const token = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.length === 43 &&
   Buffer.from(value, 'base64url').toString('base64url') === value
-// Match the independent per-seat budgets in Firestore.
-const edit = ['edit', 18, 167] as const
-const control = ['control', 24, 250] as const
+const edit = ['edit', ...budgets.edit] as const
+const control = ['control', ...budgets.control] as const
 const mutations = new Map<unknown, readonly [string, number, number]>([
-  ['chat', ['chat', 4, 1000]],
+  ['chat', ['chat', ...budgets.chat]],
   ['add', edit],
   ['replace', edit],
   ['undo', edit],
@@ -27,33 +25,22 @@ const mutations = new Map<unknown, readonly [string, number, number]>([
 ])
 
 function deny(status = 403): never {
-  throw new Response(
-    status === 410
-      ? 'This room has ended or the link has expired.'
-      : 'Room access denied. Check your host code or invite.',
-    { status, headers: { 'cache-control': 'no-store' } },
-  )
+  throw new Response(status === 410 ? expired : 'Room access denied. Check your host code or invite.', {
+    status,
+    headers: { 'cache-control': 'no-store' },
+  })
 }
 
 // Allocate counters only after authentication. Firestore still enforces quotas
 // across replicas. Scale time for rates like 180/s to keep the math integral.
 function roomLimits() {
-  const deadlines = new Map<string, number>()
+  const limits = deadlines(4096)
   return (key: string, burst: number, interval: number, refill = 1) => {
     const now = Date.now() * refill
-    const next = Math.max(now, deadlines.get(key) ?? 0)
+    const next = limits.next(key, now)
     const wait = next - now - (burst - 1) * interval
-    if (wait > 0)
-      throw new Response('Slow down and try again shortly.', {
-        status: 429,
-        headers: {
-          'retry-after': String(Math.ceil(wait / (1000 * refill))),
-          'cache-control': 'no-store',
-        },
-      })
-    deadlines.delete(key)
-    if (deadlines.size >= 4096) deadlines.delete(deadlines.keys().next().value!)
-    deadlines.set(key, next + interval)
+    if (wait > 0) slowDown(wait / refill)
+    limits.set(key, next + interval)
   }
 }
 
@@ -70,20 +57,20 @@ export function lockedRooms(rooms: Store, signingKey: string, hostHashes: string
   return async (body: Input, client: string) => {
     const { hostCode, seatToken, room, ...data } = body
     const { op, secret } = data
-    if (!uuid(secret) || typeof op !== 'string') deny()
+    if (!isUuid(secret) || typeof op !== 'string') deny()
     if (op === 'create') {
       if (!token(hostCode) || room !== undefined || seatToken !== undefined) deny()
       const digest = createHash('sha256').update(hostCode).digest()
       let approved = false
       for (const hash of hosts) approved = timingSafeEqual(hash, digest) || approved
       if (!approved) deny()
-      const expires = Date.now() + day
+      const expires = Date.now() + dayMs
       // Key the downstream admission budget by approval, independent of
       // client-supplied network headers, seat secrets and replica affinity.
       const host = 'host-' + digest.toString('hex')
       take(host, 4, 30000)
       const result = (await rooms(data, host)) as Input
-      if (!uuid(result.room)) throw Error('Invalid room response.')
+      if (!isUuid(result.room)) throw Error('Invalid room response.')
       const payload = result.room + '.' + expires
       const invite = payload + '.' + sign('invite:' + payload)
       return { ...result, room: invite, seatToken: sign('seat:' + invite + ':' + secret) }
@@ -91,7 +78,7 @@ export function lockedRooms(rooms: Store, signingKey: string, hostHashes: string
     if (hostCode !== undefined || typeof room !== 'string' || room.length !== 94) deny()
     const [id, expires, signature] = room.split('.')
     if (
-      !uuid(id) ||
+      !isUuid(id) ||
       !/^\d{13}$/.test(expires) ||
       !matches(signature, sign('invite:' + id + '.' + expires))
     )

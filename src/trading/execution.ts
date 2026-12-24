@@ -9,6 +9,7 @@ import {
   type RpcValues,
   quoteHeadroomMs,
 } from './contracts.ts'
+import { toBase64 } from '../shared/bytes.ts'
 import { apiUrl } from '../shared/hosts.ts'
 
 export async function api<T>(body: object, token?: string, timeout = 10000): Promise<T> {
@@ -54,7 +55,7 @@ export async function dispatch(q: Submission, bytes: Uint8Array, order: Ticket, 
       target: order.target,
       signedTransaction:
         ('toBase64' in bytes && typeof bytes.toBase64 === 'function' ? bytes.toBase64() : undefined) ??
-        btoa(String.fromCharCode(...bytes)),
+        toBase64(bytes),
     },
     token,
     receiptTimeoutMs,

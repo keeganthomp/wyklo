@@ -1,5 +1,6 @@
 import { ease, reducedMotion } from '../shared/motion.ts'
 import { ungroupDecimal } from './decimal.ts'
+import { touchQuery } from './dom.ts'
 
 // Keep decimal text intact until validation, including trailing zeros.
 export function editDecimal(value: string, key: string, replace = false) {
@@ -16,7 +17,7 @@ export function orderKeypad(
   amount: HTMLInputElement,
   limit?: HTMLInputElement,
 ) {
-  const mobile = matchMedia('(max-width: 800px), (pointer: coarse)')
+  const mobile = matchMedia(touchQuery)
   const inputs = limit ? [amount, limit] : [amount]
   let field = amount
   let replace = false

@@ -6,12 +6,21 @@ import { Market, fresh, windowStart } from './market/market.ts'
 import { Chart } from './chart/chart.ts'
 import { chartOptions, chartStyles, defaults } from './chart/options.ts'
 import { icon } from './ui/icons.ts'
-import { frames, periods, frameKeys, isFrame, type Frame, type Period } from './market/timeline.ts'
+import {
+  daySeconds,
+  frames,
+  periods,
+  frameKeys,
+  isFrame,
+  type Frame,
+  type Period,
+} from './market/timeline.ts'
 import { studies } from './chart/indicators.ts'
 import { price, compact } from './shared/format.ts'
+import { chartHash, hashTarget, roomHash } from './shared/hosts.ts'
 import { keys } from './shared/keys.ts'
 import { read, save } from './shared/storage.ts'
-import { $, on, html, setText, active, dropdown, toggle, paperOnly } from './ui/dom.ts'
+import { $, on, html, setText, active, dropdown, toggle, paperOnly, touchQuery } from './ui/dom.ts'
 import {
   dialog,
   tradePanel,
@@ -29,7 +38,7 @@ import { bindTicket } from './ui/ticket.ts'
 import { anticipate, bindWatchlist, showChange } from './ui/watchlist.ts'
 
 // Block browser selection menus without canceling clicks, pinch, pan or drawing.
-const touchChart = matchMedia('(max-width: 800px), (pointer: coarse)')
+const touchChart = matchMedia(touchQuery)
 function keepChartGesture(event: Event) {
   if (!touchChart.matches) return
   const target = event.target
@@ -62,7 +71,7 @@ let symbol = read<Ticker>('symbol', firstChart.symbol, isTicker),
   range: Period | '' = ''
 const entry = new URL(location.href)
 const startFrame = entry.searchParams.get('frame')
-if (isFrame(startFrame) && !entry.hash.startsWith('#room=')) {
+if (isFrame(startFrame) && !entry.hash.startsWith(roomHash)) {
   symbol = firstChart.symbol
   frame = startFrame
   entry.searchParams.delete('frame')
@@ -353,7 +362,7 @@ on('type', () =>
   ),
 )
 function indicators() {
-  const intraday = frames[frame] < 86400
+  const intraday = frames[frame] < daySeconds
   choice(
     'Indicators',
     keys(studies).map((k) => [
@@ -572,13 +581,13 @@ document.addEventListener('keydown', (e) => {
     else $(commands[k]).click()
   }
 })
-const chartLink = () => location.hash.startsWith('#chart=')
+const chartLink = () => hashTarget(chartHash)
 async function openChartLink() {
-  const hash = location.hash
+  const token = chartLink()
   const links = await import('./chart/location.ts').catch(() => null)
-  if (chart.room || hash !== location.hash) return false
+  if (chart.room || token !== chartLink()) return false
   if (!links) return notify('Chart link unavailable. Reload to retry.')
-  const target = links.parseChart(hash.slice(7))
+  const target = links.parseChart(token!)
   history.replaceState(history.state, '', '/app')
   if (!target) return notify('Invalid chart link.')
   if (
@@ -593,9 +602,9 @@ async function openChartLink() {
   select(target.symbol, target.frame, undefined, '', true)
   return true
 }
-if (!chartLink() || !(await openChartLink())) select(symbol, frame)
+if (chartLink() === undefined || !(await openChartLink())) select(symbol, frame)
 market.start(watchlist.visible)
-if (entry.searchParams.get('alerts') === '1' && !entry.hash.startsWith('#room=')) {
+if (entry.searchParams.get('alerts') === '1' && !entry.hash.startsWith(roomHash)) {
   const url = new URL(location.href)
   url.searchParams.delete('alerts')
   history.replaceState(history.state, '', url)
@@ -629,13 +638,13 @@ share.addEventListener('pointerenter', warmShare, { once: true })
 share.addEventListener('focus', warmShare, { once: true })
 function handleInvite() {
   if (chart.room) {
-    history.replaceState(null, '', '#room=' + chart.room.key)
+    history.replaceState(null, '', roomHash + chart.room.key)
     notify('Leave this room before opening another link.')
-  } else if (location.hash.startsWith('#room=')) openShare()
-  else if (chartLink()) openChartLink()
+  } else if (location.hash.startsWith(roomHash)) openShare()
+  else if (chartLink() !== undefined) openChartLink()
 }
 window.addEventListener('hashchange', handleInvite)
-if (location.hash.startsWith('#room=')) handleInvite()
+if (location.hash.startsWith(roomHash)) handleInvite()
 
 // A release replaces every script. Fetch the on-demand ones once the page settles, so alerts, sharing
 // and the rest still open in a tab that outlives this release.

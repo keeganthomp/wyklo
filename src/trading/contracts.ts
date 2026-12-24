@@ -1,5 +1,8 @@
 import type { Ticker } from '../market/assets.ts'
 
+export const isAddress = (value: unknown): value is string =>
+  typeof value === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value)
+
 // Shared by order construction, the review screen and Worker validation.
 export const triggerSlippageBps = 50
 export const triggerLifetimeDays = 7

@@ -1,5 +1,6 @@
 import type { Ticker } from '../../src/market/assets.ts'
 import {
+  dayMs,
   frames,
   normalize,
   trim,
@@ -28,7 +29,6 @@ const settleMs = 2000
 const extendMs = 5000
 // Enough to keep every chart within the Birdeye budget when all are open at once.
 const slowest = 30
-const day = 86400000
 
 // The last read, and a copy carried forward by live prices.
 interface Saved extends History {
@@ -53,7 +53,7 @@ export function historyCache(source: HistorySource, recent: ReturnType<typeof re
   // can still load after a busy day, and so can one with a gap in its candles.
   function spend(candles: number, needed: boolean) {
     const now = Date.now()
-    units = Math.min(full, units + ((now - counted) * source.dailyBudget) / day)
+    units = Math.min(full, units + ((now - counted) * source.dailyBudget) / dayMs)
     counted = now
     const cost = source.cost(candles)
     if (units - cost < (needed ? 0 : reserve)) return false

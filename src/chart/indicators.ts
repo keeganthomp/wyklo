@@ -1,4 +1,4 @@
-import type { Candle } from '../market/timeline.ts'
+import { daySeconds, type Candle } from '../market/timeline.ts'
 
 export type Study = keyof typeof studies
 export type SeriesKey = Exclude<Study, 'volume'> | 'upper' | 'lower' | 'signal'
@@ -136,7 +136,7 @@ export function createSeries(bars: Candle[], enabled: Study[], warmup: number[] 
     updates.push((from) => {
       for (let i = Math.max(from, lead); i < size; i++) {
         const b = bars[i - lead]
-        const day = Math.floor(b[0] / 86400)
+        const day = Math.floor(b[0] / daySeconds)
         const carry = i > lead && day === days[i - 1]
         const paid = b.length > 6 ? b[6]! : (b[2] + b[3] + b[4]) / 3
         days[i] = day

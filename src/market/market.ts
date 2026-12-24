@@ -385,7 +385,7 @@ export class Market {
       if (!updateBar(entry, frames[f], price, time / 1000) || size === entry.bars.length) continue
       // Background ticks can run for days without a history refresh. Preserve
       // a full UTC session for VWAP and leave the visible chart's anchors alone.
-      const limit = Math.max(historySize, 86400 / frames[f])
+      const limit = Math.max(historySize, daySeconds / frames[f])
       if (key !== this.key) Object.assign(entry, trim(entry.bars, entry.warmup, limit))
       if (f === '15m') {
         const { open, high, low, volume } = stats(entry.bars)

@@ -11,6 +11,8 @@ export class Stopped extends Error {
   }
 }
 
+export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
 export const patience = { wallet: 120_000, network: 60_000 }
 
 const declined = (e: unknown) =>

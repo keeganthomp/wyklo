@@ -7,13 +7,14 @@ import {
   type DocumentReference,
   type DocumentSnapshot,
 } from '@google-cloud/firestore'
+import { dayMs } from '../src/market/timeline.ts'
 import { type AlertEvent, type AlertRule, type AlertSync } from '../src/shared/alert.ts'
 import { isSubscription, type Subscription, type SyncRequest } from './alert-api.ts'
+import { isConflict } from './conflict.ts'
 
-const day = 86400000
 const pilotSize = 12
 const checkInterval = 45000
-const lease = 7 * day
+const lease = 7 * dayMs
 
 interface Changes {
   get(ref: DocumentReference): Promise<DocumentSnapshot>
@@ -128,8 +129,7 @@ export function alertStore(db: Firestore, clock: () => number = () => Date.now()
         await batch.commit()
         return result
       } catch (error) {
-        const code = (error as { code?: number }).code
-        if (retry >= 6 || (code !== 5 && code !== 6 && code !== 9 && code !== 10)) throw error
+        if (retry >= 6 || !isConflict(error)) throw error
         await wait(Math.random() * (8 << retry))
       }
     }
@@ -183,7 +183,7 @@ export function alertStore(db: Firestore, clock: () => number = () => Date.now()
         throw new Response(null, { status: 410 })
       if (state && revision < state.revision) return reply(state)
       const rotated = state && !sameSubscription(subscription, state.subscription)
-      const refresh = !state || rotated || state.expiresAt.toMillis() <= now + lease - day
+      const refresh = !state || rotated || state.expiresAt.toMillis() <= now + lease - dayMs
       const prior = new Map(state?.rules.map((r) => [r.id, r]))
       for (const rule of rules) {
         const old = prior.get(rule.id)

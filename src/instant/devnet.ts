@@ -6,9 +6,11 @@ import type { Instruction } from '@solana/instructions'
 import { getTransactionDecoder } from '@solana/transactions'
 import { getBase58Decoder } from '@solana/codecs-strings'
 import type { Ticker } from '../market/assets.ts'
-import { hasKey } from '../shared/keys.ts'
+import { daySeconds } from '../market/timeline.ts'
+import { fromBase64, sameBytes, toBase64 } from '../shared/bytes.ts'
+import { keys } from '../shared/keys.ts'
 import { signing, type TradingWallet } from '../trading/wallet.ts'
-import { Stopped } from './attempt.ts'
+import { Stopped, wait } from './attempt.ts'
 import { forgetTradingKey, newTradingKey, tradingKey } from './keys.ts'
 import * as program from './program.ts'
 import { buildTransaction, type Options } from './transaction.ts'
@@ -20,14 +22,13 @@ const MILLIONTHS = 1_000_000
 /** Test dollars are free, so there is always this much to add. */
 const TEST_MONEY = 1_000
 /** Seven days, less two minutes in case this computer's clock is ahead of Solana's. */
-const SESSION_SECONDS = 604_800 - 120
-const DAY = 86_400
+const SESSION_SECONDS = 7 * daySeconds - 120
 /** What the panel promises: $25 a day lost to bad prices. */
 const LIMITS = {
   loss: 25 * MILLIONTHS,
-  lossPerSecond: Math.floor((25 * MILLIONTHS) / DAY),
+  lossPerSecond: Math.floor((25 * MILLIONTHS) / daySeconds),
   volume: 100_000 * MILLIONTHS,
-  volumePerSecond: Math.floor((100_000 * MILLIONTHS) / DAY),
+  volumePerSecond: Math.floor((100_000 * MILLIONTHS) / daySeconds),
 }
 /** The most a version 0 transaction can hold, in bytes. */
 const MAX_SIZE = 1_232
@@ -44,10 +45,6 @@ const BLOCK_AGE = 30_000
 
 /** Solana tried a transaction and did not send it. */
 const REJECTED = -32002
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
-const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
 
 async function rpc<T>(method: string, ...params: unknown[]): Promise<T> {
   const response = await fetch(RPC, {
@@ -176,7 +173,7 @@ function priceBook(load: (symbol: Ticker) => Promise<Posted & { age: number }>) 
 /** The signatures and message a wallet returned must be for exactly what it was given. */
 function sameMessage(before: Uint8Array, after: Uint8Array) {
   const [a, b] = [before, after].map((bytes) => getTransactionDecoder().decode(bytes).messageBytes)
-  return a.length === b.length && a.every((byte, i) => byte === b[i])
+  return sameBytes(a, b)
 }
 
 /** A price the gate has just put on chain, and the accounts that hold it. */
@@ -220,9 +217,7 @@ export function devnetVault(gate: string): Vault {
   /** Read the vault and what it holds. */
   async function refresh() {
     const { at } = connected!
-    const symbols = Object.keys(program.markets).filter((key) =>
-      hasKey(program.markets, key),
-    ) as Ticker[]
+    const symbols = keys(program.markets)
     const mints = [program.devnet.usdc, ...symbols.map((symbol) => program.markets[symbol].mint)]
     const tokens = await Promise.all(
       mints.map(async (mint) => (await program.tokenAccount(at.vault, mint))[0]),
@@ -280,7 +275,7 @@ export function devnetVault(gate: string): Vault {
       last = { latest, signature, more: i < wires.length - 1 }
       if (i === 0) step.sent()
       step.signal.throwIfAborted()
-      await rpc('sendTransaction', base64(wire), {
+      await rpc('sendTransaction', toBase64(wire), {
         encoding: 'base64',
         preflightCommitment: 'confirmed',
       })
@@ -306,7 +301,7 @@ export function devnetVault(gate: string): Vault {
     step.sent()
     // The gate answers once the order is final.
     const { signature, landed } = await ask<{ signature: string; landed?: boolean }>('/send', {
-      transaction: base64(transaction),
+      transaction: toBase64(transaction),
     })
     last = { latest, signature }
     if (!(landed ?? (await settled(last)))) throw new Stopped('failed')

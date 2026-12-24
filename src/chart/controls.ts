@@ -1,5 +1,5 @@
 import { reducedMotion } from '../shared/motion.ts'
-import { hitAnchor, hitStroke } from './anchors.ts'
+import { hitAnchor, hitStroke, inside } from './anchors.ts'
 import type { Chart, Pixel } from './chart.ts'
 import { candleIndex, type Candle } from '../market/timeline.ts'
 import { assets } from '../market/assets.ts'
@@ -258,7 +258,7 @@ export function bindControls(chart: Chart) {
       }
     }
     dragState = beginDrag(p, e.timeStamp, e.pointerType === 'touch' && chart.tool === 'cross')
-    if (!drawingClick && p[0] >= 0 && p[0] < chart.W && p[1] >= 0 && p[1] < chart.bottom) {
+    if (!drawingClick && inside(chart, ...p)) {
       if (dragState.touch) dragState.inspectAt = e.timeStamp + holdMs
       else dragState.click = e.pointerType === 'mouse' && !e.ctrlKey && !e.metaKey && !e.altKey
     }

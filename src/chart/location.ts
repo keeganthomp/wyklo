@@ -2,6 +2,7 @@ import { reducedMotion } from '../shared/motion.ts'
 import type { Chart } from './chart.ts'
 import { isTicker, type Ticker } from '../market/assets.ts'
 import { candleIndex, isFrame, type Frame } from '../market/timeline.ts'
+import { chartHash } from '../shared/hosts.ts'
 import { clamp, levelInput, price as formatPrice } from '../shared/format.ts'
 
 interface MarketLocation {
@@ -19,7 +20,7 @@ export function locationToken(level: MarketLocation | CandleLocation) {
     ? market + ':' + level.time + ':' + levelInput(level.symbol, level.price)
     : market
 }
-export const fragment = (level: MarketLocation | CandleLocation) => '#chart=' + locationToken(level)
+export const fragment = (level: MarketLocation | CandleLocation) => chartHash + locationToken(level)
 export const describe = (level: MarketLocation | CandleLocation) =>
   level.symbol +
   ' · ' +

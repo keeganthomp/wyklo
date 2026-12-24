@@ -5,3 +5,9 @@ export const apiOrigin = 'https://api.wyklo.com'
 
 export const apiUrl = (path: string) =>
   (globalThis.location?.origin === siteOrigin ? apiOrigin : '') + path
+
+// A link keeps its target after the hash, so the server never sees it.
+export const chartHash = '#chart='
+export const roomHash = '#room='
+export const hashTarget = (prefix: string) =>
+  location.hash.startsWith(prefix) ? location.hash.slice(prefix.length) : undefined

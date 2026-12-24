@@ -1,9 +1,10 @@
+import { roomHash } from '../shared/hosts.ts'
 import { figure } from './figure.ts'
 import { strands } from './strands.ts'
 
 // Older invites predate the dedicated workspace route.
 function followInvite() {
-  if (location.hash.startsWith('#room=')) location.replace('/app' + location.hash)
+  if (location.hash.startsWith(roomHash)) location.replace('/app' + location.hash)
 }
 followInvite()
 window.addEventListener('hashchange', followInvite)

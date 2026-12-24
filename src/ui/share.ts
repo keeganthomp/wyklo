@@ -6,7 +6,8 @@ import { $, on } from './dom.ts'
 import { dialog, item, modal, close, notify } from './dialogs.ts'
 import { icon } from './icons.ts'
 import { read, save } from '../shared/storage.ts'
-import { apiUrl } from '../shared/hosts.ts'
+import { seatKey } from '../rooms/invite.ts'
+import { apiUrl, hashTarget, roomHash } from '../shared/hosts.ts'
 
 const signedLink = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.\d{13}\.[\w-]{43}$/
 const codeFormat = /^[\w-]{43}$/
@@ -38,7 +39,7 @@ async function post<T>(data: object): Promise<T> {
 export async function open(context: RoomContext, create = false) {
   const { chart } = context
   const locked = !!document.querySelector('meta[name="wyklo-locked-rooms"][content="true"]')
-  const invite = () => (location.hash.startsWith('#room=') ? location.hash.slice(6) : undefined)
+  const invite = () => hashTarget(roomHash)
   const room = invite()
   const saveImage = (event: MouseEvent) => {
     if (chart.hidden || !chart.drawings.length)
@@ -91,7 +92,7 @@ export async function open(context: RoomContext, create = false) {
   const needsCode = locked && !room
   const saved = read('nickname', '')
   // A retry must reuse the same seat, especially for the host.
-  const returning = room && sessionStorage.getItem('room:' + room)
+  const returning = room && sessionStorage.getItem(seatKey(room))
   const secret = returning || crypto.randomUUID()
   let joined = false
   // Load the room chunk while guests read the prompt or type a name.
@@ -122,7 +123,7 @@ export async function open(context: RoomContext, create = false) {
 
   function expired(error: unknown) {
     if (!room || !(error instanceof Error) || !('status' in error) || error.status !== 410) return false
-    sessionStorage.removeItem('room:' + room)
+    sessionStorage.removeItem(seatKey(room))
     history.replaceState(null, '', '/app')
     notify(error.message)
     return true

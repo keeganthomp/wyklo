@@ -1,10 +1,11 @@
-import { eachAnchor, fibLevels, moveAnchor, type Anchor } from './anchors.ts'
+import { eachAnchor, fibLevels, inside, moveAnchor, type Anchor } from './anchors.ts'
 import type { ChartOptions } from './options.ts'
 import { assets, type Ticker } from '../market/assets.ts'
 import {
   type Candle,
   type Frame,
   candleIndex,
+  daySeconds,
   historySize,
   latestCandle,
   timeline,
@@ -402,7 +403,9 @@ export class Chart {
       this.size = bars.length
       this.enabled = enabled
       this.activeStudies =
-        frames[f] >= 86400 && enabled.includes('vwap') ? enabled.filter((k) => k !== 'vwap') : enabled
+        frames[f] >= daySeconds && enabled.includes('vwap')
+          ? enabled.filter((k) => k !== 'vwap')
+          : enabled
       this.history = createSeries(bars, this.activeStudies, warmup)
       this.ind = this.history.values
       this.bounds = overlays.filter((k) => this.ind[k]).map((k) => this.ind[k]!)
@@ -473,7 +476,7 @@ export class Chart {
         px = round(x(i))
       if (Math.floor(t / interval) % spacing || px < 20 || px > W - 16) continue
       if (this.opts.grid) line(c, px, 0, px, H, grid)
-      label(c, date(t, false, interval >= 86400), px, H + 16, quiet, 'center')
+      label(c, date(t, false, interval >= daySeconds), px, H + 16, quiet, 'center')
       times.push(px)
     }
     line(c, 0, H + 0.5, w, H + 0.5, raise)
@@ -638,7 +641,7 @@ export class Chart {
         if (
           data === ind.vwap &&
           i > first &&
-          (Math.floor(bars[i][0] / 86400) !== Math.floor(bars[i - 1][0] / 86400) ||
+          (Math.floor(bars[i][0] / daySeconds) !== Math.floor(bars[i - 1][0] / daySeconds) ||
             !Number.isFinite(data[i - 1]))
         )
           c.moveTo(x(i), py)
@@ -772,7 +775,7 @@ export class Chart {
   // Keep pinned inspection local. Room pointers follow the active cursor,
   // never a saved market coordinate, and exports omit the overlay entirely.
   pin([x, y]: Pixel) {
-    if (!(x >= 0 && x < this.W && y >= 0 && y < this.bottom) || !this.bars.length) return
+    if (!inside(this, x, y) || !this.bars.length) return
     const value = this.value(y)
     if (!Number.isFinite(value) || value <= 0) return
     const i = clamp(Math.floor(this.start + x / this.dx), this.first, this.last)
@@ -906,7 +909,7 @@ export class Chart {
       o.clip()
       if (moving && anchor && this.cursor) {
         const [x, y] = this.cursor
-        if (x >= 0 && x < W && y >= 0 && y < this.bottom)
+        if (inside(this, x, y))
           draft = moveAnchor(original, anchor, hit?.point ?? [this.timeAt(x), this.value(y)])
         this.draw(o, draft)
       }
@@ -915,7 +918,7 @@ export class Chart {
     } else if (hit) handle(o, hit.x, hit.y, true)
     if (this.touching && drawing && this.cursor && this.tool !== 'brush') {
       const [x, y] = this.cursor
-      if (x >= 0 && x < W && y >= 0 && y < this.bottom) {
+      if (inside(this, x, y)) {
         const [time, value] = hit?.point ?? [this.timeAt(x), this.value(y)]
         const info = date(time, true) + ' UTC  ·  ' + price(sym, value)
         const width = Math.ceil(o.measureText(info).width) + 20
@@ -959,7 +962,9 @@ export class Chart {
     const b = bars[i]
     if (reading) this.legend.style.setProperty('--direction', direction(b))
     const partial =
-      ind.vwap && bars[0][0] % 86400 && Math.floor(b[0] / 86400) === Math.floor(bars[0][0] / 86400)
+      ind.vwap &&
+      bars[0][0] % daySeconds &&
+      Math.floor(b[0] / daySeconds) === Math.floor(bars[0][0] / daySeconds)
     const labels = (this.readouts[i] ??= [
       price(sym, b[1]),
       price(sym, b[2]),

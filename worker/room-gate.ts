@@ -1,20 +1,21 @@
+import { dayMs } from '../src/market/timeline.ts'
+import { deadlines } from './deadlines.ts'
+
 // Shed bursts before database work. This bounded cache is per process or isolate.
 // Durable admission and mutation quotas are enforced separately in the database.
-const deadlines = new Map<string, number>()
+const limits = deadlines(4096)
 function take(key: string, burst: number, period: number) {
   const now = Date.now()
-  const next = Math.max(now, deadlines.get(key) ?? 0)
+  const next = limits.next(key, now)
   if (next - now >= burst * period)
     throw new Response('Too many requests. Try again shortly.', {
       status: 429,
       headers: { 'retry-after': '1', 'cache-control': 'no-store' },
     })
-  deadlines.delete(key)
-  if (deadlines.size >= 4096) deadlines.delete(deadlines.keys().next().value!)
-  deadlines.set(key, next + period)
+  limits.set(key, next + period)
 }
 const encoder = new TextEncoder()
-async function digest(key: string) {
+export async function digest(key: string) {
   const hash = await crypto.subtle.digest('SHA-256', encoder.encode(key))
   return Array.from(new Uint8Array(hash, 0, 16), (b) => b.toString(16).padStart(2, '0')).join('')
 }
@@ -48,7 +49,7 @@ export async function roomGate(key: string, { op, secret, room }: Record<string,
     throw new Response('Invalid room operation.', { status: 400 })
   if (op === 'create' || op === 'join') {
     take('door:' + key, key === 'shared' ? 80 : 24, key === 'shared' ? 25 : 250)
-    return key === 'shared' ? key : digest('room:' + Math.floor(Date.now() / 86400000) + ':' + key)
+    return key === 'shared' ? key : digest('room:' + Math.floor(Date.now() / dayMs) + ':' + key)
   }
   if (
     typeof secret !== 'string' ||

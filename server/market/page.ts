@@ -1,5 +1,5 @@
 import type { Ticker } from '../../src/market/assets.ts'
-import { candleIndex, daySeconds, type Candle } from '../../src/market/timeline.ts'
+import { candleIndex, dayMs, daySeconds, type Candle } from '../../src/market/timeline.ts'
 import { compact, percent, price } from '../../src/shared/format.ts'
 import type { History } from './history.ts'
 
@@ -40,7 +40,7 @@ const tone = (value: number) => (value < 0 ? 'down' : 'up')
 export function marketQuote(symbol: Ticker, { bars, updated }: History, now = Date.now()) {
   const last = bars.at(-1)
   // An old price with a fresh-looking page is worse than no price.
-  if (!last || now - updated > daySeconds * 1000) return ''
+  if (!last || now - updated > dayMs) return ''
   const [time, open, high, low, close, volume] = last
   const today = time === Math.floor(now / 1000 / daySeconds) * daySeconds
   const rows: [string, string, string?][] = []

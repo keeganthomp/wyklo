@@ -1,6 +1,7 @@
 import { type Ticker, assets } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
 import type { AlertRule } from '../shared/alert.ts'
+import { storageKey } from '../shared/storage.ts'
 import { val, money, number, price } from '../shared/format.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
 import { $, active as press, on, rows, setText } from './dom.ts'
@@ -217,7 +218,7 @@ store.changed = () => {
   renderList()
 }
 window.addEventListener('storage', (event) => {
-  if (event.key === 'wyklo:alertBook' || event.key === null) store.reload()
+  if (event.key === storageKey('alertBook') || event.key === null) store.reload()
 })
 window.addEventListener('pageshow', () => store.reload())
 document.addEventListener('visibilitychange', () => {

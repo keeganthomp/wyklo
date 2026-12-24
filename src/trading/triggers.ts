@@ -3,6 +3,7 @@ import { type Order, type ActiveTrigger, triggerSlippageBps, triggerLifetimeDays
 import { getBase58Decoder } from '@solana/codecs-strings'
 import { api } from './execution.ts'
 import { symbols, assets, checkPricePrecision, usdc } from '../market/assets.ts'
+import { dayMs } from '../market/timeline.ts'
 
 interface TriggerHistory {
   id: string
@@ -84,7 +85,7 @@ export function termsFor(order: Order, taker: string) {
     triggerCondition: buy ? 'below' : 'above',
     triggerPriceUsd: target,
     slippageBps: triggerSlippageBps,
-    expiresAt: Date.now() + triggerLifetimeDays * 86400000,
+    expiresAt: Date.now() + triggerLifetimeDays * dayMs,
   }
 }
 export async function createTrigger(connection: Connection, order: Order, active: Active) {

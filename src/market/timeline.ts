@@ -11,6 +11,9 @@ export type Candle = [
   average?: number,
 ]
 export const daySeconds = 86400
+export const dayMs = daySeconds * 1000
+// Milliseconds a Date can hold. Anything beyond would throw when formatted.
+export const isTime = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= 8.64e15
 // The most candles a chart keeps, except where a full day needs more.
 export const historySize = 400
 export type Frame = keyof typeof frames
@@ -21,8 +24,8 @@ export const frames = {
   '15m': 900,
   '1h': 3600,
   '4h': 14400,
-  '1D': 86400,
-  '1W': 604800,
+  '1D': daySeconds,
+  '1W': 7 * daySeconds,
 }
 export function isFrame(value: unknown): value is Frame {
   return hasKey(frames, value)

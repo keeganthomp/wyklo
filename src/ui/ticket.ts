@@ -1,10 +1,10 @@
 import type { Chart } from '../chart/chart.ts'
 import type { Estimate } from '../trading/orders.ts'
 import type { Trade } from '../rooms/protocol.ts'
-import { assets, dollarCents, type Ticker } from '../market/assets.ts'
+import { assetName, assets, dollarCents, type Ticker } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
 import { money, levelInput, number, price, val } from '../shared/format.ts'
-import { read, save } from '../shared/storage.ts'
+import { read, save, storageKey } from '../shared/storage.ts'
 import {
   type PaperOrder,
   isPaperAccount,
@@ -314,8 +314,8 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   window.addEventListener('storage', (e) => {
     // Wake up an idle tab when another tab adds the first alert.
-    if (!alerts && e.key === 'wyklo:alertBook' && e.newValue) void resumeAlerts()
-    if (e.key === 'wyklo:account' || e.key === null) {
+    if (!alerts && e.key === storageKey('alertBook') && e.newValue) void resumeAlerts()
+    if (e.key === storageKey('account') || e.key === null) {
       account = readAccount()
       syncOrders()
       fillsChanged()
@@ -354,7 +354,7 @@ export function bindTicket(chart: Chart, market: Market) {
     })
   }
   function ticket() {
-    setText($('orderTitle'), assets[market.symbol].name.split(' · ')[0])
+    setText($('orderTitle'), assetName(market.symbol))
     updatePrice()
     if (paper) {
       const order = currentDraft()
@@ -797,7 +797,7 @@ export function bindTicket(chart: Chart, market: Market) {
     on('reloadAlerts', () => location.reload())
   }
   try {
-    if (localStorage.getItem('wyklo:alertBook') || read('alerts', []).length) void resumeAlerts()
+    if (localStorage.getItem(storageKey('alertBook')) || read('alerts', []).length) void resumeAlerts()
   } catch {
     // The dialog explains unavailable storage when the user opens it.
   }

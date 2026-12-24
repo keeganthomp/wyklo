@@ -1,10 +1,10 @@
-import { assets, dollarCents, type Ticker } from '../market/assets.ts'
+import { assetName, dollarCents, type Ticker } from '../market/assets.ts'
 import { money, quantity } from '../shared/format.ts'
 import { reducedMotion } from '../shared/motion.ts'
 import { bindDecimal, decimalText, groupDecimal } from '../ui/decimal.ts'
 import { close, dialog, modal, notify } from '../ui/dialogs.ts'
 import { $, active, setText } from '../ui/dom.ts'
-import { icon, svg } from '../ui/icons.ts'
+import { icon, svg, vaultShapes } from '../ui/icons.ts'
 import { orderKeypad } from '../ui/keypad.ts'
 import { attempt, Stopped } from './attempt.ts'
 import type { Account, Step, Vault } from './vault.ts'
@@ -39,13 +39,8 @@ const markup = `
   <button class="primary act"><span></span></button>
   <button class="aside"></button>`
 
-const shapes = {
-  wallet: 'M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 7a2 2 0 0 1 2-2h10v2M16 13.5h.01',
-  lock: 'M8 11V8a4 4 0 0 1 8 0v3M6 11h12v9H6zM12 14.5v2',
-  candles: 'M7 4v3m0 8v4M4.500 7h5v8h-5zM17 5v4m0 7v3M14.500 9h5v7h-5z',
-}
 const figure = `<div class="path" aria-hidden="true">
-  <span>${svg('', shapes.wallet)}Your wallet</span><i></i><span>${svg('', shapes.lock)}Your vault</span><i></i><span>${svg('', shapes.candles)}The market</span>
+  <span>${svg('', vaultShapes.wallet)}Your wallet</span><i></i><span>${svg('', vaultShapes.lock)}Your vault</span><i></i><span>${svg('', vaultShapes.candles)}The market</span>
 </div>`
 
 export function instantPanel(vault: Vault, market: Market) {
@@ -193,7 +188,7 @@ export function instantPanel(vault: Vault, market: Market) {
     screen = next
     problem = ''
     root.dataset.screen = next
-    const title = titles[next] || assets[market.symbol()].name.split(' · ')[0]
+    const title = titles[next] || assetName(market.symbol())
     setText($('title'), title + (vault.practice ? ' · Pretend money' : ''))
     input.value = groupDecimal(amount)
     active(buyButton, buy)

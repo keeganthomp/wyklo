@@ -1,4 +1,4 @@
-import { type Submission, type Result, recoveryWindowMs } from './contracts.ts'
+import { type Submission, type Result, isAddress, recoveryWindowMs } from './contracts.ts'
 import { api, rpc } from './execution.ts'
 
 // One active submission per wallet, shared by every tab on this origin.
@@ -39,7 +39,7 @@ export function outstanding() {
       const name = localStorage.key(i)
       if (!name?.startsWith(prefix)) continue
       const address = name.slice(prefix.length)
-      if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) continue
+      if (!isAddress(address)) continue
       const entry = previous(address)
       if (entry && !entry.closed) return { address, entry }
     }

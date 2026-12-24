@@ -1,4 +1,5 @@
 import { assets, checkPricePrecision, isTicker, type Ticker, type Currency } from '../market/assets.ts'
+import { isTime } from '../market/timeline.ts'
 
 export interface PaperOrder {
   symbol: Ticker
@@ -54,9 +55,7 @@ function validFill(f: PaperFill) {
     positive(f.mark) &&
     positive(f.receive) &&
     f.receive === received(f, f.mark) &&
-    Number.isSafeInteger(f.at) &&
-    f.at >= 0 &&
-    f.at <= 8.64e15
+    isTime(f.at)
   )
 }
 

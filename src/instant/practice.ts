@@ -1,9 +1,9 @@
 import type { Ticker } from '../market/assets.ts'
-import { Stopped } from './attempt.ts'
+import { dayMs } from '../market/timeline.ts'
+import { Stopped, wait } from './attempt.ts'
 import type { Account, Step, Vault } from './vault.ts'
 
-const week = 7 * 86_400_000
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const week = 7 * dayMs
 
 /**
  * A pretend vault for trying the panel. No wallet, network or money is involved.

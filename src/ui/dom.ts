@@ -35,6 +35,8 @@ type ElementFor<K> = K extends InputId
             ? HTMLImageElement
             : HTMLElement
 
+// Small screens and touch devices.
+export const touchQuery = '(max-width: 800px), (pointer: coarse)'
 export const paperOnly = !!globalThis.document?.querySelector('meta[name="wyklo-paper-only"]')
 export const $ = <K extends string>(id: K) => document.getElementById(id) as ElementFor<K>
 export const on = (id: string, fn: (event: MouseEvent) => void) => ($(id).onclick = fn)
