@@ -20,14 +20,14 @@ const compress = promisify(gzip)
 const quoted = new Map(symbols.map((symbol) => [marketPath(symbol), symbol]))
 const quoteWaitMs = 2000
 const assetBytesPerSecond = 4 * 1024 * 1024
-const security = {
+const security = (connect: string[]) => ({
   'content-security-policy': [
     "default-src 'self'",
     // Cloudflare adds its cookie-free analytics script to pages it serves.
     "script-src 'self' https://static.cloudflareinsights.com",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' blob:",
-    `connect-src 'self' ${apiOrigin} https://api.jup.ag`,
+    `connect-src 'self' ${[apiOrigin, 'https://api.jup.ag', ...connect].join(' ')}`,
     "base-uri 'none'",
     "object-src 'none'",
     "form-action 'self'",
@@ -38,7 +38,7 @@ const security = {
   'x-frame-options': 'DENY',
   'cross-origin-resource-policy': 'same-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
-}
+})
 
 function requestUrl(req: IncomingMessage) {
   const { host } = req.headers
@@ -88,6 +88,7 @@ export function createAppServer(
     edgeKey,
     alerts,
     market,
+    connect = [],
   }: {
     liveTrading?: boolean
     trustedEdge?: boolean
@@ -95,8 +96,11 @@ export function createAppServer(
     edgeKey?: string
     alerts?: ReturnType<typeof alertApi>
     market?: MarketData
+    // Other sites that pages may talk to.
+    connect?: string[]
   } = {},
 ) {
+  const always = Object.entries(security(connect))
   const serveMarket = market && marketRoutes(market)
   const digest = (text: string) => createHash('sha256').update(text).digest()
   const edge = edgeKey ? digest(edgeKey) : undefined
@@ -135,7 +139,7 @@ export function createAppServer(
   const compressed = new Map<string, { origin: string; body: Buffer }>()
   const timeouts = { headersTimeout: 10000, requestTimeout: 15000, connectionsCheckingInterval: 1000 }
   return createServer(timeouts, async (req, res) => {
-    for (const [key, value] of Object.entries(security)) res.setHeader(key, value)
+    for (const [key, value] of always) res.setHeader(key, value)
     res.setHeader('cache-control', 'no-store')
     function stop(code: number) {
       if (code === 429) res.setHeader('retry-after', '1')

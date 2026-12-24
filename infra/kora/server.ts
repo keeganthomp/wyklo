@@ -65,11 +65,12 @@ const prices = priceKeeper({
   dollars: jupiterPrices(),
 })
 
+const feeWallet = address(need('KORA_WALLET'))
 const wyklo = {
   kora,
   rpc,
   vaultProgram: devnet.program,
-  feeWallet: address(need('KORA_WALLET')),
+  feeWallet,
   claim: async (id: string) =>
     (await redis.set(`sent:${id}`, '1', {
       condition: 'NX',
@@ -79,6 +80,7 @@ const wyklo = {
 
 const server = gate({
   origins: need('ORIGINS').split(','),
+  feeWallet,
   prices,
   send: (transaction) => sponsor(wyklo, transaction),
 })

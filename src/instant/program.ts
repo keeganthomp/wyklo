@@ -135,7 +135,7 @@ export async function addresses(owner: Address) {
   }
 }
 
-const VAULT_SIZE = 320
+export const VAULT_SIZE = 320
 /** Rent for a vault's own account, in lamports. It stays there while the vault exists. */
 export const vaultRent = (lamportsPerByte = 6_960) => (128 + VAULT_SIZE) * lamportsPerByte
 

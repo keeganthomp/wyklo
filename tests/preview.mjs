@@ -12,7 +12,11 @@ const port = Number(env.PORT || process.argv[process.argv.indexOf('--port') + 1]
 createAppServer(
   worker,
   { DB: database(), JUPITER_API_KEY: env.JUPITER_API_KEY, HELIUS_API_KEY: env.HELIUS_API_KEY },
-  { liveTrading: env.LIVE_TRADING === 'true', market },
+  {
+    liveTrading: env.LIVE_TRADING === 'true',
+    market,
+    connect: env.INSTANT_GATE ? [env.INSTANT_GATE, 'https://api.devnet.solana.com'] : [],
+  },
 ).listen(port, host, () =>
   console.log(`Preview ready at http://${host}:${port} with ${real ? 'live' : 'synthetic'} prices`),
 )

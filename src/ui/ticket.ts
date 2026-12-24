@@ -37,6 +37,7 @@ import {
 import { $, on, active, rows, setText, dropdown, paperOnly } from './dom.ts'
 
 declare const __INSTANT__: boolean
+declare const __GATE__: string
 
 export function bindTicket(chart: Chart, market: Market) {
   const mobile = matchMedia(mobileSheetQuery)
@@ -162,17 +163,19 @@ export function bindTicket(chart: Chart, market: Market) {
     orderType('limit', text)
     openOrder(isBuy)
   }
-  // Off unless the build asks for it. Until the vault is deployed, it runs on pretend money.
+  // Off unless the build asks for it. It runs on pretend money, or on devnet's.
   let instant: ReturnType<typeof import('../instant/panel.ts').instantPanel> | undefined
   let instantMode = false
   async function openInstant(isBuy: boolean) {
     if (__INSTANT__ && !instant) {
-      const [{ instantPanel }, { practiceVault }] = await Promise.all([
-        import('../instant/panel.ts'),
-        import('../instant/practice.ts'),
-      ])
       const mark = (s: Ticker) => fresh(quote(s))
-      instant = instantPanel(practiceVault(mark), {
+      const [{ instantPanel }, vault] = await Promise.all([
+        import('../instant/panel.ts'),
+        __GATE__
+          ? import('../instant/devnet.ts').then(({ devnetVault }) => devnetVault(__GATE__))
+          : import('../instant/practice.ts').then(({ practiceVault }) => practiceVault(mark)),
+      ])
+      instant = instantPanel(vault, {
         symbol: () => market.symbol,
         price: mark,
         paper() {

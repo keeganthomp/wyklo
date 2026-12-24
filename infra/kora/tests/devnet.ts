@@ -1,58 +1,13 @@
 // Opens a vault on devnet and trades it, with Kora paying. Fake money only.
 //   PAYER=<path to a keypair with a little devnet SOL> node tests/devnet.ts
-import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { setTimeout as wait } from 'node:timers/promises'
-import {
-  createKeyPairSignerFromBytes,
-  createKeyPairSignerFromPrivateKeyBytes,
-  createSolanaRpc,
-  getSignatureFromTransaction,
-  getTransactionDecoder,
-  getBase64Encoder,
-  type Address,
-  type Instruction,
-  type KeyPairSigner,
-  type Signature,
-} from '@solana/kit'
+import type { Address, Instruction, Signature } from '@solana/kit'
 import * as vault from '../../../src/instant/program.ts'
 import type { Posted } from '../prices.ts'
-import { buildTransaction, freePort, newSigner, startKora } from './chain.ts'
+import { buildTransaction, freePort, newSigner } from './chain.ts'
+import { landed, payer, rpc, send, startGate } from './local.ts'
 
-const RPC = process.env.SOLANA_RPC_URL ?? 'https://api.devnet.solana.com'
 const DOLLAR = 1_000_000n
-const rpc = createSolanaRpc(RPC)
-const payer = await createKeyPairSignerFromBytes(
-  Uint8Array.from(JSON.parse(readFileSync(process.env.PAYER!, 'utf8')) as number[]),
-)
 const [owner, trader] = await Promise.all([newSigner(), newSigner()])
-
-async function landed(signature: Signature) {
-  for (let tries = 0; tries < 60; tries++) {
-    // Devnet's public RPC turns people away when it is busy.
-    const { value } = await rpc
-      .getSignatureStatuses([signature])
-      .send()
-      .catch(() => ({ value: [null] }))
-    if (value[0]?.err)
-      throw new Error(`${signature} failed: ${JSON.stringify(value[0].err, (_, v) => String(v))}`)
-    if (value[0]?.confirmationStatus && value[0].confirmationStatus !== 'processed') return signature
-    await wait(1_000)
-  }
-  throw new Error(`${signature} did not land`)
-}
-
-async function send(name: string, instructions: Instruction[], signers: KeyPairSigner[]) {
-  const wire = await buildTransaction(rpc, instructions, [payer, ...signers], {
-    feePayer: payer.address,
-  })
-  const id = getSignatureFromTransaction(getTransactionDecoder().decode(getBase64Encoder().encode(wire)))
-  await rpc.sendTransaction(wire, { encoding: 'base64' }).send()
-  await landed(id)
-  console.log(`${name}: ${id}`)
-}
 
 const at = await vault.addresses(owner.address)
 const { SOL } = vault.markets
@@ -83,27 +38,9 @@ await send(
   [owner],
 )
 
-const kora = await startKora({ program: vault.devnet.program, rpcUrl: RPC })
-const port = await freePort()
-const seed = randomBytes(32).toString('hex')
-const keeper = await createKeyPairSignerFromPrivateKeyBytes(Buffer.from(seed, 'hex'))
-const gate = spawn(process.execPath, [join(import.meta.dirname, '../server.ts')], {
-  stdio: 'inherit',
-  env: {
-    ...process.env,
-    PORT: `${port}`,
-    ORIGINS: 'http://localhost',
-    SOLANA_RPC_URL: RPC,
-    KEEPER_SEED: seed,
-    KORA_URL: kora.url,
-    KORA_WALLET: kora.feeWallet,
-    KORA_API_KEY: kora.apiKey,
-    KORA_HMAC_SECRET: kora.hmacSecret,
-    KORA_REDIS_URL: kora.redisUrl,
-  },
-})
+const { url, feeWallet, stop } = await startGate(await freePort(), ['http://localhost'])
 async function ask<T>(path: string, content: object) {
-  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+  const response = await fetch(url + path, {
     method: 'POST',
     headers: { origin: 'http://localhost' },
     body: JSON.stringify(content),
@@ -114,19 +51,9 @@ async function ask<T>(path: string, content: object) {
 }
 
 try {
-  await send(
-    'Fund the fee wallet and the price keeper',
-    [
-      vault.sendSol(payer.address, kora.feeWallet, 5_000_000),
-      vault.sendSol(payer.address, keeper.address, 10_000_000),
-    ],
-    [],
-  )
-  while (!(await fetch(`http://127.0.0.1:${port}/healthz`).catch(() => null))?.ok) await wait(200)
-
   const sponsored = async (name: string, instruction: Instruction) => {
     const transaction = await buildTransaction(rpc, [instruction], [trader], {
-      feePayer: kora.feeWallet,
+      feePayer: feeWallet,
     })
     const { signature } = await ask<{ signature: Signature }>('/send', { transaction })
     await landed(signature)
@@ -161,6 +88,5 @@ try {
   )
   console.log(`  Now ${Number(await held(usdc)) / 1e6} USDC.`)
 } finally {
-  gate.kill()
-  kora.stop()
+  stop()
 }

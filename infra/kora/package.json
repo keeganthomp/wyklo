@@ -9,7 +9,8 @@
     "wallet": "node wallet.ts",
     "test": "tsc && node --test tests/kora.test.ts",
     "test:jupiter": "node --test tests/jupiter.ts",
-    "test:devnet": "node tests/devnet.ts"
+    "test:devnet": "node tests/devnet.ts",
+    "local": "node tests/local.ts"
   },
   "dependencies": {
     "@solana-program/token": "0.18.0",

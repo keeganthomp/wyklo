@@ -1,8 +1,10 @@
 // The only part of this folder that browsers reach. It posts prices and passes transactions to sponsor.ts.
 //
+//   GET  /wallet                       the fee wallet, which must pay for every transaction
 //   POST /prices {"symbol":"SOL"}      a new price on chain, and the accounts that hold it
 //   POST /send   {"transaction":"…"}   Wyklo pays for it if it is one trade or one log out
 import { createServer, type IncomingMessage } from 'node:http'
+import { KoraError, KoraErrorCode } from '@solana/kora'
 import { isTicker, type Ticker } from '../../src/market/assets.ts'
 import type { Posted } from './prices.ts'
 import { Refused } from './sponsor.ts'
@@ -14,11 +16,12 @@ const MAX_AT_ONCE = 32
 export interface Gate {
   /** The pages that may use it. */
   origins: string[]
+  feeWallet: string
   prices: (symbol: Ticker) => Promise<Posted>
   send: (transaction: string) => Promise<string>
 }
 
-export function gate({ origins, prices, send }: Gate) {
+export function gate({ origins, feeWallet, prices, send }: Gate) {
   let active = 0
 
   async function answer(path: string | undefined, req: IncomingMessage) {
@@ -40,7 +43,7 @@ export function gate({ origins, prices, send }: Gate) {
     res.setHeader('cache-control', 'no-store')
     res.setHeader('x-content-type-options', 'nosniff')
     if (req.url === '/healthz') return reply(200, { ok: true })
-    if (req.url !== '/prices' && req.url !== '/send') return reply(404)
+    if (!['/wallet', '/prices', '/send'].includes(req.url ?? '')) return reply(404)
     const { origin } = req.headers
     res.setHeader('vary', 'Origin')
     if (!origin || !origins.includes(origin)) return reply(403)
@@ -50,6 +53,7 @@ export function gate({ origins, prices, send }: Gate) {
       res.setHeader('access-control-max-age', '7200')
       return reply(204)
     }
+    if (req.url === '/wallet') return reply(200, { feeWallet })
     if (req.method !== 'POST') return reply(405)
     if (active >= MAX_AT_ONCE) return reply(429, { error: 'Busy. Try again in a moment.' })
     active++
@@ -57,7 +61,8 @@ export function gate({ origins, prices, send }: Gate) {
       reply(200, await answer(req.url, req))
     } catch (error) {
       // Kora's and the RPC's own errors stay here. They can name addresses and settings.
-      if (error instanceof Refused) reply(400, { error: error.message })
+      const reason = refusal(error)
+      if (reason) reply(400, { error: reason })
       else {
         console.error(error instanceof Error ? error.message : error)
         reply(502, { error: 'That didn’t go through.' })
@@ -66,6 +71,14 @@ export function gate({ origins, prices, send }: Gate) {
       active--
     }
   })
+}
+
+/** Why nothing was sent. Undefined when it might have been, so nobody is told that it is safe to try again. */
+function refusal(error: unknown) {
+  if (error instanceof Refused) return error.message
+  if (!(error instanceof KoraError)) return
+  if (error.code === KoraErrorCode.InvalidTransaction) return 'The vault refused it.'
+  if (error.code === KoraErrorCode.UsageLimitExceeded) return 'No free trades left today.'
 }
 
 async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
