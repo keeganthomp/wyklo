@@ -281,7 +281,7 @@ export function devnetVault(gate: string): Vault {
     trader = state && (await tradingKey(state.tradingKey)) ? state.tradingKey : undefined
     const held: Account['held'] = {}
     symbols.forEach((symbol, i) => {
-      const units = amount(kept[i + 1]) / 10 ** program.markets[symbol].decimals
+      const units = amount(kept[i + 1]) / 10 ** program.markets[symbol]!.decimals
       if (units) held[symbol] = units
     })
     const missing = kept.filter((found) => !found).length
@@ -514,13 +514,14 @@ export function devnetVault(gate: string): Vault {
       return refresh()
     },
     prepare(symbol) {
-      if (!trader) return
+      if (!trader || !program.markets[symbol]) return
       const running = likely
       likely = { symbol, until: Date.now() + likelyFor }
       if (!running) void keepReady()
     },
     async trade({ symbol, buy, dollars, all }, step) {
       const market = program.markets[symbol]
+      if (!market) throw new Stopped('failed', 'Instant trading doesn’t cover ' + symbol + ' yet.')
       const { dollars: price, accounts } = await prices.get(symbol)
       const scale = 10 ** market.decimals
       const owned = Math.round((account.held[symbol] ?? 0) * scale)

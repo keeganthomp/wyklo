@@ -23,7 +23,9 @@ export interface Ticket {
   target?: number
 }
 export interface Order extends Ticket {
+  // The price of one share. A stock token can count as slightly more than one.
   mark: number
+  shares?: number
   inputMint: string
   outputMint: string
   amount: string

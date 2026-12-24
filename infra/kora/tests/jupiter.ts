@@ -104,8 +104,8 @@ async function roundTrip(market: Market, dex?: string) {
 
 for (const dex of EXCHANGES) test(`trades SOL through ${dex}`, () => roundTrip(SOL_MARKET, dex))
 
-test('knows every market in the app', () => {
-  assert.deepEqual(Object.keys(MARKETS), Object.keys(assets))
+test('knows only markets in the app', () => {
+  for (const symbol of Object.keys(MARKETS)) assert.ok(symbol in assets, symbol)
 })
 for (const [symbol, listed] of Object.entries(MARKETS))
   test(`buys and sells ${symbol}`, () => roundTrip(listed))

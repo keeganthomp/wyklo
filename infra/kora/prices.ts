@@ -12,6 +12,7 @@ import {
 } from '@solana/kit'
 import { assets, type Ticker } from '../../src/market/assets.ts'
 import { devnet, markets } from '../../src/instant/program.ts'
+import { keys } from '../../src/shared/keys.ts'
 
 // How long everyone shares one post, in milliseconds. Leaves a trade several seconds to land.
 const sharedFor = 2500
@@ -61,7 +62,7 @@ export function priceKeeper({ payer, seed, rent, exists, send, dollars }: Keeper
     await send(
       [
         ...missing.map((address) => createPriceAccount(payer.address, address, rent)),
-        postPrice(token.address, markets[symbol], price, now),
+        postPrice(token.address, markets[symbol]!, price, now),
         postPrice(usdc.address, usdcFeed, 1, now),
       ],
       [payer, ...signers],
@@ -84,7 +85,7 @@ export function priceKeeper({ payer, seed, rent, exists, send, dollars }: Keeper
 // What Jupiter says a token is worth. All tokens share one request, sent at most every two seconds. When Jupiter
 // turns one away, the last answer stands in for a little while, which is fine for fake money.
 export function jupiterPrices() {
-  const ids = Object.values(assets).map(({ mint }) => mint)
+  const ids = keys(markets).map((symbol) => assets[symbol].mint)
   let asked = 0
   let answered = 0
   let prices: Record<string, { usdPrice: number }> = {}

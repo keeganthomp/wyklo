@@ -1,6 +1,6 @@
 import { showPrice } from './shared/motion.ts'
 import type { Tool } from './chart/drawings.ts'
-import { assets, isTicker, type Ticker } from './market/assets.ts'
+import { assetName, assets, isTicker, type Ticker } from './market/assets.ts'
 import { firstChart } from './market/feed.ts'
 import { Market, fresh, windowStart } from './market/market.ts'
 import { Chart } from './chart/chart.ts'
@@ -273,7 +273,7 @@ function select(
   frame = f
   dropdown('pair', s)
   $('pair').setAttribute('aria-label', s + ' · Select market')
-  $('pair').title = assets[s].name
+  $('pair').title = assetName(s)
   if (switched) {
     ticket.switchMarket(s)
     summaryKey = ''
@@ -480,7 +480,7 @@ on('feed', () => {
   const t = q?.tickTime || q?.updated
   modal(
     'Market data',
-    `<p>${assets[symbol].name}</p><p>Live prices come from Solana pools through Helius. Candles and volume come from Birdeye. Chart times use UTC.</p>
+    `<p>${assets[symbol].name}</p><p>Live prices come from Solana pools through Helius. Candles and volume come from Birdeye.${assets[symbol].stock ? ' Stock candles are adjusted for dividends and splits.' : ''} Chart times use UTC.</p>
     <p>${t ? 'Last quote received ' + utc(t) : market.bars.length ? 'Using saved prices.' : 'Waiting for a quote.'}</p>
     <p>Latest chart candle begins ${market.bars.length ? utc(market.bars.at(-1)![0] * 1000) : '—'}.</p>
     <button id="retry" class="primary">Refresh data</button>`,

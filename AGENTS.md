@@ -16,11 +16,11 @@ Use Node 24.
 [src/market/assets.ts](src/market/assets.ts) is the only list of markets. The chart, watchlist, search, alerts, rooms, paper trading, swaps and server all read from it.
 
 ```sh
-npm run market -- TICKER MINT
+npm run market -- TICKER
 npm run check
 ```
 
-The command finds the token's deepest supported pool, compares it with the market price and writes the entry. It refuses thin or inaccurate pools. Prefer it over editing by hand. Never list markets anywhere else, including in tests. To remove a market, delete its entry.
+The command picks the most traded verified token, or the one whose address you put after the ticker. It finds the best supported pool, compares it with the market price and writes the entry. It refuses quiet tokens, transfer fees, and thin or inaccurate pools. Several tickers at once are fine. Prefer it over editing by hand. Never list markets anywhere else, including in tests. To remove a market, mark it `retired: true`. Deleting it would wipe the paper account of anyone who holds it.
 
 ## Change where prices come from
 

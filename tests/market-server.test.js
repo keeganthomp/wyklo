@@ -13,8 +13,9 @@ import { createAppServer } from '../server/http.ts'
 import { assets, symbols } from '../src/market/assets.ts'
 import { stats } from '../src/market/market.ts'
 import { frames, pageOf, pageSize, pageStart } from '../src/market/timeline.ts'
-import { demoMarket } from './demo-market.mjs'
-import { poolAccount, poolReply } from './pools.js'
+import { readScale, shareCounts, sharesIn } from '../server/market/shares.ts'
+import { demoMarket, oneShare } from './demo-market.mjs'
+import { mintAccount, poolAccount, poolReply } from './pools.js'
 
 const now = 1800057600
 const settle = () => new Promise(setImmediate)
@@ -48,14 +49,69 @@ test('pool accounts become dollar prices in either token order, and SOL moves ev
   assert.throws(() => apply('SOL', 10n, poolAccount('SOL', 0)))
 })
 
-test('one RPC call prices every asset', async (t) => {
+test('two RPC calls price every asset, and a stock by the share', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async (url, { body }) =>
-    Response.json(poolReply(JSON.parse(body).id, { SOL: 60, BTC: 800 })),
+    Response.json(poolReply(JSON.parse(body), { SOL: 60, BTC: 800, NVDA: 3 }, { NVDA: { now: 1.5 } })),
   )
   const prices = await heliusPrices('secret')
   assert.deepEqual([...prices.keys()].sort(), [...symbols].sort())
   near(prices.get('BTC'), 48000)
-  assert.equal(fetch.mock.callCount(), 1)
+  near(prices.get('NVDA'), 120)
+  assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('a scheduled split changes the share count on time, and a failed read keeps the last one', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: now * 1000 })
+  t.mock.method(console, 'error', () => {})
+  const scale = readScale(
+    Buffer.from(mintAccount({ now: 1.01, next: 10.1, at: now + 60 }).data[0], 'base64'),
+  )
+  assert.deepEqual(scale, { now: 1.01, next: 10.1, at: now + 60 })
+  assert.equal(sharesIn(readScale(Buffer.alloc(82))), 1)
+  const read = t.mock.fn(async () => new Map([['NVDA', scale]]))
+  const shares = shareCounts(read)
+  assert.equal(shares.per('NVDA'), 1)
+  await Promise.all([shares.ready(), shares.ready()])
+  assert.equal(read.mock.callCount(), 1)
+  assert.deepEqual([shares.per('NVDA'), shares.per('SOL')], [1.01, 1])
+  read.mock.mockImplementation(() => Promise.reject(Error('down')))
+  t.mock.timers.tick(60000)
+  await shares.ready()
+  await settle()
+  assert.equal(read.mock.callCount(), 2)
+  assert.deepEqual(shares.current(), { NVDA: 10.1 })
+  await assert.rejects(shareCounts(read).ready(), /down/)
+})
+
+test('a split adjusts live prices and every candle together, and tells the browser first', async (t) => {
+  let per = 1
+  const shares = { ready: async () => {}, per: () => per, current: () => ({ NVDA: per }) }
+  const { source, recent } = history(t, 100000, ['Date', 'setTimeout', 'setInterval'])
+  const read = historyCache(source, recent, shares)
+  let on
+  const stream = (signal, handlers) => {
+    on = handlers
+    return new Promise((resolve) => signal.addEventListener('abort', resolve))
+  }
+  const seen = []
+  const hub = priceHub({ stream }, { current: () => ({}), refresh: async () => {} }, recent, shares)
+  hub.watch((m) => seen.push(m))
+  await settle()
+  on.price('NVDA', 100)
+  t.mock.timers.tick(50)
+  assert.equal((await read('NVDA', '1h')).bars[5][4], 1.5)
+  const page = pageOf(now, 3600) - 1
+  assert.equal((await read('NVDA', '1h', page)).bars[5][4], 1.5)
+  seen.length = 0
+  per = 10
+  on.price('NVDA', 101)
+  t.mock.timers.tick(50)
+  assert.deepEqual(seen, ['event: shares\ndata: {"NVDA":10}\n\n', 'data: {"NVDA":10.1}\n\n'])
+  const { bars } = await read('NVDA', '1h')
+  // Dollar volume stays as it was.
+  assert.deepEqual([bars[5][4], bars[5][5]], [0.15, 3])
+  assert.ok(bars.every((b) => b[2] <= 0.2))
+  assert.equal((await read('NVDA', '1h', page)).bars[5][4], 0.15)
 })
 
 function live(opens = { current: () => ({}), refresh: async () => {} }) {
@@ -68,7 +124,7 @@ function live(opens = { current: () => ({}), refresh: async () => {} }) {
       }),
   }
   const recent = recentPrices()
-  return { runs, recent, hub: priceHub(source, opens, recent) }
+  return { runs, recent, hub: priceHub(source, opens, recent, oneShare) }
 }
 const parse = (message) => JSON.parse(message.slice(6))
 const isPrice = (message) => message.startsWith('data:')
@@ -78,6 +134,7 @@ test('any number of viewers share one upstream connection, which closes after th
   const { runs, hub } = live()
   const inbox = Array.from({ length: 500 }, () => [])
   const leave = inbox.map((box) => hub.watch((m) => isPrice(m) && box.push(m)))
+  await settle()
   assert.equal(runs.length, 1)
   runs[0].on.price('SOL', 58.123456789)
   runs[0].on.price('BTC', 60000)
@@ -118,6 +175,7 @@ test('quiet prices renew only while the connection is alive, and a silent one is
   const seen = []
   const leave = hub.watch((m) => seen.push(m))
   t.after(leave)
+  await settle()
   runs[0].on.price('SOL', 58)
   await new Promise((resolve) => setTimeout(resolve, 60))
   seen.length = 0
@@ -162,7 +220,7 @@ function history(t, dailyBudget = 100000, apis = ['Date']) {
     }),
   }
   const recent = recentPrices()
-  return { source, calls, recent, read: historyCache(source, recent) }
+  return { source, calls, recent, read: historyCache(source, recent, oneShare) }
 }
 
 test('a thousand simultaneous readers cost one request, and a refresh only reads the tail', async (t) => {
@@ -195,6 +253,7 @@ test('one read of each market gives its 24-hour start for half a day, matching t
         (await source.candles(...args)).map(([time]) => [time, time / 1e6, time / 1e6, 1, 1.5, 1]),
     },
     recent,
+    oneShare,
   )
   const opens = dailyOpens(get)
   const loaded = t.mock.fn()
@@ -252,8 +311,8 @@ test('24-hour starts reach current viewers when they change and newcomers at onc
   assert.deepEqual(seen, [{}, { SOL: 60 }, { SOL: 61, BTC: 50000 }])
   const late = []
   t.after(hub.watch((m) => late.push(m)))
-  assert.equal(late.length, 1)
-  assert.ok(late[0].includes('50000'))
+  assert.equal(late.length, 2)
+  assert.ok(late[1].includes('50000'))
 })
 
 test('a chart that cannot load is asked for once every few seconds, however many people try', async (t) => {
@@ -305,7 +364,7 @@ test('scrolling back forever spends a quarter of the budget and never blocks a l
     units += cost(candles.length)
     return candles
   }
-  const read = historyCache({ candles: spent, cost, dailyBudget }, recent)
+  const read = historyCache({ candles: spent, cost, dailyBudget }, recent, oneShare)
   let page = pageOf(now, 60)
   for (let hour = 0; hour < 24; hour++) {
     for (let i = 0; i < 60; i++)
@@ -394,7 +453,7 @@ test('a break in live prices needs a new read instead of leaving a hole', async 
   assert.equal(calls.length, 2)
 })
 
-test('six hours with many charts open stays within budget and never shows an old price', async (t) => {
+test('six hours with every market open on four intervals stays within budget and never shows an old price', async (t) => {
   const { source, recent } = history(t)
   const { cost, dailyBudget } = birdeye('secret')
   let units = 0
@@ -402,8 +461,8 @@ test('six hours with many charts open stays within budget and never shows an old
     units += cost((to - from) / frames[frame])
     return source.candles(symbol, frame, from, to)
   }
-  const read = historyCache({ candles: spent, cost, dailyBudget }, recent)
-  const charts = ['SOL', 'BTC', 'BONK', 'WIF'].flatMap((s) => Object.keys(frames).map((f) => [s, f]))
+  const read = historyCache({ candles: spent, cost, dailyBudget }, recent, oneShare)
+  const charts = symbols.flatMap((s) => ['1m', '15m', '1h', '1D'].map((f) => [s, f]))
   let oldest = 0
   for (let minute = 0; minute < 360; minute++) {
     for (const [symbol] of charts) recent.record(symbol, 1.5)
@@ -498,7 +557,7 @@ test('the server streams prices and serves compressed, revalidated history to it
     if (sent.prices && sent.opens?.length === symbols.length) break
   }
   const every = [...symbols].sort()
-  assert.deepEqual(sent, { prices: every, opens: every })
+  assert.deepEqual(sent, { shares: [], prices: every, opens: every })
 
   const path = base + '/api/candles/SOL/15m'
   const first = await fetch(path, { headers: own })

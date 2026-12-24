@@ -1,9 +1,13 @@
 import type { Ticker } from '../../src/market/assets.ts'
 import type { Candle, Frame } from '../../src/market/timeline.ts'
+import type { Scales } from './shares.ts'
 
 // A provider implements one of these. index.ts chooses which provider the charts use.
+// Both price one whole token. The server turns that into the price of one share.
 
 export interface LiveSource {
+  // How many shares each stock token counts as.
+  scales(): Promise<Scales>
   // Runs until the signal aborts. Rejects when the connection is lost.
   stream(
     signal: AbortSignal,

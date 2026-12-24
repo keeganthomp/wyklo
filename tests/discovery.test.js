@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { discover } from '../scripts/discovery.ts'
 import { studies } from '../src/chart/indicators.ts'
 import { parseChart } from '../src/chart/location.ts'
-import { assets, marketPath, symbols } from '../src/market/assets.ts'
+import { assets, listed, marketPath, symbols } from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 import { missingPage } from '../src/shared/hosts.ts'
@@ -78,7 +78,7 @@ test('only public pages appear in the sitemap and have readable metadata', async
       '/terms',
       '/privacy',
       '/risks',
-      ...symbols.map(marketPath),
+      ...listed.map(marketPath),
     ],
   )
   for (const url of urls) {
@@ -105,9 +105,11 @@ test('a reader without JavaScript gets the full list of markets and tools from t
   const built = { 'app.html': ['', ''], 'index.html': ['text/html', source] }
   discover(built, 'home.css', origin)
   const guide = built['llms.txt'][1]
+  for (const symbol of listed) assert.ok(guide.includes(`/markets/${symbol.toLowerCase()})`), symbol)
   for (const page of [built['index.html'][1], guide])
     for (const fact of [
-      ...symbols,
+      ...listed.filter((s) => !assets[s].stock),
+      'NVDA',
       ...Object.values(studies).map(([name]) => name),
       'MIT',
       'beta',
@@ -181,7 +183,7 @@ test('every invite has a distinct static preview without reading room state or r
 test('every market has its own page, linked from the homepage and sitemap', async () => {
   const sitemap = files['sitemap.xml'][1]
   const titles = new Set()
-  for (const symbol of symbols) {
+  for (const symbol of listed) {
     const path = marketPath(symbol)
     const page = await (await get(path)).text()
     assert.ok(page.includes(`<code>${assets[symbol].mint}</code><button id="copy"`))
@@ -190,5 +192,6 @@ test('every market has its own page, linked from the homepage and sitemap', asyn
     assert.ok(sitemap.includes(`<loc>${origin}${path}</loc>`))
     titles.add(page.match(/<title>(.*?)<\/title>/)[1])
   }
-  assert.equal(titles.size, symbols.length)
+  assert.equal(titles.size, listed.length)
+  assert.ok(!sitemap.includes(marketPath('BONK')))
 })

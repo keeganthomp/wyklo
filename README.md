@@ -72,7 +72,7 @@ Charts have one engine with two parts, both in [server/market](server/market). J
 
 To switch a source, implement `LiveSource` or `HistorySource` from [source.ts](server/market/source.ts) and name it in [index.ts](server/market/index.ts). Nothing else changes.
 
-To add a market, run `npm run market -- TICKER MINT`. It reads the token from Solana, finds its deepest supported pool, compares that pool with Jupiter's price and adds the entry to [assets.ts](src/market/assets.ts). It stops if the pool is too thin or its price is off. The chart, watchlist, search, alerts, rooms, paper trading and swaps all read from that one list. Then run `npm run check`.
+To add markets, run `npm run market -- NVDA TSLA`. It picks the most traded verified token for each ticker, finds the pool that a $1,000 order moves least, compares it with Jupiter's price and adds the entry to [assets.ts](src/market/assets.ts). It skips tokens that few people trade, that charge a fee on transfers, or whose pool is thin or off the market price. Put a token's address after its ticker to choose it yourself. Mark a market `retired` to stop offering it without breaking anyone's paper holdings. The chart, watchlist, search, alerts, rooms, paper trading and swaps all read from that one list. Then run `npm run check`.
 
 Prices are in USDC, which counts as one dollar, matching how swaps settle. A price expires 15 seconds after the server last vouched for it. The chart follows one deep pool, while Jupiter can route an order through many, so a fill can differ slightly. The ticket always shows Jupiter's own quote.
 
@@ -93,7 +93,7 @@ Prices are in USDC, which counts as one dollar, matching how swaps settle. A pri
 ## Data and execution
 
 - Inactive tabs close their price stream and stop refreshing. The market data indicator identifies cached prices. Network conditions, provider limits and token liquidity affect freshness.
-- BTC and ETH display Portal WBTC and Portal ETH on Solana. They can differ from native-chain prices and carry custody and bridge risks. Confirm the asset and amount in the live review.
+- BTC, ETH, ZEC and HYPE display wrapped tokens on Solana. They can differ from native-chain prices and carry custody and bridge risks. Stocks are tokens that track a share. They trade around the clock, and their issuers can pause or freeze them. The server [reads how many shares](server/market/shares.ts) each token counts as, which changes with every dividend and split, and shows the price of one share. Confirm the asset and amount in the live review.
 - Paper trading is the default on every page load. The browser keeps simulated holdings, outstanding limits, drawings, alerts and preferences. Market orders simulate the estimated fill when available. While pricing or offline they use the displayed market price, which may be a saved price. Paper trading does not simulate additional slippage, network costs or partial fills.
 - Enter a dollar amount to see the estimated asset quantity. The ticket groups thousands as you type and accepts pasted USD values such as `$1,234.50`. A Paper limit keeps its target when you switch to Market and back within the same ticket. Tap the available balance to use all unreserved funds.
 - Paper limits appear in mint green for buys and pink for sells. Tap a chart marker to edit or drag it to preview a price. Confirm with **Update limit**. The reserved dollars for a buy or units for a sale stay the same. Tap a group to see individual orders. Only an active tab checks limits against fresh prices.

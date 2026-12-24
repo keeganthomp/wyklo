@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assets, symbols } from '../src/market/assets.ts'
+import { assetName, assets, listed } from '../src/market/assets.ts'
 
 test('market search ranks symbols and names, matching addresses only in full and case', async (t) => {
   globalThis.window = { addEventListener() {} }
@@ -14,10 +14,14 @@ test('market search ranks symbols and names, matching addresses only in full and
     delete globalThis.window
   })
   const { matchingMarkets } = await import('../src/ui/watchlist.ts')
-  assert.deepEqual(matchingMarkets('  '), symbols)
+  assert.deepEqual(matchingMarkets('  '), listed)
+  assert.deepEqual(matchingMarkets('BONK'), [])
   assert.equal(matchingMarkets(' r ')[0], 'RAY')
-  assert.deepEqual(matchingMarkets('j'), ['JUP'])
+  assert.equal(matchingMarkets('j')[0], 'JUP')
   assert.deepEqual(matchingMarkets('Bitcoin'), ['BTC'])
+  assert.deepEqual(matchingMarkets('nvidia'), ['NVDA'])
+  // Several issuers sell the same stock. List each once, under its own ticker.
+  assert.equal(new Set(listed.map(assetName)).size, listed.length)
   assert.deepEqual(matchingMarkets('$eTh'), ['ETH'])
   assert.deepEqual(matchingMarkets('sol/USD'), ['SOL'])
   assert.deepEqual(matchingMarkets('1111'), [])

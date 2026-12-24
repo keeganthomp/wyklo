@@ -19,14 +19,14 @@ function setup(t, devices) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const pause = async (ms) => t.mock.timers.tick(ms)
   const responses = {
-    rpc: (id) => poolReply(id, { SOL: mark }),
+    rpc: (request) => poolReply(request, { SOL: mark }),
     quote: { inputMint: mint, outputMint: usdc, outAmount: '12000000' },
   }
   const calls = []
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const { pathname, searchParams } = new URL(url)
     calls.push({ url, options, time: Date.now() })
-    if (url.startsWith(rpc)) return Response.json(responses.rpc(JSON.parse(options.body).id))
+    if (url.startsWith(rpc)) return Response.json(responses.rpc(JSON.parse(options.body)))
     if (pathname === '/swap/v2/order') {
       return Response.json({ inAmount: searchParams.get('amount'), ...responses.quote })
     }
@@ -44,16 +44,19 @@ function setup(t, devices) {
   return { calls, responses, store, observed, run: alertMonitor(store, heliusKey, pause) }
 }
 
-test('one pool read and one anonymous fixed-size quote serve multiple devices', async (t) => {
+test('one read of prices and one anonymous fixed-size quote serve multiple devices', async (t) => {
   const a = price()
   const b = sale()
   const c = { ...sale(), target: 5, above: false }
-  const { calls, observed, run } = setup(t, [candidate(a, b), candidate(c)])
+  const { calls: all, observed, run } = setup(t, [candidate(a, b), candidate(c)])
   const start = Date.now()
   const result = await run()
   assert.equal(result.checked, 2)
+  // One read of the pools and one of the share counts, then the quote.
+  const calls = all.slice(1)
   assert.equal(calls.length, 2)
-  assert.equal(JSON.parse(calls[0].options.body).method, 'getMultipleAccounts')
+  for (const { options } of all.slice(0, 2))
+    assert.equal(JSON.parse(options.body).method, 'getMultipleAccounts')
   assert.equal(
     calls[1].url,
     'https://api.jup.ag/swap/v2/order?inputMint=' + mint + '&outputMint=' + usdc + '&amount=' + b.amount,
@@ -75,8 +78,8 @@ test('stale or inconsistent data never substitutes a chart price for a missing e
   const { responses, observed, run } = setup(t, [candidate(a, b)])
   const pools = responses.rpc
   for (const broken of [
-    (id) => ({ jsonrpc: '2.0', id, error: { code: -32005, message: 'Node is behind' } }),
-    (id) => ({
+    ({ id }) => ({ jsonrpc: '2.0', id, error: { code: -32005, message: 'Node is behind' } }),
+    ({ id }) => ({
       jsonrpc: '2.0',
       id,
       result: { context: { slot: 500 }, value: Array(symbols.length).fill(null) },
@@ -236,7 +239,7 @@ test(
     await store.sync(device, request)
     const messages = []
     const mock = t.mock.method(globalThis, 'fetch', async (url, init) => {
-      if (url.startsWith(rpc)) return Response.json(poolReply(JSON.parse(init.body).id, { SOL: mark }))
+      if (url.startsWith(rpc)) return Response.json(poolReply(JSON.parse(init.body), { SOL: mark }))
       if (url === subscription.endpoint) {
         const topic = init.headers.Topic
         const fail = !messages.length

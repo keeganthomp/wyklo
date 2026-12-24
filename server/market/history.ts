@@ -1,7 +1,8 @@
 import { clamp } from '../../src/shared/format.ts'
-import type { Ticker } from '../../src/market/assets.ts'
+import { symbols, type Ticker } from '../../src/market/assets.ts'
 import {
   dayMs,
+  daySeconds,
   frames,
   historySize,
   pageSize,
@@ -13,6 +14,7 @@ import {
   type Frame,
 } from '../../src/market/timeline.ts'
 import type { recentPrices } from './recent.ts'
+import type { ShareCounts } from './shares.ts'
 import type { HistorySource } from './source.ts'
 
 export interface History {
@@ -41,22 +43,28 @@ const rereadSteps = historySize / 2
 const settleMs = 2000
 // Rebuild a chart from live prices at most this often, however many people open it.
 const extendMs = 5000
-// Enough to keep every chart within the Birdeye budget when all are open at once.
-const slowest = 30
 // A chart that could not load waits this long, so an outage cannot spend the budget.
 const failedMs = 5000
 
 // The last read, and a copy carried forward by live prices.
 interface Saved extends History {
+  // How many shares one token counted as.
+  per: number
   due: number
   expires: number
   extended?: History
 }
 
-const round = (b: Candle) => b.map((n, i) => (i ? Number(n!.toPrecision(9)) : n)) as Candle
+// Everything but the time and the dollar volume is a price.
+const perShare = (shares: number) => (b: Candle) =>
+  b.map((n, i) => (i ? Number((i === 5 ? n! : n! / shares).toPrecision(9)) : n)) as Candle
 
 // Every viewer of a chart shares one copy, and simultaneous readers share one request.
-export function historyCache(source: HistorySource, recent: ReturnType<typeof recentPrices>) {
+export function historyCache(
+  source: HistorySource,
+  recent: ReturnType<typeof recentPrices>,
+  shares: ShareCounts,
+) {
   const saved = new Map<string, Saved>()
   const pages = new Map<string, History & { expires: number }>()
   const pending = new Map<string, Promise<unknown>>()
@@ -67,6 +75,9 @@ export function historyCache(source: HistorySource, recent: ReturnType<typeof re
   // Scrolling back may use a quarter of the budget, so it can never starve live charts.
   let olderUnits = full / 4
   let counted = Date.now()
+  // Slow enough to keep every chart within the budget when all are open at once, with room to spare.
+  const reads = Object.values(refreshSeconds).reduce((sum, seconds) => sum + daySeconds / seconds, 0)
+  const slowest = (1.5 * symbols.length * reads * source.cost(tailSize)) / source.dailyBudget
 
   // Refill steadily. Refreshes leave a reserve, so a chart nobody has opened yet
   // can still load after a busy day, and so can one with a gap in its candles.
@@ -106,10 +117,11 @@ export function historyCache(source: HistorySource, recent: ReturnType<typeof re
     const step = frames[frame]
     const size = sizes[frame] ?? historySize
     const now = Math.floor(Date.now() / 1000)
+    const per = shares.per(symbol)
     // Usually only the last candle or two changed. A tail costs the same at any
     // length, so reread all of it to pick up trades indexed after a candle closed.
-    const last = old?.bars.at(-1)?.[0] ?? 0
-    const tail = now - last < step * (tailSize - 1)
+    // Measure from the last read, because a quiet market can go hours without a candle.
+    const tail = !!old && now - old.updated / 1000 < step * (tailSize - 2)
     const count = tail ? tailSize - 1 : size + warmupSize
     const from = now - step * count
     if (!spend(count, !old || !recent.through(symbol, old.updated))) {
@@ -119,7 +131,7 @@ export function historyCache(source: HistorySource, recent: ReturnType<typeof re
     const next = await source.candles(symbol, frame, from, now)
     const start = next[0]?.[0] ?? Infinity
     const kept = tail && old ? old.bars.filter((b) => b[0] < start) : []
-    const all = kept.concat(next.map(round))
+    const all = kept.concat(next.map(perShare(per)))
     if (!normalize(all, step)) throw Error('Invalid history for ' + symbol + ' ' + frame)
     const updated = Date.now()
     // Refresh soon after a candle closes, so it settles at its final values.
@@ -127,7 +139,7 @@ export function historyCache(source: HistorySource, recent: ReturnType<typeof re
     const due = Math.min(updated + refreshSeconds[frame] * 1000, close)
     const slower = stretch()
     const expires = slower > 1 ? updated + refreshSeconds[frame] * 1000 * slower : due
-    const entry = { updated, due, expires, ...trim(all, tail && old ? old.warmup : [], size) }
+    const entry = { per, updated, due, expires, ...trim(all, tail && old ? old.warmup : [], size) }
     saved.set(symbol + frame, entry)
     return entry
   }
@@ -148,7 +160,7 @@ export function historyCache(source: HistorySource, recent: ReturnType<typeof re
     const updated = Date.now()
     // Start a second early, in case the provider leaves out a candle right on the edge.
     const next = await source.candles(symbol, frame, from - 1, Math.min(to, Math.floor(updated / 1000)))
-    const bars = next.filter(([time]) => time >= from && time < to).map(round)
+    const bars = next.filter(([time]) => time >= from && time < to).map(perShare(shares.per(symbol)))
     if (bars.length && !normalize(bars, step)) throw Error('Invalid page for ' + key)
     // Trades can be indexed after a candle closes. An empty page could also be a hiccup.
     const settled = bars.length > 0 && updated / 1000 > to + tailSize * step
@@ -162,7 +174,7 @@ export function historyCache(source: HistorySource, recent: ReturnType<typeof re
   // A chart only asks for candles older than the ones it holds, which are at least
   // twice as old as rereadSteps, so a kept page always has them.
   async function older(symbol: Ticker, frame: Frame, page: number): Promise<History> {
-    const key = symbol + frame + '/' + page
+    const key = symbol + frame + '/' + page + '/' + shares.per(symbol)
     const kept = pages.get(key)
     pages.delete(key)
     if (kept && Date.now() < kept.expires) {
@@ -178,9 +190,12 @@ export function historyCache(source: HistorySource, recent: ReturnType<typeof re
   }
 
   return async (symbol: Ticker, frame: Frame, page?: number): Promise<History> => {
+    await shares.ready()
     if (page !== undefined) return older(symbol, frame, page)
     const key = symbol + frame
-    const old = saved.get(key)
+    const last = saved.get(key)
+    // After a dividend or split, every candle has to be adjusted again.
+    const old = last?.per === shares.per(symbol) ? last : undefined
     // Only wait past the usual time while live prices cover for it.
     const wait = old && (recent.through(symbol, old.updated) ? old.expires : old.due)
     if (old && Date.now() < wait!) return current(symbol, frame, old)
