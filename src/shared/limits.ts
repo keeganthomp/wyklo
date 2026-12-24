@@ -1,0 +1,67 @@
+// Every limit on chart rooms and on visitor traffic, and the only place to change one.
+// The server enforces them. The browser and the help pages read the same numbers.
+
+// What one room holds. A full room forgets its oldest messages and refuses more drawings.
+export const roomSize = {
+  people: 12,
+  messages: 80,
+  drawings: 250,
+  boardBytes: 240_000,
+  // Each person's newest shared trades.
+  trades: 16,
+}
+export const roomText = { name: 24, message: 500 }
+export const roomTime = {
+  hours: 24,
+  // Someone this quiet has left, and a newcomer can have their seat.
+  awayMs: 30_000,
+}
+
+// So many at once, then one more every so often.
+export interface Allowance {
+  burst: number
+  everyMs: number
+}
+
+// Room requests. A network is one home, office or phone, whoever is on it.
+export const roomRates = {
+  // New rooms, for each network.
+  create: { burst: 6, everyMs: 5 * 60_000 },
+  // For each room.
+  join: { burst: 20, everyMs: 1000 },
+  all: { burst: 180, everyMs: 5.5 },
+  // For each person.
+  sync: { burst: 6, everyMs: 75 },
+  chat: { burst: 4, everyMs: 1000 },
+  edit: { burst: 18, everyMs: 167 },
+  control: { burst: 24, everyMs: 250 },
+} satisfies Record<string, Allowance>
+
+// What rooms may cost, in dollars of Firestore use for each server. An allowance refills
+// evenly over the day, and running out slows rooms down until it does.
+export const roomSpending = {
+  serverPerDay: 3,
+  networkPerDay: 0.15,
+  // The last of the day's money is kept for rooms that are already open.
+  keptForOpenRooms: 0.1,
+  // List prices in us-central1.
+  perRead: 0.03 / 100_000,
+  perWrite: 0.09 / 100_000,
+}
+
+// Traffic to one server.
+export const traffic = {
+  // For each network.
+  networkRooms: { burst: 142, everyMs: 7 },
+  networkOpenRooms: 24,
+  networkPriceStreams: 60,
+  // For everyone together.
+  rooms: { burst: 500, everyMs: 2 },
+  alerts: { burst: 12, everyMs: 200 },
+  pages: { burst: 333, everyMs: 3 },
+  openRequests: 64,
+  openAlerts: 4,
+  priceStreams: 900,
+  pageBytesPerSecond: 4 * 1024 * 1024,
+  pageBurstSeconds: 2,
+} satisfies Record<string, Allowance | number>

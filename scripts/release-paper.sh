@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Update one pre-provisioned Paper service. Public access and IAM stay outside CD.
 set -euo pipefail
-: "${PROJECT:?}" "${SERVICE_URL:?}" "${GH_TOKEN:?}" "${WYKLO_ID_TOKEN:?}" "${WYKLO_SMOKE_HOST:?}"
+: "${PROJECT:?}" "${SERVICE_URL:?}" "${GH_TOKEN:?}" "${WYKLO_ID_TOKEN:?}" "${WYKLO_EDGE_KEY:?}"
 region=us-central1
 registry="$region-docker.pkg.dev"
 image="$registry/$PROJECT/releases/wyklo"
@@ -39,10 +39,13 @@ snapshot() {
             (.key | type == "string" and test("^[1-9][0-9]*$"))));
         def alerts: any(.name == "ALERTS_PUBLIC_KEY" and .valueFrom == null and
           (.value | type == "string" and length == 87 and test("^B[A-Za-z0-9_-]{86}$")));
-        (length == 6 + (if alerts then 1 else 0 end) + (if pinned("EDGE_KEY") then 1 else 0 end)) and
+        # Unused since rooms opened to everyone. Delete it from the service, then here.
+        def oldHosts: any(.name == "ROOM_HOST_HASHES");
+        (length == 6 + (if alerts then 1 else 0 end) + (if oldHosts then 1 else 0 end)) and
         any(.name == "ROOM_STORE" and .value == "firestore") and
         any(.name == "LIVE_TRADING" and .value == "false") and
-        any(.name == "ROOM_HOST_HASHES" and (.value | type == "string" and length > 0)) and
+        # Room limits need to know who is asking, and only Cloudflare can say.
+        pinned("EDGE_KEY") and
         pinned("ROOM_SIGNING_KEY") and pinned("HELIUS_API_KEY") and pinned("BIRDEYE_API_KEY"))
     | .status.traffic
     | select(if $tagUrl == "" then length == 1 else

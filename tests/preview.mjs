@@ -11,24 +11,17 @@ const market = real ? marketData(env) : demoMarket()
 const host = env.HOST || '127.0.0.1'
 const port = Number(env.PORT || process.argv[process.argv.indexOf('--port') + 1]) || 4173
 
-// Rooms need the Firestore emulator. Each run makes its own host code.
+// Rooms need the Firestore emulator.
 async function demoRooms() {
-  const [{ paperRooms }, { firestoreRooms }, { sha256 }, { connect }] = await Promise.all([
+  const [{ paperRooms }, { firestoreRooms }, { connect }] = await Promise.all([
     import('../server/room-access.ts'),
     import('../server/firestore.ts'),
-    import('../server/hash.ts'),
     import('./firestore.mjs'),
   ])
-  const code = randomBytes(32).toString('base64url')
-  console.log('Host code for chart rooms: ' + code)
-  return paperRooms(
-    randomBytes(32).toString('base64url'),
-    [sha256(code).toString('base64url')],
-    async () => {
-      const db = await connect()
-      return { store: firestoreRooms(db), close: () => db.terminate() }
-    },
-  )
+  return paperRooms(randomBytes(32).toString('base64url'), async () => {
+    const db = await connect()
+    return { store: firestoreRooms(db), close: () => db.terminate() }
+  })
 }
 
 createAppServer(
@@ -39,6 +32,7 @@ createAppServer(
   {
     liveTrading: env.LIVE_TRADING === 'true',
     market,
+    network: 'local',
     connect: env.INSTANT_GATE ? [env.INSTANT_GATE, 'https://api.devnet.solana.com'] : [],
   },
 ).listen(port, host, () =>

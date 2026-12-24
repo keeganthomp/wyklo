@@ -1,9 +1,8 @@
 // node scripts/smoke-paper.mjs SERVICE_ORIGIN [SECOND_REVISION_ORIGIN]
-// Use WYKLO_SMOKE_HOST and optionally WYKLO_ID_TOKEN and WYKLO_EDGE_KEY. Never pass credentials in argv.
+// Use WYKLO_EDGE_KEY for a deployed service, and WYKLO_ID_TOKEN if it is private. Never pass credentials in argv.
 import assert from 'node:assert/strict'
 
 const token = process.env.WYKLO_ID_TOKEN
-const hostCode = process.env.WYKLO_SMOKE_HOST
 const edgeKey = process.env.WYKLO_EDGE_KEY
 const credential = /^[A-Za-z0-9_-]{43}$/
 const uuid = () => crypto.randomUUID()
@@ -26,7 +25,8 @@ function target(raw) {
 async function request(origin, path, status = 200, data, anonymous = false) {
   const label = data?.op ? 'Room ' + data.op : path.endsWith('.js') ? 'Script' : path
   const headers = token && !anonymous ? { Authorization: 'Bearer ' + token } : {}
-  if (edgeKey) headers['x-wyklo-edge'] = edgeKey
+  // With the key, the check can name its own network as Cloudflare does.
+  if (edgeKey) Object.assign(headers, { 'x-wyklo-edge': edgeKey, 'cf-connecting-ip': '192.0.2.1' })
   if (data) Object.assign(headers, { 'Content-Type': 'application/json', Origin: origin })
   const response = await fetch(origin + path, {
     headers,
@@ -45,11 +45,10 @@ async function request(origin, path, status = 200, data, anonymous = false) {
 async function checkSite(origin) {
   const guarded = [
     ['/api/trade', {}],
-    ['/api/room', create()],
     ['/api/room', { op: 'join', room: uuid(), secret: uuid(), name: 'Guest' }],
   ]
   // Before publication Cloud Run itself rejects anonymous calls. Also check the
-  // application guard behind IAM so an open room API cannot pass staging.
+  // application guard behind IAM so an unsigned room call cannot pass staging.
   if (token) {
     await (await request(origin, '/app', [200, 403], undefined, true)).body?.cancel()
     for (const [path, body] of guarded)
@@ -97,7 +96,7 @@ async function roomCall(origin, data, status = 200) {
 
 async function checkRooms(first, second) {
   const creation = create()
-  const created = await roomCall(first, { ...creation, hostCode })
+  const created = await roomCall(first, creation)
   const { room, host } = created
   const client =
     (origin, secret, seatToken) =>
@@ -111,14 +110,12 @@ async function checkRooms(first, second) {
     const [id, expiry, signature] = room.split('.')
     assert.ok(Math.abs(Number(expiry) - Date.now() - 86400000) < 60000)
     assert.notEqual(created.seatToken, signature)
-    assert.ok(!JSON.stringify(created).includes(hostCode))
     assert.equal(created.id, host)
     assert.equal(created.revision, 1)
     assert.deepEqual(created.board, { ...market, lines: [], messages: [] })
     const join = { op: 'join', name: 'Guest', secret: uuid(), room }
     await roomCall(second, { ...join, room: id }, 403)
     await roomCall(second, { ...join, room: [id, expiry, alter(signature)].join('.') }, 403)
-    await roomCall(second, { ...create(), hostCode: signature }, 403)
     const joined = await roomCall(second, join)
     assert.match(joined.seatToken, credential)
     assert.notEqual(joined.seatToken, created.seatToken)
@@ -148,6 +145,13 @@ async function checkRooms(first, second) {
     assert.equal(board.messages[0].text, message.text)
     await admin('access', { peer, allow: false })
     await guest('add', { ...stroke, uid: uuid() }, 403)
+    const after = await admin('remove', { peer })
+    assert.equal(after.locked, true)
+    assert.deepEqual(after.board, { ...market, lines: [], messages: [] })
+    // The other revision may be older, so ask the one that removed them.
+    const gone = client(first, join.secret, joined.seatToken)
+    await gone('sync', {}, 410)
+    await roomCall(first, { ...join, secret: uuid() }, 403)
   } finally {
     assert.equal((await admin('end')).ended, true)
   }
@@ -156,7 +160,6 @@ async function checkRooms(first, second) {
 
 let phase = 'configuration'
 try {
-  assert.match(hostCode, credential)
   if (edgeKey) assert.match(edgeKey, credential)
   assert.ok(process.argv.length === 3 || process.argv.length === 4)
   const first = target(process.argv[2])
@@ -165,10 +168,10 @@ try {
   if (second !== first) assert.notEqual(first.origin, second.origin)
   phase = 'Paper site'
   // While staging, the first origin still serves the previous release, which can lack
-  // endpoints this one adds. Rooms must work across both.
+  // endpoints this one adds. Rooms must work across both, so host on the new one.
   await checkSite(second.origin)
   phase = 'room lifecycle'
-  await checkRooms(first.origin, second.origin)
+  await checkRooms(second.origin, first.origin)
   console.log('Paper smoke passed for ' + (second === first ? 'one endpoint' : 'two revision endpoints'))
 } catch (error) {
   // Fetch errors, assertion diffs and response bodies can contain credentials or room details.

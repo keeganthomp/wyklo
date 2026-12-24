@@ -71,7 +71,6 @@ export function shape(input: unknown, preview = false): Drawing | undefined {
   return { kind, points }
 }
 
-export const sharedTradeLimit = 16
 export type SharedTrade = [minute: number, symbol: Ticker, buy: boolean, paper: boolean]
 export interface Peer {
   id: string
@@ -118,6 +117,7 @@ export interface Update {
   board?: Board
   delta?: { op: 'chat'; item: Message } | { op: 'add'; item: Line }
   deltas?: NonNullable<Update['delta']>[]
+  locked?: boolean
 }
 export interface Joined extends Update {
   id: string
@@ -138,6 +138,7 @@ export interface Sync {
   tradeRev?: number
   tradeVersions?: Record<string, number>
 }
-export type Mutation = 'add' | 'replace' | 'undo' | 'clear' | 'access' | 'chat' | 'view'
+export type Mutation =
+  'add' | 'replace' | 'undo' | 'clear' | 'access' | 'lock' | 'remove' | 'chat' | 'view'
 type Operation = Mutation | 'sync' | 'offer' | 'answer' | 'end' | 'leave'
 export type RequestRoom = (op: Operation, params?: object) => Promise<Update>

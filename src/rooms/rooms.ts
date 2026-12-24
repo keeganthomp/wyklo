@@ -1,4 +1,5 @@
 import { HttpError } from '../shared/api.ts'
+import { roomSize, roomText } from '../shared/limits.ts'
 import { ease, reducedMotion } from '../shared/motion.ts'
 import { roomLink } from './invite.ts'
 import { sameStroke, type Drawing } from '../chart/drawings.ts'
@@ -32,6 +33,7 @@ import { roomView, blocked } from './follow.ts'
 import { syncDelay } from './sync.ts'
 import { roomSheet } from './sheet.ts'
 
+const emptyChat = 'Start the conversation'
 const uuid = () => crypto.randomUUID()
 interface Correction {
   before: Line
@@ -54,10 +56,12 @@ interface Session {
   start: Joined
   request: RequestRoom
   saveImage: (e: MouseEvent) => void
+  // Settles once a new room's link is on the clipboard.
+  copied?: Promise<void>
 }
 export function attach(
   { chart, select, tools, draft: draftOrder }: RoomContext,
-  { key, secret, name, start, request, saveImage }: Session,
+  { key, secret, name, start, request, saveImage, copied }: Session,
 ) {
   const entry = $('share')
   const badge = $('roomCount')
@@ -108,13 +112,14 @@ export function attach(
       </div>
       <input id="shareURL" readonly aria-label="Room link" hidden>
       <div id="roster" role="region" aria-label="Participants" tabindex="0"></div>
+      ${owner ? '<button id="roomOpen" class="between" role="switch" aria-checked="true">Let new people join<span class="toggle"></span></button>' : ''}
       <div class="between roomActions"><button id="sharing" aria-haspopup="dialog">Share my trades</button><button id="leaveRoom">${owner ? 'End room' : 'Leave room'}</button></div>
       </div>
-      <button id="roomLatest"><span id="latestAuthor"></span> <span id="latestText">Start the conversation</span></button>
-      <div id="messages" role="log" aria-label="Room chat" tabindex="0"><small>Start the conversation</small></div>
+      <button id="roomLatest"><span id="latestAuthor"></span> <span id="latestText">${emptyChat}</span></button>
+      <div id="messages" role="log" aria-label="Room chat" tabindex="0"><small>${emptyChat}</small></div>
       <button id="newMessages" aria-controls="messages" hidden>New messages ${icon('down')}</button>
       <button id="attachment" hidden title="Remove price"><span></span>${icon('x')}</button>
-      <form id="compose"><input id="message" autocomplete="off" aria-label="Message" placeholder="Message the room" maxlength="500" enterkeyhint="send" dir="auto">
+      <form id="compose"><input id="message" autocomplete="off" aria-label="Message" placeholder="Message the room" maxlength="${roomText.message}" enterkeyhint="send" dir="auto">
       <button aria-label="Send message" title="Send message" disabled>${icon('send')}</button></form>`
   document.body.append(panel)
   let revision = 0
@@ -217,10 +222,19 @@ export function attach(
         : !person(start.host, room)
           ? 'Host offline'
           : n === 1
-            ? 'Waiting for guests'
+            ? locked
+              ? 'Closed to new people'
+              : 'Waiting for guests'
             : typing ||
               (n === 2 ? 'With ' + room.people.find((p) => p.id !== room.me)!.name : n + ' here'),
     )
+  }
+  let locked = false
+  function setLocked(next: boolean) {
+    if (owner) $('roomOpen').setAttribute('aria-checked', String(!next))
+    if (locked === next) return
+    locked = next
+    updateStatus()
   }
   function roster(people: Peer[], payload?: Sync) {
     markers.received(people, payload)
@@ -261,7 +275,7 @@ export function attach(
               : safe(p.name)
           const control =
             owner && !isHost
-              ? `<button data-peer="${p.id}" aria-label="Allow ${label.replaceAll('"', '&quot;')} to draw" role="switch" aria-checked="${!!p.draw}">${role}<span class="toggle"></span></button>`
+              ? `<button data-peer="${p.id}" aria-label="Allow ${label.replaceAll('"', '&quot;')} to draw" role="switch" aria-checked="${!!p.draw}">${role}<span class="toggle"></span></button><button class="icon" data-remove="${p.id}" aria-label="Remove ${label.replaceAll('"', '&quot;')}" title="Remove">${icon('x')}</button>`
               : `<small>${role}</small>`
           return `<div><span>${label}</span>${control}</div>`
         })
@@ -335,23 +349,29 @@ export function attach(
   function chat(messages: Message[], old?: Message[]) {
     const last = messages.at(-1)
     const previous = old?.at(-1)
-    const isPrevious = (m: Message) => previous && m.uid === previous.uid && m.id === previous.id
-    if (!last || isPrevious(last)) return
-    sheet.latest(last.id === room.me ? 'You' : last.name, preview(last.text))
-    if (writing.delete(last.id)) updateStatus()
+    const messageKey = (m: Message) => m.id + m.uid
+    const current = new Set(messages.map(messageKey))
+    // Older rows roll off the start. Removing someone takes theirs from anywhere.
+    const rows = old ? [...box.children].slice(0, old.length) : []
+    const survivors = rows.filter((_, i) => current.has(messageKey(old![i])))
+    const retained = survivors.length
+    const dropped = rows.length - retained
+    const added = messages.length > retained
+    if (!added && !dropped) return
+    if (last) sheet.latest(last.id === room.me ? 'You' : last.name, preview(last.text))
+    else sheet.latest('', emptyChat)
+    if (added && writing.delete(last!.id)) updateStatus()
     const top = box.scrollTop
     const bottom = nearEnd()
     const settle = bottom && old ? hold() : undefined
-    if (panel.inert && last.id !== room.me) entry.classList.add('unread')
-    // The window is append-only. Preserve a reader's place as older rows roll off.
-    const retained = previous ? messages.findIndex(isPrevious) + 1 : 0
-    const count = old?.length ?? 0
-    const dropped = count - retained
-    // Anchor the last survivor because the first may regain a grouped sender label.
-    const anchor = !bottom && dropped && retained ? box.children[count - 1] : null
+    if (added && panel.inert && last!.id !== room.me) entry.classList.add('unread')
+    // Preserve a reader's place as rows go. Anchor the last survivor because the first may regain a grouped sender label.
+    const anchor = !bottom && dropped ? survivors.at(-1) : undefined
     const before = anchor?.getBoundingClientRect().top ?? 0
     if (!previous) box.querySelector(':scope > small')?.remove()
-    for (let i = 0; i < dropped; i++) box.firstElementChild?.remove()
+    if (dropped)
+      for (const [i, row] of rows.entries()) if (!current.has(messageKey(old![i]))) row.remove()
+    if (!messages.length && !outbox.size) html('messages', `<small>${emptyChat}</small>`)
     for (let i = retained; i < messages.length; i++) {
       const m = messages[i]
       const draft = m.id === room.me ? outbox.get(m.uid) : undefined
@@ -366,8 +386,8 @@ export function attach(
       if (!bottom && m.id !== room.me) jump.hidden = false
       if (!draft && old && !panel.inert && bottom) node.classList.add('fresh')
       if (m.id !== room.me && messages[i - 1]?.id === m.id) node.classList.add('continued')
-      const current = box.children[i]
-      if (node !== current) box.insertBefore(node, current ?? null)
+      const place = box.children[i]
+      if (node !== place) box.insertBefore(node, place ?? null)
     }
     updateSend()
     if (bottom) {
@@ -410,7 +430,8 @@ export function attach(
           board.lines.push(change.item)
         }
       }
-      if (board.messages.length > 80) board.messages = board.messages.slice(-80)
+      if (board.messages.length > roomSize.messages)
+        board.messages = board.messages.slice(-roomSize.messages)
     }
     revision = data.revision
     if (old?.symbol !== board.symbol || old?.frame !== board.frame)
@@ -437,6 +458,7 @@ export function attach(
       retryFrom?: number
       allow?: boolean
       peer?: string
+      locked?: boolean
     },
     removed?: string[],
     expected?: Line,
@@ -459,6 +481,7 @@ export function attach(
         if (stopped) return
         apply(data)
         if (data.people) roster(data.people)
+        if (data.locked !== undefined) setLocked(data.locked)
         direct.send({ refresh: true })
         wake(30)
       })
@@ -654,6 +677,7 @@ export function attach(
       if (!data.people) throw Error('Invalid roster')
       errors = 0
       roster(data.people, payload)
+      setLocked(!!data.locked)
       if (payload.trades || (owner && data.revision > revision && room.people.some(relayed)))
         direct.send({ refresh: true })
       apply(data)
@@ -762,6 +786,12 @@ export function attach(
       { signal },
     )
   on('hideRoom', () => toggle(false))
+  function explain(text: string) {
+    const note = document.createElement('p')
+    note.className = 'dialogNote'
+    note.textContent = text
+    $('content').prepend(note)
+  }
   on('sharing', () => {
     const { sharing, muted } = markers
     choice(
@@ -786,11 +816,9 @@ export function attach(
       },
       true,
     )
-    const note = document.createElement('p')
-    note.className = 'tradeNote'
-    note.textContent =
-      'Choose which new buys and sells to show in this room. Amounts and wallet addresses stay private.'
-    $('content').prepend(note)
+    explain(
+      'Choose which new buys and sells to show in this room. Amounts and wallet addresses stay private.',
+    )
   })
   on('leaveRoom', () =>
     owner
@@ -805,9 +833,31 @@ export function attach(
         )
       : leave(),
   )
+  function remove(peer: string) {
+    const guest = person(peer, room)
+    if (!guest) return
+    confirmAction(
+      'Remove ' + guest.name + '?',
+      'Keep them in the room',
+      'Remove and delete what they posted',
+      (confirmed) => {
+        close()
+        if (confirmed) mutate('remove', { peer })
+      },
+    )
+    // They still have the link, so say what keeps them out.
+    explain('New people can’t join until you turn that back on in room settings.')
+  }
+  if (owner)
+    on('roomOpen', () => {
+      const next = !locked
+      setLocked(next)
+      mutate('lock', { locked: next })
+    })
   on('roster', (e) => {
     const b = (e.target as Element).closest('button')
     if (!b) return
+    if (b.dataset.remove) return remove(b.dataset.remove)
     const allow = b.getAttribute('aria-checked') !== 'true'
     b.disabled = true
     b.setAttribute('aria-checked', String(allow))
@@ -821,13 +871,14 @@ export function attach(
     })
   })
   let copiedTimer: number
-  async function copyLink() {
+  async function copyLink(copying?: Promise<void>) {
     const url = location.origin + roomLink(board.symbol, board.frame, key)
     const input = $('shareURL')
     const label = $('copyLink').querySelector('span')!
     try {
-      await navigator.clipboard.writeText(url)
+      await (copying ?? navigator.clipboard.writeText(url))
       if (stopped) return
+      if (copying) notify('Room link copied. Send it to anyone.')
       input.hidden = true
       setText(label, 'Copied')
       clearTimeout(copiedTimer)
@@ -841,7 +892,7 @@ export function attach(
       input.select()
     }
   }
-  on('copyLink', copyLink)
+  on('copyLink', () => copyLink())
   on('roomImage', saveImage)
   const input = $('message')
   const send = $('compose').querySelector('button')!
@@ -851,7 +902,7 @@ export function attach(
   function clearPin() {
     pin = ''
     attachment.hidden = true
-    input.maxLength = 500
+    input.maxLength = roomText.message
     updateSend()
   }
   attachment.onclick = clearPin
@@ -861,7 +912,7 @@ export function attach(
       const level = pinnedLocation(chart)
       if (!level || stopped) return
       const token = fragment(level)
-      const available = 500 - token.length - 1
+      const available = roomText.message - token.length - 1
       if (panel.inert) toggle(true)
       sheet.conversation()
       if (input.value.length > available) return notify('Shorten your message to attach this price')
@@ -957,9 +1008,10 @@ export function attach(
   chart.setRoom(room)
   roster(room.people)
   apply(start)
+  setLocked(!!start.locked)
   toggle(true)
   direct.sync(room.people)
   views.viewport()
   wake()
-  if (start.room) copyLink()
+  if (copied) copyLink(copied)
 }

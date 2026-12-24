@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { roomSpending } from '../src/shared/limits.ts'
 import { connect, withFirestore } from './firestore.mjs'
 
 const uuid = () => crypto.randomUUID()
@@ -54,7 +55,7 @@ test('Firestore room storage', withFirestore, async (t) => {
     assert.equal(joined.people.find((p) => p.id === joined.id).draw, 0)
     assert.deepEqual(
       joined.people.map((peer) => peer.name),
-      ['Host', 'Guest', 'Host'],
+      ['Host', 'Guest', 'Guest 2'],
     )
     for (const op of ['access', 'end', 'view', 'add', 'clear', 'undo'])
       await assert.rejects(guest(op, { ...stroke(), ...market, peer: id, allow: true }), denied(403))
@@ -434,6 +435,60 @@ test('Firestore room storage', withFirestore, async (t) => {
     },
   )
 
+  await t.test('removing someone ends their seat, takes their posts and closes the room', async () => {
+    const { host, guest, otherReplica, id, client, room } = await setup()
+    const friend = client()
+    const { id: friendId } = await friend('join', { name: 'Friend' })
+    await host('access', { peer: id, allow: true })
+    await guest('add', stroke())
+    await guest('chat', { text: 'Spam' })
+    await friend('chat', { text: 'Hello' })
+    for (const op of ['remove', 'lock'])
+      await assert.rejects(guest(op, { peer: friendId, locked: true }), denied(403))
+    await assert.rejects(host('remove', { peer: (await host('sync')).host }), denied(400))
+    const reply = await host('remove', { peer: id })
+    assert.equal(reply.locked, true)
+    assert.deepEqual(reply.board.lines, [])
+    assert.deepEqual(
+      reply.board.messages.map((m) => m.text),
+      ['Hello'],
+    )
+    assert.ok(!reply.people.some((p) => p.id === id))
+    // Everyone else gets the cleaned board, even when they were only one change behind.
+    const seen = await friend('sync', { revision: reply.revision - 1, delta: true, replay: true })
+    assert.deepEqual(seen.board, reply.board)
+    // The same seat is refused on either server, and a new one finds the room closed.
+    for (const seat of [guest, otherReplica]) {
+      await assert.rejects(seat('sync'), denied(410))
+      await assert.rejects(seat('chat', { text: 'Again' }), denied(410))
+      await assert.rejects(seat('join', { name: 'Guest' }), denied(410))
+    }
+    await assert.rejects(client()('join', { name: 'Guest' }), denied(403))
+    // Someone who dropped out keeps their place while the room is closed.
+    await db.doc(`rooms/${room}/roomPeers/${friendId}`).update({ seen: Date.now() - 60000 })
+    assert.equal((await friend('join', { name: 'Friend' })).id, friendId)
+    assert.equal((await host('lock', { locked: false })).locked, false)
+    await client()('join', { name: 'Newcomer' })
+    await assert.rejects(guest('join', { name: 'Guest' }), denied(410))
+    await assert.rejects(host('lock', { locked: 'no' }), denied(400))
+  })
+
+  await t.test('one network cannot spend without end on rooms', async (scope) => {
+    const { room } = await setup()
+    const now = Date.now()
+    scope.mock.method(Date, 'now', () => now)
+    // Even requests refused for their contents count, and nothing reaches storage after.
+    const status = (network) =>
+      first({ op: 'end', room: 'bad', secret: uuid() }, network).then(assert.fail, (e) => e.status)
+    const most = roomSpending.networkPerDay / roomSpending.perWrite
+    let sent = 0
+    while (sent < most && (await status('greedy')) !== 429) sent++
+    assert.ok(sent > 100 && sent < most)
+    const join = (network) => first({ op: 'join', name: 'Guest', room, secret: uuid() }, network)
+    await assert.rejects(join('greedy'), denied(429))
+    await join('neighbor')
+  })
+
   await t.test('expiry blocks all access before asynchronous database cleanup', async () => {
     const { room, id, host, guest, client } = await setup()
     const header = db.collection('rooms').doc(room)
@@ -449,20 +504,11 @@ test('Firestore room storage', withFirestore, async (t) => {
     await assert.rejects(client()('join', { name: 'Late' }), denied(410))
   })
 
-  await t.test(
-    'both replicas enforce the same admission quota and validate untrusted input',
-    async () => {
-      const sender = source()
-      for (let i = 0; i < 4; i++) await create(sender, first)
-      await assert.rejects(
-        create(sender, second),
-        (e) => denied(429)(e) && Number(e.headers.get('retry-after')) >= 1,
-      )
-      await assert.rejects(create(source(), first, 'bad'), denied(400))
-      const { host } = await setup()
-      await assert.rejects(host('add', { ...stroke(), line: trend(Infinity) }), denied(400))
-      await assert.rejects(host('sync', { tradeVersions: { 'bad/path': 1 } }), denied(400))
-      await assert.rejects(host('access', { peer: '../bad', allow: true }), denied(400))
-    },
-  )
+  await t.test('untrusted input is refused', async () => {
+    await assert.rejects(create(source(), first, 'bad'), denied(400))
+    const { host } = await setup()
+    await assert.rejects(host('add', { ...stroke(), line: trend(Infinity) }), denied(400))
+    await assert.rejects(host('sync', { tradeVersions: { 'bad/path': 1 } }), denied(400))
+    await assert.rejects(host('access', { peer: '../bad', allow: true }), denied(400))
+  })
 })

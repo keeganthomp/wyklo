@@ -2567,6 +2567,7 @@ dialog[open][inert]::backdrop {
   display: none;
 }
 #roomOptions {
+  --seat-height: 34px;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -2679,7 +2680,6 @@ dialog[open][inert]::backdrop {
   width: 14px;
 }
 #roster {
-  --seat-height: 34px;
   min-height: var(--seat-height);
   max-height: calc(var(--seat-height) * 3);
   scroll-snap-type: y proximity;
@@ -2712,6 +2712,12 @@ dialog[open][inert]::backdrop {
 }
 #roster button {
   padding-right: 0;
+}
+#roster .icon {
+  color: var(--gray);
+}
+#roster .icon .i {
+  width: 14px;
 }
 #messages {
   display: flex;
@@ -2946,10 +2952,17 @@ dialog[open][inert]::backdrop {
 .roomActions button {
   min-height: 36px;
 }
+#roomOpen {
+  flex: none;
+  min-height: var(--seat-height);
+  padding: 0;
+  font-size: var(--body);
+  color: var(--ink);
+}
 #sharing {
   margin-left: -8px;
 }
-#content .tradeNote {
+#content .dialogNote {
   padding: 2px 12px 8px;
 }
 @media (max-width: 800px) {
@@ -2977,10 +2990,13 @@ dialog[open][inert]::backdrop {
     height: calc(100dvh - var(--foot) - 18px);
   }
   #roomPanel:not([data-size='full']):has(#roomOptions:not([hidden])) {
-    height: 296px;
+    height: calc(296px + var(--host-row, 0px));
   }
   #roomPanel:not([data-size='full']):has(#roomOptions:not([hidden]) #shareURL:not([hidden])) {
-    height: 344px;
+    height: calc(344px + var(--host-row, 0px));
+  }
+  #roomPanel:has(#roomOpen) {
+    --host-row: 64px;
   }
   #roomPanel:not([data-size='full']) #roomOptions:not([hidden]) ~ * {
     display: none;
@@ -3214,7 +3230,7 @@ dialog[open][inert]::backdrop {
   #roster button {
     min-height: 40px;
   }
-  #roster {
+  #roomOptions {
     --seat-height: 40px;
   }
 }

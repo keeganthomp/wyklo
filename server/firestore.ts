@@ -8,18 +8,20 @@ import type {
   WriteBatch,
 } from '@google-cloud/firestore'
 import { isTicker } from '../src/market/assets.ts'
-import { dayMs } from '../src/market/timeline.ts'
+import { roomRates, roomSize, roomText, roomTime, type Allowance } from '../src/shared/limits.ts'
 import { type Board, type Cursor, type Update, isViewport, point, shape } from '../src/rooms/protocol.ts'
 import {
-  budgets,
   chartChanged,
   check,
   checkTradeVersions,
+  closed,
   denied,
+  displayName,
   expired,
   full,
   hostOnly,
   outsider,
+  removed,
   slowDown,
   text,
   tradeMarkers,
@@ -28,7 +30,8 @@ import {
   type Input,
 } from './room-rules.ts'
 import { atomic, isConflict } from './atomic.ts'
-import { deadlines } from './deadlines.ts'
+import { deadlines, payOff, waitFor } from './allowances.ts'
+import { roomBudget } from './room-spending.ts'
 import { sha256 } from './hash.ts'
 
 const roomChanged = 'Room changed. Try again.'
@@ -42,6 +45,10 @@ interface Room {
   members: string[]
   expiresAt: Timestamp
   joinAt?: number
+  // Once closed, only people who already have a seat can come back.
+  locked?: boolean
+  // Seats the host took away. They cannot be claimed again.
+  removed?: string[]
 }
 interface Seat {
   name: string
@@ -69,20 +76,22 @@ interface SyncBatch {
   }>
 }
 
+const hostOps = new Set<unknown>(['end', 'access', 'lock', 'remove', 'answer', 'view', 'clear'])
 function targetId(peer: unknown, caller: string) {
   check(typeof peer === 'string' && /^[a-f0-9]{32}$/.test(peer) && peer !== caller)
   return peer
 }
-function consume(now: number, available: number = 0, burst: number, spacing: number) {
-  if (available > now + (burst - 1) * spacing) slowDown(spacing)
-  return Math.max(available, now) + spacing
+function consume(now: number, paid: number = 0, allowance: Allowance) {
+  if (waitFor(now, paid, allowance) > 0) slowDown(allowance.everyMs)
+  return payOff(now, paid, allowance)
 }
+const isRemoved = (state: Room, id: string) => !!state.removed?.includes(id)
 function seat(name: string, expiresAt: Timestamp | Date, seen: number, old?: Seat): Seat {
   return {
     chatAt: old?.chatAt ?? 0,
     editAt: old?.editAt ?? 0,
     controlAt: old?.controlAt ?? 0,
-    name: old?.name ?? name,
+    name,
     draw: old?.draw ?? 0,
     expiresAt,
     seen,
@@ -100,7 +109,7 @@ function seat(name: string, expiresAt: Timestamp | Date, seen: number, old?: Sea
 function roster(state: Room, seats: Map<string, Seat>, id: string, body: Input, now: number) {
   const versions = body.tradeVersions as Record<string, number> | undefined
   return [...seats]
-    .filter(([, p]) => p.seen > now - 30000)
+    .filter(([, p]) => p.seen > now - roomTime.awayMs)
     .map(([peer, p]) => ({
       id: peer,
       name: p.name,
@@ -141,7 +150,7 @@ function presence(body: Input, self: Seat, now: number, owner: boolean) {
   return patch
 }
 
-// The last 16 appends are still in the board, including after the 80-message
+// The last 16 appends are still in the board, including after the message
 // window rolls. Store just their order. Any non-append edit resets this suffix.
 function changes(body: Input, revision: number, board: Board, appends: Appends) {
   if ((body.op === 'sync' || body.delta) && body.revision === revision) return { revision, board: null }
@@ -162,6 +171,13 @@ function changes(body: Input, revision: number, board: Board, appends: Appends) 
   return gap === 1 ? { revision, delta: deltas[0] } : { revision, deltas: deltas.reverse() }
 }
 
+// The board as saved at a new revision. Without appends, everyone reads it again in full.
+function boardChange(board: Board, revision: number, ops: Appends = [], latest?: Delta) {
+  const data = JSON.stringify(board)
+  check(data.length < roomSize.boardBytes, full, 409)
+  return { board: data, delta: latest ? JSON.stringify(latest) : null, replay: { revision, ops } }
+}
+
 // Mutate a private copy of the transaction's board. False means a duplicate receipt.
 // A stale correction must neither overwrite a newer stroke nor undo another author's work.
 function edit(
@@ -178,7 +194,7 @@ function edit(
     return
   }
   if (op === 'chat') {
-    const message = text(body.text, 500)
+    const message = text(body.text, roomText.message)
     const from = body.retryFrom
     if (from !== undefined)
       check(typeof from === 'number' && Number.isSafeInteger(from) && from > 0 && validId(uid))
@@ -189,12 +205,12 @@ function edit(
     }
     if (typeof from === 'number')
       check(
-        revision <= from + 80 || board.messages.length < 80,
+        revision <= from + roomSize.messages || board.messages.length < roomSize.messages,
         'Message too old to verify delivery.',
         412,
       )
     const item = { id, name: actor.name, text: message, at: now, uid: validId(uid) ? uid : randomUUID() }
-    if (board.messages.length >= 80) board.messages.shift()
+    if (board.messages.length >= roomSize.messages) board.messages.shift()
     board.messages.push(item)
     return { op, item }
   }
@@ -203,7 +219,7 @@ function edit(
     check(line && validId(uid) && isTicker(symbol))
     check(board.symbol === symbol, chartChanged, 409)
     if (board.lines.some((l) => l.uid === uid)) return false
-    check(board.lines.length < 250, full, 409)
+    check(board.lines.length < roomSize.drawings, full, 409)
     const item = { ...line, id, uid, symbol }
     board.lines.push(item)
     return { op, item }
@@ -245,7 +261,7 @@ export function firestoreRooms(db: Firestore) {
       throw error
     })
   const polls = new Map<string, SyncBatch>()
-  const reads = deadlines(4096)
+  const pace = deadlines(4096)
   // Coalesce local contention without relying on instance affinity. Every
   // cross-instance race is still guarded by Firestore at commit.
   const queued = new Map<string, Promise<unknown>>()
@@ -259,31 +275,21 @@ export function firestoreRooms(db: Firestore) {
       if (queued.get(key) === next) queued.delete(key)
     }
   }
-  // Each host has one allowance for new rooms, whichever server they reach.
-  async function admit(creator: string) {
-    const bucket = db.collection('roomLimits').doc('create:' + encodeURIComponent(creator))
-    await sequence(bucket.path, () =>
-      change(async (tx, writes) => {
-        const prior = await tx.get(bucket)
-        const next = consume(Date.now(), prior.get('available'), ...budgets.create)
-        const value = { available: next, expiresAt: new Date(next + 60000) }
-        if (prior.exists) writes().update(bucket, value, { lastUpdateTime: prior.updateTime })
-        else writes().create(bucket, value)
-      }),
-    )
-  }
-  return async (body: Input, creator: string) => {
+  const budget = roomBudget()
+  return async (body: Input, network: string) => {
     const { op, secret, room } = body
     check(validId(secret))
+    budget.check(network, op === 'create' || op === 'join')
+    // Allow for the most any one change can read and write. Polls are counted exactly.
+    if (op !== 'sync') budget.charge(network, roomSize.people + 2, 3)
     const id = sha256(secret).toString('hex').slice(0, 32)
     if (op === 'create') {
       const ref = db.collection('rooms').doc(randomUUID())
       const board = { ...view(body), lines: [], messages: [] }
-      const name = text(body.name, 24)
-      await admit(creator)
+      const name = displayName(body.name, [], true)
       const now = Date.now()
       // The SDK serializes Date to a Timestamp, also used for TTL on every child.
-      const expiresAt = new Date(now + dayMs)
+      const expiresAt = new Date(now + roomTime.hours * 3_600_000)
       const batch = db.batch()
       batch.create(ref, { host: id, revision: 1, members: [id], expiresAt })
       batch.create(ref.collection('roomBoards').doc('current'), {
@@ -304,6 +310,7 @@ export function firestoreRooms(db: Firestore) {
       const doc = await tx.get(ref)
       const state = doc.data() as Room | undefined
       check(state && state.expiresAt.toMillis() > Date.now(), expired, 410)
+      if (op !== 'sync') check(!isRemoved(state, id), removed, 410)
       if (op !== 'join' && op !== 'sync') check(state.members.includes(id), outsider, 403)
       return { ...state, version: { lastUpdateTime: doc.updateTime } }
     }
@@ -347,7 +354,8 @@ export function firestoreRooms(db: Firestore) {
           async (tx) => {
             const state = await header(tx)
             const admitted = callers.filter((c) => state.members.includes(c.id))
-            check(admitted.length, outsider, 403)
+            if (!admitted.length)
+              return { state, seats: new Map<string, Seat>(), versionOf: () => undefined }
             // A missed revision needs one extra document, not a second round trip.
             const behind = admitted.some((c) => c.revision !== state.revision)
             return { state, ...(await seatsFor(tx, state, behind)) }
@@ -362,8 +370,8 @@ export function firestoreRooms(db: Firestore) {
         if (!batch) {
           const callers: SyncBatch['callers'] = []
           const now = performance.now()
-          const start = reads.next(room, now + 1)
-          reads.set(room, start + budgets.sync[1])
+          const start = pace.next(room, now + 1)
+          pace.set(room, start + roomRates.sync.everyMs)
           const snapshot = wait(start - now).then(() => {
             polls.delete(room)
             return readSync(callers)
@@ -378,6 +386,10 @@ export function firestoreRooms(db: Firestore) {
         })
         const version = versionOf(id)
         const self = seats.get(id)
+        // People polling together share one read, and its cost.
+        const reads = 1 + seats.size + (latest ? 1 : 0)
+        budget.charge(network, reads / batch.callers.length, 0)
+        check(!isRemoved(state, id), removed, 410)
         check(self && version, outsider, 403)
         const { revision, host } = state
         const now = Date.now()
@@ -389,8 +401,10 @@ export function firestoreRooms(db: Firestore) {
           latest && body.revision !== revision
             ? changes(body, revision, latest.board, latest.appends)
             : { revision, board: null }
-        const response = { id, host, ...update, people: roster(state, mine, id, body, now) }
+        const people = roster(state, mine, id, body, now)
+        const response = { id, host, ...update, people, locked: !!state.locked }
         if (!changed) return response
+        budget.charge(network, 0, 1)
         // Presence writes are never shared. A concurrent role or seat change
         // invalidates this version and forces a fresh read.
         try {
@@ -404,32 +418,36 @@ export function firestoreRooms(db: Firestore) {
     }
 
     if (op === 'join') {
-      const name = text(body.name, 24)
       const joined = await sequence(room, () =>
         change(async (tx, writes) => {
           const state = await header(tx)
-          const { host, revision, expiresAt } = state
+          const { host, revision, expiresAt, locked = false } = state
+          check(!locked || state.members.includes(id), closed, 403)
           const now = Date.now()
-          const joinAt = consume(now, state.joinAt, ...budgets.join)
+          const joinAt = consume(now, state.joinAt, roomRates.join)
           const { seats, versionOf } = await seatsFor(tx, state)
           for (const [peer, p] of seats) {
-            if (peer === host || p.seen > now - 30000) continue
+            // Nobody can take a seat in a closed room, so keep it for whoever left.
+            if (peer === host || locked || p.seen > now - roomTime.awayMs) continue
             seats.delete(peer)
             // A heartbeat between the read and commit must keep the seat alive.
             if (peer !== id) writes().delete(peers.doc(peer), { lastUpdateTime: versionOf(peer) })
           }
-          if (!seats.has(id) && seats.size >= 12) {
+          if (!seats.has(id) && seats.size >= roomSize.people) {
             writes().update(ref, { joinAt }, state.version)
             return null
           }
           const { board } = contents(await tx.get(current), revision)
-          const member = seat(name, expiresAt, now, seats.get(id))
+          const old = seats.get(id)
+          const others = [...seats.values()].map((p) => p.name)
+          const name = old?.name ?? displayName(body.name, others)
+          const member = seat(name, expiresAt, now, old)
           seats.set(id, member)
           const version = versionOf(id)
           if (version) writes().update(me, { ...member }, { lastUpdateTime: version })
           else writes().create(me, { ...member })
           writes().update(ref, { members: [...seats.keys()], joinAt }, state.version)
-          return { id, host, revision, board, people: roster(state, seats, id, body, now) }
+          return { id, host, revision, board, people: roster(state, seats, id, body, now), locked }
         }),
       )
       check(joined, 'This room is full.', 403)
@@ -441,8 +459,7 @@ export function firestoreRooms(db: Firestore) {
         const state = await header(tx)
         const { host, revision, members } = state
         const owner = host === id
-        if (op === 'end' || op === 'access' || op === 'answer' || op === 'view' || op === 'clear')
-          check(owner, hostOnly, 403)
+        if (hostOps.has(op)) check(owner, hostOnly, 403)
         if (op === 'end') {
           // Parent deletion does not cascade. Its version guards the complete
           // membership list so concurrent joins cannot leave an orphan behind.
@@ -457,21 +474,50 @@ export function firestoreRooms(db: Firestore) {
           writes().update(ref, { members: members.filter((peer) => peer !== id) }, state.version)
           return { left: true }
         }
-        if (op === 'access') {
-          const peer = targetId(body.peer, id)
-          check(typeof body.allow === 'boolean')
+        if (op === 'access' || op === 'lock' || op === 'remove') {
           const { seats, versionOf } = await seatsFor(tx, state)
           const now = Date.now()
-          const controlAt = consume(now, seats.get(id)!.controlAt, ...budgets.control)
-          const { board } = contents(await tx.get(current), revision)
+          const controlAt = consume(now, seats.get(id)!.controlAt, roomRates.control)
+          const { board, version } = contents(await tx.get(current), revision)
           writes().update(me, { controlAt }, { lastUpdateTime: versionOf(id) })
-          const target = seats.get(peer)
-          if (target) {
-            const patch = { draw: Number(body.allow), cursor: null }
-            Object.assign(target, patch)
-            writes().update(peers.doc(peer), patch, { lastUpdateTime: versionOf(peer) })
+          const reply = (at: number, locked = false) => {
+            return { id, host, revision: at, board, people: roster(state, seats, id, body, now), locked }
           }
-          return { id, host, revision, board, people: roster(state, seats, id, body, now) }
+          if (op === 'lock') {
+            const { locked } = body
+            check(typeof locked === 'boolean')
+            writes().update(ref, { locked }, state.version)
+            return reply(revision, locked)
+          }
+          const peer = targetId(body.peer, id)
+          if (op === 'access') {
+            check(typeof body.allow === 'boolean')
+            const target = seats.get(peer)
+            if (target) {
+              const patch = { draw: Number(body.allow), cursor: null }
+              Object.assign(target, patch)
+              writes().update(peers.doc(peer), patch, { lastUpdateTime: versionOf(peer) })
+            }
+            return reply(revision, state.locked)
+          }
+          // The link still works for someone who was removed, so close the room behind them.
+          // Take what they posted too, since abuse is the usual reason.
+          board.messages = board.messages.filter((m) => m.id !== peer)
+          board.lines = board.lines.filter((l) => l.id !== peer)
+          seats.delete(peer)
+          writes().delete(peers.doc(peer))
+          writes().update(current, boardChange(board, revision + 1), version)
+          writes().update(
+            ref,
+            {
+              members: [...seats.keys()],
+              removed: [...(state.removed ?? []), peer].slice(-64),
+              locked: true,
+              revision: revision + 1,
+            },
+            state.version,
+          )
+          return reply(revision + 1, true)
         }
         // Header membership is sufficient for chat. For drawings, check the
         // current seat's permission before requesting a potentially large board.
@@ -481,7 +527,7 @@ export function firestoreRooms(db: Firestore) {
         const now = Date.now()
         const version = { lastUpdateTime: member.updateTime }
         if (op === 'offer' || op === 'answer') {
-          const controlAt = consume(now, actor.controlAt, ...budgets.control)
+          const controlAt = consume(now, actor.controlAt, roomRates.control)
           const sdp = text(body.sdp, 12000)
           if (op === 'offer') {
             check(!owner)
@@ -506,10 +552,10 @@ export function firestoreRooms(db: Firestore) {
         if (op !== 'view' && op !== 'chat') check(actor.draw, denied, 403)
         const quota =
           op === 'chat'
-            ? { chatAt: consume(now, actor.chatAt, ...budgets.chat) }
+            ? { chatAt: consume(now, actor.chatAt, roomRates.chat) }
             : op === 'view'
-              ? { controlAt: consume(now, actor.controlAt, ...budgets.control) }
-              : { editAt: consume(now, actor.editAt, ...budgets.edit) }
+              ? { controlAt: consume(now, actor.controlAt, roomRates.control) }
+              : { editAt: consume(now, actor.editAt, roomRates.edit) }
         const {
           board,
           appends,
@@ -519,15 +565,8 @@ export function firestoreRooms(db: Firestore) {
         writes().update(me, quota, version)
         const append = op === 'add' || op === 'chat'
         if (next === false) return append ? changes(body, revision, board, appends) : { revision, board }
-        const data = JSON.stringify(board)
-        check(data.length < 240000, full, 409)
         const ops = next ? appends.concat(next.op).slice(-16) : []
-        const replay = { revision: revision + 1, ops }
-        writes().update(
-          current,
-          { board: data, delta: next ? JSON.stringify(next) : null, replay },
-          boardVersion,
-        )
+        writes().update(current, boardChange(board, revision + 1, ops, next), boardVersion)
         writes().update(ref, { revision: revision + 1 }, state.version)
         return append ? changes(body, revision + 1, board, ops) : { revision: revision + 1, board }
       }),

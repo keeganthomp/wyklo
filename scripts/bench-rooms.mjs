@@ -1,29 +1,26 @@
 // FIRESTORE_EMULATOR_HOST=127.0.0.1:8765 node scripts/bench-rooms.mjs [rooms]
 // Signed local clients and two app replicas. Excludes HTTP, WebRTC and browser rendering.
 import assert from 'node:assert/strict'
-import { createHash, randomBytes, randomUUID as uuid } from 'node:crypto'
+import { randomBytes, randomUUID as uuid } from 'node:crypto'
 import { Firestore } from '@google-cloud/firestore'
+import { roomSize } from '../src/shared/limits.ts'
 import { paperRooms } from '../server/room-access.ts'
 import { firestoreRooms } from '../server/firestore.ts'
 
-const code = () => randomBytes(32).toString('base64url')
 const market = { symbol: 'SOL', frame: '15m' }
 const query = (revision) => ({ revision, delta: true, replay: true })
-const seats = 12
+const seats = roomSize.people
 
-async function open(replicas, hostCode) {
+async function open(replicas, network) {
   // Room and member quotas stay enabled.
   const secrets = Array.from({ length: seats }, uuid)
-  const start = await replicas[0].rooms({
-    op: 'create',
-    hostCode,
-    secret: secrets[0],
-    name: 'Host',
-    ...market,
-  })
+  const start = await replicas[0].rooms(
+    { op: 'create', secret: secrets[0], name: 'Host', ...market },
+    network,
+  )
   const { room } = start
   const call = (i, op, data, replica = i % 2) =>
-    replicas[replica].rooms({ ...data, room, op, secret: secrets[i] })
+    replicas[replica].rooms({ ...data, room, op, secret: secrets[i] }, network)
   const join = (i) => call(i, 'join', { name: 'Seat ' + i }, 0)
   const peers = await Promise.all(secrets.map((_, i) => (i ? join(i) : start)))
   const send = (i, op, data, replica) => call(i, op, { ...data, seatToken: peers[i].seatToken }, replica)
@@ -37,11 +34,9 @@ export async function exerciseRooms(count) {
     process.env.FIRESTORE_EMULATOR_HOST,
   )?.[1]
   assert.ok(port && Number(port) <= 65535, 'Use a disposable loopback Firestore emulator')
-  const key = code()
-  const hosts = Array.from({ length: count }, code)
-  const hashes = hosts.map((host) => createHash('sha256').update(host).digest('base64url'))
+  const key = randomBytes(32).toString('base64url')
   const replicas = [0, 1].map(() =>
-    paperRooms(key, hashes, async () => {
+    paperRooms(key, async () => {
       const db = new Firestore({ projectId: 'demo-wyklo-test' })
       return { store: firestoreRooms(db), close: () => db.terminate() }
     }),
@@ -55,7 +50,9 @@ export async function exerciseRooms(count) {
     return value
   }
   try {
-    const rooms = await Promise.all(hosts.map((host) => open(replicas, host)))
+    const rooms = await Promise.all(
+      Array.from({ length: count }, (_, i) => open(replicas, 'network ' + i)),
+    )
     // Each wave starts all clients before awaiting any replies.
     const wave = (run) => Promise.all(rooms.flatMap((r) => r.peers.map((_, i) => run(r, i))))
     let revision = 1

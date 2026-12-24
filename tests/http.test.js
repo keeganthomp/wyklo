@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { test } from 'node:test'
 import { createAppServer } from '../server/http.ts'
 import { paperRooms } from '../server/room-access.ts'
@@ -229,34 +229,32 @@ test('busy Paper rooms leave chart capacity and release slots after success and 
 test('public charts reject unauthorized room and trade calls before storage', async (t) => {
   const calls = []
   let opens = 0
-  const hostCode = randomBytes(32).toString('base64url')
-  const digest = createHash('sha256').update(hostCode).digest('base64url')
-  const env = paperRooms(randomBytes(32).toString('base64url'), [digest], async () => {
+  const env = paperRooms(randomBytes(32).toString('base64url'), async () => {
     opens++
     return {
-      async store(body, host) {
-        calls.push([body.op, host])
+      async store(body, network) {
+        calls.push([body.op, network])
         return { room: crypto.randomUUID() }
       },
       async close() {},
     }
   })
-  const server = createAppServer(worker, env, { liveTrading: true })
+  const server = createAppServer(worker, env, { liveTrading: true, network: 'local' })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => server.close())
   const base = 'http://127.0.0.1:' + server.address().port
   const page = await (await fetch(base + '/app')).text()
   assert.equal(page, paper.replace('</head>', '<meta name="wyklo-locked-rooms" content="true"></head>'))
-  assert.ok(!page.includes(hostCode) && !page.includes(digest))
   assert.equal((await post(base + '/api/trade', '{}')).status, 403)
   assert.equal((await worker.fetch(new Request(base + '/api/trade'), env, {})).status, 403)
   const url = base + '/api/room'
   const create = { op: 'create', secret: crypto.randomUUID() }
-  const data = JSON.stringify({ ...create, hostCode })
+  const data = JSON.stringify(create)
+  const unsigned = JSON.stringify({ ...create, op: 'join', room: crypto.randomUUID() })
   assert.equal((await post(url, data)).status, 403)
   assert.equal((await post(url, data, { origin: 'https://elsewhere.invalid' })).status, 403)
-  assert.equal((await post(url, JSON.stringify(create), { origin: base })).status, 403)
+  assert.equal((await post(url, unsigned, { origin: base })).status, 403)
   assert.equal((await post(url, '{"op":"invalid"}', { origin: base })).status, 403)
   assert.equal(calls.length, 0)
   assert.equal(opens, 0)
@@ -266,13 +264,12 @@ test('public charts reject unauthorized room and trade calls before storage', as
   assert.equal(created.headers.has('content-encoding'), false)
   assert.equal(calls.length, 1)
   assert.equal(opens, 1)
-  assert.equal(calls[0][0], 'create')
-  assert.match(calls[0][1], /^host-[a-f0-9]{64}$/)
+  assert.deepEqual(calls, [['create', 'local']])
 
   const now = Date.now()
   t.mock.method(Date, 'now', () => now)
   const responses = await Promise.all(
-    Array.from({ length: 600 }, () => post(url, JSON.stringify(create), { origin: base })),
+    Array.from({ length: 600 }, () => post(url, unsigned, { origin: base })),
   )
   assert.ok(
     responses.every(
@@ -327,8 +324,9 @@ test('behind Cloudflare, one network cannot take every price stream or room requ
   }
   const watch = (address) =>
     fetch(base + '/api/prices', { headers: from(address), signal: aborted.signal })
-  // Addresses in one IPv6 range count together.
-  assert.equal(await statuses(70, (i) => watch('2001:db8:1:2:' + i + '::1')), 60)
+  // Addresses in one IPv6 range count together, however they are split up.
+  assert.equal(await statuses(70, (i) => watch(`2001:db8:1:2${(i % 90) + 10}:${i}::1`)), 60)
+  assert.equal((await watch('2001:db8:1:3300::1')).status, 200)
   assert.equal((await watch('192.0.2.1')).status, 200)
   const room = (address) => post(base + '/api/room', '{}', from(address))
   let allowed = 0
