@@ -28,7 +28,7 @@ The command finds the token's deepest supported pool, compares it with the marke
 
 ## Change the trading vault
 
-[programs/vault](programs/vault) is a Lean program that will hold people's money. Run `programs/vault/check.sh` after any change to it, and `npm test` in [infra/kora](infra/kora) after a change to either. Add an attack to the tests for every check you add. Neither is part of `npm run check`, but CI runs both. Never deploy the vault to mainnet.
+[programs/vault](programs/vault) is a Lean program that will hold people's money. Run `programs/vault/check.sh` after any change to it, and `npm test` in [infra/kora](infra/kora) after a change to either. Add an attack to the tests for every check you add, keep the theorems in `Vault/Proofs` saying what the README claims, and raise a number in `tests/src/costs.rs` only on purpose. Neither is part of `npm run check`, but CI runs both. Never deploy the vault to mainnet.
 
 ## Conventions
 

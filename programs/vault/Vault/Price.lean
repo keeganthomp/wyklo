@@ -1,5 +1,4 @@
 import Vault.State
-import Vault.Config
 
 /-!
 # Prices
@@ -28,21 +27,18 @@ end PriceField
 /-- The first 8 bytes of `sha256("account:PriceUpdateV2")`. -/
 abbrev priceDiscriminator : UInt64 := 0xcdf47e9d6323f122
 abbrev fullyVerified : UInt8 := 1
-/-- USDC's feed counts in hundred-millionths of a dollar. -/
-abbrev usdcExponent : UInt32 := 0xfffffff8 -- -8
-/-- About $2.8 million at that scale. Keeps the arithmetic on prices from overflowing. -/
+/-- About $2.8 million at USDC's scale. Keeps the arithmetic on prices from overflowing. -/
 abbrev maxPrice : UInt64 := 0x1000000000000
 
-/-- Write the lowest and highest the true price may be to `out`, after every check but the feed's id.
-`pricedAt` is where the vault keeps the time of the last price it used from this feed. A price in any scale but
-`exponent` is refused. -/
-@[noinline] def readPrice (update : AccountView) (exponent : UInt32) (pricedAt now out : UInt64) :
-    SolanaM Unit := do
+/-- The highest the true price of `asset` may be, or the lowest. Remembers its time, so that no older one can be used
+after it. -/
+@[noinline] def readPrice (vault update : AccountView) (asset now : UInt64) (highest : Bool) : SolanaM UInt64 := do
   SolanaM.require (← keyIs update.ownerPtr priceProgram) Error.badPrice
   SolanaM.require ((← update.dataLen) == PriceField.size) Error.badPrice
   SolanaM.require ((← update.readDataU64 PriceField.discriminator) == priceDiscriminator) Error.badPrice
   SolanaM.require ((← update.readDataU8 PriceField.verification) == fullyVerified) Error.badPrice
-  SolanaM.require ((← update.readDataU32 PriceField.exponent) == exponent) Error.badPrice
+  SolanaM.require (← keyIs (field update PriceField.feed) (feed asset)) Error.badPrice
+  SolanaM.require ((← update.readDataU32 PriceField.exponent) == exponent asset) Error.badPrice
   -- A negative price or time reads as a huge one and is refused.
   let price ← update.readDataU64 PriceField.price
   SolanaM.require (0 < price && price ≤ maxPrice) Error.badPrice
@@ -51,17 +47,17 @@ abbrev maxPrice : UInt64 := 0x1000000000000
   let publishedAt ← update.readDataU64 PriceField.publishedAt
   SolanaM.require (publishedAt ≤ now + maxClockLag) Error.stalePrice
   SolanaM.require (now ≤ publishedAt + maxPriceAge) Error.stalePrice
-  SolanaM.require ((← loadU64 pricedAt) ≤ publishedAt) Error.stalePrice
-  storeU64 pricedAt 0 publishedAt
-  storeU64 out 0 (price - confidence)
-  storeU64 out 8 (price + confidence)
+  let last := field vault (Field.pricedAt + asset * 4)
+  SolanaM.require ((← loadU32 last 0).toUInt64 ≤ publishedAt) Error.stalePrice
+  storeU32 last 0 publishedAt.toUInt32
+  return if highest then price + confidence else price - confidence
 
-/-- The most `units` of a market's token can be worth in USDC: what the vault gives up when it sells. -/
-@[inline] def valueHigh (units priceHigh usdcLow gap : UInt64) : SolanaM UInt64 :=
-  Math.mulDiv64Ceil units priceHigh (usdcLow * gap)
+/-- The most `units` of `asset` can be worth in USDC: what the vault gives up when it sells. -/
+@[inline] def valueHigh (asset units priceHigh usdcLow : UInt64) : SolanaM UInt64 :=
+  Math.mulDiv64Ceil units priceHigh (usdcLow * scale asset)
 
-/-- The least `units` of a market's token can be worth in USDC: what the vault gets when it buys. -/
-@[inline] def valueLow (units priceLow usdcHigh gap : UInt64) : SolanaM UInt64 :=
-  Math.mulDiv64 units priceLow (usdcHigh * gap)
+/-- The least `units` of `asset` can be worth in USDC: what the vault gets when it buys. -/
+@[inline] def valueLow (asset units priceLow usdcHigh : UInt64) : SolanaM UInt64 :=
+  Math.mulDiv64 units priceLow (usdcHigh * scale asset)
 
 end Vault

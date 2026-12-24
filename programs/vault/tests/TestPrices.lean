@@ -1,4 +1,4 @@
-import Vault.Accounts
+import Vault.Memory
 import Vault.Price
 
 /-!
@@ -13,10 +13,10 @@ namespace TestPrices
 
 open LeanSVM Vault
 
-def entrypoint (input : Ptr) : SolanaM Unit := do
-  SolanaM.require ((← loadU64 input 0) == 1) Error.wrongAccounts
-  let accountsEnd ← indexAccounts (input + 8) 0 1
-  let update ← account 0
+def entrypoint (mem : Memory) : SolanaM Unit := do
+  SolanaM.require ((← loadU64 mem 0) == 1) Error.wrongAccounts
+  let accountsEnd ← mem.index (mem + 8) 0 1
+  let update ← mem.account 0
   SolanaM.require (← update.isSigner) Error.notAuthorized
   SolanaM.require ((← update.dataLen) == PriceField.size) Error.wrongAccounts
   SolanaM.require ((← loadU64 accountsEnd 0) == PriceField.size) Err.invalidInstructionData

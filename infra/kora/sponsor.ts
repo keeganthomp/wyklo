@@ -21,10 +21,10 @@ import {
 import type { KoraClient } from '@solana/kora'
 
 // From programs/vault: instruction tags, a vault's size and where it keeps its trading key.
-const revokeTag = 2
-const swapTag = 5
-const vaultSize = 320
-const tradingKeyOffset = 40
+const revokeTag = 1
+const swapTag = 4
+const vaultSize = 177
+const tradingKeyOffset = 32
 
 // One USDC. A buy must spend it and a sale must ask for it, and Kora simulates the trade, so it is real.
 const minimumTrade = 1000000n

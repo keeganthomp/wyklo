@@ -2,11 +2,11 @@ name = "vault"
 version = "0.1.0"
 defaultTargets = ["Vault"]
 
-# Checked building blocks for Solana programs. Brings in lean-svm, which compiles Lean to sBPF.
+# Compiles Lean to Solana's bytecode, and has the model of Solana that the proofs are about.
 [[require]]
-name = "lean-solana-kit"
-git = "https://github.com/Lean-Client/lean-solana-kit"
-rev = "878a2c0f63dcd30517332a6bad6ef2b483fabcc1" # v0.2.0
+name = "lean-svm"
+git = "https://github.com/aeyakovenko/lean-svm"
+rev = "0e4ba40ee50b9dc9e71ee2ef91cfb98a77039d0f"
 
 [[lean_lib]]
 name = "Vault"

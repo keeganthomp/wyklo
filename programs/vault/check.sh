@@ -1,11 +1,17 @@
 #!/bin/sh
-# Check the proofs, compile the program, and attack it. Needs elan (or Lean 4.36.0) and Rust 1.97.1.
+# Check the proofs, compile and certify the program, and attack it. Needs elan (or Lean 4.36.0) and Rust 1.97.1.
 set -eu
 cd "$(dirname "$0")"
 mkdir -p build
 lake build Vault Vault.Proofs HostileExchange TestPrices
 lake --file=lakefile.devnet.toml build Vault
-lake exe lean-svm build Vault Vault.entrypoint -o build/vault.so
+# --certify proves that these very bytes do what the Lean source says, or fails.
+lake exe lean-svm build Vault Vault.entrypoint -o build/vault.so --certify
 lake exe lean-svm build HostileExchange HostileExchange.entrypoint -o build/hostile_exchange.so
 lake exe lean-svm build TestPrices TestPrices.entrypoint -o build/test_prices.so
+# Devnet's version, which the app and infra/kora are tested against. The compiler looks in the current folder's .lake
+# first, which has mainnet's build, so run it from elsewhere.
+mkdir -p build/devnet
+(cd build/devnet && lake --dir=../.. --file=lakefile.devnet.toml env \
+  ../../.lake/packages/lean-svm/.lake/build/bin/lean-svm build Vault Vault.entrypoint -o vault.so --certify)
 cd tests && cargo test --locked

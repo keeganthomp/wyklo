@@ -17,6 +17,11 @@ fn cannot_take_everything_at_once() {
     refused(world.swap_for(Side::Sell, 1, 0), code::LOSS_LIMIT);
 }
 
+/// What an allowance gains in this many seconds: all of it takes a day.
+fn refill(cap: u64, seconds: i64) -> u64 {
+    cap * seconds as u64 / 86_400
+}
+
 /// A small deterministic generator, so a failure can be repeated.
 struct Dice(u64);
 
@@ -43,7 +48,7 @@ fn never_loses_more_than_the_proven_limit() {
             let wait = [0, 0, 1, 60, 20_000][dice.roll(5) as usize];
             world.set_time(world.now + wait);
             let side = if dice.roll(2) == 0 { Side::Buy } else { Side::Sell };
-            let left = world.state(112) + LIMITS.loss_per_second * wait as u64;
+            let left = world.state(field::LOSS_LEFT) + refill(LIMITS.loss_cap, wait);
             let worth = match dice.roll(3) {
                 0 => left.min(LIMITS.loss_cap),
                 1 => dice.roll(400 * DOLLAR) + 1,
@@ -52,7 +57,7 @@ fn never_loses_more_than_the_proven_limit() {
             let amount = if side == Side::Buy { worth } else { worth * 10 };
             let received = World::fair(side, amount) / 100 * [0, 0, 50, 90, 100, 103][dice.roll(6) as usize];
             taken += usize::from(world.swap_for(side, amount, received).is_ok());
-            let limit = LIMITS.loss_cap + LIMITS.loss_per_second * (world.now - started_at) as u64;
+            let limit = LIMITS.loss_cap + refill(LIMITS.loss_cap, world.now - started_at);
             // SOL is counted down to a whole millionth of a dollar here, so allow one.
             assert!(start.saturating_sub(world.worth()) <= limit + 1, "seed {seed}: lost too much");
         }
@@ -67,8 +72,9 @@ fn midnight_does_not_reset_anything() {
     world.set_time(START / 86_400 * 86_400 + 86_399);
     world.swap_for(Side::Buy, 20 * DOLLAR, 0).unwrap();
     world.set_time(world.now + 1);
-    refused(world.swap_for(Side::Buy, LIMITS.loss_per_second + 1, 0), code::LOSS_LIMIT);
-    world.swap_for(Side::Buy, LIMITS.loss_per_second, 0).unwrap();
+    let second = refill(LIMITS.loss_cap, 1);
+    refused(world.swap_for(Side::Buy, second + 1, 0), code::LOSS_LIMIT);
+    world.swap_for(Side::Buy, second, 0).unwrap();
 }
 
 #[test]
@@ -82,7 +88,7 @@ fn a_gain_does_not_pay_for_a_later_loss() {
 #[test]
 fn volume_is_limited_even_at_fair_prices() {
     let mut world = World::new();
-    world.approve(Limits { volume_cap: 150 * DOLLAR, volume_per_second: 1, ..LIMITS }).unwrap();
+    world.approve(Limits { volume_cap: 150 * DOLLAR, ..LIMITS }).unwrap();
     refused(world.swap_fairly(Side::Buy, 150 * DOLLAR + 1), code::VOLUME_LIMIT);
     world.swap_fairly(Side::Buy, 100 * DOLLAR).unwrap();
     world.swap_fairly(Side::Sell, ONE_SOL / 2).unwrap();
@@ -108,7 +114,7 @@ fn a_clock_going_back_refills_nothing() {
 #[test]
 fn zero_limits_allow_no_loss() {
     let mut world = World::new();
-    world.approve(Limits { loss_cap: 0, loss_per_second: 0, ..LIMITS }).unwrap();
+    world.approve(Limits { loss_cap: 0, ..LIMITS }).unwrap();
     world.set_time(world.now + 3_000);
     refused(world.swap_for(Side::Buy, 1, 0), code::LOSS_LIMIT);
     world.swap_fairly(Side::Buy, DOLLAR).unwrap();
@@ -140,9 +146,29 @@ fn only_the_trading_key_trades() {
 #[test]
 fn a_trading_key_reaches_only_its_vault() {
     let mut world = World::new();
-    let theirs = Vault::of(world.program, world.thief.insecure_clone());
-    world.create_vault(&theirs).unwrap();
+    let thief = world.thief.insecure_clone();
+    let trader = world.trader.pubkey();
+    let theirs = world.open_another(&thief, trader);
+    world.approve_key(thief.pubkey(), world.now + 60, LIMITS).unwrap();
+    let mut trade = world.trade(Side::Buy, DOLLAR, world.exchange(Side::Buy, DOLLAR, ONE_SOL));
+    trade.accounts[1] = AccountMeta::new(world.vault.address, false);
+    refused(world.swap(trade), code::NOT_AUTHORIZED);
+    // The key still works on the other one, but not with this one's tokens.
     let mut trade = world.trade(Side::Buy, DOLLAR, world.exchange(Side::Buy, DOLLAR, ONE_SOL));
     trade.accounts[1] = AccountMeta::new(theirs.address, false);
-    refused(world.swap(trade), code::NOT_AUTHORIZED);
+    refused(world.swap(trade), code::WRONG_ADDRESS);
+}
+
+/// An allowance is full again after a day, and never more than full.
+#[test]
+fn an_allowance_refills_in_a_day_and_no_further() {
+    for (days, seconds) in [(1, 0), (0, 86_399), (6, 5)] {
+        let mut world = World::new();
+        world.approve_key(world.trader.pubkey(), world.now + 604_800, LIMITS).unwrap();
+        world.swap_for(Side::Buy, LIMITS.loss_cap, 0).unwrap();
+        world.set_time(world.now + days * 86_400 + seconds);
+        let back = if days > 0 { LIMITS.loss_cap } else { refill(LIMITS.loss_cap, seconds) };
+        refused(world.swap_for(Side::Buy, back + 1, 0), code::LOSS_LIMIT);
+        world.swap_for(Side::Buy, back, 0).unwrap();
+    }
 }

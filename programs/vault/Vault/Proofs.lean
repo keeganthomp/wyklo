@@ -1,6 +1,6 @@
-import Vault.Proofs.Authority
-import Vault.Proofs.Limits
-import Vault.Proofs.Price
+import Lean
+import Vault.Proofs.Owner
+import Vault.Proofs.Trading
 
 /-! # Everything proven about the vault. README.md says what that does and does not cover. -/
 
@@ -15,13 +15,16 @@ elab "proven" names:ident+ : command => do
 namespace Vault
 
 proven
+  entrypoint_ok
+  approve_ok
+  revoke_ok
+  withdraw_ok
+  close_ok
+  swap_ok
+  charge_ok
   stolen_key_loss_bounded
-  swap_charged
-  swap_authorized
-  withdraw_authorized
-  withdrawSol_authorized
-  approveTradingKey_authorized
   valueHigh_covers
   valueLow_covers
+  Priced.range
 
 end Vault

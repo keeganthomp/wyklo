@@ -10,15 +10,14 @@ use solana_signer::Signer;
 fn trades_at_a_fair_price() {
     let mut world = World::new();
     let before = world.worth();
-    let bought = world.swap_fairly(Side::Buy, 100 * DOLLAR).unwrap();
+    world.swap_fairly(Side::Buy, 100 * DOLLAR).unwrap();
     assert_eq!(world.balance(world.vault.sol), 11 * ONE_SOL);
-    let sold = world.swap_fairly(Side::Sell, 3 * ONE_SOL).unwrap();
+    world.swap_fairly(Side::Sell, 3 * ONE_SOL).unwrap();
     assert_eq!(world.balance(world.vault.usdc), 1_200 * DOLLAR);
     assert_eq!(world.worth(), before);
     // Nothing was lost, and $400 changed hands.
-    assert_eq!(world.state(112), LIMITS.loss_cap);
-    assert_eq!(world.state(120), LIMITS.volume_cap - 400 * DOLLAR);
-    println!("compute units: buy {}, sell {}", bought.compute_units_consumed, sold.compute_units_consumed);
+    assert_eq!(world.state(field::LOSS_LEFT), LIMITS.loss_cap);
+    assert_eq!(world.state(field::VOLUME_LEFT), LIMITS.volume_cap - 400 * DOLLAR);
 }
 
 #[test]
@@ -32,6 +31,7 @@ fn refuses_a_price_it_cannot_trust() {
         (code::BAD_PRICE, Box::new(move |now| Price { exponent: 8, ..good(now) })),
         (code::BAD_PRICE, Box::new(move |now| Price { price: 0, ..good(now) })),
         (code::BAD_PRICE, Box::new(move |now| Price { price: -1, ..good(now) })),
+        (code::BAD_PRICE, Box::new(move |now| Price { price: (1 << 48) + 1, ..good(now) })),
         (code::BAD_PRICE, Box::new(move |now| Price { price: i64::MAX, ..good(now) })),
         (code::BAD_PRICE, Box::new(move |now| Price { confidence: 50_000_001, ..good(now) })),
         (code::BAD_PRICE, Box::new(move |now| Price { confidence: u64::MAX, ..good(now) })),
@@ -76,13 +76,16 @@ fn refuses_other_accounts_as_prices() {
 
 /// Prices at the edge of what is allowed still work.
 #[test]
-fn accepts_the_oldest_newest_and_least_certain_prices() {
+fn accepts_the_oldest_newest_least_certain_and_highest_prices() {
     for (published_at, confidence) in [(-10, 0), (10, 0), (0, 50_000_000)] {
         let mut world = World::new();
         let price = Price::new(SOL_FEED, 100 * PRICE_DOLLAR, world.now + published_at);
         world.set_sol_price(Price { confidence, ..price });
         world.swap_fairly(Side::Buy, DOLLAR).unwrap();
     }
+    let mut world = World::new();
+    world.set_sol_price(Price::new(SOL_FEED, 1 << 48, world.now));
+    world.swap_fairly(Side::Buy, DOLLAR).unwrap();
 }
 
 /// Whoever sends a trade picks the price, so they must not be able to go back to a better one.
@@ -106,7 +109,7 @@ fn values_usdc_at_its_own_price() {
     world.set_usdc_price(Price::new(USDC_FEED, 80_000_000, world.now));
     refused(world.swap_for(Side::Sell, ONE_SOL, 100 * DOLLAR), code::LOSS_LIMIT);
     world.swap_for(Side::Sell, ONE_SOL, 125 * DOLLAR).unwrap();
-    assert_eq!(world.state(112), LIMITS.loss_cap);
+    assert_eq!(world.state(field::LOSS_LEFT), LIMITS.loss_cap);
 }
 
 /// An uncertain price is read against the trade, so uncertainty cannot hide a loss.
@@ -118,7 +121,7 @@ fn reads_uncertainty_against_the_trade() {
         let price = Price::new(SOL_FEED, 100 * PRICE_DOLLAR, world.now);
         world.set_sol_price(Price { confidence: 50_000_000, ..price });
         world.swap_fairly(side, amount).unwrap();
-        assert_eq!(world.state(112), LIMITS.loss_cap - DOLLAR / 2);
+        assert_eq!(world.state(field::LOSS_LEFT), LIMITS.loss_cap - DOLLAR / 2);
     }
 }
 
@@ -127,19 +130,19 @@ fn reads_uncertainty_against_the_trade() {
 fn rounds_against_the_trade() {
     let mut world = World::new();
     world.swap_for(Side::Sell, 1, 0).unwrap();
-    assert_eq!(world.state(112), LIMITS.loss_cap - 1);
+    assert_eq!(world.state(field::LOSS_LEFT), LIMITS.loss_cap - 1);
     world.swap_for(Side::Buy, 1, 9).unwrap();
-    assert_eq!(world.state(112), LIMITS.loss_cap - 2);
+    assert_eq!(world.state(field::LOSS_LEFT), LIMITS.loss_cap - 2);
 }
 
 #[test]
 fn a_price_account_cannot_stand_in_for_both() {
     let mut world = World::new();
     let mut trade = world.trade(Side::Buy, DOLLAR, world.exchange(Side::Buy, DOLLAR, ONE_SOL / 100));
-    trade.accounts[8].pubkey = world.sol_price;
+    trade.accounts[5].pubkey = world.sol_price;
     refused(world.swap(trade), code::BAD_PRICE);
     let mut trade = world.trade(Side::Buy, DOLLAR, world.exchange(Side::Buy, DOLLAR, ONE_SOL / 100));
-    trade.accounts[7].pubkey = Address::new_unique();
+    trade.accounts[4].pubkey = Address::new_unique();
     refused(world.swap(trade), code::BAD_PRICE);
 }
 
