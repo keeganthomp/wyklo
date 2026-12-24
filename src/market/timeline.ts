@@ -1,3 +1,4 @@
+import { isPositive } from '../shared/checks.ts'
 import { keys, hasKey } from '../shared/keys.ts'
 
 export type Candle = [
@@ -75,9 +76,7 @@ export function normalize(bars: unknown, step: number): bars is Candle[] {
 // to forget where it started. They keep the left edge of a chart accurate.
 export const warmupSize = 250
 export const validWarmup = (closes: unknown): closes is number[] =>
-  Array.isArray(closes) &&
-  closes.length <= warmupSize &&
-  closes.every((v) => Number.isFinite(v) && v > 0)
+  Array.isArray(closes) && closes.length <= warmupSize && closes.every(isPositive)
 // Drop the oldest candles and keep their closes as warmup.
 export function trim(bars: Candle[], warmup: number[], size: number) {
   const extra = Math.max(0, bars.length - size)
@@ -86,8 +85,8 @@ export function trim(bars: Candle[], warmup: number[], size: number) {
   return { bars: bars.slice(extra), warmup: warmup.concat(closes).slice(-warmupSize) }
 }
 export function candleIndex(bars: Candle[], time: number) {
-  let lo = -1,
-    hi = bars.length
+  let lo = -1
+  let hi = bars.length
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1
     if (bars[mid][0] <= time) lo = mid
@@ -99,8 +98,8 @@ export function candleIndex(bars: Candle[], time: number) {
 // Chart spacing is by observation. Interpolate timestamps across gaps and
 // extrapolate by one interval per candle beyond either edge.
 export function timeline(bars: Candle[], step: number) {
-  const first = bars[0][0],
-    last = bars.length - 1
+  const first = bars[0][0]
+  const last = bars.length - 1
   if (bars[last][0] === first + step * last)
     return { time: (i: number) => first + i * step, index: (t: number) => (t - first) / step }
   const width = (i: number) => (i < last ? bars[i + 1][0] - bars[i][0] : step)

@@ -23,9 +23,10 @@ export function roomView(
   signal: AbortSignal,
 ) {
   const button = $('followHost')
-  let latest: Viewport | undefined, timer: number | undefined
-  let following = false,
-    pending = false
+  let latest: Viewport | undefined
+  let timer: number | undefined
+  let following = false
+  let pending = false
 
   function align() {
     if (!pending || !latest || blocked() || chart.sym !== latest.symbol || chart.frame !== latest.frame)

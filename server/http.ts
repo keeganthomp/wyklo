@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage } from 'node:http'
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { timingSafeEqual } from 'node:crypto'
 import { isIP } from 'node:net'
 import { Readable } from 'node:stream'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import type { RuntimeEnv, Lifetime } from '../worker/env.ts'
 import type { alertApi } from './alert-api.ts'
+import { sha256 } from './hash.ts'
 import { marketRoutes, type MarketData } from './market/routes.ts'
 import { marketQuote } from './market/page.ts'
 import { marketPath, symbols } from '../src/market/assets.ts'
@@ -102,8 +103,7 @@ export function createAppServer(
 ) {
   const always = Object.entries(security(connect))
   const serveMarket = market && marketRoutes(market)
-  const digest = (text: string) => createHash('sha256').update(text).digest()
-  const edge = edgeKey ? digest(edgeKey) : undefined
+  const edge = edgeKey ? sha256(edgeKey) : undefined
   // The page still stands without its figures, so never hold it up for a slow provider.
   async function quote(path: string) {
     const symbol = quoted.get(path)
@@ -156,7 +156,7 @@ export function createAppServer(
     if (url.protocol === 'https:') res.setHeader('strict-transport-security', 'max-age=31536000')
     if (edge && path !== '/healthz') {
       const given = req.headers['x-wyklo-edge']
-      if (typeof given !== 'string' || !timingSafeEqual(digest(given), edge)) return stop(403)
+      if (typeof given !== 'string' || !timingSafeEqual(sha256(given), edge)) return stop(403)
     }
     if (url.origin === apiOrigin && path !== '/healthz') {
       if (!path.startsWith('/api/')) return stop(404)

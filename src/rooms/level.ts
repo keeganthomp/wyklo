@@ -16,7 +16,7 @@ function attachment(text: string) {
   return { level, note: end < 0 ? '' : text.slice(end + 1) }
 }
 
-export const preview = (text: string) => {
+export function preview(text: string) {
   const item = attachment(text)
   return item ? describe(item.level) + (item.note ? ' · ' + item.note : '') : text
 }

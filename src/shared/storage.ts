@@ -1,4 +1,6 @@
 export const storageKey = (key: string) => 'wyklo:' + key
+// One entry per wallet with an order in flight. See trading/intent.ts.
+export const orderPrefix = storageKey('execution:')
 export function read<T>(k: string, fallback: T, valid?: (value: unknown) => value is T): T {
   try {
     if (pending.has(k)) return pending.get(k) as T
@@ -19,7 +21,7 @@ export function read<T>(k: string, fallback: T, valid?: (value: unknown) => valu
     return fallback
   }
 }
-export const save = (k: string, v: unknown) => {
+export function save(k: string, v: unknown) {
   try {
     localStorage.setItem(storageKey(k), JSON.stringify(v))
   } catch {

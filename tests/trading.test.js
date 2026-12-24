@@ -284,8 +284,8 @@ test('provider credentials stay on the worker and refresh tokens never reach the
 test('trigger creation and withdrawal are separate signed intents and never counted as a market fill', async (t) => {
   const env = { DB: database() }
   const create = await fixture()
-  const first = await create(),
-    second = await create()
+  const first = await create()
+  const second = await create()
   const orderId = crypto.randomUUID()
   const calls = []
   const bearer = 'Bearer ' + crypto.randomUUID()

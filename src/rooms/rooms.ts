@@ -1,3 +1,4 @@
+import { HttpError } from '../shared/api.ts'
 import { ease, reducedMotion } from '../shared/motion.ts'
 import { roomLink } from './invite.ts'
 import { sameStroke, type Drawing } from '../chart/drawings.ts'
@@ -58,11 +59,11 @@ export function attach(
   { chart, select, tools, draft: draftOrder }: RoomContext,
   { key, secret, name, start, request, saveImage }: Session,
 ) {
-  const entry = $('share'),
-    badge = $('roomCount')
+  const entry = $('share')
+  const badge = $('roomCount')
   const owner = start.id === start.host
-  const previousView = { symbol: chart.sym, frame: chart.frame },
-    hidden = chart.hidden
+  const previousView = { symbol: chart.sym, frame: chart.frame }
+  const hidden = chart.hidden
   const markers = roomTrades(start.id, wake, (trades) => {
     room.trades = trades
     chart.refreshTrades()
@@ -116,28 +117,28 @@ export function attach(
       <form id="compose"><input id="message" autocomplete="off" aria-label="Message" placeholder="Message the room" maxlength="500" enterkeyhint="send" dir="auto">
       <button aria-label="Send message" title="Send message" disabled>${icon('send')}</button></form>`
   document.body.append(panel)
-  let revision = 0,
-    board: Board,
-    peopleKey: string,
-    activeUntil = 0,
-    timer: number,
-    due = Infinity,
-    busy = false,
-    urgent = false,
-    stopped = false,
-    errors = 0
+  let revision = 0
+  let board: Board
+  let peopleKey: string
+  let activeUntil = 0
+  let timer: number
+  let due = Infinity
+  let busy = false
+  let urgent = false
+  let stopped = false
+  let errors = 0
   const removing = new Set<string>()
   const moving = new Set<Correction>()
   const corrections: Correction[] = []
-  let pending: Line[] = [],
-    visible: Line[] = [],
-    mutations = Promise.resolve(),
-    lastSend = -Infinity,
-    sendTimer: number | undefined,
-    cursor: Cursor | null = null,
-    dirty = false,
-    usingRelay = false,
-    lastPulse = new Map<string, number>()
+  let pending: Line[] = []
+  let visible: Line[] = []
+  let mutations = Promise.resolve()
+  let lastSend = -Infinity
+  let sendTimer: number | undefined
+  let cursor: Cursor | null = null
+  let dirty = false
+  let usingRelay = false
+  const lastPulse = new Map<string, number>()
   const lifecycle = new AbortController()
   const { signal } = lifecycle
   const sheet = roomSheet(panel, signal)
@@ -274,9 +275,9 @@ export function attach(
     retry?: HTMLButtonElement | null
     uncertainAt?: number
   }
-  const box = $('messages'),
-    jump = $('newMessages'),
-    outbox = new Map<string, Draft>()
+  const box = $('messages')
+  const jump = $('newMessages')
+  const outbox = new Map<string, Draft>()
   const nearEnd = () => box.scrollHeight - box.scrollTop - box.clientHeight < 48
   // A keyboard, rotation or roster resize can change the visible history
   // without adding a message. Follow the bottom only if we were already there.
@@ -352,8 +353,8 @@ export function attach(
     if (!previous) box.querySelector(':scope > small')?.remove()
     for (let i = 0; i < dropped; i++) box.firstElementChild?.remove()
     for (let i = retained; i < messages.length; i++) {
-      const m = messages[i],
-        draft = m.id === room.me ? outbox.get(m.uid) : undefined
+      const m = messages[i]
+      const draft = m.id === room.me ? outbox.get(m.uid) : undefined
       if (draft) {
         draft.node.classList.remove('sending', 'failed')
         draft.node.firstElementChild!.textContent = 'You'
@@ -673,7 +674,7 @@ export function attach(
     } catch (e) {
       if (stopped) return
       if (payload.cursor !== undefined) dirty = true
-      if (e instanceof Error && 'status' in e) {
+      if (e instanceof HttpError) {
         if (e.status === 410) return finish(e.message)
         if (e.status === 403) return finish('Session expired. Select Share to rejoin.', true)
       }
@@ -722,7 +723,7 @@ export function attach(
     if (exits.length) Promise.allSettled(exits.map((a) => a.finished)).then(() => panel.remove())
     else panel.remove()
     chart.updateDrawings()
-    const restore = () => {
+    function restore() {
       if (!chart.room) select(previousView.symbol, previousView.frame)
     }
     if (tradePanel.open) tradePanel.addEventListener('close', restore, { once: true })
@@ -734,12 +735,11 @@ export function attach(
       await request(owner ? 'end' : 'leave')
       finish(owner ? 'Room ended' : 'You left the room')
     } catch (e) {
-      if (!owner || (e instanceof Error && 'status' in e && e.status === 410))
-        finish('You left the room')
+      if (!owner || (e instanceof HttpError && e.status === 410)) finish('You left the room')
       else notify('Could not end room. Try again.')
     }
   }
-  const escape = (e: KeyboardEvent) => {
+  function escape(e: KeyboardEvent) {
     if (e.key === 'Escape' && !document.querySelector('dialog[open]') && !panel.inert) {
       e.stopImmediatePropagation()
       if (!sheet.back()) toggle(false)
@@ -843,8 +843,8 @@ export function attach(
   }
   on('copyLink', copyLink)
   on('roomImage', saveImage)
-  const input = $('message'),
-    send = $('compose').querySelector('button')!
+  const input = $('message')
+  const send = $('compose').querySelector('button')!
   let cooldown: number | undefined
   let pin = ''
   const attachment = $('attachment')
@@ -932,8 +932,8 @@ export function attach(
     if (!text || send.disabled) return
     input.value = ''
     if (pin) clearPin()
-    const uid = uuid(),
-      node = bubble({ id: room.me, text })
+    const uid = uuid()
+    const node = bubble({ id: room.me, text })
     sheet.latest('You', preview(text))
     node.classList.add('sending')
     node.classList.add('fresh')

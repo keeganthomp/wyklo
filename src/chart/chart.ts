@@ -26,13 +26,23 @@ import type { ChartRoom, Trade } from '../rooms/protocol.ts'
 import { type Study, type Series, type SeriesKey, createSeries, studies } from './indicators.ts'
 import { bindControls, candleWidth, snapTarget } from './controls.ts'
 import { markers } from './markers.ts'
-import { read, saveLater } from '../shared/storage.ts'
+import { read, saveLater, storageKey } from '../shared/storage.ts'
 import { clamp, number, compact, money, price, percent } from '../shared/format.ts'
 import { $, rows } from '../ui/dom.ts'
 
 type Context = CanvasRenderingContext2D
-type Inspection = { time: number; fraction: number; value?: number }
-type View = { frame: Frame; count?: number; scale: number; panY: number; anchor?: Inspection }
+interface Inspection {
+  time: number
+  fraction: number
+  value?: number
+}
+interface View {
+  frame: Frame
+  count?: number
+  scale: number
+  panY: number
+  anchor?: Inspection
+}
 const { bg, raise, ink, gray, quiet, up, down } = palette
 const grid = palette.soft
 const dash = [2, 4]
@@ -113,8 +123,8 @@ function clearLabelSpace(o: Context, left: number, width: number, y: number, lab
 function date(t: number, full = false, daily = false) {
   const key = t * 4 + (full ? 2 : daily ? 1 : 0)
   if (dates.has(key)) return dates.get(key)!
-  const d = new Date(t * 1000),
-    hm = d.toISOString().slice(11, 16)
+  const d = new Date(t * 1000)
+  const hm = d.toISOString().slice(11, 16)
   const day =
     d.getUTCDate() +
     ' ' +
@@ -263,14 +273,13 @@ export class Chart {
     })
     // Reload another tab's edits on the next switch, never midway through a gesture.
     document.defaultView?.addEventListener('storage', ({ key }) => {
-      if (key === null || key === 'wyklo:lines' + this.sym || key === 'vt:lines' + this.sym)
-        this.drawingsStale = true
+      if (key === null || key === storageKey('lines' + this.sym)) this.drawingsStale = true
     })
     bindControls(this)
   }
   resize() {
-    const w = this.el.clientWidth,
-      h = this.el.clientHeight
+    const w = this.el.clientWidth
+    const h = this.el.clientHeight
     if (!w || !h || (this.w === w && this.h === h)) return
     this.axisChars = 0
     this.w = w
@@ -472,8 +481,8 @@ export class Chart {
     const interval = frames[this.frame]
     const times: number[] = []
     for (let i = first; i <= last; i++) {
-      const t = time(i),
-        px = round(x(i))
+      const t = time(i)
+      const px = round(x(i))
       if (Math.floor(t / interval) % spacing || px < 20 || px > W - 16) continue
       if (this.opts.grid) line(c, px, 0, px, H, grid)
       label(c, date(t, false, interval >= daySeconds), px, H + 16, quiet, 'center')
@@ -532,13 +541,13 @@ export class Chart {
       if (!this.backdrop && this.sym) this.paintPending()
       return
     }
-    const n = bars.length,
-      small = w < 570
+    const n = bars.length
+    const small = w < 570
     const { W, H, count } = this.layout(n)
-    const axis = this.axis,
-      panels = h < 280 ? [] : this.panels
-    const ph = Math.floor(H * (panels.length > 1 ? 0.15 : 0.2)),
-      bottom = H - panels.length * ph
+    const axis = this.axis
+    const panels = h < 280 ? [] : this.panels
+    const ph = Math.floor(H * (panels.length > 1 ? 0.15 : 0.2))
+    const bottom = H - panels.length * ph
     const dx = spacingFor(W, count)
     const anchor = this.switching && this.inspection
     let restorePin: Point | undefined
@@ -555,20 +564,20 @@ export class Chart {
     this.backdrop = undefined
     this.switching = false
     this.offset = clamp(this.offset, 0, n - count)
-    const start = n - count - this.offset,
-      first = Math.max(0, Math.floor(start)),
-      last = Math.min(n - 1, Math.ceil(start + W / dx) - 1)
+    const start = n - count - this.offset
+    const first = Math.max(0, Math.floor(start))
+    const last = Math.min(n - 1, Math.ceil(start + W / dx) - 1)
     const x = (i: number) => (i - start + 0.5) * dx
-    const trans = opts.log ? Math.log : (v: number) => v,
-      inverse = opts.log ? Math.exp : (v: number) => v
+    const trans = opts.log ? Math.log : (v: number) => v
+    const inverse = opts.log ? Math.exp : (v: number) => v
     const vol = this.volume && h >= 155 ? bottom * 0.13 : 0
-    const top = Math.min(bottom * 0.21, small ? 59 : 74),
-      bh = Math.max(5, bottom - vol - top - 22)
+    const top = Math.min(bottom * 0.21, small ? 59 : 74)
+    const bh = Math.max(5, bottom - vol - top - 22)
     const reach = Math.min(bh, W) / (4 * dx)
     const fit = autoRange(bars, this.bounds, opts.log, start, start + W / dx, reach)
-    const span = fit.span / this.scale,
-      mid = fit.mid + span * this.panY,
-      maxV = fit.maxV
+    const span = fit.span / this.scale
+    const mid = fit.mid + span * this.panY
+    const maxV = fit.maxV
     const y = (p: number) => top + bh * (0.5 - (trans(p) - mid) / span)
     const value = (py: number) => inverse(mid + span * (0.5 - (py - top) / bh))
     const { time, index, sparse } = this.axisTime
@@ -598,8 +607,8 @@ export class Chart {
     const labels = (this.axisLabels ??= [])
     labels.length = 1
     labels[0] = badge ?? NaN
-    const low = value(bottom),
-      high = value(0)
+    const low = value(bottom)
+    const high = value(0)
     const step = stepFor((high - low) / Math.max(2, bottom / (small ? 60 : 68)))
     if (Number.isFinite(step) && step > 0) {
       for (let p = Math.ceil(low / step) * step, j = 0; p <= high && j++ < 60; p += step) {
@@ -633,7 +642,7 @@ export class Chart {
       }
     }
     // Stream visible points directly into the canvas instead of allocating a path array per series.
-    const series = (data: Float64Array, color: string, width = 1.3, convert = y) => {
+    function series(data: Float64Array, color: string, width = 1.3, convert = y) {
       c.beginPath()
       for (let i = first; i <= last; i++) {
         if (!Number.isFinite(data[i])) continue
@@ -668,9 +677,9 @@ export class Chart {
           const b = bars[i]
           if (direction(b) !== color) continue
           const px = Math.round(x(i) - bw / 2)
-          const py = Math.round(y(b[1])),
-            cy = Math.round(y(b[4])),
-            wick = Math.floor(y(b[2]))
+          const py = Math.round(y(b[1]))
+          const cy = Math.round(y(b[4]))
+          const wick = Math.floor(y(b[2]))
           c.rect(Math.floor(x(i)), wick, 1, Math.max(1, Math.ceil(y(b[3])) - wick))
           c.rect(px, Math.min(py, cy), bw, Math.max(1, Math.abs(cy - py)))
         }
@@ -696,9 +705,9 @@ export class Chart {
     for (const k of ['bands', 'sma', 'slow', 'fast', 'vwap'] as const)
       if (ind[k]) series(ind[k], studies[k][1], k === 'bands' ? 1 : 1.3)
     c.restore()
-    const b = bars.at(-1)!,
-      py = currentY,
-      col = direction(b)
+    const b = bars.at(-1)!
+    const py = currentY
+    const col = direction(b)
     if (badge !== undefined) {
       line(c, 0, round(py), W, round(py), col + 'b0', 1, dash)
       c.save()
@@ -710,10 +719,10 @@ export class Chart {
     if (this.latest.hidden !== atLatest) this.latest.hidden = atLatest
     this.panelHeight = panels.length ? ph : 0
     panels.forEach((k, j) => {
-      const base = bottom + j * ph,
-        isRsi = k === 'rsi',
-        data = ind[k]!,
-        color = studies[k][1]
+      const base = bottom + j * ph
+      const isRsi = k === 'rsi'
+      const data = ind[k]!
+      const color = studies[k][1]
       let peak = 1e-12
       if (!isRsi)
         for (let i = first; i <= last; i++)
@@ -826,8 +835,8 @@ export class Chart {
     const drawing = selected?.moving || (this.tool && this.tool !== 'cross')
     const hit = (this.snapped = drawing && this.cursor ? snapTarget(this, this.cursor) : null)
     if (cursor) {
-      const px = hit?.x ?? cursor[0],
-        py = hit?.y ?? cursor[1]
+      const px = hit?.x ?? cursor[0]
+      const py = hit?.y ?? cursor[1]
       const inTime = px >= 0 && px < W
       const inPrice = py >= 0 && py < this.bottom
       if (pin || (inTime && py >= 0 && py < H)) {
@@ -1054,8 +1063,8 @@ export class Chart {
       this.ink = canvas(el, w, h)
       this.painted = null
     }
-    const c = this.ink,
-      old = this.painted
+    const c = this.ink
+    const old = this.painted
     const omit = this.selection?.moving ? this.selection.line : undefined
     const append =
       old &&
@@ -1096,9 +1105,9 @@ export class Chart {
     }
     const x = this.tx(points[0][0])
     if (kind === 'text') return label(c, text || '', x, y, 'white')
-    const [time, value] = points.at(-1)!,
-      a = this.tx(time),
-      b = this.y(value)
+    const [time, value] = points.at(-1)!
+    const a = this.tx(time)
+    const b = this.y(value)
     if (c === this.ink && outside(this, x, y, a, b)) {
       if (kind === 'fib') {
         // A five-character level label starts 4px right and 8px above the left endpoint.

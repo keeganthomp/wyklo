@@ -1,8 +1,9 @@
+import { errorText } from '../shared/format.ts'
 import { reducedMotion } from '../shared/motion.ts'
 import type { Chart } from '../chart/chart.ts'
 import { chartImage } from '../chart/chart-image.ts'
 import { dialog, dismiss, modal, toast } from './dialogs.ts'
-import { $ } from './dom.ts'
+import { $, phoneQuery } from './dom.ts'
 import { icon } from './icons.ts'
 
 const ios =
@@ -95,7 +96,7 @@ function confirmImage(chart: Chart, file: File, image: HTMLImageElement) {
   button.firstElementChild!.prepend(file.name)
   if (image.naturalWidth) button.prepend(image.cloneNode())
   const room = $('roomPanel')
-  if (room && !room.inert && innerWidth <= 800) {
+  if (room && !room.inert && matchMedia(phoneQuery).matches) {
     notice.style.bottom =
       Math.min(innerHeight - 78, innerHeight - room.getBoundingClientRect().top + 12) + 'px'
   }
@@ -138,7 +139,7 @@ export async function saveChart(chart: Chart, button: HTMLButtonElement, drawing
     await Promise.all([image.decode().catch(() => {}), dialog.contains(button) && dismiss(dialog)])
     if (!dialog.open) confirmImage(chart, file, image)
   } catch (e) {
-    toast(e instanceof Error ? e.message : 'Image unavailable.')
+    toast(errorText(e, 'Image unavailable.'))
   } finally {
     button.disabled = false
   }

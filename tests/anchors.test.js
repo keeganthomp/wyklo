@@ -10,11 +10,11 @@ const fixture = (...drawings) => ({
   y: (p) => 200 - 2 * p,
 })
 const line = (kind, ...points) => ({ kind, points })
-const start = [1020, 80],
-  end = [1120, 20]
+const start = [1020, 80]
+const end = [1120, 20]
 const trend = line('trend', start, end)
 const first = { index: 0, x: 0, y: 0 }
-const handles = (chart, drawing) => {
+function handles(chart, drawing) {
   const result = []
   eachAnchor(chart, drawing, (...args) => result.push(args))
   return result

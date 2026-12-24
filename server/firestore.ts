@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import type {
   DocumentSnapshot,
@@ -28,7 +28,10 @@ import {
   view,
   type Input,
 } from '../worker/room-rules.ts'
-import { isConflict } from './conflict.ts'
+import { atomic, isConflict } from './atomic.ts'
+import { sha256 } from './hash.ts'
+
+const roomChanged = 'Room changed. Try again.'
 
 type Delta = NonNullable<Update['delta']>
 type Appends = Delta['op'][]
@@ -64,24 +67,6 @@ interface SyncBatch {
     versionOf: (id: string) => Timestamp | undefined
     latest?: { board: Board; appends: Appends }
   }>
-}
-
-// Locking readers that all try to upgrade to writers can stall an entire room
-// until an SDK retry. Read a consistent snapshot, then verify the exact document
-// versions in one atomic write. Never retry an ambiguous network failure.
-async function atomic<T>(db: Firestore, prepare: (tx: Transaction, batch: WriteBatch) => Promise<T>) {
-  for (let retry = 0; ; retry++) {
-    const batch = db.batch()
-    const response = await db.runTransaction((tx) => prepare(tx, batch), { readOnly: true })
-    try {
-      await batch.commit()
-      return response
-    } catch (error) {
-      if (!isConflict(error)) throw error
-      check(retry < 6, 'Room changed. Try again.', 409)
-      await wait(Math.random() * (8 << retry))
-    }
-  }
 }
 
 function targetId(peer: unknown, caller: string) {
@@ -254,6 +239,11 @@ function edit(
 // preserves coordinate tuples, which Firestore cannot store as nested arrays.
 // Every document carries its own TTL. Expiry is enforced at read time too.
 export function firestoreRooms(db: Firestore) {
+  const change = <T>(prepare: (tx: Transaction, writes: () => WriteBatch) => Promise<T>) =>
+    atomic(db, prepare).catch((error) => {
+      check(!isConflict(error), roomChanged, 409)
+      throw error
+    })
   const polls = new Map<string, SyncBatch>()
   // Coalesce local contention without relying on instance affinity. Every
   // cross-instance race is still guarded by Firestore at commit.
@@ -271,17 +261,17 @@ export function firestoreRooms(db: Firestore) {
   return async (body: Input, client = 'shared') => {
     const { op, secret, room } = body
     check(validId(secret))
-    const id = createHash('sha256').update(secret).digest('hex').slice(0, 32)
+    const id = sha256(secret).toString('hex').slice(0, 32)
     const shared = client === 'shared'
     async function admit(burst: number, spacing: number) {
       const bucket = db.collection('roomLimits').doc(op + ':' + encodeURIComponent(client))
       await sequence(bucket.path, () =>
-        atomic(db, async (tx, batch) => {
+        change(async (tx, writes) => {
           const prior = await tx.get(bucket)
           const next = consume(Date.now(), prior.get('available'), burst, spacing)
           const value = { available: next, expiresAt: new Date(next + 60000) }
-          if (prior.exists) batch.update(bucket, value, { lastUpdateTime: prior.updateTime })
-          else batch.create(bucket, value)
+          if (prior.exists) writes().update(bucket, value, { lastUpdateTime: prior.updateTime })
+          else writes().create(bucket, value)
         }),
       )
     }
@@ -402,9 +392,8 @@ export function firestoreRooms(db: Firestore) {
           await me.update(patch, { lastUpdateTime: version })
           return response
         } catch (error) {
-          const code = (error as { code?: number }).code
-          if (code !== 9 && code !== 5) throw error
-          check(retry < 3, 'Room changed. Try again.', 409)
+          if (!isConflict(error)) throw error
+          check(retry < 3, roomChanged, 409)
         }
       }
     }
@@ -414,7 +403,7 @@ export function firestoreRooms(db: Firestore) {
       // Invalid invites still debit the caller, without allocating a room bucket.
       await admit(...admission(op, shared))
       const joined = await sequence(room, () =>
-        atomic(db, async (tx, batch) => {
+        change(async (tx, writes) => {
           const state = await header(tx)
           const { host, revision, expiresAt } = state
           const now = Date.now()
@@ -424,19 +413,19 @@ export function firestoreRooms(db: Firestore) {
             if (peer === host || p.seen > now - 30000) continue
             seats.delete(peer)
             // A heartbeat between the read and commit must keep the seat alive.
-            if (peer !== id) batch.delete(peers.doc(peer), { lastUpdateTime: versionOf(peer) })
+            if (peer !== id) writes().delete(peers.doc(peer), { lastUpdateTime: versionOf(peer) })
           }
           if (!seats.has(id) && seats.size >= 12) {
-            batch.update(ref, { joinAt }, state.version)
+            writes().update(ref, { joinAt }, state.version)
             return null
           }
           const { board } = contents(await tx.get(current), revision)
           const member = seat(name, expiresAt, now, seats.get(id))
           seats.set(id, member)
           const version = versionOf(id)
-          if (version) batch.update(me, { ...member }, { lastUpdateTime: version })
-          else batch.create(me, { ...member })
-          batch.update(ref, { members: [...seats.keys()], joinAt }, state.version)
+          if (version) writes().update(me, { ...member }, { lastUpdateTime: version })
+          else writes().create(me, { ...member })
+          writes().update(ref, { members: [...seats.keys()], joinAt }, state.version)
           return { id, host, revision, board, people: roster(state, seats, id, body, now) }
         }),
       )
@@ -445,7 +434,7 @@ export function firestoreRooms(db: Firestore) {
     }
 
     return sequence(room, () =>
-      atomic(db, async (tx, batch) => {
+      change(async (tx, writes) => {
         const state = await header(tx)
         const { host, revision, members } = state
         const owner = host === id
@@ -454,15 +443,15 @@ export function firestoreRooms(db: Firestore) {
         if (op === 'end') {
           // Parent deletion does not cascade. Its version guards the complete
           // membership list so concurrent joins cannot leave an orphan behind.
-          for (const peer of members) batch.delete(peers.doc(peer))
-          batch.delete(current)
-          batch.delete(ref, state.version)
+          for (const peer of members) writes().delete(peers.doc(peer))
+          writes().delete(current)
+          writes().delete(ref, state.version)
           return { ended: true }
         }
         if (op === 'leave') {
           check(!owner)
-          batch.delete(me)
-          batch.update(ref, { members: members.filter((peer) => peer !== id) }, state.version)
+          writes().delete(me)
+          writes().update(ref, { members: members.filter((peer) => peer !== id) }, state.version)
           return { left: true }
         }
         if (op === 'access') {
@@ -472,12 +461,12 @@ export function firestoreRooms(db: Firestore) {
           const now = Date.now()
           const controlAt = consume(now, seats.get(id)!.controlAt, ...budgets.control)
           const { board } = contents(await tx.get(current), revision)
-          batch.update(me, { controlAt }, { lastUpdateTime: versionOf(id) })
+          writes().update(me, { controlAt }, { lastUpdateTime: versionOf(id) })
           const target = seats.get(peer)
           if (target) {
             const patch = { draw: Number(body.allow), cursor: null }
             Object.assign(target, patch)
-            batch.update(peers.doc(peer), patch, { lastUpdateTime: versionOf(peer) })
+            writes().update(peers.doc(peer), patch, { lastUpdateTime: versionOf(peer) })
           }
           return { id, host, revision, board, people: roster(state, seats, id, body, now) }
         }
@@ -493,13 +482,13 @@ export function firestoreRooms(db: Firestore) {
           const sdp = text(body.sdp, 12000)
           if (op === 'offer') {
             check(!owner)
-            batch.update(me, { controlAt, offer: sdp, answer: null }, version)
+            writes().update(me, { controlAt, offer: sdp, answer: null }, version)
           } else {
             const offer = text(body.offer, 12000)
             const target = await tx.get(peers.doc(targetId(body.peer, id)))
             if (target.get('offer') === offer)
-              batch.update(target.ref, { answer: sdp }, { lastUpdateTime: target.updateTime })
-            batch.update(me, { controlAt }, version)
+              writes().update(target.ref, { answer: sdp }, { lastUpdateTime: target.updateTime })
+            writes().update(me, { controlAt }, version)
           }
           return {}
         }
@@ -524,19 +513,19 @@ export function firestoreRooms(db: Firestore) {
           version: boardVersion,
         } = contents(snapshot ?? (await tx.get(current)), revision)
         const next = edit(board, body, id, actor, revision, now)
-        batch.update(me, quota, version)
+        writes().update(me, quota, version)
         const append = op === 'add' || op === 'chat'
         if (next === false) return append ? changes(body, revision, board, appends) : { revision, board }
         const data = JSON.stringify(board)
         check(data.length < 240000, full, 409)
         const ops = next ? appends.concat(next.op).slice(-16) : []
         const replay = { revision: revision + 1, ops }
-        batch.update(
+        writes().update(
           current,
           { board: data, delta: next ? JSON.stringify(next) : null, replay },
           boardVersion,
         )
-        batch.update(ref, { revision: revision + 1 }, state.version)
+        writes().update(ref, { revision: revision + 1 }, state.version)
         return append ? changes(body, revision + 1, board, ops) : { revision: revision + 1, board }
       }),
     )

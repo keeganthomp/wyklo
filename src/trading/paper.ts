@@ -1,3 +1,4 @@
+import { isObject, isPositive } from '../shared/checks.ts'
 import { assets, checkPricePrecision, isTicker, type Ticker, type Currency } from '../market/assets.ts'
 import { isTime } from '../market/timeline.ts'
 
@@ -20,7 +21,6 @@ export interface PaperAccount {
   basis?: Basis
 }
 const historyLimit = 200
-const positive = (n: number) => Number.isFinite(n) && n > 0
 const source = (order: PaperOrder) => (order.buy ? 'USD' : order.symbol)
 const received = (order: PaperOrder, mark: number) =>
   order.buy ? order.amount / mark : order.amount * mark
@@ -38,22 +38,22 @@ export function available(account: PaperAccount, unit: Currency) {
 }
 
 const record = (value: unknown): value is object =>
-  value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype
+  isObject(value) && Object.getPrototypeOf(value) === Object.prototype
 function validOrder(o: PaperOrder) {
   return (
     record(o) &&
     isTicker(o.symbol) &&
     typeof o.buy === 'boolean' &&
-    positive(o.amount) &&
-    (o.limit === 0 || positive(o.limit))
+    isPositive(o.amount) &&
+    (o.limit === 0 || isPositive(o.limit))
   )
 }
 function validFill(f: PaperFill) {
   return (
     validOrder(f) &&
     Object.keys(f).length === 7 &&
-    positive(f.mark) &&
-    positive(f.receive) &&
+    isPositive(f.mark) &&
+    isPositive(f.receive) &&
     f.receive === received(f, f.mark) &&
     isTime(f.at)
   )
@@ -72,7 +72,7 @@ export function isPaperAccount(value: unknown): value is PaperAccount {
   )
     return false
   for (const [unit, amount] of Object.entries(funds))
-    if ((unit !== 'USD' && !isTicker(unit)) || (amount !== 0 && !positive(amount))) return false
+    if ((unit !== 'USD' && !isTicker(unit)) || (amount !== 0 && !isPositive(amount))) return false
   // A small remaining reservation can inherit rounding from much larger
   // debits. Use the original scale when validating a saved account only.
   const debits: PaperAccount['funds'] = {}
@@ -88,7 +88,7 @@ export function isPaperAccount(value: unknown): value is PaperAccount {
     const unit = source(o)
     const total = (reserved[unit] ?? 0) + o.amount
     const balance = funds[unit]
-    if (!positive(total) || balance === undefined) return false
+    if (!isPositive(total) || balance === undefined) return false
     const scale = Math.max(total, debits[unit] ?? 0)
     if (total - balance > scale * tolerance) {
       // The larger debit may have aged out of a full history. Accept only
@@ -106,8 +106,8 @@ export function isPaperAccount(value: unknown): value is PaperAccount {
       !isTicker(symbol) ||
       !record(row) ||
       Object.keys(row).length !== 2 ||
-      !positive(row.units) ||
-      !positive(row.entry)
+      !isPositive(row.units) ||
+      !isPositive(row.entry)
     )
       return false
   return true
@@ -119,7 +119,7 @@ function updateBasis(book: Basis, trade: PaperFill, held: number) {
   const prior = book[symbol]
   if (!held && buy) {
     book[symbol] = { units: receive, entry: mark }
-  } else if (prior?.units !== held || !positive(prior.entry)) {
+  } else if (prior?.units !== held || !isPositive(prior.entry)) {
     delete book[symbol]
   } else if (buy) {
     const units = held + receive
@@ -150,15 +150,15 @@ const basis = (account: PaperAccount) => (account.basis ??= legacyBasis(account.
 
 export function paperPosition(account: PaperAccount, symbol: Ticker) {
   const units = account.funds[symbol] ?? 0
-  if (!positive(units)) return
+  if (!isPositive(units)) return
   const row = basis(account)[symbol]
-  return row?.units === units && positive(row.entry) ? { units, entry: row.entry } : { units }
+  return row?.units === units && isPositive(row.entry) ? { units, entry: row.entry } : { units }
 }
 
 function fill(account: PaperAccount, order: PaperOrder, mark: number) {
-  const { symbol, amount, buy } = order,
-    from = source(order),
-    to = buy ? symbol : 'USD'
+  const { symbol, amount, buy } = order
+  const from = source(order)
+  const to = buy ? symbol : 'USD'
   const receive = received(order, mark)
   const balance = account.funds[to] || 0
   if (!(receive > 0 && Number.isFinite(balance + receive) && balance + receive > balance)) return false
@@ -182,12 +182,12 @@ export function paperSize(buy: boolean, dollars: number, price: number, balance:
     return balance * fraction
   }
   if (buy) return dollars
-  if (!positive(price)) throw Error('Price unavailable')
+  if (!isPositive(price)) throw Error('Price unavailable')
   return dollars / price
 }
 // Clamp the same tiny rounding excess in a preview and its eventual debit.
 export function paperDebit(unit: Currency, amount: number, balance: number) {
-  if (!positive(amount)) throw Error('Invalid order')
+  if (!isPositive(amount)) throw Error('Invalid order')
   if (amount > balance) {
     if (!balance || remainder(amount, balance)) throw Error('Insufficient ' + unit + ' balance')
     return balance
@@ -195,10 +195,10 @@ export function paperDebit(unit: Currency, amount: number, balance: number) {
   return amount
 }
 export function place(account: PaperAccount, order: PaperOrder, mark: number) {
-  if (!positive(mark)) throw Error('Price unavailable')
+  if (!isPositive(mark)) throw Error('Price unavailable')
   if (!validOrder(order)) throw Error('Invalid order')
-  const { amount } = order,
-    unit = source(order)
+  const { amount } = order
+  const unit = source(order)
   const debit = paperDebit(unit, amount, available(account, unit))
   if (debit !== amount) order = { ...order, amount: debit }
   if (crosses(order, mark)) {
@@ -219,8 +219,8 @@ export function replaceLimit(
 ) {
   const index = account.orders.indexOf(order)
   if (index < 0 || !validOrder(order) || !order.limit) throw Error('This order changed or was filled.')
-  if (mark === undefined || !positive(mark)) throw Error('Waiting for a fresh price.')
-  if (!positive(target)) throw Error('Enter a positive limit price.')
+  if (mark === undefined || !isPositive(mark)) throw Error('Waiting for a fresh price.')
+  if (!isPositive(target)) throw Error('Enter a positive limit price.')
   checkPricePrecision(order.symbol, target)
   if (target === order.limit) throw Error('Choose a different limit price.')
   if (crosses(order, mark)) throw Error('The market reached this order. Check its status.')
@@ -232,7 +232,7 @@ export function replaceLimit(
 }
 
 export function settle(account: PaperAccount, symbol: Ticker, mark: number) {
-  if (!account.orders.length || !positive(mark)) return 0
+  if (!account.orders.length || !isPositive(mark)) return 0
   if (!account.orders.some((o) => o.symbol === symbol && crosses(o, mark))) return 0
   const n = account.orders.length
   account.orders = account.orders.filter((o) => {

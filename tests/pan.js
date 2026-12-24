@@ -87,10 +87,11 @@ async function setup() {
   start.onclick = async () => {
     start.disabled = true
     try {
-      const a = [],
-        b = []
+      const a = []
+      const b = []
       const mid = bottom / 2
-      let priceA, priceB
+      let priceA
+      let priceB
       let drift = 0
       el('own').textContent = el('other').textContent = 'Measuring…'
       for (let px = 0; px <= steps; px++) {

@@ -31,7 +31,7 @@ test('Firestore room storage', { skip: !emulator }, async (t) => {
   async function setup() {
     const key = uuid()
     const { room, host: hostId } = await create(source(), first, key)
-    const client = (secret = uuid(), handler = second) => {
+    function client(secret = uuid(), handler = second) {
       const sender = source()
       return (op, data) => handler({ ...data, op, room, secret }, sender)
     }
@@ -297,9 +297,9 @@ test('Firestore room storage', { skip: !emulator }, async (t) => {
     async () => {
       const { host, guest, otherReplica, room } = await setup()
       const query = { revision: 1, delta: true, replay: true }
-      const a = stroke(),
-        b = stroke(),
-        c = { text: 'Gap', uid: uuid() }
+      const a = stroke()
+      const b = stroke()
+      const c = { text: 'Gap', uid: uuid() }
       await host('add', a)
       await guest('chat', c)
       const appended = await host('add', { ...b, ...query })

@@ -3,6 +3,7 @@ import { type Order, type ActiveTrigger, triggerSlippageBps, triggerLifetimeDays
 import { getBase58Decoder } from '@solana/codecs-strings'
 import { api } from './execution.ts'
 import { symbols, assets, checkPricePrecision, usdc } from '../market/assets.ts'
+import { isPositive } from '../shared/checks.ts'
 import { dayMs } from '../market/timeline.ts'
 
 interface TriggerHistory {
@@ -62,10 +63,9 @@ export const minTrigger = 10
 export function triggerTarget({ symbol, buy, target, dollars, mark }: Order, text?: string) {
   if (!Number.isFinite(dollars) || dollars < minTrigger)
     throw Error('Price triggers start at $' + minTrigger + '.')
-  if (target === undefined || target <= 0 || !Number.isFinite(target))
-    throw Error('Enter a positive target price.')
+  if (!isPositive(target)) throw Error('Enter a positive target price.')
   checkPricePrecision(symbol, target, text)
-  if (!(mark > 0 && Number.isFinite(mark))) throw Error('Waiting for a fresh dollar price. Try again.')
+  if (!isPositive(mark)) throw Error('Waiting for a fresh dollar price. Try again.')
   if (buy ? target >= mark : target <= mark)
     throw Error(
       buy ? 'Choose a price below the current market.' : 'Choose a price above the current market.',

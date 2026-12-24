@@ -1,6 +1,6 @@
 // Unsigned routing only. No wallet access, signing, submission or customer data.
 import { generateKeyPairSync } from 'node:crypto'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { setTimeout as wait } from 'node:timers/promises'
 import { getBase58Decoder } from '@solana/codecs-strings'
 import { assets, usdc, validUnits } from '../src/market/assets.ts'
 
@@ -12,7 +12,11 @@ const taker = getBase58Decoder().decode(publicKey.subarray(-32))
 const key = process.env.JUPITER_API_KEY
 const modes = ['standard', 'fast', 'order'] as const
 type Mode = (typeof modes)[number]
-type Observation = { ms: number; upstream?: number; out: number }
+interface Observation {
+  ms: number
+  upstream?: number
+  out: number
+}
 const samples: Record<Mode, Observation[]> = { standard: [], fast: [], order: [] }
 const deltas: number[] = []
 
@@ -37,7 +41,7 @@ async function request(mode: Mode, amount: string) {
     signal: AbortSignal.timeout(12000),
   })
   if (!response.ok) {
-    if (response.status === 429) await sleep(10000)
+    if (response.status === 429) await wait(10000)
     throw Error('HTTP ' + response.status)
   }
   const data = await response.json()
@@ -72,7 +76,7 @@ for (let i = 0; i < rounds; i++) {
     } catch (e) {
       console.error(mode, e instanceof Error ? e.message : 'Failed')
     }
-    await sleep(1150)
+    await wait(1150)
   }
   if (pair.standard && pair.fast) deltas.push(10000 * (pair.fast.out / pair.standard.out - 1))
   console.log(JSON.stringify({ round: i + 1, amount, ...pair }))

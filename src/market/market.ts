@@ -80,9 +80,9 @@ function merge(existing: History | undefined, { bars, warmup }: History) {
 }
 export function stats(bars: Candle[]) {
   const first = windowStart(bars)
-  let high = -Infinity,
-    low = Infinity,
-    volume = 0
+  let high = -Infinity
+  let low = Infinity
+  let volume = 0
   for (let i = first; i < bars.length; i++) {
     high = Math.max(high, bars[i][2])
     low = Math.min(low, bars[i][3])
@@ -291,8 +291,8 @@ export class Market {
     }
   }
   load(symbol: Ticker, frame: Frame, refresh = false, kind: HistoryRequest['kind'] = 'active') {
-    const key = symbol + frame,
-      existing = this.cache.get(key)
+    const key = symbol + frame
+    const existing = this.cache.get(key)
     const current = this.pending.get(key)
     if (current) {
       if (kind === 'active' || current.kind === 'warm') current.kind = kind

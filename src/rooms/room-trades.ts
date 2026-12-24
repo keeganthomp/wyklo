@@ -4,11 +4,11 @@ import { type Trade, type Peer, type SharedTrade, type Sync, sharedTradeLimit } 
 export function roomTrades(me: string, wake: () => void, display: (trades: Trade[]) => void) {
   const sharing = { paper: false, live: false }
   const muted = new Set<string>()
-  let shared: SharedTrade[] = [],
-    rev = 0,
-    dirty = false,
-    visible = '',
-    cache = new Map<string, Peer>()
+  let shared: SharedTrade[] = []
+  let rev = 0
+  let dirty = false
+  let visible = ''
+  let cache = new Map<string, Peer>()
   function publish(next: SharedTrade[]) {
     shared = next
     rev = Math.max(rev + 1, Date.now())

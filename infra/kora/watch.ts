@@ -3,17 +3,17 @@
 import { setTimeout as wait } from 'node:timers/promises'
 import type { GetSignatureStatusesApi, Rpc, Signature } from '@solana/kit'
 
-const ASK_EVERY = 1_000
-const RECONNECT_AFTER = 500
+const askEvery = 1000
+const reconnectAfter = 500
 
 interface Waiting {
   signature: Signature
-  /** Wakes whoever is waiting, who then asks the chain itself. */
+  // Wakes whoever is waiting, who then asks the chain itself.
   wake: () => void
 }
 
-/** Resolves true once a transaction is final and false if it failed. Gives up after `patience` milliseconds. */
-export function watcher(rpc: Rpc<GetSignatureStatusesApi>, socketUrl: string, patience = 25_000) {
+// Resolves true once a transaction is final and false if it failed. Gives up after `patience` milliseconds.
+export function watcher(rpc: Rpc<GetSignatureStatusesApi>, socketUrl: string, patience = 25000) {
   const waiting = new Map<number, Waiting>()
   const subscriptions = new Map<number, number>()
   let socket: WebSocket
@@ -44,7 +44,7 @@ export function watcher(rpc: Rpc<GetSignatureStatusesApi>, socketUrl: string, pa
     }
     socket.onclose = () => {
       subscriptions.clear()
-      setTimeout(connect, RECONNECT_AFTER).unref()
+      setTimeout(connect, reconnectAfter).unref()
     }
   }
   connect()
@@ -60,7 +60,7 @@ export function watcher(rpc: Rpc<GetSignatureStatusesApi>, socketUrl: string, pa
           waiting.set(id, one)
           if (!known && socket.readyState === WebSocket.OPEN) subscribe(id, one)
         })
-        await Promise.race([news, wait(ASK_EVERY)])
+        await Promise.race([news, wait(askEvery)])
         const { value } = await rpc
           .getSignatureStatuses([signature])
           .send()

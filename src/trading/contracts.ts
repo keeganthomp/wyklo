@@ -1,5 +1,9 @@
+import type { termsFor } from './triggers.ts'
 import type { Ticker } from '../market/assets.ts'
 
+// Whether the person said no in their wallet. Wallets word it differently.
+export const declined = (e: unknown) =>
+  e instanceof Error && (('code' in e && e.code === 4001) || /cancel|reject|denied/i.test(e.message))
 export const isAddress = (value: unknown): value is string =>
   typeof value === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value)
 
@@ -9,7 +13,7 @@ export const triggerLifetimeDays = 7
 export const quoteHeadroomMs = 3000
 
 // A missing receipt keeps a wallet locked for the same window as the Worker claim.
-export const recoveryWindowMs = 180_000
+export const recoveryWindowMs = 180000
 
 // Dollars are display values. Jupiter receives a decimal integer string in base units.
 export interface Ticket {
@@ -57,7 +61,7 @@ export type MarketQuote = Quote &
     minimum: number
     otherAmountThreshold: string
   }
-export type TriggerTerms = ReturnType<typeof import('./triggers.ts').termsFor>
+export type TriggerTerms = ReturnType<typeof termsFor>
 type TriggerQuote = Signable & { token: string } & (
     { op: 'price'; terms: TriggerTerms } | { op: 'cancel'; orderId: string }
   )

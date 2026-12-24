@@ -188,8 +188,8 @@ export function alertMonitor(
 // Only the private Cloud Run service handles this route. Invoker IAM authenticates
 // the scheduler before requests reach the container. No request data selects work.
 export function monitorServer(tick: () => Promise<unknown>) {
-  let running = false,
-    next = 0
+  let running = false
+  let next = 0
   return createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     if (req.url !== '/tick' || req.method !== 'POST') return void res.writeHead(404).end()

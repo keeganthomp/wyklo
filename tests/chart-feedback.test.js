@@ -221,7 +221,7 @@ test('drawing writes coalesce after the frame and read back immediately', (t) =>
 })
 
 function renderedChart(bars = fixtureBars(), w = 780, h = 450) {
-  const context = () => {
+  function context() {
     const c = createCanvas(w, h).getContext('2d')
     c.font = '12px sans-serif'
     c.textBaseline = 'middle'
@@ -356,7 +356,7 @@ test('private interval switches reuse strokes and undo until another tab changes
   })
   const chart = new Chart({ enabled: [] }, {})
   await document.fonts.ready
-  const switchTo = (frame) => {
+  function switchTo(frame) {
     chart.setData('SOL', frame, fixtureBars('SOL', frame))
     flush()
     t.mock.timers.tick(1)
@@ -758,7 +758,7 @@ test('narrow and wide price digits keep every candle stationary on the phone cha
   const measure = t.mock.method(chart.c, 'measureText', (s) => ({
     width: s.length * 8 - (s.split('1').length - 1) * 4,
   }))
-  const update = (mark) => {
+  function update(mark) {
     bars.at(-1)[4] = mark
     chart.setData('BTC', '15m', bars)
     chart.paint()
@@ -1131,8 +1131,8 @@ test('a tap selects without rewriting, Alt moves a mixed corner freely, and a ba
   assert.equal(chart.drawings, before)
   assert.equal(chart.past.length, 0)
   const index = chart.first + 16
-  const x = chart.x(index) + 1,
-    y = chart.y(chart.bars[index][2]) - 1
+  const x = chart.x(index) + 1
+  const y = chart.y(chart.bars[index][2]) - 1
   el.onpointerdown(pointer(350, 185))
   el.onpointerup(pointer(x, y, { altKey: true }))
   const [time, value] = at(x, y)
@@ -1381,8 +1381,8 @@ test('a fresh touch hold pins a price, but pens, handles and deselection do not'
 test('mouse click pins the visible level without panning, and double-click still resets', (t) => {
   const { chart, el, pointer } = editableChart(t)
   const press = pointer(260, 87)
-  const x = 261,
-    y = 88
+  const x = 261
+  const y = 88
   const candle = chart.bars[Math.floor(chart.start + x / chart.dx)]
   el.onpointerdown(press)
   el.onpointermove(pointer(x, y))
@@ -1434,7 +1434,7 @@ test('focused chart keys inspect observed candles, nudge displayed ticks and ann
   el.ownerDocument = { getElementById: (id) => id === 'chartReadout' && readout }
   chart.ink = null
   chart.events.custom = t.mock.fn()
-  const inspect = (key, extra = {}) => {
+  function inspect(key, extra = {}) {
     const preventDefault = t.mock.fn()
     el.onkeydown({ key, target: el, preventDefault, ...extra })
     return preventDefault.mock.callCount()

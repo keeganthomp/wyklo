@@ -25,9 +25,9 @@ interface Claim {
 }
 type Settlement = Partial<Receipt> & { id?: string; txSignature?: string; depositConfirmed?: boolean }
 
-const base58 = getBase58Encoder(),
-  encode = getBase58Decoder(),
-  decoder = getTransactionDecoder()
+const base58 = getBase58Encoder()
+const encode = getBase58Decoder()
+const decoder = getTransactionDecoder()
 const validId = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9_-]{8,128}$/.test(v)
 const hash = async (value: string | ArrayLike<number>) =>
   encode.decode(
@@ -199,8 +199,8 @@ export async function trade(env: Env, body: Input, auth: string | null, ctx?: Li
   requireInput(op === 'market' || op === 'price' || op === 'cancel')
   const received = performance.now()
   const record = await signed(body)
-  let url = 'swap/v2/execute',
-    payload: object = { requestId, signedTransaction, lastValidBlockHeight }
+  let url = 'swap/v2/execute'
+  let payload: object = { requestId, signedTransaction, lastValidBlockHeight }
   if (op !== 'market') {
     requireInput(auth && auth.startsWith('Bearer '))
     key.Authorization = auth

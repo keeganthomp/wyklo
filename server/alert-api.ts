@@ -1,4 +1,6 @@
-import { createHash, ECDH } from 'node:crypto'
+import { ECDH } from 'node:crypto'
+import { isObject } from '../src/shared/checks.ts'
+import { sha256 } from './hash.ts'
 import { areRemoteRules, type AlertRule, type AlertSync } from '../src/shared/alert.ts'
 import { isTime } from '../src/market/timeline.ts'
 import { deadlines } from '../worker/deadlines.ts'
@@ -46,7 +48,7 @@ const endpoints = [
   /^https:\/\/[a-z0-9-]+\.notify\.windows\.com\/w\/\?token=[\w%+=/-]{16,}$/,
 ]
 export function isSubscription(input: unknown): input is Subscription {
-  if (!input || typeof input !== 'object') return false
+  if (!isObject(input)) return false
   const { keys, endpoint, expirationTime } = input as Subscription
   return (
     Object.keys(input).length === (expirationTime === undefined ? 2 : 3) &&
@@ -54,8 +56,7 @@ export function isSubscription(input: unknown): input is Subscription {
     endpoint.length <= 2048 &&
     endpoints.some((pattern) => pattern.test(endpoint)) &&
     (expirationTime == null || (isTime(expirationTime) && expirationTime > Date.now())) &&
-    !!keys &&
-    typeof keys === 'object' &&
+    isObject(keys) &&
     Object.keys(keys).length === 2 &&
     encoded(keys.auth, 16) &&
     publicKey(keys.p256dh)
@@ -63,7 +64,7 @@ export function isSubscription(input: unknown): input is Subscription {
 }
 
 function valid(input: unknown): input is SyncRequest {
-  if (!input || typeof input !== 'object' || Object.keys(input).length !== 4) return false
+  if (!isObject(input) || Object.keys(input).length !== 4) return false
   const { op, revision, rules, subscription } = input as SyncRequest
   return (
     op === 'sync' &&
@@ -90,20 +91,14 @@ export function alertApi(key: string, open: () => Promise<Store>) {
       if (!isJson(headers)) return new Response(null, { status: 415 })
       const token = /^Bearer ([\w-]{43})$/.exec(headers.get('authorization') ?? '')?.[1]
       if (!encoded(token, 32)) return new Response(null, { status: 403 })
-      const device = createHash('sha256').update(token).digest('hex')
+      const device = sha256(token).toString('hex')
       const now = Date.now()
       const next = limits.next(device, now)
       if (next > now + 7000) return new Response(null, { status: 429, headers: { 'retry-after': '1' } })
       limits.set(device, next + 1000)
       try {
         const body = await readJson(request, 8192)
-        if (
-          body &&
-          typeof body === 'object' &&
-          'op' in body &&
-          body.op === 'remove' &&
-          Object.keys(body).length === 1
-        ) {
+        if (isObject(body) && 'op' in body && body.op === 'remove' && Object.keys(body).length === 1) {
           await (await open()).remove(device)
           return Response.json({ ok: true })
         }

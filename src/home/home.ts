@@ -16,15 +16,15 @@ function field(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!
   const animated = () => motion.matches && !navigator.connection?.saveData
   const focus = { x: 0.5, strength: 0 }
-  let aim = 0.5,
-    near = 0,
-    calm = 0
-  let width = 0,
-    height = 0,
-    elapsed = 0,
-    previous = 0,
-    frame = 0,
-    visible = true
+  let aim = 0.5
+  let near = 0
+  let calm = 0
+  let width = 0
+  let height = 0
+  let elapsed = 0
+  let previous = 0
+  let frame = 0
+  let visible = true
   function paint() {
     ctx.clearRect(0, 0, width, height)
     strands(ctx, width, height, { time: elapsed, calm, focus })

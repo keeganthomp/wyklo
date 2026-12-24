@@ -22,9 +22,9 @@ const clientFor =
   (op, data = {}) =>
     roomRequest(db, { ...data, room, secret, op })
 async function setup() {
-  const db = database(),
-    key = uuid(),
-    secret = uuid()
+  const db = database()
+  const key = uuid()
+  const secret = uuid()
   const { room, host } = await roomRequest(db, {
     op: 'create',
     secret: key,
@@ -33,8 +33,8 @@ async function setup() {
     frame: '15m',
   })
   const request = clientFor(db, room)
-  const admin = request(key),
-    guest = request(secret)
+  const admin = request(key)
+  const guest = request(secret)
   const { id } = await guest('join', { name: 'B' })
   return { admin, guest, host, id, room }
 }
@@ -80,8 +80,8 @@ test('invalid drawings rejected, signaling isolated from other guests', async ()
   assert.equal((await person(admin)).answer, null)
 })
 test('a fresh tab is a viewer even with the same display name, and a link expires after one day', async (t) => {
-  const now = Date.now(),
-    db = database()
+  const now = Date.now()
+  const db = database()
   const { room, host } = await roomRequest(db, {
     op: 'create',
     secret: uuid(),
@@ -146,8 +146,8 @@ test('delta sync returns only the last change and recovers missed revisions', as
   assert.equal((await guest('sync', { revision: 3, delta: true })).board.lines.length, 0)
 })
 test('a full room can post simultaneous messages and drawings without lost edits', async (t) => {
-  const db = database(),
-    secret = uuid()
+  const db = database()
+  const secret = uuid()
   const { room } = await roomRequest(db, {
     op: 'create',
     name: 'Host',
@@ -217,9 +217,9 @@ test('sharing only permits compact markers for yourself. Opt out survives late w
 test('undo targets the visible stroke across concurrent edits and cannot remove another author’s drawing', async () => {
   const { admin, guest, id } = await setup()
   await admin('access', { peer: id, allow: true })
-  const a = add(),
-    b = add(),
-    c = add()
+  const a = add()
+  const b = add()
+  const c = add()
   await guest('add', a)
   await guest('add', b)
   await admin('add', c)

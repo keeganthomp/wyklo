@@ -100,7 +100,7 @@ export function revealLocation(chart: Chart, level: CandleLocation, smooth = tru
     chart.events.custom()
     chart.scale = 1
     chart.panY = 0
-    chart.count = chart.count && Math.min(chart.count, 136)
+    chart.count &&= Math.min(chart.count, 136)
     chart.centerOnNextPaint(level.time, level.price)
   } else {
     const count = Math.min(chart.visible, chart.bars.length, 136)

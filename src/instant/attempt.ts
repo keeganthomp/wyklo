@@ -1,8 +1,9 @@
+import { declined } from '../trading/contracts.ts'
 import type { Step } from './vault.ts'
 
 type Reason = 'canceled' | 'silent' | 'failed' | 'unknown'
 
-/** Why something did not finish. Only `unknown` leaves any doubt about whether money moved. */
+// Why something did not finish. Only `unknown` leaves any doubt about whether money moved.
 export class Stopped extends Error {
   readonly reason: Reason
   constructor(reason: Reason, message = '') {
@@ -13,17 +14,12 @@ export class Stopped extends Error {
 
 export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export const patience = { wallet: 120_000, network: 60_000 }
+export const patience = { wallet: 120000, network: 60000 }
 
-const declined = (e: unknown) =>
-  e instanceof Error && (('code' in e && e.code === 4001) || /cancel|reject|denied/i.test(e.message))
-
-/**
- * Run one action to a definite end, however the wallet or network behaves.
- *
- * Until it is sent, stopping is safe, so silence and errors both mean nothing moved. After that, only an
- * explicit failure does. Anything else is `unknown`, and must be checked before trying again.
- */
+// Run one action to a definite end, however the wallet or network behaves.
+//
+// Until it is sent, stopping is safe, so silence and errors both mean nothing moved. After that, only an
+// explicit failure does. Anything else is `unknown`, and must be checked before trying again.
 export function attempt<T>(act: (step: Step) => Promise<T>, sent: () => void, cancel?: AbortSignal) {
   return new Promise<T>((resolve, reject) => {
     const controller = new AbortController()

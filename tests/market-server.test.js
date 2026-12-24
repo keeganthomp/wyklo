@@ -335,7 +335,7 @@ test('six hours with many charts open stays within budget and never shows an old
   const { source, recent } = history(t)
   const { cost, dailyBudget } = birdeye('secret')
   let units = 0
-  const spent = async (symbol, frame, from, to) => {
+  async function spent(symbol, frame, from, to) {
     units += cost((to - from) / frames[frame])
     return source.candles(symbol, frame, from, to)
   }

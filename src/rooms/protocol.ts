@@ -1,3 +1,4 @@
+import { isObject } from '../shared/checks.ts'
 import { hasKey } from '../shared/keys.ts'
 import { drawingModes, type Point, type Drawing } from '../chart/drawings.ts'
 import { isTicker, type Ticker } from '../market/assets.ts'
@@ -10,7 +11,7 @@ export interface Viewport {
 }
 
 export function isViewport(value: unknown): value is Viewport {
-  if (!value || typeof value !== 'object' || Object.keys(value).length !== 3) return false
+  if (!isObject(value) || Object.keys(value).length !== 3) return false
   const { symbol, frame, bounds } = value as Partial<Viewport>
   return (
     isTicker(symbol) &&
@@ -51,7 +52,7 @@ export interface ChartRoom {
 export const point = (p: unknown): p is Point =>
   Array.isArray(p) && p.length === 2 && p.every((v) => Number.isFinite(v) && Math.abs(v) < 1e12)
 export function shape(input: unknown, preview = false): Drawing | undefined {
-  if (!input || typeof input !== 'object' || !('kind' in input) || !('points' in input)) return
+  if (!isObject(input) || !('kind' in input) || !('points' in input)) return
   const { kind, points } = input
   const text = 'text' in input ? input.text : undefined
   if (!hasKey(drawingModes, kind) || kind === 'cross' || !Array.isArray(points)) return

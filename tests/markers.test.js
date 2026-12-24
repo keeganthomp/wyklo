@@ -21,10 +21,10 @@ test('group markers by side and candle, skipping gaps and other markets', () => 
   )
 })
 test('room sharing is opt-in by mode and session and sends no amounts or wallet fields', (t) => {
-  const wake = t.mock.fn(),
-    display = t.mock.fn()
+  const wake = t.mock.fn()
+  const display = t.mock.fn()
   const m = roomTrades('me', wake, display)
-  const packet = () => {
+  function packet() {
     const p = {}
     m.prepare(p)
     return p
@@ -44,8 +44,8 @@ test('room sharing is opt-in by mode and session and sends no amounts or wallet 
   assert.equal(roomTrades('me', wake, display).sharing.paper, false)
 })
 test('unchanged markers skip repaints and can be hidden by viewer', (t) => {
-  const display = t.mock.fn(),
-    m = roomTrades('me', () => {}, display)
+  const display = t.mock.fn()
+  const m = roomTrades('me', () => {}, display)
   const p = { id: 'guest', tradeRev: 2, name: 'Ada' }
   m.received([{ ...p, trades: '[[1,"SOL",false,false]]' }])
   m.received([p])

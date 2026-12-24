@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { isTicker } from './market/assets.ts'
 import { maxRemoteRules } from './shared/alert.ts'
-import { isUuid } from './shared/uuid.ts'
+import { isUuid } from './shared/checks.ts'
 
 declare const self: ServiceWorkerGlobalScope
 

@@ -11,7 +11,10 @@ interface PeerLink {
   refresh?: number
   bridgeUntil?: number
 }
-type Sample = { from: string; cursor: Cursor | null }
+interface Sample {
+  from: string
+  cursor: Cursor | null
+}
 type Packet = Sample & { seq: number }
 const protocol = 'wyklo.motion.2'
 // One direct data channel per guest. Motion is expendable. The server owns edits and roles.
@@ -29,12 +32,12 @@ export function links(
   const open = (p?: PeerLink): p is PeerLink & { channel: RTCDataChannel } =>
     p?.channel?.readyState === 'open'
   const pending = new Map<string, Packet>()
-  let timer: number | undefined,
-    sequence = 0,
-    latestView = '',
-    viewRepairs = 0,
-    fast = true,
-    announceAt = 0
+  let timer: number | undefined
+  let sequence = 0
+  let latestView = ''
+  let viewRepairs = 0
+  let fast = true
+  let announceAt = 0
   function broadcast(data: string, except?: string, modern = false) {
     for (const [id, p] of peers)
       if (
@@ -127,7 +130,7 @@ export function links(
     const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] })
     const p: PeerLink = { pc, offer, at: Date.now() }
     peers.set(id, p)
-    const attach = (channel: RTCDataChannel) => {
+    function attach(channel: RTCDataChannel) {
       p.channel = channel
       channel.onopen = () => {
         announceAt = 0
@@ -147,11 +150,11 @@ export function links(
         if (m.seq !== undefined) latest.set(from, m.seq)
         if (owner) send({ from, cursor }, id)
       }
-      let credit = 120,
-        last = performance.now(),
-        viewSeq = 0,
-        bridgeSeq = 0,
-        nextRefresh = 0
+      let credit = 120
+      let last = performance.now()
+      let viewSeq = 0
+      let bridgeSeq = 0
+      let nextRefresh = 0
       function refresh() {
         p.refresh = undefined
         nextRefresh = performance.now() + 180
@@ -248,8 +251,8 @@ export function links(
         }
       }
     } else if (people.some((a) => a.id === host)) {
-      const p = peers.get(host),
-        answer = people.find((a) => a.id === me)?.answer
+      const p = peers.get(host)
+      const answer = people.find((a) => a.id === me)?.answer
       if (!p || (!open(p) && Date.now() - p.at > 20000)) connect(host).catch(() => drop(host))
       else if (p.sent && answer && !p.accepted) {
         p.accepted = true

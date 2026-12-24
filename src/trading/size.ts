@@ -1,13 +1,14 @@
 import type { Chart } from '../chart/chart.ts'
 import { type Estimate, marketOrder, watchQuote } from './orders.ts'
-import { $, setText } from '../ui/dom.ts'
+import { $, moveY, setText } from '../ui/dom.ts'
 import { money, price, clamp, val, levelInput } from '../shared/format.ts'
 import { holdingUnits } from './units.ts'
 
 const guide = $('fillGuide')
 const difference = $('difference')
 const bell = $('proceedsAlert')
-let level: number | undefined, label: string
+let level: number | undefined
+let label: string
 const current = (q?: Estimate | null): q is Estimate => !!q && Date.now() < q.expires
 function hide() {
   level = undefined
@@ -24,7 +25,7 @@ function project(chart: Chart) {
   if (guide.hidden) guide.hidden = false
   guide.classList.toggle('outside', y < 0 || y > chart.bottom)
   guide.style.width = chart.W + 'px'
-  guide.style.transform = 'translate3d(0,' + Math.round(clamp(y, 14, chart.bottom - 14)) + 'px,0)'
+  moveY(guide, Math.round(clamp(y, 14, chart.bottom - 14)))
   setText(guide.firstElementChild!, (y < 0 ? '↑ ' : y > chart.bottom ? '↓ ' : '') + label)
 }
 

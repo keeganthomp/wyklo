@@ -3,7 +3,7 @@ import { fresh, type Quote } from '../market/market.ts'
 import { money, quantity } from '../shared/format.ts'
 import { $, rows, setText } from './dom.ts'
 
-type Holding = {
+interface Holding {
   symbol: Currency
   units?: number
   readonly value: number

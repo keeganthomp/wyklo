@@ -35,17 +35,24 @@ type ElementFor<K> = K extends InputId
             ? HTMLImageElement
             : HTMLElement
 
-// Small screens and touch devices.
-export const touchQuery = '(max-width: 800px), (pointer: coarse)'
-export const paperOnly = !!globalThis.document?.querySelector('meta[name="wyklo-paper-only"]')
+// The narrow layout in style.css.
+export const phoneQuery = '(max-width: 800px)'
+export const touchQuery = phoneQuery + ', (pointer: coarse)'
+// What the server says about this deployment. See server/http.ts.
+export const pageSetting = (name: 'paper-only' | 'locked-rooms' | 'alerts-key') =>
+  globalThis.document?.querySelector<HTMLMetaElement>(`meta[name="wyklo-${name}"]`)?.content
+export const paperOnly = !!pageSetting('paper-only')
 export const $ = <K extends string>(id: K) => document.getElementById(id) as ElementFor<K>
 export const on = (id: string, fn: (event: MouseEvent) => void) => ($(id).onclick = fn)
 export const html = (id: string, markup: string) => ($(id).innerHTML = markup)
+export function moveY(el: HTMLElement, y: number) {
+  el.style.transform = `translate3d(0,${y}px,0)`
+}
 export function setText(el: Element, text: string) {
   if (el.textContent === text) return
   el.textContent = text
 }
-export const active = (el: Element, v: boolean) => {
+export function active(el: Element, v: boolean) {
   el.classList.toggle('active', v)
   if (el.getAttribute('aria-pressed') !== String(v)) el.setAttribute('aria-pressed', String(v))
 }

@@ -2,9 +2,9 @@
 //   KORA_WALLET=<address> SOLANA_RPC_URL=<url> npm run wallet
 import { address, createSolanaRpc } from '@solana/kit'
 
-const LAMPORTS_PER_SOL = 1_000_000_000
-/** Two signatures and a typical priority fee. */
-const TRADE_LAMPORTS = 20_000
+const lamportsPerSol = 1000000000
+// Two signatures and a typical priority fee.
+const tradeLamports = 20000
 
 const { KORA_WALLET, SOLANA_RPC_URL } = process.env
 if (!KORA_WALLET || !SOLANA_RPC_URL) {
@@ -16,5 +16,5 @@ const { value } = await createSolanaRpc(SOLANA_RPC_URL).getBalance(wallet).send(
 const lamports = Number(value)
 
 console.log(`Send SOL to  ${wallet}`)
-console.log(`Balance      ${lamports / LAMPORTS_PER_SOL} SOL`)
-console.log(`Covers about ${Math.floor(lamports / TRADE_LAMPORTS).toLocaleString('en-US')} trades`)
+console.log(`Balance      ${lamports / lamportsPerSol} SOL`)
+console.log(`Covers about ${Math.floor(lamports / tradeLamports).toLocaleString('en-US')} trades`)

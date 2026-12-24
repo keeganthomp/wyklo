@@ -16,8 +16,8 @@ function fixture() {
 }
 
 test('panning skips offscreen strokes but preserves crossings, turns and edge pixels', () => {
-  const chart = fixture(),
-    c = chart.ink
+  const chart = fixture()
+  const c = chart.ink
   const line = { kind: 'brush', points: Array.from({ length: 512 }, (_, i) => [i / 10, 50]) }
   let reads = 0
   chart.tx = (t) => {
@@ -118,8 +118,8 @@ test('a brush preview projects only appended points until the axes change', (t) 
     if (previous) globalThis.Path2D = previous
     else delete globalThis.Path2D
   })
-  const chart = fixture(),
-    c = createCanvas(100, 100).getContext('2d')
+  const chart = fixture()
+  const c = createCanvas(100, 100).getContext('2d')
   const stroke = { kind: 'brush', points: chart.points }
   let reads = 0
   chart.tx = (x) => {

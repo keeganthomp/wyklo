@@ -1,9 +1,11 @@
+import { HttpError } from '../shared/api.ts'
 import { type Mark, recordBasis, balances } from './positions.ts'
 import {
   type Ticket,
   type Order,
   type ActiveTrigger,
   type Submission,
+  declined,
   isAddress,
   triggerSlippageBps,
   triggerLifetimeDays,
@@ -25,7 +27,7 @@ import { budget, measure, measureReceipt, sample, metrics, dispatch as execute }
 import { getWallets } from '@wallet-standard/app'
 import { assets } from '../market/assets.ts'
 import { holdingRows, updateHoldings } from '../ui/holdings.ts'
-import { money, price } from '../shared/format.ts'
+import { money, price, errorText } from '../shared/format.ts'
 import { dialog, modal, close, toast } from '../ui/dialogs.ts'
 
 type Action = () => void
@@ -203,8 +205,7 @@ function quickSetup(changed: Action) {
           session = budget(address, /^\d+$/.test(input) ? Number(input) : 0)
           close()
         } catch (e) {
-          pane.querySelector('[role=alert]')!.textContent =
-            e instanceof Error ? e.message : 'Invalid spending cap.'
+          pane.querySelector('[role=alert]')!.textContent = errorText(e, 'Invalid spending cap.')
         }
       },
     )
@@ -233,9 +234,9 @@ function portfolio({
     const address = connectedAddress()
     if (!address) return choose()
     action('', 'Loading balances…')
-    let rows: Awaited<ReturnType<typeof balances>>['rows'],
-      realized,
-      unavailable = false
+    let rows: Awaited<ReturnType<typeof balances>>['rows']
+    let realized
+    let unavailable = false
     try {
       ;({ rows, realized } = await balances(address, mark))
     } catch {
@@ -475,7 +476,7 @@ function openReview(
       if (open())
         pane.firstElementChild!.textContent = !(e instanceof Error)
           ? 'Order unavailable.'
-          : target && 'status' in e && (e.status === 401 || e.status === 403)
+          : target && e instanceof HttpError && (e.status === 401 || e.status === 403)
             ? 'Price triggers unavailable. Jupiter authorization is required. Nothing sent.'
             : e.name === 'TimeoutError'
               ? 'Price request timed out. Nothing sent.'
@@ -495,10 +496,10 @@ function openReview(
       if (Date.now() >= q.expires) return refresh()
       pending = true
       action(amount, 'Check your wallet…')
-      let release: Action | undefined,
-        sent = false,
-        signedAt = 0,
-        result
+      let release: Action | undefined
+      let sent = false
+      let signedAt = 0
+      let result
       try {
         result = await submitOnce(
           q,
@@ -554,8 +555,7 @@ function openReview(
           const message =
             Date.now() >= q.expires
               ? 'Price expired.'
-              : e instanceof Error &&
-                  (('code' in e && e.code === 4001) || /cancel|reject/i.test(e.message))
+              : declined(e)
                 ? 'Approval canceled.'
                 : 'Could not verify wallet approval.'
           action('<p>' + message + ' Nothing sent.</p>', 'Refresh price', load)

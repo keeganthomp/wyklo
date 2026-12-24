@@ -1,6 +1,6 @@
 import { assets, isTicker, validUnits, type Ticker } from '../market/assets.ts'
 import { isTime } from '../market/timeline.ts'
-import { isUuid } from './uuid.ts'
+import { isObject, isPositive, isUuid } from './checks.ts'
 
 // One ID per arming. No wallet, balance, cost basis or order instructions.
 export interface AlertRule {
@@ -30,15 +30,14 @@ export const maxRemoteRules = 25
 export const maxRemoteSales = 3
 
 export function isAlertRule(value: unknown): value is AlertRule {
-  if (!value || typeof value !== 'object') return false
+  if (!isObject(value)) return false
   const r = value as AlertRule
   if (
     !isUuid(r.id) ||
     !isTicker(r.s) ||
     typeof r.waiting !== 'boolean' ||
     typeof r.above !== 'boolean' ||
-    !Number.isFinite(r.target) ||
-    r.target <= 0 ||
+    !isPositive(r.target) ||
     (r.amount !== undefined && !validUnits(r.amount)) ||
     Object.keys(r).length !== (r.amount === undefined ? 5 : 6)
   )
@@ -59,7 +58,7 @@ export const areRemoteRules = (rules: unknown): rules is AlertRule[] =>
   new Set(rules.filter((r) => r.amount).map((r) => r.s + ':' + r.amount)).size <= maxRemoteSales
 
 export function isAlertSync(value: unknown): value is AlertSync {
-  if (!value || typeof value !== 'object') return false
+  if (!isObject(value)) return false
   const r = value as AlertSync
   return (
     Number.isSafeInteger(r.revision) &&
@@ -71,8 +70,6 @@ export function isAlertSync(value: unknown): value is AlertSync {
     r.ready.every(isUuid) &&
     Array.isArray(r.events) &&
     r.events.length <= maxRemoteRules &&
-    r.events.every(
-      (e) => e && isUuid(e.id) && isTime(e.at) && e.at > 0 && e.value > 0 && Number.isFinite(e.value),
-    )
+    r.events.every((e) => e && isUuid(e.id) && isTime(e.at) && e.at > 0 && isPositive(e.value))
   )
 }

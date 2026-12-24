@@ -1,4 +1,5 @@
 import { fromBase64 } from '../src/shared/bytes.ts'
+import { isObject } from '../src/shared/checks.ts'
 import type { RuntimeEnv, Lifetime } from './env.ts'
 import { isJson, readJson } from './json.ts'
 import { trade } from './trading.ts'
@@ -20,7 +21,7 @@ function binary(key: string, data: string) {
 
 async function input(request: Request) {
   const data = await readJson(request, 64000)
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Response(null, { status: 400 })
+  if (!isObject(data) || Array.isArray(data)) throw new Response(null, { status: 400 })
   return data as Record<string, unknown>
 }
 

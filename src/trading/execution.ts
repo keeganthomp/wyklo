@@ -10,28 +10,21 @@ import {
   quoteHeadroomMs,
 } from './contracts.ts'
 import { toBase64 } from '../shared/bytes.ts'
-import { apiUrl } from '../shared/hosts.ts'
+import { HttpError, post } from '../shared/api.ts'
 
 export async function api<T>(body: object, token?: string, timeout = 10000): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (token) headers.Authorization = 'Bearer ' + token
-  const res = await fetch(apiUrl('/api/trade'), {
-    method: 'POST',
-    headers,
+  const res = await post('/api/trade', body, {
+    token,
+    timeout,
     priority: 'high',
     redirect: 'error',
     cache: 'no-store',
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeout),
   })
-  if (!res.ok)
-    throw Object.assign(
-      Error(
-        res.status === 429 ? 'Too many requests. Try again shortly.' : 'Trading service unavailable.',
-      ),
-      { status: res.status },
-    )
-  return res.json()
+  if (res.ok) return res.json()
+  throw new HttpError(
+    res.status === 429 ? 'Too many requests. Try again shortly.' : 'Trading service unavailable.',
+    res,
+  )
 }
 export const rpc = <M extends keyof RpcValues>(
   method: M,

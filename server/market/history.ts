@@ -1,3 +1,4 @@
+import { clamp } from '../../src/shared/format.ts'
 import type { Ticker } from '../../src/market/assets.ts'
 import {
   dayMs,
@@ -64,7 +65,7 @@ export function historyCache(source: HistorySource, recent: ReturnType<typeof re
   // longer the less there is. Spending settles at the refill rate, shared by every chart.
   function stretch() {
     const left = (units - reserve) / (full / 2 - reserve)
-    return slowest ** (1 - Math.min(1, Math.max(0, left)))
+    return slowest ** (1 - clamp(left, 0, 1))
   }
 
   async function load(symbol: Ticker, frame: Frame, old?: Saved) {

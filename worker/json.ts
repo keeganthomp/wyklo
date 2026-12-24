@@ -8,8 +8,8 @@ export async function readJson(request: Request, maxBytes: number): Promise<unkn
   const reader = request.body?.getReader()
   if (!reader) throw new Response(null, { status: 400 })
   const decoder = new TextDecoder('utf-8', { fatal: true })
-  let size = 0,
-    text = ''
+  let size = 0
+  let text = ''
   try {
     for (;;) {
       const { done, value } = await reader.read()

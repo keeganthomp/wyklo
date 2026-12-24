@@ -1,18 +1,19 @@
-import { $, on, setText } from '../ui/dom.ts'
+import { clamp } from '../shared/format.ts'
+import { $, on, phoneQuery, setText } from '../ui/dom.ts'
 
 type Size = 'peek' | 'half' | 'full'
 const sizes = ['peek', 'half', 'full'] as const
 
 // Project a short flick. Long drags can cross both stops in one gesture.
 export function snapSize(size: Size, distance: number, speed: number, screen: number) {
-  const projected = distance + Math.max(-1.5, Math.min(speed, 1.5)) * 130
+  const projected = distance + clamp(speed, -1.5, 1.5) * 130
   if (Math.abs(projected) < 44) return size
   const steps = Math.abs(projected) > screen * 0.42 ? 2 : 1
-  return sizes[Math.max(0, Math.min(2, sizes.indexOf(size) + Math.sign(projected) * steps))]
+  return sizes[clamp(sizes.indexOf(size) + Math.sign(projected) * steps, 0, 2)]
 }
 
 export function roomSheet(panel: HTMLElement, signal: AbortSignal) {
-  const mobile = matchMedia('(max-width: 800px)')
+  const mobile = matchMedia(phoneQuery)
   const options = $('roomOptions')
   const grip = $('roomGrip')
   const resize = $('resizeRoom')

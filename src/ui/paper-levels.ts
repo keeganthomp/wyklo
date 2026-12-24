@@ -3,7 +3,7 @@ import { clamp } from '../shared/format.ts'
 
 export const limitSlots = 4
 const gap = 44
-type Row = {
+interface Row {
   y: number
   center: number
   edge: string
@@ -39,8 +39,8 @@ export function limitBook(orders: PaperOrder[]) {
         if (point(project(sorted[mid].limit)) - first < gap) end = mid + 1
         else hi = mid
       }
-      const count = end - start,
-        n = buys[end] - buys[start]
+      const count = end - start
+      const n = buys[end] - buys[start]
       rows.push({
         y,
         center: first,

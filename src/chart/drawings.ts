@@ -55,9 +55,9 @@ const bounds = new WeakMap<Point[], [number, number, number, number]>()
 export function brushOutside(chart: Chart, points: Point[]) {
   let box = bounds.get(points)
   if (!box) {
-    let [left, low] = points[0],
-      right = left,
-      high = low
+    let [left, low] = points[0]
+    let right = left
+    let high = low
     for (const [time, price] of points) {
       left = Math.min(left, time)
       right = Math.max(right, time)

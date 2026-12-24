@@ -94,8 +94,8 @@ export async function roomRequest(db: Database, body: Input, client = 'shared') 
     )
   const shared = client === 'shared'
   if (op === 'create') {
-    const key = crypto.randomUUID(),
-      board = { ...view(body), lines: [], messages: [] }
+    const key = crypto.randomUUID()
+    const board = { ...view(body), lines: [], messages: [] }
     await admit('create:' + client, ...admission(op, shared))
     await db.batch([
       cleanup(),
@@ -169,7 +169,7 @@ export async function roomRequest(db: Database, body: Input, client = 'shared') 
       room,
       id,
     )
-  const snapshot = (state: State, people: Peer[]) => {
+  function snapshot(state: State, people: Peer[]) {
     check(state, expired, 410)
     check(
       people.some((p) => p.id === id),

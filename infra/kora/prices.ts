@@ -13,30 +13,30 @@ import {
 import { assets, type Ticker } from '../../src/market/assets.ts'
 import { devnet, markets } from '../../src/instant/program.ts'
 
-/** How long everyone shares one post, in milliseconds. Leaves a trade several seconds to land. */
-const SHARED_FOR = 2_500
+// How long everyone shares one post, in milliseconds. Leaves a trade several seconds to land.
+const sharedFor = 2500
 
 export interface Posted {
   dollars: number
-  /** When, in seconds since 1970 on this server's clock. */
+  // When, in seconds since 1970 on this server's clock.
   time: number
-  /** The accounts that hold the token's price and USDC's. */
+  // The accounts that hold the token's price and USDC's.
   accounts: readonly [Address, Address]
 }
 
 export interface Keeper {
-  /** Pays to post. It holds nothing else. */
+  // Pays to post. It holds nothing else.
   payer: KeyPairSigner
-  /** Where the price accounts' keys come from, so they stay the same after a restart. */
+  // Where the price accounts' keys come from, so they stay the same after a restart.
   seed: string
   rent: number
   exists: (account: Address) => Promise<boolean>
-  /** Resolves once the transaction is confirmed. */
+  // Resolves once the transaction is confirmed.
   send: (instructions: Instruction[], signers: KeyPairSigner[]) => Promise<void>
   dollars: (symbol: Ticker) => Promise<number>
 }
 
-/** Resolves with a price that is on chain and new. People who ask together share one post. */
+// Resolves with a price that is on chain and new. People who ask together share one post.
 export function priceKeeper({ payer, seed, rent, exists, send, dollars }: Keeper) {
   const account = (name: string) =>
     createKeyPairSignerFromPrivateKeyBytes(
@@ -62,7 +62,7 @@ export function priceKeeper({ payer, seed, rent, exists, send, dollars }: Keeper
       [
         ...missing.map((address) => createPriceAccount(payer.address, address, rent)),
         postPrice(token.address, markets[symbol], price, now),
-        postPrice(usdc.address, USDC, 1, now),
+        postPrice(usdc.address, usdcFeed, 1, now),
       ],
       [payer, ...signers],
     )
@@ -72,7 +72,7 @@ export function priceKeeper({ payer, seed, rent, exists, send, dollars }: Keeper
 
   return (symbol: Ticker) => {
     const last = latest.get(symbol)
-    if (last && Date.now() - last.at < SHARED_FOR) return last.posted
+    if (last && Date.now() - last.at < sharedFor) return last.posted
     const posted = post(symbol)
     latest.set(symbol, { at: Date.now(), posted })
     // Let the next person try again at once.
@@ -81,16 +81,16 @@ export function priceKeeper({ payer, seed, rent, exists, send, dollars }: Keeper
   }
 }
 
-/** What Jupiter says a token is worth, asked at most once a second for all of them. */
+// What Jupiter says a token is worth, asked at most once a second for all of them.
 export function jupiterPrices() {
   const ids = Object.values(assets).map(({ mint }) => mint)
   let at = 0
   let prices: Promise<Record<string, { usdPrice: number }>>
   return async (symbol: Ticker) => {
-    if (Date.now() - at > 1_000) {
+    if (Date.now() - at > 1000) {
       at = Date.now()
       prices = fetch(`https://api.jup.ag/price/v3?ids=${ids}`, {
-        signal: AbortSignal.timeout(3_000),
+        signal: AbortSignal.timeout(3000),
       }).then((response) => {
         if (!response.ok) throw new Error(`Jupiter prices: ${response.status}`)
         return response.json() as Promise<Record<string, { usdPrice: number }>>
@@ -103,23 +103,23 @@ export function jupiterPrices() {
   }
 }
 
-const SYSTEM = address('11111111111111111111111111111111')
-/** Pyth's feed for USDC, so a trade is still valued correctly if it loses its peg. */
-const USDC = {
+const systemProgram = address('11111111111111111111111111111111')
+// Pyth's feed for USDC, so a trade is still valued correctly if it loses its peg.
+const usdcFeed = {
   feed: 'eaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c94a',
   exponent: -8,
 }
-/** The size of Pyth's price accounts, whose layout these copy. */
-export const PRICE_SIZE = 134
+// The size of Pyth's price accounts, whose layout these copy.
+export const priceSize = 134
 
-/** Post to an account that devnet's price program owns. The account signs. */
+// Post to an account that devnet's price program owns. The account signs.
 function postPrice(
   account: Address,
   { feed, exponent }: { feed: string; exponent: number },
   dollars: number,
   time: number,
 ): Instruction {
-  const data = Buffer.alloc(PRICE_SIZE)
+  const data = Buffer.alloc(priceSize)
   data.set([0x22, 0xf1, 0x23, 0x63, 0x9d, 0x7e, 0xf4, 0xcd])
   data[40] = 1
   data.write(feed, 41, 'hex')
@@ -133,12 +133,12 @@ function postPrice(
   }
 }
 
-/** Create an account for `postPrice`. Both sign. */
+// Create an account for `postPrice`. Both sign.
 function createPriceAccount(payer: Address, account: Address, lamports: number): Instruction {
   const data = Buffer.alloc(52)
   data.writeBigUInt64LE(BigInt(lamports), 4)
-  data.writeBigUInt64LE(BigInt(PRICE_SIZE), 12)
+  data.writeBigUInt64LE(BigInt(priceSize), 12)
   data.set(getAddressEncoder().encode(devnet.prices), 20)
   const accounts = [payer, account].map((key) => ({ address: key, role: AccountRole.WRITABLE_SIGNER }))
-  return { programAddress: SYSTEM, accounts, data }
+  return { programAddress: systemProgram, accounts, data }
 }

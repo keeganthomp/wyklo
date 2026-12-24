@@ -25,8 +25,8 @@ test('converts decimal input to exact base units and rejects overprecision', () 
     assert.throws(() => baseUnits(s, 6))
 })
 test('market fills and reserved limit funds', () => {
-  const a = newAccount(),
-    o = { buy: true, symbol: 'SOL', amount: 2000, limit: 40 }
+  const a = newAccount()
+  const o = { buy: true, symbol: 'SOL', amount: 2000, limit: 40 }
   place(a, o, 50)
   assert.equal(available(a, 'USD'), 8000)
   assert.throws(() => place(a, { ...o, amount: 8001 }, 50))
@@ -124,8 +124,8 @@ test('a history response preserves a more recent quote and coalesces requests', 
 })
 
 test('drawing confirmations skip paint, appends only paint new strokes, undo and pan rebuild once', () => {
-  let clears = 0,
-    strokes = 0
+  let clears = 0
+  let strokes = 0
   const ink = {
     canvas: { width: 1000, height: 500, hidden: false },
     clearRect() {
@@ -200,8 +200,8 @@ test('live ticks reuse buffers, leave history untouched and rebuild at candle bo
 })
 
 test('an unopened watchlist does not fetch background market histories', async (t) => {
-  const calls = [],
-    timers = []
+  const calls = []
+  const timers = []
   t.mock.method(globalThis, 'setInterval', (fn, delay) => timers.push({ fn, delay }))
   const market = new Market(
     () => {},

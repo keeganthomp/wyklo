@@ -1,3 +1,4 @@
+import { reducedMotionQuery } from '../shared/motion.ts'
 import { palette } from '../shared/palette.ts'
 import type { Drawing, Point } from '../chart/drawings.ts'
 import type { Chart } from '../chart/chart.ts'
@@ -45,11 +46,11 @@ export function pointers(chart: Chart, room: Room) {
   >()
   // Hold a bounded, non-authoritative preview across the gap between pen-up and sync.
   const finishing = new Map<string, { line: Drawing; symbol: Chart['sym']; until: number }>()
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  let frame = 0,
-    expiry: number,
-    lastTime = 0,
-    preview = false
+  const reduced = matchMedia(reducedMotionQuery)
+  let frame = 0
+  let expiry: number
+  let lastTime = 0
+  let preview = false
   const dirty: { x: number; y: number; width: number }[] = []
   function redraw(project = false) {
     if (!preview && !dirty.length && !states.size && !finishing.size) return
@@ -67,8 +68,8 @@ export function pointers(chart: Chart, room: Room) {
     }
     if (layer.hidden) layer.hidden = false
     const dpr = devicePixelRatio || 1
-    const w = Math.round(chart.w * dpr),
-      h = Math.round(chart.h * dpr)
+    const w = Math.round(chart.w * dpr)
+    const h = Math.round(chart.h * dpr)
     if (layer.width !== w || layer.height !== h) {
       layer.width = w
       layer.height = h
@@ -111,8 +112,8 @@ export function pointers(chart: Chart, room: Room) {
       const alpha = Math.min(1, (3200 - now + s.at) / 400)
       nextExpiry = Math.min(nextExpiry, s.at + (alpha < 1 ? 3210 : 2810))
       if (alpha < 1 && !reduced.matches) redraw()
-      const x = tx(s.p[0]),
-        py = y(s.p[1])
+      const x = tx(s.p[0])
+      const py = y(s.p[1])
       if (!Number.isFinite(x + py)) continue
       if (user.draw && s.line && !chart.hidden) {
         preview = true
@@ -129,8 +130,8 @@ export function pointers(chart: Chart, room: Room) {
       }
       if (s.sprite?.dpr !== dpr) s.sprite = sprite(user.name, dpr)
       const { width, image } = s.sprite
-      const left = s.x + width + 10 > W ? -width - 5 : 9,
-        top = s.y + 36 > bottom ? -25 : 11
+      const left = s.x + width + 10 > W ? -width - 5 : 9
+      const top = s.y + 36 > bottom ? -25 : 11
       const px = Math.round(s.x * dpr) / dpr
       const sy = Math.round(s.y * dpr) / dpr
       c.globalAlpha = reduced.matches ? 1 : alpha

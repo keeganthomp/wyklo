@@ -1,7 +1,8 @@
-import { createHash, createHmac, createSecretKey, timingSafeEqual } from 'node:crypto'
+import { createHmac, createSecretKey, timingSafeEqual } from 'node:crypto'
 import { dayMs } from '../src/market/timeline.ts'
-import { isUuid } from '../src/shared/uuid.ts'
+import { isUuid } from '../src/shared/checks.ts'
 import { deadlines } from '../worker/deadlines.ts'
+import { sha256 } from './hash.ts'
 import { roomGate } from '../worker/room-gate.ts'
 import { budgets, expired, slowDown, type Input } from '../worker/room-rules.ts'
 
@@ -60,7 +61,7 @@ export function lockedRooms(rooms: Store, signingKey: string, hostHashes: string
     if (!isUuid(secret) || typeof op !== 'string') deny()
     if (op === 'create') {
       if (!token(hostCode) || room !== undefined || seatToken !== undefined) deny()
-      const digest = createHash('sha256').update(hostCode).digest()
+      const digest = sha256(hostCode)
       let approved = false
       for (const hash of hosts) approved = timingSafeEqual(hash, digest) || approved
       if (!approved) deny()
@@ -97,7 +98,7 @@ export function lockedRooms(rooms: Store, signingKey: string, hostHashes: string
       if (budget) {
         const [group, burst, interval] = budget
         // A denied mutation must not spend another member's room capacity.
-        const seat = createHash('sha256').update(proof).digest('hex')
+        const seat = sha256(proof).toString('hex')
         take(group + ':' + seat, burst, interval)
       } else if (op !== 'sync' && op !== 'leave' && op !== 'end') deny()
     }

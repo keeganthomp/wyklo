@@ -1,5 +1,5 @@
 import { checkPricePrecision } from '../market/assets.ts'
-import { money, price, quantity, val } from '../shared/format.ts'
+import { money, price, quantity, val, errorText } from '../shared/format.ts'
 import { replaceLimit, type PaperAccount, type PaperOrder } from '../trading/paper.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
 import { $, on, setText } from './dom.ts'
@@ -60,7 +60,7 @@ export function manageLimit(
         close()
         changed('Limit updated to ' + price(symbol, target))
       } catch (error) {
-        setText(note, error instanceof Error ? error.message : 'Could not update the order.')
+        setText(note, errorText(error, 'Could not update the order.'))
       }
     }
     on('cancelLimit', () => {

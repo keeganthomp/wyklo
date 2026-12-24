@@ -66,9 +66,9 @@ function drawingTools(open: boolean) {
 }
 on('draw', () => drawingTools($('tools').inert))
 const settings = chartOptions(read('options', {}))
-let symbol = read<Ticker>('symbol', firstChart.symbol, isTicker),
-  frame = read<Frame>('frame', firstChart.frame, isFrame),
-  range: Period | '' = ''
+let symbol = read<Ticker>('symbol', firstChart.symbol, isTicker)
+let frame = read<Frame>('frame', firstChart.frame, isFrame)
+let range: Period | '' = ''
 const entry = new URL(location.href)
 const startFrame = entry.searchParams.get('frame')
 if (isFrame(startFrame) && !entry.hash.startsWith(roomHash)) {
@@ -186,8 +186,8 @@ function isFresh(t?: number) {
 function clock() {
   if (document.hidden) return
   setText($('time'), new Date().toISOString().slice(11, 16) + ' UTC')
-  const q = market.quotes[symbol],
-    ok = isFresh(market.current?.updated) && fresh(q) !== undefined
+  const q = market.quotes[symbol]
+  const ok = isFresh(market.current?.updated) && fresh(q) !== undefined
   const feed = $('feed')
   const state = ok
     ? 'live'
@@ -402,8 +402,8 @@ on('log', () => {
 function clearDrawings() {
   if (chart.hidden) return toast('Show drawings before clearing them')
   if (!chart.drawings.length) return toast('No drawings on this chart')
-  const selectedSymbol = chart.sym,
-    room = chart.room
+  const selectedSymbol = chart.sym
+  const room = chart.room
   const title = room
     ? 'Clear everyone’s ' + selectedSymbol + ' drawings?'
     : 'Clear ' + selectedSymbol + ' drawings?'
@@ -456,8 +456,8 @@ function refreshMarket() {
 on('reloadChart', refreshMarket)
 on('feed', () => {
   const utc = (ms: number) => new Date(ms).toLocaleString(undefined, { timeZone: 'UTC' }) + ' UTC'
-  const q = market.quotes[symbol],
-    t = q?.tickTime || q?.updated
+  const q = market.quotes[symbol]
+  const t = q?.tickTime || q?.updated
   modal(
     'Market data',
     `<p>${assets[symbol].name}</p><p>Live prices come from Solana pools through Helius. Candles and volume come from Birdeye. Chart times use UTC.</p>

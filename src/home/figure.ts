@@ -19,7 +19,7 @@ const low = Array.from({ length: 201 }, (_, i) => i / 200).reduce((a, b) =>
   market(b) > market(a) ? b : a,
 )
 const together: Curve = (x) => 0.5 - 0.14 * smooth(0.5, 1, x)
-const join = (from: number, phase: number): Curve => {
+function join(from: number, phase: number): Curve {
   return (x) => {
     const near = smooth(0.04, 0.62, x)
     return (from + 0.05 * Math.sin(9 * x + phase)) * (1 - near) + together(x) * near
@@ -113,7 +113,7 @@ export function figure(svg: SVGSVGElement, motion: MediaQueryList) {
       return
     }
     const start = performance.now()
-    const tick = (now: number) => {
+    function tick(now: number) {
       const t = Math.min(1, Math.max(0, (now - start) / 1100))
       const at = ease(t)
       current = t === 1 ? to : from.map((value, i) => value + (to[i] - value) * at)

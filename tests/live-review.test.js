@@ -77,7 +77,8 @@ test('market changes discard late quotes and signatures but preserve an in-fligh
     }),
   )
 
-  let signal, receipt
+  let signal
+  let receipt
   const quote = Promise.withResolvers()
   const dispatch = t.mock.fn(() => receipt?.promise ?? Response.json({ blocked: true }))
   t.mock.method(globalThis, 'fetch', async (url, options) => {

@@ -5,6 +5,7 @@ import {
   type AlertRule,
   type AlertSync,
 } from '../shared/alert.ts'
+import { isPositive } from '../shared/checks.ts'
 import { storageKey } from '../shared/storage.ts'
 import { isTime } from '../market/timeline.ts'
 
@@ -26,7 +27,7 @@ interface AlertBook {
 }
 
 const key = storageKey('alertBook')
-const legacy = ['wyklo:alerts', 'vt:alerts']
+const legacy = [storageKey('alerts'), 'vt:alerts']
 const empty = (): AlertBook => ({
   revision: 0,
   active: [],
@@ -40,8 +41,7 @@ const validHit = (h: Hit) =>
   h &&
   isAlertRule(h.rule) &&
   isTime(h.at) &&
-  Number.isFinite(h.value) &&
-  h.value > 0 &&
+  isPositive(h.value) &&
   typeof h.remote === 'boolean' &&
   typeof h.rearmed === 'boolean'
 

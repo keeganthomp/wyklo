@@ -115,7 +115,7 @@ test('edits fail closed on stale references, bad ticks and marketable prices', (
   place(account, sell(1, 60), 50)
   const second = account.orders[1]
   const ask = account.orders[2]
-  const reject = (order, target, mark) => {
+  function reject(order, target, mark) {
     const before = structuredClone(account)
     assert.throws(() => replaceLimit(account, order, target, mark))
     assert.deepEqual(account, before)

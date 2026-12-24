@@ -172,7 +172,7 @@ export function bindControls(chart: Chart) {
     scale: chart.scale,
     pan: chart.panY,
   })
-  const pos = (e: MouseEvent): Pixel => {
+  function pos(e: MouseEvent): Pixel {
     if (e.target === el || (e.target as HTMLElement).id === 'overlay') return [e.offsetX, e.offsetY]
     const r = el.getBoundingClientRect()
     return [e.clientX - r.left, e.clientY - r.top]
@@ -419,8 +419,8 @@ export function bindControls(chart: Chart) {
       chart.render()
     }
     if (chart.points.length && drag && chart.tool !== 'cross') {
-      const [x, y] = pos(e),
-        [a, b] = drag.p
+      const [x, y] = pos(e)
+      const [a, b] = drag.p
       if (x < 0 || x >= chart.W || y < 0 || y >= chart.bottom) return discardGesture()
       pointer(e)
       const pt = point([x, y])

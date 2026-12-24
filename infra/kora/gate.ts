@@ -9,16 +9,16 @@ import { isTicker, type Ticker } from '../../src/market/assets.ts'
 import type { Posted } from './prices.ts'
 import { Refused } from './sponsor.ts'
 
-/** A version 1 transaction is at most 4,096 bytes, which is 5,464 in base64. */
-const MAX_BODY = 6_000
-const MAX_AT_ONCE = 32
+// A version 1 transaction is at most 4,096 bytes, which is 5,464 in base64.
+const maxBody = 6000
+const maxAtOnce = 32
 
 export interface Gate {
-  /** The pages that may use it. */
+  // The pages that may use it.
   origins: string[]
   feeWallet: string
   prices: (symbol: Ticker) => Promise<Posted>
-  /** `landed` is undefined when it was sent and nobody knows yet what became of it. */
+  // `landed` is undefined when it was sent and nobody knows yet what became of it.
   send: (transaction: string) => Promise<{ signature: string; landed: boolean | undefined }>
 }
 
@@ -38,8 +38,8 @@ export function gate({ origins, feeWallet, prices, send }: Gate) {
     return send(transaction)
   }
 
-  return createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, async (req, res) => {
-    const reply = (code: number, content?: object) => {
+  return createServer({ headersTimeout: 10000, requestTimeout: 15000 }, async (req, res) => {
+    function reply(code: number, content?: object) {
       res.writeHead(code, content && { 'content-type': 'application/json' })
       res.end(content && JSON.stringify(content))
     }
@@ -58,7 +58,7 @@ export function gate({ origins, feeWallet, prices, send }: Gate) {
     }
     if (req.url === '/wallet') return reply(200, { feeWallet })
     if (req.method !== 'POST') return reply(405)
-    if (active >= MAX_AT_ONCE) return reply(429, { error: 'Busy. Try again in a moment.' })
+    if (active >= maxAtOnce) return reply(429, { error: 'Busy. Try again in a moment.' })
     active++
     try {
       reply(200, await answer(req.url, req))
@@ -76,7 +76,7 @@ export function gate({ origins, feeWallet, prices, send }: Gate) {
   })
 }
 
-/** Why nothing was sent. Undefined when it might have been, so nobody is told that it is safe to try again. */
+// Why nothing was sent. Undefined when it might have been, so nobody is told that it is safe to try again.
 function refusal(error: unknown) {
   if (error instanceof Refused) return error.message
   if (!(error instanceof KoraError)) return
@@ -88,7 +88,7 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
   let text = ''
   for await (const chunk of req) {
     text += chunk
-    if (text.length > MAX_BODY) throw new Refused('Too large')
+    if (text.length > maxBody) throw new Refused('Too large')
   }
   try {
     const value: unknown = JSON.parse(text)

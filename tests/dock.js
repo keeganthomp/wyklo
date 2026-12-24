@@ -24,9 +24,9 @@ export async function checkDock() {
   const compact = innerWidth < 1100
   const repeats = new URLSearchParams(location.search).has('stress') ? 20 : 1
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-  const measure = async (name, change, ticket = false) => {
+  async function measure(name, change, ticket = false) {
     const samples = []
-    const sample = () => {
+    function sample() {
       const plot = right('plot')
       const panel = el(ticket ? 'tradePanel' : 'roomPanel')
       // The stats clip from the right in sync with their fade as chat opens.

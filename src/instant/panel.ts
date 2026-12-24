@@ -13,7 +13,7 @@ type Screen = 'start' | 'add' | 'trade' | 'account' | 'withdraw' | 'how'
 type Phase = 'idle' | 'connecting' | 'wallet' | 'sent' | 'done' | 'unknown'
 
 interface Job {
-  /** The three words of a button's life: "Buying $25", "Bought $25". The wallet step names itself. */
+  // The three words of a button's life: "Buying $25", "Bought $25". The wallet step names itself.
   doing: string
   done: string
   act(step: Step): Promise<Account>
@@ -23,11 +23,11 @@ interface Job {
 interface Market {
   symbol(): Ticker
   price(symbol: Ticker): number | undefined
-  /** Go back to paper trading. */
+  // Go back to paper trading.
   paper(): void
 }
 
-/** The most a trade without popups can lose to bad prices in a day. The vault enforces it. */
+// The most a trade without popups can lose to bad prices in a day. The vault enforces it.
 const protection = '$25 a day'
 
 const markup = `
@@ -77,7 +77,7 @@ export function instantPanel(vault: Vault, market: Market) {
   const on = () => !!account && account.until > Date.now()
   const worth = (symbol: Ticker) => (account?.held[symbol] ?? 0) * (market.price(symbol) ?? 0)
 
-  /** The most this screen can spend, in whole cents. */
+  // The most this screen can spend, in whole cents.
   function limit() {
     if (!account) return 0
     const most =
@@ -117,7 +117,7 @@ export function instantPanel(vault: Vault, market: Market) {
     note.dataset.tone = tone
   }
 
-  /** Put the current state into words. Every state has a button that leads somewhere. */
+  // Put the current state into words. Every state has a button that leads somewhere.
   function refresh() {
     input.style.width = Math.max(1, input.value.length) + 'ch'
     const value = dollars()
@@ -335,9 +335,9 @@ export function instantPanel(vault: Vault, market: Market) {
     if (phase === 'unknown') checkLater()
     refresh()
   }
-  /** Usually answers before anyone reads the message. Slows down while the connection stays lost. */
+  // Usually answers before anyone reads the message. Slows down while the connection stays lost.
   function checkLater() {
-    settle = setTimeout(check, Math.min(3000 * 2 ** checks++, 60_000))
+    settle = setTimeout(check, Math.min(3000 * 2 ** checks++, 60000))
   }
   async function check() {
     clearTimeout(settle)

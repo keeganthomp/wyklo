@@ -26,7 +26,7 @@ test('a thousand attempted joins are bounded before storage, and the host can ke
     await send({ op: 'create', secret, name: 'Host', symbol: 'SOL', frame: '15m' }, hostIp)
   ).json()
   assert.ok(room)
-  const flood = async (count, make) => {
+  async function flood(count, make) {
     const responses = await Promise.all(Array.from({ length: count }, make))
     const result = {}
     for (const r of responses) {

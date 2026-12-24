@@ -1,10 +1,15 @@
+import type { instantPanel } from '../instant/panel.ts'
+import type Live from '../trading/live.ts'
+import type Pricing from '../trading/size.ts'
+import type Alerts from './alerts.ts'
+import type { paperChart } from './paper-chart.ts'
 import type { Chart } from '../chart/chart.ts'
 import type { Estimate } from '../trading/orders.ts'
 import type { Trade } from '../rooms/protocol.ts'
 import { assetName, assets, dollarCents, type Ticker } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
-import { money, levelInput, number, price, val } from '../shared/format.ts'
-import { read, save, storageKey } from '../shared/storage.ts'
+import { money, levelInput, number, price, val, errorText } from '../shared/format.ts'
+import { orderPrefix, read, save, storageKey } from '../shared/storage.ts'
 import {
   type PaperOrder,
   isPaperAccount,
@@ -53,11 +58,11 @@ export function bindTicket(chart: Chart, market: Market) {
   wide.addEventListener('change', positionOrders)
   const quote = (s: Ticker) => market.quotes[s]
   const readAccount = () => read('account', newAccount(), isPaperAccount)
-  let account = readAccount(),
-    buy = true,
-    limit = false,
-    paper = true
-  let layer: ReturnType<typeof import('./paper-chart.ts').paperChart> | undefined
+  let account = readAccount()
+  let buy = true
+  let limit = false
+  let paper = true
+  let layer: ReturnType<typeof paperChart> | undefined
   let layerState: 'idle' | 'loading' | 'failed' = 'idle'
   let pendingFill: (typeof account.history)[number] | undefined
   let editing: PaperOrder | undefined
@@ -164,7 +169,7 @@ export function bindTicket(chart: Chart, market: Market) {
     openOrder(isBuy)
   }
   // Off unless the build asks for it. It runs on pretend money, or on devnet's.
-  let instant: ReturnType<typeof import('../instant/panel.ts').instantPanel> | undefined
+  let instant: ReturnType<typeof instantPanel> | undefined
   let instantMode = false
   async function openInstant(isBuy: boolean) {
     if (__INSTANT__ && !instant) {
@@ -212,12 +217,10 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   for (const id of ['buyNow', 'mobileBuy']) on(id, () => openSide(true))
   for (const id of ['sellNow', 'mobileSell']) on(id, () => openSide(false))
-  type Pricing = typeof import('../trading/size.ts').default
-  type Live = typeof import('../trading/live.ts').default
-  let live: Live | undefined
+  let live: typeof Live | undefined
   let discardReview: (() => void) | undefined
-  let recovery: ReturnType<Live['outstanding']>
-  let pricing: Pricing | undefined
+  let recovery: ReturnType<(typeof Live)['outstanding']>
+  let pricing: typeof Pricing | undefined
   const loadPrices = async () => (pricing ??= (await import('../trading/size.ts')).default)
   async function loadTrading() {
     try {
@@ -255,7 +258,7 @@ export function bindTicket(chart: Chart, market: Market) {
     if (details.open) details.close()
   }
   let fraction = 0
-  let stopQuote: ReturnType<Pricing['watchQuote']> | undefined
+  let stopQuote: ReturnType<(typeof Pricing)['watchQuote']> | undefined
   let preview: Estimate | null | undefined
   function clearQuote(handoff = false) {
     const prepared = stopQuote?.(handoff)
@@ -322,7 +325,7 @@ export function bindTicket(chart: Chart, market: Market) {
       if (paper && tradePanel.open) refreshTicket()
       if (paper) refreshOrders()
     }
-    if (e.key?.startsWith('wyklo:execution:') && !paper && tradePanel.open) {
+    if (e.key?.startsWith(orderPrefix) && !paper && tradePanel.open) {
       resetAmount()
       resumeQuote()
     }
@@ -586,7 +589,7 @@ export function bindTicket(chart: Chart, market: Market) {
     } catch (e) {
       selectField(field)
       if (!field.readOnly) field.focus({ preventScroll: true })
-      toast(e instanceof Error ? e.message : 'Order failed')
+      toast(errorText(e, 'Order failed'))
     }
   })
   const mode = $('mode')
@@ -768,7 +771,7 @@ export function bindTicket(chart: Chart, market: Market) {
     }
     alerts?.tick(s, p)
   }
-  let alerts: typeof import('./alerts.ts').default | undefined
+  let alerts: typeof Alerts | undefined
   async function loadAlerts() {
     try {
       const module = (await import('./alerts.ts')).default

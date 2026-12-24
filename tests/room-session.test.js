@@ -64,9 +64,9 @@ function roomPage(t, invite, sessions) {
 }
 
 test('retries keep the same room identity and only expired links clear it', async (t) => {
-  const room = crypto.randomUUID(),
-    key = 'room:' + room,
-    secret = crypto.randomUUID()
+  const room = crypto.randomUUID()
+  const key = 'room:' + room
+  const secret = crypto.randomUUID()
   const sessions = new Map([[key, secret]])
   const invite = '#room=' + room
   const { get, location } = roomPage(t, invite, sessions)
@@ -91,7 +91,7 @@ test('retries keep the same room identity and only expired links clear it', asyn
   }
   const context = { chart, select() {}, tools() {} }
   const submit = () => get('enterRoom').onsubmit({ preventDefault() {} })
-  const sync = () => {
+  function sync() {
     t.mock.timers.tick(0)
     return setImmediate()
   }
@@ -139,7 +139,8 @@ for (const host of [true, false]) {
       const seatToken = 's'.repeat(43)
       const sessions = new Map()
       const { get, location } = roomPage(t, host ? '' : invite, sessions)
-      document.querySelector = (selector) => (selector.includes('wyklo-locked-rooms') ? {} : null)
+      document.querySelector = (selector) =>
+        selector.includes('wyklo-locked-rooms') ? { content: 'true' } : null
       const requests = []
       const board = { symbol: 'SOL', frame: '15m', lines: [], messages: [] }
       const id = host ? 'A' : 'B'
@@ -220,7 +221,8 @@ for (const host of [true, false]) {
 test('locked rooms reject unsigned links and clear expired signed invites', async (t) => {
   const uuid = crypto.randomUUID()
   const { get, location } = roomPage(t, '#room=' + uuid, new Map())
-  document.querySelector = (selector) => (selector.includes('wyklo-locked-rooms') ? {} : null)
+  document.querySelector = (selector) =>
+    selector.includes('wyklo-locked-rooms') ? { content: 'true' } : null
   const expired = t.mock.method(
     globalThis,
     'fetch',
@@ -373,7 +375,7 @@ test('queued chat failures keep separate retries, recover a dropped reply and pr
   const start = { host: 'me', id: 'me', board, people, revision: 1 }
   const chart = { sym: 'SOL', frame: '15m', el: get('plot'), setRoom() {}, updateDrawings() {} }
   const calls = []
-  const request = async (op, data) => {
+  async function request(op, data) {
     if (op === 'sync') return { people, revision: 1 }
     assert.equal(op, 'chat')
     calls.push(data)
@@ -393,7 +395,7 @@ test('queued chat failures keep separate retries, recover a dropped reply and pr
   attach({ chart, select() {}, tools() {} }, { ...start, start, key: 'key', secret: 'seat', request })
   const input = get('message')
   const send = get('button/compose')
-  const write = (text) => {
+  function write(text) {
     input.value = text
     input.oninput()
   }
@@ -460,7 +462,7 @@ test('a rapid pair of room corrections and undos restore the first line without 
   const board = { symbol: chart.sym, frame: chart.frame, messages: [], lines }
   const requests = []
   let current = lines[0]
-  const request = async (op, data) => {
+  async function request(op, data) {
     requests.push([op, data.rev, data.uid])
     current = data.line
     return { revision: requests.length + 1, board: { ...board, lines: [current, ...lines.slice(1)] } }
@@ -476,7 +478,7 @@ test('a rapid pair of room corrections and undos restore the first line without 
     },
   )
   const move = (n) => chart.room.edit('replace', { ...chart.drawings[0], points: [[100, n]] })
-  const check = (n) => {
+  function check(n) {
     assert.deepEqual(chart.drawings[0].points, [[100, n]])
     assert.deepEqual(chart.drawings.slice(1), lines.slice(1))
   }
@@ -525,9 +527,9 @@ test('an overlapping poll replays only missing chat and drawing changes and foll
   const people = [host, peer, { id: 'me', name: 'Maya', draw: 0 }]
   const start = { host: host.id, id: 'me', board, people, revision: 1 }
   const pending = Promise.withResolvers()
-  let sent,
-    polls = 0
-  const request = async (op, data) => {
+  let sent
+  let polls = 0
+  async function request(op, data) {
     assert.ok(data.replay)
     if (op === 'sync') return ++polls === 1 ? pending.promise : { revision: 4, people }
     assert.equal(op, 'chat')
@@ -598,7 +600,7 @@ test('attaching a price keeps the note editable, rejects malformed links and sen
   const board = { symbol: chart.sym, frame: chart.frame, lines: [], messages: [] }
   const start = { host: 'me', id: 'me', board, people, revision: 1 }
   const posted = []
-  const request = async (op, data) => {
+  async function request(op, data) {
     assert.equal(op, 'chat')
     posted.push(data.text)
     return { revision: 1 + posted.length, delta: { op, item: { ...data, id: 'me' } } }

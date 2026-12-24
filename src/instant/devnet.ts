@@ -16,38 +16,38 @@ import * as program from './program.ts'
 import { buildTransaction, type Options } from './transaction.ts'
 import type { Account, Step, Vault } from './vault.ts'
 
-const RPC = 'https://api.devnet.solana.com'
-const CHAIN = 'solana:devnet'
-const MILLIONTHS = 1_000_000
-/** Test dollars are free, so there is always this much to add. */
-const TEST_MONEY = 1_000
-/** Seven days, less two minutes in case this computer's clock is ahead of Solana's. */
-const SESSION_SECONDS = 7 * daySeconds - 120
-/** What the panel promises: $25 a day lost to bad prices. */
-const LIMITS = {
-  loss: 25 * MILLIONTHS,
-  lossPerSecond: Math.floor((25 * MILLIONTHS) / daySeconds),
-  volume: 100_000 * MILLIONTHS,
-  volumePerSecond: Math.floor((100_000 * MILLIONTHS) / daySeconds),
+const rpcUrl = 'https://api.devnet.solana.com'
+const devnetChain = 'solana:devnet'
+const millionths = 1000000
+// Test dollars are free, so there is always this much to add.
+const testMoney = 1000
+// Seven days, less two minutes in case this computer's clock is ahead of Solana's.
+const sessionSeconds = 7 * daySeconds - 120
+// What the panel promises: $25 a day lost to bad prices.
+const sessionLimits = {
+  loss: 25 * millionths,
+  lossPerSecond: Math.floor((25 * millionths) / daySeconds),
+  volume: 100000 * millionths,
+  volumePerSecond: Math.floor((100000 * millionths) / daySeconds),
 }
-/** The most a version 0 transaction can hold, in bytes. */
-const MAX_SIZE = 1_232
-/** Solana allows 64 calls in a transaction, and creating a token account takes six. */
-const MAX_INSTRUCTIONS = 10
-/** How old a price can be when an order starts, in milliseconds. The vault refuses it at ten seconds. */
-const PRICE_AGE = 7_000
-/** How old it gets, while an order is likely, before the next one is on its way. */
-const RENEW_AFTER = 3_500
-/** How long an order stays likely after a keystroke. */
-const LIKELY_FOR = 30_000
-/** A blockhash works for about a minute. */
-const BLOCK_AGE = 30_000
+// The most a version 0 transaction can hold, in bytes.
+const maxSize = 1232
+// Solana allows 64 calls in a transaction, and creating a token account takes six.
+const maxInstructions = 10
+// How old a price can be when an order starts, in milliseconds. The vault refuses it at ten seconds.
+const priceAge = 7000
+// How old it gets, while an order is likely, before the next one is on its way.
+const renewAfter = 3500
+// How long an order stays likely after a keystroke.
+const likelyFor = 30000
+// A blockhash works for about a minute.
+const blockAge = 30000
 
-/** Solana tried a transaction and did not send it. */
-const REJECTED = -32002
+// Solana tried a transaction and did not send it.
+const rejected = -32002
 
 async function rpc<T>(method: string, ...params: unknown[]): Promise<T> {
-  const response = await fetch(RPC, {
+  const response = await fetch(rpcUrl, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
@@ -56,7 +56,7 @@ async function rpc<T>(method: string, ...params: unknown[]): Promise<T> {
     result: T
     error?: { code: number; message: string }
   }
-  if (error?.code === REJECTED) {
+  if (error?.code === rejected) {
     throw new Stopped(
       'failed',
       /insufficient|prior credit/i.test(error.message) ? 'Your wallet needs a little devnet SOL.' : '',
@@ -78,20 +78,20 @@ interface Status {
   confirmationStatus: 'processed' | 'confirmed' | 'finalized'
 }
 
-/** What was sent last. A sponsored order's id is unknown until the gate answers, so its key finds it instead. */
+// What was sent last. A sponsored order's id is unknown until the gate answers, so its key finds it instead.
 interface Sent {
   latest: Latest
   signature: string | { of: string; by: Address }
-  /** Something else still had to follow it. */
+  // Something else still had to follow it.
   more?: boolean
 }
-const FINAL = { commitment: 'finalized' }
+const whenFinal = { commitment: 'finalized' }
 
-/** The id of the order that `by` signed as `of`. */
+// The id of the order that `by` signed as `of`.
 async function find({ of, by }: { of: string; by: Address }) {
   const recent = await rpc<{ signature: string }[]>('getSignaturesForAddress', by, {
     limit: 5,
-    ...FINAL,
+    ...whenFinal,
   })
   for (const { signature } of recent) {
     const found = await rpc<{ transaction: { signatures: string[] } } | null>(
@@ -100,7 +100,7 @@ async function find({ of, by }: { of: string; by: Address }) {
       {
         encoding: 'json',
         maxSupportedTransactionVersion: 1,
-        ...FINAL,
+        ...whenFinal,
       },
     )
     if (found?.transaction.signatures.includes(of)) return signature
@@ -108,10 +108,10 @@ async function find({ of, by }: { of: string; by: Address }) {
   return undefined
 }
 
-/** True once it is final, false once it has failed or can never land. Undefined while either is possible. */
+// True once it is final, false once it has failed or can never land. Undefined while either is possible.
 async function outcome({ latest, signature }: Sent) {
   // Ask for the height first. An order that is missing after its last block can never land.
-  const height = await rpc<number>('getBlockHeight', FINAL)
+  const height = await rpc<number>('getBlockHeight', whenFinal)
   const id = typeof signature === 'string' ? signature : await find(signature)
   if (id) {
     const { value } = await rpc<{ value: (Status | null)[] }>('getSignatureStatuses', [id])
@@ -131,7 +131,7 @@ async function settled(sent: Sent) {
   }
 }
 
-/** Run `load` at most once per `age`, however many ask. A failure is forgotten at once. */
+// Run `load` at most once per `age`, however many ask. A failure is forgotten at once.
 function fresh<T>(age: number, load: () => Promise<T>) {
   let at = -Infinity
   let value: Promise<T>
@@ -144,7 +144,7 @@ function fresh<T>(age: number, load: () => Promise<T>) {
   }
 }
 
-/** Prices that stay ready while someone fills in an order, so that a tap only has to send the trade. */
+// Prices that stay ready while someone fills in an order, so that a tap only has to send the trade.
 function priceBook(load: (symbol: Ticker) => Promise<Posted & { age: number }>) {
   const book = new Map<Ticker, { posted: Posted; at: number }>()
   const loading = new Map<Ticker, Promise<Posted>>()
@@ -163,20 +163,20 @@ function priceBook(load: (symbol: Ticker) => Promise<Posted & { age: number }>) 
   }
   const age = (symbol: Ticker) => Date.now() - (book.get(symbol)?.at ?? 0)
   return {
-    renew: (symbol: Ticker) => (age(symbol) > RENEW_AFTER ? renew(symbol) : undefined),
+    renew: (symbol: Ticker) => (age(symbol) > renewAfter ? renew(symbol) : undefined),
     async get(symbol: Ticker) {
-      return age(symbol) < PRICE_AGE ? book.get(symbol)!.posted : renew(symbol)
+      return age(symbol) < priceAge ? book.get(symbol)!.posted : renew(symbol)
     },
   }
 }
 
-/** The signatures and message a wallet returned must be for exactly what it was given. */
+// The signatures and message a wallet returned must be for exactly what it was given.
 function sameMessage(before: Uint8Array, after: Uint8Array) {
   const [a, b] = [before, after].map((bytes) => getTransactionDecoder().decode(bytes).messageBytes)
   return sameBytes(a, b)
 }
 
-/** A price the gate has just put on chain, and the accounts that hold it. */
+// A price the gate has just put on chain, and the accounts that hold it.
 interface Posted {
   dollars: number
   accounts: [Address, Address]
@@ -190,7 +190,7 @@ interface Connected {
 
 export function devnetVault(gate: string): Vault {
   let connected: Connected | undefined
-  let account: Account = { wallet: TEST_MONEY, cash: 0, held: {}, until: 0 }
+  let account: Account = { wallet: testMoney, cash: 0, held: {}, until: 0 }
   let trader: Address | undefined
   let opened = false
   let last: Sent | undefined
@@ -200,7 +200,7 @@ export function devnetVault(gate: string): Vault {
       .get()
       .filter(
         (wallet): wallet is TradingWallet =>
-          wallet.chains.includes(CHAIN) &&
+          wallet.chains.includes(devnetChain) &&
           signing in wallet.features &&
           'standard:connect' in wallet.features,
       )
@@ -214,7 +214,7 @@ export function devnetVault(gate: string): Vault {
     return answer
   }
 
-  /** Read the vault and what it holds. */
+  // Read the vault and what it holds.
   async function refresh() {
     const { at } = connected!
     const symbols = keys(program.markets)
@@ -225,7 +225,7 @@ export function devnetVault(gate: string): Vault {
     const { value } = await rpc<{ value: ({ data: [string]; owner: string } | null)[] }>(
       'getMultipleAccounts',
       [at.vault, ...tokens],
-      { encoding: 'base64', ...FINAL },
+      { encoding: 'base64', ...whenFinal },
     )
     const [vault, ...balances] = value.map((found) => found && fromBase64(found.data[0]))
     const amount = (data: Uint8Array | null | undefined) =>
@@ -240,8 +240,8 @@ export function devnetVault(gate: string): Vault {
       if (units) held[symbol] = units
     })
     account = {
-      wallet: TEST_MONEY,
-      cash: amount(balances[0]) / MILLIONTHS,
+      wallet: testMoney,
+      cash: amount(balances[0]) / millionths,
       held,
       // A key from another browser is no use in this one.
       until: trader ? state!.until : 0,
@@ -249,7 +249,7 @@ export function devnetVault(gate: string): Vault {
     return account
   }
 
-  /** Have the wallet approve everything at once, then send it in order. */
+  // Have the wallet approve everything at once, then send it in order.
   async function approve(groups: Instruction[][], step: Step) {
     const { wallet, account: signer, at } = connected!
     const latest = await latestBlock()
@@ -263,7 +263,7 @@ export function devnetVault(gate: string): Vault {
       ),
     )
     const signed = await wallet.features[signing].signTransaction(
-      ...unsigned.map((transaction) => ({ account: signer, chain: CHAIN, transaction }) as const),
+      ...unsigned.map((transaction) => ({ account: signer, chain: devnetChain, transaction }) as const),
     )
     const wires = signed.map(({ signedTransaction }) => signedTransaction)
     if (wires.length !== unsigned.length || !wires.every((wire, i) => sameMessage(unsigned[i], wire)))
@@ -283,7 +283,7 @@ export function devnetVault(gate: string): Vault {
     }
   }
 
-  /** Send one instruction that the trading key signs and Wyklo pays for. */
+  // Send one instruction that the trading key signs and Wyklo pays for.
   async function sponsored(make: (key: Address) => Instruction | Promise<Instruction>, step: Step) {
     const signer = trader && (await tradingKey(trader))
     if (!signer) throw new Stopped('failed', 'Turn on instant trading again.')
@@ -293,7 +293,7 @@ export function devnetVault(gate: string): Vault {
       latest: lifetime(latest),
     })
     // Two equal orders with one blockhash would be the same transaction, and only the first would count.
-    block = fresh(BLOCK_AGE, latestBlock)
+    block = fresh(blockAge, latestBlock)
     const of = getBase58Decoder().decode(
       getTransactionDecoder().decode(transaction).signatures[signer.address]!,
     )
@@ -311,9 +311,9 @@ export function devnetVault(gate: string): Vault {
     if (!response.ok) throw Error('No fee wallet')
     return ((await response.json()) as { feeWallet: Address }).feeWallet
   })
-  let block = fresh(BLOCK_AGE, latestBlock)
+  let block = fresh(blockAge, latestBlock)
   const prices = priceBook((symbol) => ask('/prices', { symbol }))
-  /** Get ready for an order, for as long as one seems likely. */
+  // Get ready for an order, for as long as one seems likely.
   let likely: { symbol: Ticker; until: number } | undefined
   async function keepReady() {
     for (;;) {
@@ -327,10 +327,10 @@ export function devnetVault(gate: string): Vault {
   async function allow() {
     const { at } = connected!
     const key = await newTradingKey()
-    return program.approve(at, key, Math.floor(Date.now() / 1000) + SESSION_SECONDS, LIMITS)
+    return program.approve(at, key, Math.floor(Date.now() / 1000) + sessionSeconds, sessionLimits)
   }
 
-  /** What it takes to open a vault with room for every market, as few transactions as fit. */
+  // What it takes to open a vault with room for every market, as few transactions as fit.
   async function opening() {
     const { at } = connected!
     const { usdc } = program.devnet
@@ -343,7 +343,7 @@ export function devnetVault(gate: string): Vault {
           latest: lifetime({ blockhash: at.owner, lastValidBlockHeight: 0 }),
         })
       ).length
-    const rent = await rpc<number>('getMinimumBalanceForRentExemption', program.VAULT_SIZE)
+    const rent = await rpc<number>('getMinimumBalanceForRentExemption', program.vaultSize)
     const groups: Instruction[][] = [
       [
         program.sendSol(at.owner, at.vault, rent),
@@ -356,13 +356,13 @@ export function devnetVault(gate: string): Vault {
       const pair = [await open(at.vault, mint), await open(at.swapAuthority, mint)]
       const group = groups[groups.length - 1]
       const longer = [...group, ...pair]
-      if (longer.length <= MAX_INSTRUCTIONS && (await size(longer)) <= MAX_SIZE) group.push(...pair)
+      if (longer.length <= maxInstructions && (await size(longer)) <= maxSize) group.push(...pair)
       else groups.push(pair)
     }
     return groups
   }
 
-  const change = async (instructions: Instruction[], step: Step) => {
+  async function change(instructions: Instruction[], step: Step) {
     // The first time, open the vault too. It all fits in one approval.
     const groups = opened ? [] : await opening()
     await approve([...groups, instructions], step)
@@ -383,14 +383,14 @@ export function devnetVault(gate: string): Vault {
     },
     async add(dollars, step) {
       const { at } = connected!
-      const amount = BigInt(Math.round(dollars * MILLIONTHS))
+      const amount = BigInt(Math.round(dollars * millionths))
       const mint = await program.mintTestTokens(at.vault, program.devnet.usdc, amount)
       return change(account.until > Date.now() ? [mint] : [mint, await allow()], step)
     },
     async withdraw(dollars, step) {
       const { at } = connected!
       const { usdc } = program.devnet
-      const amount = BigInt(Math.round(dollars * MILLIONTHS))
+      const amount = BigInt(Math.round(dollars * millionths))
       return change(
         [
           await program.openTokenAccount(at.owner, at.owner, usdc),
@@ -409,7 +409,7 @@ export function devnetVault(gate: string): Vault {
     prepare(symbol) {
       if (!trader) return
       const running = likely
-      likely = { symbol, until: Date.now() + LIKELY_FOR }
+      likely = { symbol, until: Date.now() + likelyFor }
       if (!running) void keepReady()
     },
     async trade({ symbol, buy, dollars }, step) {
@@ -421,8 +421,8 @@ export function devnetVault(gate: string): Vault {
       // The chart's price is a moment older. Selling within 1% of everything means everything.
       const units = !buy && asked > owned * 0.99 ? owned : asked
       const cash = buy
-        ? Math.round(dollars * MILLIONTHS)
-        : Math.floor((units / scale) * price * MILLIONTHS)
+        ? Math.round(dollars * millionths)
+        : Math.floor((units / scale) * price * millionths)
       const [spend, receive] = (buy ? [cash, units] : [units, cash]).map(BigInt)
       await sponsored(
         (signer) =>

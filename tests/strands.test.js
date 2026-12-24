@@ -16,7 +16,7 @@ test('the drawing is deterministic and stays finite at any size', () => {
     [320, 300],
     [3840, 1200],
   ]) {
-    const draw = () => {
+    function draw() {
       const values = []
       const point = (x, y) => values.push(x, y)
       strands(
