@@ -23,6 +23,7 @@
     "scripts/*.{ts,mjs,js}",
     "tests/*.{ts,js,mjs}"
   ],
+  "ignore": ["infra/kora/**"],
   "ignoreBinaries": ["psql"],
   "include": ["nsExports", "nsTypes"]
 }

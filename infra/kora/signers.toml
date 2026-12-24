@@ -1,0 +1,10 @@
+# The fee wallet's key stays in Google Cloud KMS. Kora asks for signatures and never sees it.
+
+[signer_pool]
+strategy = "round_robin"
+
+[[signers]]
+name = "fee_wallet"
+type = "gcp_kms"
+key_name_env = "KORA_KMS_KEY"
+public_key_env = "KORA_WALLET"

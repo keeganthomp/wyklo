@@ -57,6 +57,7 @@ pyftsubset /tmp/inter.ttf --flavor=woff2 --output-file=public/inter-core.woff2 \
 - [Trading](src/trading) separates the paper ledger, exact-unit conversions, quote preparation, wallet signing and order recovery. [Rooms](src/rooms) owns synchronization, cursors and opt-in trade sharing.
 - [Worker](worker) serves the bundle and handles room and trading requests. [Shared](src/shared) holds formatting and local storage helpers. [base.css](src/shared/base.css) defines the colors and motion for every page, and [palette.ts](src/shared/palette.ts) gives canvas code the same colors. Text sizes, corners and panel motion for the app sit at the top of [style.css](src/style.css). Use those tokens instead of new values.
 - [Server](server) adapts the Worker to Node HTTP, Firestore and PostgreSQL. [Infrastructure](infra/gcp) covers keyless Paper releases and the separate Cloud SQL Terraform stack.
+- [Trading vault](programs/vault) is a Solana program in Lean for trading without a popup per order, and [Kora](infra/kora) pays its network fees. Both are prototypes for local and devnet use. The app does not use them yet.
 
 ## Market data
 

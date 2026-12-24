@@ -26,6 +26,10 @@ The command finds the token's deepest supported pool, compares it with the marke
 
 [server/market/index.ts](server/market/index.ts) is the only place that picks providers. Implement `LiveSource` or `HistorySource` from [source.ts](server/market/source.ts) in its own file and name it there. The browser only talks to Wyklo's server. Jupiter is for quoting and executing swaps, never for charts.
 
+## Change the trading vault
+
+[programs/vault](programs/vault) is a Lean program that will hold people's money. Run `programs/vault/check.sh` after any change to it, and `npm test` in [infra/kora](infra/kora) after a change to either. Add an attack to the tests for every check you add. Neither is part of `npm run check`, but CI runs both. Never deploy the vault to mainnet.
+
 ## Conventions
 
 - Keep one source of truth for each fact and one way to do each thing. Delete code that nothing uses.

@@ -2,3 +2,6 @@ public/
 dist/
 package-lock.json
 .terraform/
+.lake/
+target/
+lake-manifest.json

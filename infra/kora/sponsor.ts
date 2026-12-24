@@ -1,0 +1,111 @@
+// Decides which transactions Wyklo pays the network fee for, then has Kora sign and send them.
+//
+// Free means someone will try to waste it. A transaction is paid for only if it is one trade of a real size
+// (or one log out), signed by a key that vault already approved. Kora counts them per vault, so nobody can use
+// up another vault's share.
+import {
+  address,
+  decompileTransactionMessage,
+  fetchEncodedAccount,
+  getAddressDecoder,
+  getBase64Encoder,
+  getCompiledTransactionMessageDecoder,
+  getPublicKeyFromAddress,
+  getTransactionDecoder,
+  verifySignature,
+  type Address,
+  type GetAccountInfoApi,
+  type Rpc,
+  type Signature,
+} from '@solana/kit'
+import type { KoraClient } from '@solana/kora'
+
+/** From programs/vault: instruction tags, a vault's size and where it keeps its trading key. */
+const REVOKE = 2
+const SWAP = 5
+const VAULT_SIZE = 328
+const TRADING_KEY = 40
+
+/** One USDC or 0.01 SOL, by the swap's side. Kora simulates the trade, so the vault must really hold it. */
+const MINIMUM_TRADE = [1_000_000n, 10_000_000n]
+
+export type Sponsor = {
+  kora: KoraClient
+  rpc: Rpc<GetAccountInfoApi>
+  vaultProgram: Address
+  feeWallet: Address
+  /** True the first time it is given an id. Every server must share it, and it must remember for five minutes. */
+  claim: (id: string) => Promise<boolean>
+}
+
+/** Why Wyklo won't pay for a transaction. Safe to show to whoever sent it. */
+export class Refused extends Error {}
+
+function require(condition: unknown, reason: string): asserts condition {
+  if (!condition) throw new Refused(reason)
+}
+
+/** Send a base64 transaction that the trading key has signed. Returns its signature once it is on its way. */
+export async function sponsor(
+  { kora, rpc, vaultProgram, feeWallet, claim }: Sponsor,
+  transaction: string,
+): Promise<Signature> {
+  const { feePayer, instructions, messageBytes, signatures } = decode(transaction)
+  require(feePayer === feeWallet, 'The fee wallet must pay the fee')
+  require(instructions.length === 1, 'Send one instruction')
+  const [{ programAddress, accounts = [], data = new Uint8Array() }] = instructions
+  require(programAddress === vaultProgram, 'Only vault instructions are free')
+  require(accounts.every((account) => account.address !== feeWallet), 'The fee wallet only pays the fee')
+  require(isTrade(data) || (data[0] === REVOKE && data.length === 1), 'Only trades and log out are free')
+
+  const [signer, vault] = accounts
+  require(signer && vault, 'Missing accounts')
+  const signature = signatures[signer.address]
+  require(signature, 'The trading key must sign')
+  const key = await getPublicKeyFromAddress(signer.address)
+  require(await verifySignature(key, signature, messageBytes), 'The trading key must sign')
+
+  const account = await fetchEncodedAccount(rpc, vault.address)
+  require(account.exists && account.programAddress === vaultProgram, 'Not a vault')
+  require(account.data.length === VAULT_SIZE, 'Not a vault')
+  require(getAddressDecoder().decode(account.data, TRADING_KEY) ===
+    signer.address, 'Not the trading key')
+
+  // Anyone can copy a trade from the chain and send it here again. Simulating it still works until its blockhash
+  // expires, so without this each copy would use up one of the vault's free trades.
+  const id = Buffer.from(await crypto.subtle.digest('SHA-256', new Uint8Array(messageBytes))).toString(
+    'base64url',
+  )
+  require(await claim(id), 'Already sent')
+
+  const sent = await kora.signAndSendTransaction({
+    transaction,
+    signer_key: feeWallet,
+    respond_after: 'sent',
+    user_id: vault.address,
+  })
+  return sent.signature as Signature
+}
+
+function decode(transaction: string) {
+  try {
+    const { messageBytes, signatures } = getTransactionDecoder().decode(
+      getBase64Encoder().encode(transaction),
+    )
+    const message = getCompiledTransactionMessageDecoder().decode(messageBytes)
+    if (message.version !== 1) throw new Refused('Use a version 1 transaction')
+    const { feePayer, instructions } = decompileTransactionMessage(message)
+    return { feePayer: address(feePayer.address), instructions, messageBytes, signatures }
+  } catch (error) {
+    throw error instanceof Refused ? error : new Refused('Not a transaction')
+  }
+}
+
+function isTrade(
+  data: ArrayLike<number> & { buffer: ArrayBufferLike; byteOffset: number; byteLength: number },
+) {
+  if (data[0] !== SWAP || data.length < 18) return false
+  const amount = new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(2, true)
+  const minimum = MINIMUM_TRADE[data[1]!]
+  return minimum !== undefined && amount >= minimum
+}
