@@ -43,7 +43,7 @@ Cloudflare's free plan caches scripts and fonts near visitors and limits each ad
 6. Turn on Web Analytics for `wyklo.com` with automatic setup. It counts page views and visits without cookies.
 7. Wait at least 48 hours after the nameserver change, because some networks still send visitors straight to Google until then. Then store the same value in the `production` GitHub environment as `WYKLO_EDGE_KEY` and in Secret Manager. Give the runtime account Secret Accessor on it and bind a pinned version to the service as `EDGE_KEY`. From then on Wyklo refuses requests that skip Cloudflare, including the `run.app` address, and visitors can start rooms. Releases need the key in both places. Do this last. Every visitor gets HTTP 403 if the header is missing.
 
-To undo it, remove `EDGE_KEY` from the service first, then set the records back to **DNS only**. The mapped certificates last 90 days. Check in the month before they expire that Google has renewed them. If not, set the records to **DNS only** until it has, with `EDGE_KEY` removed.
+To undo it, remove `EDGE_KEY` from the service first, then set the records back to **DNS only**. Without the key nobody can start a room, though open rooms carry on, and releases stop before deploying until it is back. The mapped certificates last 90 days. Check in the month before they expire that Google has renewed them. If not, set the records to **DNS only** until it has, with `EDGE_KEY` removed.
 
 ### Outage and error alerts
 
