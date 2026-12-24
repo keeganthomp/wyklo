@@ -4,6 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 mkdir -p build
 lake build Vault Vault.Proofs HostileExchange
+lake --file=lakefile.devnet.toml build Vault
 lake exe lean-svm build Vault Vault.entrypoint -o build/vault.so
 lake exe lean-svm build HostileExchange HostileExchange.entrypoint -o build/hostile_exchange.so
 cd tests && cargo test --locked

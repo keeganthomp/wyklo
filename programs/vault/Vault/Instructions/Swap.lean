@@ -71,7 +71,7 @@ the escrow, then the exchange's data. -/
 
   let source := if buying then vaultUsdc else vaultToken
   let target := if buying then vaultToken else vaultUsdc
-  if number == solMarket then syncNative program vaultToken
+  if number == wrappedSolMarket then syncNative program vaultToken
   let sourceBefore ← balance source
   let targetBefore ← balance target
   transferSigned program source mint escrow vault (← loadU64 data 3)

@@ -1,19 +1,15 @@
-import Vault.Pubkey
+import Network
 
 /-!
 # Everything the program trusts
 
-There is no admin and no settings account. Changing anything here means changing the program.
+There is no admin and no settings account. Changing anything here means changing the program. The tokens and the
+exchange differ between mainnet and devnet, so they are in `networks`.
 -/
 
 namespace Vault
 
 /-! ## Tokens -/
-
-@[inline] def usdcMint : Key := pubkey! "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
-
-/-- Jupiter's swap program: the only exchange a trade can call. -/
-@[inline] def exchangeProgram : Key := pubkey! "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
 
 @[inline] def tokenProgram : Key := pubkey! "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
 @[inline] def associatedTokenProgram : Key := pubkey! "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"

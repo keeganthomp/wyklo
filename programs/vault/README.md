@@ -57,12 +57,33 @@ The owner sets the allowances and an expiry when approving the key. The program 
 - The owner cannot be changed, and must be a wallet. Multisigs and other programs cannot approve or withdraw, because the vault refuses those calls when they come from inside another program.
 - Whoever can upgrade the program can change all of this. Give that up, or put it behind a multisig and a delay, before real money goes in.
 
+## Deploy it
+
+One command deploys the vault, and the same one updates it. It needs [elan](https://github.com/leanprover/elan) and the [Solana CLI](https://solana.com/docs/intro/installation), and pays and signs with the CLI's own keypair.
+
+```sh
+./deploy.sh devnet
+```
+
+The program's address is kept in `networks/<network>/program`. Delete that file to deploy a copy of your own. On devnet there is no Jupiter, so trades go through a stand-in and use [test tokens](networks/devnet/Network.lean) that anyone can mint. Prices are Pyth's real ones.
+
+**With a multisig.** Give a [Squads](https://squads.so) vault the upgrade key once:
+
+```sh
+MULTISIG=<Squads vault address> ./deploy.sh devnet
+```
+
+From then on the command uploads each new version and prints what to paste into Squads for the members to approve, and how they can check that it is the code they reviewed. Use the address of the Squads _vault_. The script refuses the multisig's own address, because the upgrade key would be lost there.
+
+On mainnet the script will only deploy with a multisig, and asks first. Read the warning at the top before you do.
+
 ## Layout
 
 | Path                                       | Holds                                                    |
 | ------------------------------------------ | -------------------------------------------------------- |
 | [Vault.lean](Vault.lean)                   | Entry point                                              |
 | [Vault/Config.lean](Vault/Config.lean)     | Every address and ceiling the program trusts             |
+| [networks](networks)                       | The tokens and exchange on mainnet and devnet            |
 | [Vault/Markets.lean](Vault/Markets.lean)   | What can be traded, and the price feed for each          |
 | [Vault/Instructions](Vault/Instructions)   | One file per action                                      |
 | [Vault/Limits.lean](Vault/Limits.lean)     | The loss and volume allowances                           |
@@ -78,6 +99,6 @@ Install [elan](https://github.com/leanprover/elan) and [rustup](https://rustup.r
 ./check.sh
 ```
 
-To add a market, add it to `Vault/Markets.lean` and `tests/src/markets.rs`. It needs a Pyth feed for the very same token.
+To add a market, add it to `Vault/Markets.lean`, its token to both files in `networks`, and both to `tests/src/markets.rs`. It needs a Pyth feed for the very same token.
 
 The script checks the proofs, compiles the program and runs every attack.
