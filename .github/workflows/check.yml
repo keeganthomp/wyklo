@@ -122,4 +122,5 @@ jobs:
           SERVICE_URL: ${{ secrets.GCP_SERVICE_URL }}
           WYKLO_ID_TOKEN: ${{ steps.auth.outputs.id_token }}
           WYKLO_SMOKE_HOST: ${{ secrets.WYKLO_SMOKE_HOST }}
+          WYKLO_EDGE_KEY: ${{ secrets.WYKLO_EDGE_KEY }}
         run: bash scripts/release-paper.sh

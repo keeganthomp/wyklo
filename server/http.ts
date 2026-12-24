@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage } from 'node:http'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { isIP } from 'node:net'
 import { Readable } from 'node:stream'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -22,6 +23,8 @@ const assetBytesPerSecond = 4 * 1024 * 1024
 const security = {
   'content-security-policy': [
     "default-src 'self'",
+    // Cloudflare adds its cookie-free analytics script to pages it serves.
+    "script-src 'self' https://static.cloudflareinsights.com",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' blob:",
     `connect-src 'self' ${apiOrigin} https://api.jup.ag`,
@@ -82,16 +85,21 @@ export function createAppServer(
   {
     liveTrading: requested = false,
     trustedEdge = false,
+    edgeKey,
     alerts,
     market,
   }: {
     liveTrading?: boolean
     trustedEdge?: boolean
+    // Only Cloudflare and the release check know this. Anyone else has gone around it.
+    edgeKey?: string
     alerts?: ReturnType<typeof alertApi>
     market?: MarketData
   } = {},
 ) {
   const serveMarket = market && marketRoutes(market)
+  const digest = (text: string) => createHash('sha256').update(text).digest()
+  const edge = edgeKey ? digest(edgeKey) : undefined
   // The page still stands without its figures, so never hold it up for a slow provider.
   async function quote(path: string) {
     const symbol = quoted.get(path)
@@ -142,6 +150,10 @@ export function createAppServer(
     }
     const path = url.pathname
     if (url.protocol === 'https:') res.setHeader('strict-transport-security', 'max-age=31536000')
+    if (edge && path !== '/healthz') {
+      const given = req.headers['x-wyklo-edge']
+      if (typeof given !== 'string' || !timingSafeEqual(digest(given), edge)) return stop(403)
+    }
     if (url.origin === apiOrigin && path !== '/healthz') {
       if (!path.startsWith('/api/')) return stop(404)
       res.setHeader('vary', 'Origin')

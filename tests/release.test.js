@@ -163,6 +163,17 @@ test('a configured Paper service accepts its optional public notification key', 
   assert.deepEqual(events, ['push', 'candidate', 'promote', 'live'])
 })
 
+test('a configured Paper service accepts a pinned edge key', { skip }, (t) => {
+  const events = run(t, '', (states) => {
+    for (const state of Object.values(states))
+      state.spec.template.spec.containers[0].env.push({
+        name: 'EDGE_KEY',
+        valueFrom: { secretKeyRef: { name: 'example', key: '1' } },
+      })
+  })
+  assert.deepEqual(events, ['push', 'candidate', 'promote', 'live'])
+})
+
 for (const [name, change] of Object.entries({
   'disabled IAM checks': (a) => (a['run.googleapis.com/invoker-iam-disabled'] = 'true'),
   'unexpected ingress': (a) => (a['run.googleapis.com/ingress'] = 'internal'),
@@ -179,6 +190,7 @@ for (const [name, change] of Object.entries({
     spec.containers[0].env.push({ name: 'VAPID_PRIVATE_KEY', value: 'invalid' }),
   'invalid notification key': (_, spec) =>
     spec.containers[0].env.push({ name: 'ALERTS_PUBLIC_KEY', value: 'invalid' }),
+  'exposed edge key': (_, spec) => spec.containers[0].env.push({ name: 'EDGE_KEY', value: 'plain' }),
   'stale tag': (_, __, traffic) => traffic.push({ tag: 'old', revisionName: previous }),
 })) {
   test('release stops before pushing an image for ' + name, { skip }, (t) => {
