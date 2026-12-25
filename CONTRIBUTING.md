@@ -15,7 +15,7 @@ The [README](README.md#develop) covers the local preview and [the architecture p
 
 ## What the checks cover
 
-`npm run check` runs the following checks in order. GitHub Actions runs the same command on pull requests and pushes to `main`. CI also runs the PostgreSQL integration tests, production dependency audit, Docker build and Terraform validation with mock plans. Run `npm run format` to apply formatting locally.
+`npm run check` runs the following checks in order. GitHub Actions runs the same command on pull requests and pushes to `main`. CI also runs the PostgreSQL integration tests, production dependency audit, Docker build and Terraform validation with mock plans. Changes to the vault, its fee gate or the app's vault code must also pass the vault's proofs and attack tests. Run `npm run format` to apply formatting locally.
 
 | Command                          | Checks                                                                                                                                                                         |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
