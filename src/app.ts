@@ -20,19 +20,32 @@ import { price, compact } from './shared/format.ts'
 import { chartHash, hashTarget, roomHash } from './shared/hosts.ts'
 import { keys } from './shared/keys.ts'
 import { read, save } from './shared/storage.ts'
-import { $, on, html, setText, active, dropdown, toggle, paperOnly, touchQuery } from './ui/dom.ts'
+import {
+  $,
+  on,
+  html,
+  setText,
+  active,
+  dropdown,
+  toggle,
+  pageSetting,
+  paperOnly,
+  touchQuery,
+} from './ui/dom.ts'
 import {
   dialog,
   tradePanel,
   watchPanel,
   choice,
   confirmAction,
+  item,
   modal,
   dismiss,
   close,
   notify,
   toast,
 } from './ui/dialogs.ts'
+import { openFeedback } from './ui/feedback.ts'
 import { bindLevels } from './ui/levels.ts'
 import { bindTicket } from './ui/ticket.ts'
 import { anticipate, bindWatchlist, showChange } from './ui/watchlist.ts'
@@ -486,6 +499,9 @@ on('feed', () => {
     close()
   })
 })
+const hasFeedback = !!pageSetting('feedback')
+$('feedback').hidden = !hasFeedback
+on('feedback', openFeedback)
 on('settings', () => {
   choice(
     'Chart settings',
@@ -521,7 +537,9 @@ on('settings', () => {
   const links = ['terms', 'privacy', 'risks']
     .map((name) => `<a href="/${name}" target="_blank">${name}</a>`)
     .join('')
-  $('content').insertAdjacentHTML('beforeend', `<p class="legal">${links}</p>`)
+  const write = hasFeedback ? item('Send feedback', 'Ideas, bugs, anything.', 'id="sendFeedback"') : ''
+  $('content').insertAdjacentHTML('beforeend', `${write}<p class="legal">${links}</p>`)
+  if (write) on('sendFeedback', openFeedback)
 })
 const commands: Record<string, string> = {
   d: 'draw',

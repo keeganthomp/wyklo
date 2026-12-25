@@ -191,7 +191,7 @@ for (const panel of [dialog, tradePanel, watchPanel, $('paperDetails')]) {
 const viewport = window.visualViewport
 function fitKeyboard() {
   const target = document.activeElement?.closest('#dialog, #roomPanel')
-  const typing = document.activeElement?.matches('input') && target
+  const typing = document.activeElement?.matches('input, textarea') && target
   for (const panel of [dialog, $('roomPanel')]) {
     if (!panel) continue
     const active = typing === panel && viewport && viewport.height < innerHeight - 85

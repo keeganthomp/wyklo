@@ -62,6 +62,15 @@ export const roomRelay = {
   network: { burst: 24, everyMs: 5 * 60_000 },
 }
 
+// Notes people send from the app. A flood from many networks at once stops at the shared limit.
+export const feedback = {
+  characters: 2000,
+  // For each network.
+  network: { burst: 5, everyMs: 3_600_000 },
+  // For each server, about 100 a day.
+  everyone: { burst: 50, everyMs: 15 * 60_000 },
+}
+
 // Traffic to one server.
 export const traffic = {
   // For each network.

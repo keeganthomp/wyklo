@@ -11,27 +11,33 @@ const market = real ? marketData(env) : demoMarket()
 const host = env.HOST || '127.0.0.1'
 const port = Number(env.PORT || process.argv[process.argv.indexOf('--port') + 1]) || 4173
 
-// Rooms need the Firestore emulator.
-async function demoRooms() {
-  const [{ paperRooms }, { firestoreRooms }, { connect }] = await Promise.all([
-    import('../server/room-access.ts'),
-    import('../server/firestore.ts'),
-    import('./firestore.mjs'),
-  ])
-  return paperRooms(randomBytes(32).toString('base64url'), async () => {
-    const db = await connect()
-    return { store: firestoreRooms(db), close: () => db.terminate() }
-  })
+// Rooms and feedback need the Firestore emulator.
+async function demoStorage() {
+  const [{ paperRooms }, { firestoreRooms }, { feedbackApi, feedbackStore }, { connect }] =
+    await Promise.all([
+      import('../server/room-access.ts'),
+      import('../server/firestore.ts'),
+      import('../server/feedback.ts'),
+      import('./firestore.mjs'),
+    ])
+  const db = await connect()
+  const { rooms } = paperRooms(randomBytes(32).toString('base64url'), async () => ({
+    store: firestoreRooms(db),
+    close: () => db.terminate(),
+  }))
+  return { rooms, feedback: feedbackApi(feedbackStore(db)) }
 }
+const storage = env.FIRESTORE_EMULATOR_HOST ? await demoStorage() : undefined
 
 createAppServer(
   worker,
-  env.FIRESTORE_EMULATOR_HOST
-    ? { rooms: (await demoRooms()).rooms }
+  storage
+    ? { rooms: storage.rooms }
     : { DB: database(), JUPITER_API_KEY: env.JUPITER_API_KEY, HELIUS_API_KEY: env.HELIUS_API_KEY },
   {
     liveTrading: env.LIVE_TRADING === 'true',
     market,
+    feedback: storage?.feedback,
     network: 'local',
     connect: env.INSTANT_GATE ? [env.INSTANT_GATE, 'https://api.devnet.solana.com'] : [],
   },

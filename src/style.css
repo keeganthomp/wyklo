@@ -37,7 +37,8 @@ body {
   overflow: hidden;
 }
 button,
-input {
+input,
+textarea {
   background: transparent;
   border: 0;
   color: inherit;
@@ -1466,7 +1467,8 @@ dialog[data-view='chart'] #content button {
   text-overflow: ellipsis;
 }
 @media (max-width: 840px) {
-  #content .field input {
+  #content .field input,
+  #feedbackText {
     font-size: var(--lead);
   }
 }
@@ -1520,6 +1522,9 @@ dialog[data-view='chart'] #content button {
   cursor: pointer;
   padding: 8px 4px;
   font-size: var(--small);
+}
+#feedback {
+  color: var(--gray);
 }
 #help {
   margin-right: 14px;
@@ -1852,6 +1857,7 @@ dialog[open][inert]::backdrop {
   #actions,
   #intervals,
   #search,
+  #feedback,
   #help,
   nav {
     display: none;
@@ -2483,7 +2489,7 @@ dialog[open][inert]::backdrop {
 #enterRoom .i {
   width: 17px;
 }
-#enterRoom :disabled {
+:is(#enterRoom, #feedbackForm) :disabled {
   opacity: 0.65;
 }
 #capture {
@@ -2572,8 +2578,30 @@ dialog[open][inert]::backdrop {
   max-width: 340px;
   justify-self: center;
 }
-#content #joinError {
+#content :is(#joinError, #feedbackError) {
   color: var(--down);
+}
+#feedbackForm {
+  display: grid;
+  gap: 12px;
+}
+#feedbackText {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: var(--r2);
+  border: 1px solid var(--hair);
+  outline: none;
+  line-height: 1.5;
+  resize: none;
+  scrollbar-width: none;
+  transition: border-color var(--base);
+  &:focus {
+    border-color: var(--gray);
+  }
+}
+#content #feedbackHint {
+  font-size: var(--small);
 }
 #roomPanel {
   --message-size: var(--body);
@@ -3373,7 +3401,18 @@ dialog[open][inert]::backdrop {
       opacity: 0.38;
     }
     @media (max-width: 1200px) {
-      & :is(#stats, #type, #indicators, #draw, #time, #help, #expand, #ranges button:nth-child(n + 5)) {
+      &
+        :is(
+          #stats,
+          #type,
+          #indicators,
+          #draw,
+          #time,
+          #feedback,
+          #help,
+          #expand,
+          #ranges button:nth-child(n + 5)
+        ) {
         opacity: 0;
       }
     }

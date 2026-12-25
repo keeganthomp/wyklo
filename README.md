@@ -30,7 +30,7 @@ Run `npm run check` before you open a pull request. [CONTRIBUTING.md](CONTRIBUTI
 | To try          | Do this                                                                                                                                                                       |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Real prices     | Set `HELIUS_API_KEY` and `BIRDEYE_API_KEY` for `npm run dev`.                                                                                                                 |
-| Chart rooms     | Start `gcloud emulators firestore start --host-port=127.0.0.1:8765` and set `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765` for `npm run dev`.                                       |
+| Rooms, feedback | Start `gcloud emulators firestore start --host-port=127.0.0.1:8765` and set `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765` for `npm run dev`.                                       |
 | Instant trading | Run `npm run build -- --instant && npm run dev`, then choose Buy and **Live**. It uses practice money, or [test money on devnet](infra/kora/README.md#try-the-app-on-devnet). |
 
 Never set `LIVE_TRADING=true` to test. It sends real orders to mainnet.

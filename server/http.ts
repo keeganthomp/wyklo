@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import type { RuntimeEnv, Lifetime } from '../worker/env.ts'
 import type { alertApi } from './alert-api.ts'
+import type { feedbackApi } from './feedback.ts'
 import { allowances, deadlines, occupancy, payOff, waitFor } from './allowances.ts'
 import { sha256 } from './hash.ts'
 import type { History } from './market/history.ts'
@@ -93,6 +94,7 @@ export function createAppServer(
     edgeKey,
     network: only,
     alerts,
+    feedback,
     market,
     connect = [],
   }: {
@@ -102,6 +104,7 @@ export function createAppServer(
     // Without an edge every visitor looks alike. Naming them lets one machine test rooms.
     network?: string
     alerts?: ReturnType<typeof alertApi>
+    feedback?: ReturnType<typeof feedbackApi>
     market?: MarketData
     // Other sites that pages may talk to.
     connect?: string[]
@@ -120,13 +123,16 @@ export function createAppServer(
   }
   const liveTrading = requested && !('rooms' in env)
   const hasRooms = 'rooms' in env
+  // Anyone can write in, so take nothing without knowing whose allowance it uses.
+  const hasFeedback = hasRooms && !!feedback && !!(edgeKey || only)
   // Rooms charge what they cost to the visitor's network.
   const envFor = (network?: string): RuntimeEnv =>
     'rooms' in env ? { rooms: (body) => env.rooms(body, network) } : env
   const meta =
     '<meta name="wyklo-paper-only" content="true">' +
     (hasRooms ? '<meta name="wyklo-locked-rooms" content="true">' : '') +
-    (hasRooms && alerts ? '<meta name="wyklo-alerts-key" content="' + alerts.key + '">' : '')
+    (hasRooms && alerts ? '<meta name="wyklo-alerts-key" content="' + alerts.key + '">' : '') +
+    (hasFeedback ? '<meta name="wyklo-feedback" content="true">' : '')
   // Limit work before reading a body or compressing a response. Separate API
   // and static budgets keep a room spike from also blocking the chart bundle.
   const paid = { rooms: 0, alerts: 0, pages: 0 }
@@ -215,7 +221,9 @@ export function createAppServer(
     const room = hasRooms && path === '/api/room'
     const alert = path === '/api/alerts'
     if (alert && !(hasRooms && alerts)) return stop(404)
-    if (room || alert) {
+    const note = path === '/api/feedback'
+    if (note && !(hasFeedback && network)) return stop(404)
+    if (room || alert || note) {
       if (req.headers.origin !== origin) return stop(403)
       if (req.method !== 'POST') return stop(405)
       if (
@@ -243,15 +251,17 @@ export function createAppServer(
     // Request-based Cloud Run can suspend CPU as soon as the response ends.
     const tasks: Promise<unknown>[] = []
     const ctx: Lifetime = { waitUntil: (p) => tasks.push(p.catch(() => undefined)) }
-    const leave = room || alert ? visiting.enter(network ?? '') : undefined
-    if (room) activeRooms++
+    const leave = room || alert || note ? visiting.enter(network ?? '') : undefined
+    if (room || note) activeRooms++
     if (alert) activeAlerts++
     try {
       let response
       try {
         response = alert
           ? await alerts!.handle(request)
-          : await worker.fetch(request, envFor(network), ctx)
+          : note
+            ? await feedback!(request, network!)
+            : await worker.fetch(request, envFor(network), ctx)
       } finally {
         while (tasks.length) await Promise.all(tasks.splice(0))
       }
@@ -313,7 +323,7 @@ export function createAppServer(
       else res.destroy()
     } finally {
       leave?.()
-      if (room) activeRooms--
+      if (room || note) activeRooms--
       if (alert) activeAlerts--
     }
   })
