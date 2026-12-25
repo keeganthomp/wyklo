@@ -228,6 +228,7 @@ function renderedChart(bars = fixtureBars(), w = 780, h = 450) {
     return c
   }
   const chart = Object.assign(Object.create(Chart.prototype), {
+    dpr: 1,
     c: context(),
     o: context(),
     opts: { type: 'candles', grid: true, enabled: Object.keys(studies) },
@@ -791,7 +792,7 @@ test('crossing the live price fades its badge before contact without shifting ei
       const y = 110 + delta
       chart.cursor = [120, y]
       chart.hover()
-      assert.equal(chart.cross[1], y + 0.5)
+      assert.equal(chart.cross[1], y)
       assert.deepEqual(axis(y), rgba(palette.raise))
       if (Math.abs(delta) === 36) assert.equal(axis(110)[3], 0)
       if (Math.abs(delta) === 28) assert.ok(Math.abs(axis(110)[3] - 128) <= 1)
@@ -951,6 +952,12 @@ test('preview, room cursor, and release agree for touch, mouse, and two-tap tool
         ind: {},
         legendKey: 0,
         tx: (time) => 20 + ((time - 1000) / 900) * 40,
+        dpr: 1,
+        hair: 1,
+        align: Chart.prototype.align,
+        hairAt: Chart.prototype.hairAt,
+        across: Chart.prototype.across,
+        upright: Chart.prototype.upright,
         hover: Chart.prototype.hover,
         draw: Chart.prototype.draw,
         legend: { classList: { toggle() {} }, style: { setProperty() {} } },
@@ -1018,6 +1025,7 @@ function editableChart(t, pointerType = 'mouse') {
     { kind: 'rect', points: [at(350, 135), at(560, 185)] },
   ]
   chart.paintDrawings()
+  chart.el.style = {}
   bindControls(chart)
   const pointer = (offsetX, offsetY, extra = {}) => ({
     target: chart.el,
@@ -1495,7 +1503,7 @@ test('a pinned price stays visible when history rolls or auto-scaling moves it b
   const bars = chart.bars
   el.onpointerdown(pointer(3, 125))
   // The feed swaps history one frame before the release. Its new axis isn't painted yet.
-  const time = bars[chart.first][0]
+  const time = bars[Math.floor(chart.start + 3 / chart.dx)][0]
   const value = chart.value(125)
   const next = bars.at(-1).slice()
   next[0] += 900

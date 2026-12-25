@@ -4,7 +4,7 @@ How the chart, tickets, alerts and rooms behave, in detail. [Live trading](live-
 
 ## Controls
 
-Search with Ctrl K, Command K, or /. Arrow keys and Enter select a search result. Press W for the watchlist, D for drawings, I for indicators, B or S to open an order, and F to focus. Drag to pan, and older candles load as you go, back to the first trade the provider has. Pinch or scroll to zoom, drag the price scale to adjust it and double-click to reset.
+Search with Ctrl K, Command K, or /. Arrow keys and Enter select a search result. Press W for the watchlist, D for drawings, I for indicators, B or S to open an order, and F to focus. Drag to pan, and older candles load as you go, back to the first trade the provider has. Pinch or scroll to zoom. Drag the price scale to stretch it, and double-click it to fit prices again. With a mouse, drag the time scale to zoom. Double-click the chart to reset everything.
 
 Outside rooms, this tab remembers each market’s interval, zoom and chart position. Return through search or the watchlist to restore that view and any pin still in history. Opening the watchlist preloads nearby charts. Hovering over a market or interval, focusing it or pressing it can also preload its history. Hidden tabs and Data Saver skip prefetching.
 

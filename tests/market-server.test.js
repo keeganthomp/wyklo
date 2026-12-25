@@ -201,7 +201,8 @@ test('quiet prices renew only while the connection is alive, and a silent one is
   seen.length = 0
   runs[0].on.alive()
   t.mock.timers.tick(4000)
-  assert.deepEqual(seen.map(parse), [{ SOL: 58 }])
+  assert.deepEqual(seen.filter(isPrice).map(parse), [{ SOL: 58 }])
+  assert.ok(seen.includes(`event: time\ndata: ${Date.now()}\n\n`))
   t.mock.timers.tick(4000)
   // Eight silent seconds. Stop vouching for the price and reconnect.
   assert.equal(seen.at(-1), ':\n\n')
@@ -331,8 +332,8 @@ test('24-hour starts reach current viewers when they change and newcomers at onc
   assert.deepEqual(seen, [{}, { SOL: 60 }, { SOL: 61, BTC: 50000 }])
   const late = []
   t.after(hub.watch((m) => late.push(m)))
-  assert.equal(late.length, 2)
-  assert.ok(late[1].includes('50000'))
+  assert.equal(late.length, 3)
+  assert.ok(late[2].includes('50000'))
 })
 
 test('a chart that cannot load is asked for once every few seconds, however many people try', async (t) => {
@@ -572,7 +573,7 @@ test('the server streams prices and serves compressed, revalidated history to it
   const sent = {}
   for await (const chunk of stream.body.pipeThrough(new TextDecoderStream())) {
     text += chunk
-    for (const [, event = 'prices', data] of text.matchAll(/(?:event: (\w+)\n)?data: (.+)\n\n/g))
+    for (const [, event = 'prices', data] of text.matchAll(/(?:event: (\w+)\n)?data: ({.+)\n\n/g))
       sent[event] = Object.keys(JSON.parse(data)).sort()
     if (sent.prices && sent.opens?.length === symbols.length) break
   }

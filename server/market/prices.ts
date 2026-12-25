@@ -46,6 +46,8 @@ export function priceHub(
   const events = { shares: shares.current, opens: opens.current }
   const sent = { shares: '', opens: '' }
   const eventNames = keys(events)
+  // A browser's own clock can be minutes off, and candles have to open on time.
+  const timeMessage = () => `event: time\ndata: ${Date.now()}\n\n`
   const eventMessage = (name: keyof typeof events) =>
     `event: ${name}\ndata: ${JSON.stringify(events[name]())}\n\n`
   function sendEvents() {
@@ -87,6 +89,7 @@ export function priceHub(
       const heartbeat = setInterval(() => {
         void opens.refresh(sendEvents)
         void shares.ready()
+        broadcast(timeMessage())
         // Repeat every price to renew it. A bare comment only keeps the line open.
         if (current()) {
           for (const [symbol, { usd }] of latest) update(symbol, usd)
@@ -121,6 +124,7 @@ export function priceHub(
     watch(send: Send) {
       viewers.add(send)
       clearTimeout(closing)
+      send(timeMessage())
       for (const name of eventNames) send(eventMessage(name))
       if (current()) send(message(latest.keys()))
       if (!running) {

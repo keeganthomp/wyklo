@@ -65,6 +65,7 @@ test('keypad keeps decimal precision and replaces selected presets', () => {
 
 test('pinch follows the midpoint and keyboard zoom stays at latest', () => {
   const chart = Object.assign(Object.create(Chart.prototype), {
+    dpr: 1,
     bars: Array(400),
     W: 800,
     visible: 80,
@@ -138,6 +139,7 @@ test('drawing confirmations skip paint, appends only paint new strokes, undo and
     restore() {},
   }
   const chart = Object.assign(Object.create(Chart.prototype), {
+    dpr: 1,
     bars: [[1]],
     tx: (t) => t,
     ink,
@@ -170,6 +172,7 @@ test('live ticks reuse buffers, leave history untouched and rebuild at candle bo
   const opts = { enabled: Object.keys(studies) }
   let paints = 0
   const chart = Object.assign(Object.create(Chart.prototype), {
+    dpr: 1,
     opts,
     ticks: new Map(),
     render() {
@@ -240,6 +243,7 @@ test('sparse drawings and room pointers round-trip on linear and logarithmic cha
     { get: (target, k) => target[k] ?? (() => {}) },
   )
   const chart = Object.assign(Object.create(Chart.prototype), {
+    dpr: 1,
     opts: { enabled: Object.keys(studies), type: 'candles', grid: true },
     ticks: new Map(),
     w: 900,
@@ -290,6 +294,7 @@ test('volume, MACD and RSI read the visible edge and then follow the same crossh
   ])
   const activeStudies = ['volume', 'macd', 'rsi']
   const chart = Object.assign(Object.create(Chart.prototype), {
+    dpr: 1,
     bars,
     sym: 'SOL',
     activeStudies,

@@ -6,6 +6,7 @@ import { Chart } from '../src/chart/chart.ts'
 function fixture() {
   const ink = createCanvas(100, 100).getContext('2d')
   return Object.assign(Object.create(Chart.prototype), {
+    dpr: 1,
     ink,
     W: 100,
     bottom: 100,

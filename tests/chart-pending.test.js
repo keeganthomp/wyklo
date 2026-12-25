@@ -10,6 +10,7 @@ const now = Date.UTC(2026, 11, 24, 5, 7) / 1000
 function pendingChart(width, height, options) {
   const c = createCanvas(width, height).getContext('2d')
   return Object.assign(Object.create(Chart.prototype), {
+    dpr: 1,
     c,
     o: c,
     opts: { type: 'candles', grid: true, enabled: ['rsi'] },

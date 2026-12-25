@@ -48,7 +48,7 @@ export async function candles(
 type Figures = Partial<Record<Ticker, number>>
 export function livePrices(
   on: (prices: Figures) => void,
-  events: Record<string, (figures: Figures) => void> = {},
+  events: { time?: (ms: number) => void } & Record<string, (data: never) => void> = {},
 ) {
   let source: EventSource | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
@@ -62,7 +62,7 @@ export function livePrices(
     const next = (source = new EventSource(apiUrl('/api/prices')))
     next.onmessage = (event) => on(JSON.parse(event.data))
     for (const [name, receive] of Object.entries(events))
-      next.addEventListener(name, (event) => receive(JSON.parse((event as MessageEvent).data)))
+      next.addEventListener(name, (event) => receive(JSON.parse((event as MessageEvent).data) as never))
     next.onerror = () => {
       if (next.readyState === EventSource.CLOSED) retry = setTimeout(open, 3000 + Math.random() * 4000)
     }

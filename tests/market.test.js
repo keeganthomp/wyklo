@@ -178,6 +178,22 @@ test('a quiet market skips empty intervals, but a stale history never hides miss
   assert.equal(market.bars.at(-1)[4], 13)
 })
 
+test('candles open by the server’s clock when this device’s is wrong', async (t) => {
+  const { market } = setup(t, midnight, () => ({ updated: midnight * 1000, bars: [row(midnight - 60)] }))
+  market.start(() => [])
+  const [stream] = Stream.all
+  // Five minutes fast. Half a minute into the server's day, one candle has opened, not six.
+  t.mock.timers.setTime((midnight + 330) * 1000)
+  stream.send((midnight + 30) * 1000, 'time')
+  stream.send({ SOL: 13 })
+  assert.deepEqual(market.bars, [row(midnight - 60), [midnight, 11, 13, 11, 13, 0]])
+  assert.equal(fresh(market.quotes.SOL), 13)
+  assert.equal(market.now(), (midnight + 30) * 1000)
+  // Nor does fresh history look like an outage.
+  await market.load('SOL', '1m', true)
+  assert.ok(market.current.updated)
+})
+
 test('a lagging history keeps the live price on its own candle', async (t) => {
   const data = [row(midnight - 60)]
   const { market } = setup(t, midnight, () => data)

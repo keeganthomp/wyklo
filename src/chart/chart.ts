@@ -24,8 +24,10 @@ import {
 } from './drawings.ts'
 import type { ChartRoom, Trade } from '../rooms/protocol.ts'
 import { type Study, type Series, type SeriesKey, createSeries, studies } from './indicators.ts'
-import { bindControls, candleWidth, snapTarget } from './controls.ts'
+import { bindControls, candleWidths, snapTarget } from './controls.ts'
 import { markers } from './markers.ts'
+import { fullTime, timeLabels } from './time-axis.ts'
+import { reducedMotion } from '../shared/motion.ts'
 import { read, saveLater, storageKey } from '../shared/storage.ts'
 import { clamp, number, compact, money, price, percent } from '../shared/format.ts'
 import { $, rows } from '../ui/dom.ts'
@@ -47,12 +49,18 @@ const { bg, raise, ink, gray, quiet, up, down } = palette
 const grid = palette.soft
 const dash = [2, 4]
 const overlays: SeriesKey[] = ['fast', 'slow', 'upper', 'lower', 'sma', 'vwap']
-const dates = new Map<number, string>()
+// Leave a little room after the newest candle.
 const spacingFor = (width: number, count: number) => width / (count + Math.max(3, count * 0.047))
+const countFor = (width: number, spacing: number) =>
+  Math.min(width / spacing - 3, width / spacing / 1.047)
 // A day of minutes. Past this, candles are thinner than a pixel and only cost time to draw.
 const maxVisible = 1440
+// How fast the live candle and wheel zoom close in on where they are going.
+const easeMs = 45
+// How long a flicked chart takes to lose most of its speed.
+const glideMs = 250
+const settled = (elapsed: number) => 1 - Math.exp(-Math.max(0, elapsed) / easeMs)
 const direction = (b: Candle) => (b[4] >= b[1] ? up : down)
-const round = (x: number) => Math.round(x) + 0.5
 function handle(c: Context, x: number, y: number, snapped: boolean) {
   c.beginPath()
   c.arc(x, y, snapped ? 4.5 : 3, 0, Math.PI * 2)
@@ -122,35 +130,20 @@ function clearLabelSpace(o: Context, left: number, width: number, y: number, lab
     }
   }
 }
-const year = (t: number) => new Date(t * 1000).getUTCFullYear()
-function date(t: number, full = false, daily = false) {
-  const key = t * 4 + (full ? 2 : daily ? 1 : 0)
-  if (dates.has(key)) return dates.get(key)!
-  const d = new Date(t * 1000)
-  const hm = d.toISOString().slice(11, 16)
-  const day =
-    d.getUTCDate() +
-    ' ' +
-    ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]
-  // Candles go back years, so name any year but this one.
-  const past = year(t) === year(Date.now() / 1000) ? '' : ' ’' + String(year(t)).slice(2)
-  const formatted = full ? day + past + '  ' + hm : daily || hm === '00:00' ? day : hm
-  if (dates.size >= 1024) dates.clear()
-  dates.set(key, formatted)
-  return formatted
-}
-function stepFor(n: number) {
+// The next round step, never finer than the smallest price shown or between two of them.
+function stepFor(least: number, tick: number) {
+  const n = Math.max(least, tick)
   const m = 10 ** Math.floor(Math.log10(n))
-  return [1, 2, 2.5, 5, 10].find((k) => k * m >= n)! * m
+  return [1, 2, 2.5, 5, 10].find((k) => k * m >= n && (k !== 2.5 || m > 2 * tick))! * m
 }
-function canvas(el: HTMLCanvasElement, w: number, h: number) {
-  const dpr = devicePixelRatio || 1
+function canvas(el: HTMLCanvasElement, w: number, h: number, dpr: number) {
   el.width = Math.round(w * dpr)
   el.height = Math.round(h * dpr)
   const c = el.getContext('2d', { alpha: el.id !== 'base' })!
   c.scale(dpr, dpr)
   c.font = (w < 550 ? '11' : '12') + 'px Inter, sans-serif'
   c.textBaseline = 'middle'
+  c.lineJoin = 'round'
   return c
 }
 export type Pixel = [x: number, y: number]
@@ -219,6 +212,10 @@ export class Chart {
     fromOffset: number
     step(now: number): void
   }
+  // The newest candle as drawn. It glides to each price while the labels show the exact one,
+  // and a new candle slides the chart along instead of jumping.
+  private live?: { bar: Candle; slide: number; at: number; until: number }
+  zooming?: { left: number; anchor?: number; at: number }
   // Remember the original timestamp across coarser intervals and edge clamps.
   // Only reuse it while the user has left that restored view alone.
   private inspection?: Inspection
@@ -243,6 +240,7 @@ export class Chart {
   panY = 0
   points: Point[] = []
   private drafting = false
+  dpr = 1
   declare w: number
   declare h: number
   declare W: number
@@ -273,7 +271,16 @@ export class Chart {
   constructor(options: ChartOptions, events: ChartEvents) {
     this.opts = options
     this.events = events
-    new ResizeObserver(() => this.resize()).observe(this.el)
+    // Whole screen pixels, where the browser reports them. The plot is often a fraction wider.
+    const observer = new ResizeObserver((entries) =>
+      this.resize(entries?.at(-1)?.devicePixelContentBoxSize?.[0]),
+    )
+    try {
+      observer.observe(this.el, { box: 'device-pixel-content-box' })
+    } catch {
+      observer.observe(this.el)
+      this.watchDensity()
+    }
     document.fonts.ready.then(() => {
       this.axisChars = 0
       this.render()
@@ -284,28 +291,68 @@ export class Chart {
     })
     bindControls(this)
   }
-  resize() {
-    const w = this.el.clientWidth
-    const h = this.el.clientHeight
-    if (!w || !h || (this.w === w && this.h === h)) return
+  // Safari doesn't report a move to a sharper screen as a change of size.
+  private watchDensity() {
+    const change = () => {
+      this.resize()
+      this.watchDensity()
+    }
+    matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', change, {
+      once: true,
+    })
+  }
+  resize(screen?: ResizeObserverSize) {
+    const dpr = devicePixelRatio || 1
+    // Emulated screens report sizes for the real one, so only trust a close match.
+    const exact = (css: number, pixels = NaN) =>
+      Math.abs(pixels - css * dpr) <= dpr ? pixels / dpr : css
+    const w = exact(this.el.clientWidth, screen?.inlineSize)
+    const h = exact(this.el.clientHeight, screen?.blockSize)
+    if (!w || !h || (this.w === w && this.h === h && this.dpr === dpr)) return
+    this.dpr = dpr
     this.axisChars = 0
     this.w = w
     this.h = h
     this.backdrop = undefined
-    this.c = canvas($('base'), w, h)
-    this.o = canvas($('overlay'), w, h)
+    this.c = canvas($('base'), w, h, dpr)
+    this.o = canvas($('overlay'), w, h, dpr)
     // ResizeObserver runs after animation callbacks. Don't present a blank backing store.
     if (this.queued) cancelAnimationFrame(this.queued)
     this.queued = 0
     this.paint()
-    if (this.glide || this.motion) this.render()
+    if (this.moving) this.render()
   }
   goLatest() {
     this.room?.detach?.()
     this.inspection = undefined
     this.unpin(false)
+    this.moveTo(0)
+  }
+  autoScale() {
+    this.room?.detach?.()
     this.stopMotion()
-    this.offset = 0
+    this.scale = 1
+    this.panY = 0
+    this.render()
+  }
+  // Skip long flights through unrelated history.
+  moveTo(offset: number, count = this.visible) {
+    const { offset: fromOffset, visible: fromCount } = this
+    if (this.motion?.count === count && this.motion.offset === offset) return
+    this.stopMotion()
+    if (reducedMotion() || Math.abs(offset - fromOffset) >= fromCount * 2) {
+      if (count !== fromCount) this.count = count
+      this.offset = offset
+    } else {
+      const start = performance.now()
+      const step = (now: number) => {
+        const remaining = (1 - clamp((now - start) / 180, 0, 1)) ** 3
+        if (count !== fromCount) this.count = count + (fromCount - count) * remaining
+        this.offset = motion.offset + (motion.fromOffset - motion.offset) * remaining
+        if (!remaining) this.motion = undefined
+      }
+      const motion = (this.motion = { count, offset, fromOffset, step })
+    }
     this.render()
   }
   reset(count?: number) {
@@ -391,8 +438,14 @@ export class Chart {
     if (bars === this.bars && this.enabled === enabled && this.size === bars.length) {
       if (last ? last.every((v, i) => v === this.lastBar![i]) : lastPrice === this.lastPrice) return
       this.history.refresh()
+      if (last) this.follow(this.live?.bar ?? this.lastBar!, this.live?.slide)
       this.readouts[bars.length - 1] = this.panelValues[bars.length - 1] = null
     } else {
+      this.live = undefined
+      if (last && bars === this.bars && bars.length === this.size + 1) {
+        const [time, open] = last
+        this.follow([time, open, open, open, open, 0], this.offset || this.motion ? 0 : 1)
+      }
       this.refreshTrades(false)
       this.ticks.clear()
       this.readouts = []
@@ -434,10 +487,28 @@ export class Chart {
     this.lastPrice = lastPrice
     this.render()
   }
+  private follow(bar: Candle, slide = 0) {
+    const at = performance.now()
+    this.live = reducedMotion()
+      ? undefined
+      : { bar: [...bar], slide, at: this.live?.at ?? at, until: at + 250 }
+  }
+  private stepLive(now: number) {
+    const { live } = this
+    const target = this.bars.at(-1)
+    if (!live || !target || now >= live.until) return (this.live = undefined)
+    const part = settled(now - live.at)
+    for (let i = 1; i <= 4; i++) live.bar[i]! += (target[i]! - live.bar[i]!) * part
+    live.slide *= 1 - part
+    live.at = now
+  }
   refreshTrades(render = true) {
     this.fills?.layer.remove()
     this.fills = this.legendKey = null
     if (render) this.render()
+  }
+  private get moving() {
+    return !!(this.glide || this.motion || this.zooming || this.live)
   }
   render() {
     if (this.queued) return
@@ -447,14 +518,42 @@ export class Chart {
         const { start, offset, velocity } = this.glide
         const elapsed = Math.max(0, now - start)
         // Time based decay feels the same on 60 and 120 Hz screens.
-        this.offset = offset + (velocity * 100 * (1 - Math.exp(-elapsed / 100))) / this.dx
-        if (elapsed > 360 || this.offset <= 0 || this.offset >= this.bars.length - this.visible)
+        this.offset = offset + (velocity * glideMs * (1 - Math.exp(-elapsed / glideMs))) / this.dx
+        if (elapsed > 5 * glideMs || this.offset <= 0 || this.offset >= this.bars.length - this.visible)
           this.glide = null
       }
       this.motion?.step(now)
+      this.stepZoom(now)
+      this.stepLive(now)
       this.paint()
-      if (this.glide || this.motion) this.render()
+      if (this.moving) this.render()
     })
+  }
+  // The thinnest line: one CSS pixel, or the whole screen pixels just under it.
+  private get hair() {
+    return Math.max(1, Math.floor(this.dpr)) / this.dpr
+  }
+  // The nearest edge between screen pixels. Anything drawn off one is blurred.
+  // The nudge sends exact halves the same way, whatever the rounding error.
+  private align(v: number) {
+    return Math.round(v * this.dpr + 1e-6) / this.dpr
+  }
+  // Where a hairline starts when centered on a point. Wicks, grid and cursor all agree.
+  private hairAt(v: number) {
+    return this.align(v - this.hair / 2)
+  }
+  private across(c: Context, y: number, to: number, color: string, dashes?: number[]) {
+    const at = this.hairAt(y) + this.hair / 2
+    line(c, 0, at, to, at, color, this.hair, dashes)
+  }
+  private upright(c: Context, x: number, to: number, color: string, dashes?: number[]) {
+    const at = this.hairAt(x) + this.hair / 2
+    line(c, at, 0, at, to, color, this.hair, dashes)
+  }
+  // Until someone zooms, candles are a whole number of screen pixels apart, so every gap matches.
+  private evenCount(width: number, small: boolean) {
+    const spacing = this.align(spacingFor(width, clamp(width / 10.3, small ? 42 : 72, 136)))
+    return countFor(width, spacing)
   }
   private layout(size: number) {
     const { c, w, h } = this
@@ -469,12 +568,8 @@ export class Chart {
     const W = w - this.axis
     return {
       W,
-      H: h < 155 ? h : h - 31,
-      count: clamp(
-        this.count || Math.round(clamp(W / 10.3, small ? 42 : 72, 136)),
-        12,
-        Math.min(size, maxVisible),
-      ),
+      H: h < 155 ? h : this.align(h - 31),
+      count: clamp(this.count || this.evenCount(W, small), 12, Math.min(size, this.widest(W))),
     }
   }
   private paintTimes(
@@ -487,22 +582,17 @@ export class Chart {
     time: Transform,
   ) {
     const { c, w } = this
-    const spacing =
-      [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128].find((v) => v * dx > (w < 570 ? 63 : 94)) ||
-      160
     const interval = frames[this.frame]
+    const spacing = ((w < 570 ? 56 : 94) / dx) * interval
     const times: number[] = []
-    for (let i = first; i <= last; i++) {
-      const t = time(i)
-      const px = round(x(i))
-      if (Math.floor(t / interval) % spacing || px < 20 || px > W - 16) continue
-      if (this.opts.grid) line(c, px, 0, px, H, grid)
-      const daily = interval >= daySeconds
-      const newYear = daily && year(t) !== year(t - spacing * interval)
-      label(c, newYear ? year(t) : date(t, false, daily), px, H + 16, quiet, 'center')
+    for (const [i, text] of timeLabels(first, last, interval, spacing, time)) {
+      const px = this.hairAt(x(i)) + this.hair / 2
+      if (px < 20 || px > W - 16) continue
+      if (this.opts.grid) this.upright(c, px, H, grid)
+      label(c, text, px, H + 16, quiet, 'center')
       times.push(px)
     }
-    line(c, 0, H + 0.5, w, H + 0.5, raise)
+    this.across(c, H + 0.5, w, raise)
     return times
   }
   // Candle times are known before their prices, so the time axis can already sit
@@ -560,8 +650,8 @@ export class Chart {
     const { W, H, count } = this.layout(n)
     const axis = this.axis
     const panels = h < 280 ? [] : this.panels
-    const ph = Math.floor(H * (panels.length > 1 ? 0.15 : 0.2))
-    const bottom = H - panels.length * ph
+    const ph = this.align(H * (panels.length > 1 ? 0.15 : 0.2))
+    const bottom = this.align(H - panels.length * ph)
     const dx = spacingFor(W, count)
     const anchor = this.switching && this.inspection
     let restorePin: Point | undefined
@@ -578,7 +668,9 @@ export class Chart {
     this.backdrop = undefined
     this.switching = false
     this.offset = clamp(this.offset, 0, n - count)
-    const start = n - count - this.offset
+    const newest = this.live?.bar ?? bars[n - 1]
+    const drawn = (i: number) => (i === n - 1 ? newest : bars[i])
+    const start = n - count - this.offset - (this.live?.slide ?? 0)
     const first = Math.max(0, Math.floor(start))
     const last = Math.min(n - 1, Math.ceil(start + W / dx) - 1)
     const x = (i: number) => (i - start + 0.5) * dx
@@ -588,7 +680,7 @@ export class Chart {
     const top = Math.min(bottom * 0.21, small ? 59 : 74)
     const bh = Math.max(5, bottom - vol - top - 22)
     const reach = Math.min(bh, W) / (4 * dx)
-    const fit = autoRange(bars, this.bounds, opts.log, start, start + W / dx, reach)
+    const fit = autoRange(bars, this.bounds, opts.log, start, start + W / dx, reach, newest)
     const span = fit.span / this.scale
     const mid = fit.mid + span * this.panY
     const maxV = fit.maxV
@@ -616,25 +708,34 @@ export class Chart {
     this.awaitingProjection = false
     if (restorePin) this.pinPrice(...restorePin)
     if (anchor) this.restored = { offset: this.offset, count, pin: this.pinned }
-    const currentY = y(bars[n - 1][4])
-    const badge = currentY > 0 && currentY < bottom ? clamp(currentY, 12, bottom - 12) : undefined
+    const currentY = y(newest[4])
+    const badge =
+      currentY > 0 && currentY < bottom ? this.align(clamp(currentY, 12, bottom - 12)) : undefined
     const labels = (this.axisLabels ??= [])
     labels.length = 1
     labels[0] = badge ?? NaN
     const low = value(bottom)
     const high = value(0)
-    const step = stepFor((high - low) / Math.max(2, bottom / (small ? 60 : 68)))
+    const gap = small ? 60 : 68
+    const tick = 10 ** -assets[sym].digits
+    // Prices bunch up toward the top of a log scale, so the step there has to grow with them.
+    const stepAt = (p: number) =>
+      stepFor(opts.log ? value(y(p) - gap) - p : ((high - low) * gap) / bottom, tick)
+    let step = stepAt(low)
     if (Number.isFinite(step) && step > 0) {
-      for (let p = Math.ceil(low / step) * step, j = 0; p <= high && j++ < 60; p += step) {
-        const py = round(y(p))
+      for (let p = Math.ceil(low / step) * step, j = 0; p <= high && j++ < 60;) {
+        const at = p
+        if (opts.log) step = stepAt(p)
+        p = opts.log ? Math.ceil(value(y(p) - gap) / step - 1e-9) * step : p + step
+        const py = this.hairAt(y(at)) + this.hair / 2
         // Zooming out can put empty space below zero. A price never goes there.
-        if (p <= 0 || py < 10 || py > bottom - 8) continue
-        if (opts.grid) line(c, 0, py, W, py, grid)
+        if (at <= 0 || py < 10 || py > bottom - 8) continue
+        if (opts.grid) this.across(c, py, W, grid)
         if (badge === undefined || Math.abs(py - badge) > 20) {
           labels.push(py)
           if (this.ticks.size > 128) this.ticks.clear()
-          if (!this.ticks.has(p)) this.ticks.set(p, price(sym, p))
-          label(c, this.ticks.get(p)!, w - 9, py, quiet, 'right')
+          if (!this.ticks.has(at)) this.ticks.set(at, price(sym, at))
+          label(c, this.ticks.get(at)!, w - 9, py, quiet, 'right')
         }
       }
     }
@@ -643,15 +744,19 @@ export class Chart {
     c.beginPath()
     c.rect(0, 0, W, bottom)
     c.clip()
-    const bw = candleWidth(dx)
+    const { hair } = this
+    const [wick, bw] = candleWidths(dx, this.dpr)
+    // Bodies and volume share the wick's center, so a candle never shifts against its own wick.
+    const wickAt = (i: number) => this.align(x(i) - wick / 2)
+    const bodyAt = (i: number) => wickAt(i) - (bw - wick) / 2
     if (vol) {
       for (const color of [up, down]) {
         c.fillStyle = color + '47'
         for (let i = first; i <= last; i++) {
-          const b = bars[i]
+          const b = drawn(i)
           if (!b[5] || direction(b) !== color) continue
-          const v = Math.max(1, (vol * b[5]) / maxV)
-          c.fillRect(Math.round(x(i) - bw / 2), bottom - v, bw, v)
+          const v = Math.max(hair, this.align((vol * b[5]) / maxV))
+          c.fillRect(bodyAt(i), bottom - v, bw, v)
         }
       }
     }
@@ -688,21 +793,20 @@ export class Chart {
       for (const color of [up, down]) {
         c.beginPath()
         for (let i = first; i <= last; i++) {
-          const b = bars[i]
+          const b = drawn(i)
           if (direction(b) !== color) continue
-          const px = Math.round(x(i) - bw / 2)
-          const py = Math.round(y(b[1]))
-          const cy = Math.round(y(b[4]))
-          const wick = Math.floor(y(b[2]))
-          c.rect(Math.floor(x(i)), wick, 1, Math.max(1, Math.ceil(y(b[3])) - wick))
-          c.rect(px, Math.min(py, cy), bw, Math.max(1, Math.abs(cy - py)))
+          const open = this.align(y(b[1]))
+          const close = this.align(y(b[4]))
+          const tip = this.align(y(b[2]))
+          c.rect(wickAt(i), tip, wick, Math.max(hair, this.align(y(b[3])) - tip))
+          c.rect(bodyAt(i), Math.min(open, close), bw, Math.max(hair, Math.abs(close - open)))
         }
         c.fillStyle = color
         c.fill()
       }
     } else {
       c.beginPath()
-      for (let i = first; i <= last; i++) c.lineTo(x(i), y(bars[i][4]))
+      for (let i = first; i <= last; i++) c.lineTo(x(i), y(drawn(i)[4]))
       c.strokeStyle = ink
       c.lineWidth = 1.5
       c.stroke()
@@ -719,11 +823,10 @@ export class Chart {
     for (const k of ['bands', 'sma', 'slow', 'fast', 'vwap'] as const)
       if (ind[k]) series(ind[k], studies[k][1], k === 'bands' ? 1 : 1.3)
     c.restore()
-    const b = bars.at(-1)!
     const py = currentY
-    const col = direction(b)
+    const col = direction(newest)
     if (badge !== undefined) {
-      line(c, 0, round(py), W, round(py), col + 'b0', 1, dash)
+      this.across(c, py, W, col + 'b0', dash)
       c.save()
       c.font = '500 ' + (small ? 11 : 12) + 'px Inter, sans-serif'
       block(c, this.lastPrice, W, badge, col, bg, axis - 2)
@@ -748,21 +851,22 @@ export class Chart {
             Math.abs(data[i] - ind.signal![i]) || 0,
           )
       const pos = (v: number) => base + ph * (isRsi ? 1 - v / 100 : 0.5 - (0.39 * v) / peak)
-      line(c, 0, base + 0.5, w, base + 0.5, raise)
+      this.across(c, base + 0.5, w, raise)
       if (isRsi) {
         c.fillStyle = ink + '0a'
         c.fillRect(0, pos(70), W, ph * 0.4)
         for (const level of [30, 70]) {
-          line(c, 0, pos(level), W, pos(level), raise, 1, dash)
+          this.across(c, pos(level), W, raise, dash)
           label(c, level, w - 9, pos(level), quiet, 'right')
         }
       } else {
-        line(c, 0, pos(0), W, pos(0), grid)
+        this.across(c, pos(0), W, grid)
+        const zero = this.align(pos(0))
         for (let i = first; i <= last; i++) {
           const d = data[i] - ind.signal![i]
           if (!Number.isFinite(d)) continue
           c.fillStyle = (d > 0 ? up : down) + '83'
-          c.fillRect(x(i) - bw / 2, pos(0), bw, pos(d) - pos(0))
+          c.fillRect(bodyAt(i), zero, bw, this.align(pos(d)) - zero)
         }
         series(ind.signal!, quiet, 1.5, pos)
       }
@@ -878,11 +982,11 @@ export class Chart {
             label(o, values[j], this.panelLeft, base + 15, studies[k][1])
           })
         }
-        const cx = Math.floor(drawing || pin ? px : this.x(i)) + 0.5
-        const cy = Math.floor(py) + 0.5
+        const cx = drawing || pin ? px : this.x(i)
+        const cy = py
         if (!points.length && !selected && inTime && (!pin || inPrice)) this.cross = [cx, cy]
-        if (inTime) line(o, cx, 0, cx, H, quiet, 1, dash)
-        if (!pin || inPrice) line(o, 0, cy, W, cy, quiet, 1, dash)
+        if (inTime) this.upright(o, cx, H, quiet, dash)
+        if (!pin || inPrice) this.across(o, cy, W, quiet, dash)
         if (pin && this.cross) handle(o, cx, cy, true)
         if (pin || (inPrice && this.value(py) > 0)) {
           const value = price(sym, pin?.[1] ?? hit?.point[1] ?? this.value(py))
@@ -906,9 +1010,9 @@ export class Chart {
             if (Math.abs(at - left - 55) < 81) o.fillRect(at - 22, H + 4, 44, 24)
           block(
             o,
-            date(pin?.[0] ?? (drawing ? (hit?.point[0] ?? this.timeAt(px)) : bars[i][0]), true),
+            fullTime(pin?.[0] ?? (drawing ? (hit?.point[0] ?? this.timeAt(px)) : bars[i][0])),
             left,
-            H + 14,
+            H + 16,
             raise,
             ink,
             110,
@@ -943,7 +1047,7 @@ export class Chart {
       const [x, y] = this.cursor
       if (inside(this, x, y)) {
         const [time, value] = hit?.point ?? [this.timeAt(x), this.value(y)]
-        const info = date(time, true) + ' UTC  ·  ' + price(sym, value)
+        const info = fullTime(time) + ' UTC  ·  ' + price(sym, value)
         const width = Math.ceil(o.measureText(info).width) + 20
         block(
           o,
@@ -1074,7 +1178,7 @@ export class Chart {
     ) {
       const el = this.ink?.canvas || document.createElement('canvas')
       if (!this.ink) this.o.canvas.before(el)
-      this.ink = canvas(el, w, h)
+      this.ink = canvas(el, w, h, this.dpr)
       this.painted = null
     }
     const c = this.ink
@@ -1105,7 +1209,6 @@ export class Chart {
       if (c === this.ink && points !== this.points && brushOutside(this, points)) return
       c.strokeStyle = color
       c.lineWidth = 1.5
-      c.lineJoin = 'round'
       if (points === this.points) return c.stroke(brushPreview(this))
       c.beginPath()
       for (const [t, p] of points) c.lineTo(this.tx(t), this.y(p))
@@ -1247,11 +1350,15 @@ export class Chart {
   }
   stopMotion() {
     this.glide = null
-    this.motion = undefined
+    this.motion = this.zooming = undefined
+  }
+  // Every candle needs a screen pixel of its own, or the last one drawn hides its neighbors.
+  private widest(width: number) {
+    return Math.min(maxVisible, Math.floor((width * this.dpr) / 1.05))
   }
   // The most candles that can be on screen at once.
   get most() {
-    return Math.min(this.bars.length, maxVisible)
+    return Math.min(this.bars.length, this.widest(this.W))
   }
   offsetAt(index: number, count: number, fraction = 0.5, width = this.W) {
     return this.bars.length - count - index + (fraction * width) / spacingFor(width, count) - 0.5
@@ -1265,6 +1372,30 @@ export class Chart {
     if (!this.bars.length || !this.W) return
     this.room?.detach?.()
     this.stopMotion()
+    this.events.custom()
+    if (this.applyZoom(factor, anchor, target)) this.render()
+  }
+  // One notch of a mouse wheel or one key press is a big step. Spread it over a few frames.
+  glideZoom(factor: number, anchor?: number) {
+    if (reducedMotion()) return this.zoom(factor, anchor)
+    if (!this.bars.length || !this.W) return
+    const { left = 0, at = performance.now() } = this.zooming ?? {}
+    this.room?.detach?.()
+    this.stopMotion()
+    this.events.custom()
+    this.zooming = { left: left + Math.log(factor), anchor, at }
+    this.render()
+  }
+  private stepZoom(now: number) {
+    const { zooming } = this
+    if (!zooming) return
+    const part = Math.abs(zooming.left) < 0.002 ? zooming.left : zooming.left * settled(now - zooming.at)
+    const moved = this.applyZoom(Math.exp(part), zooming.anchor)
+    zooming.left -= part
+    zooming.at = now
+    if (!zooming.left || (part && !moved)) this.zooming = undefined
+  }
+  private applyZoom(factor: number, anchor?: number, target = anchor) {
     const old = Math.min(this.count ?? this.visible, this.most)
     const offset = this.offset
     this.count = clamp(old * factor, 12, this.most)
@@ -1272,8 +1403,7 @@ export class Chart {
       const shift = target! / spacingFor(this.W, this.count) - anchor / spacingFor(this.W, old)
       this.offset = clamp(offset + (old - this.count) + shift, 0, this.bars.length - this.count)
     } else this.offset = Math.min(this.offset, this.bars.length - this.count)
-    this.events.custom()
     // At a zoom limit, a pinch can still pan by moving its midpoint.
-    if (this.count !== old || this.offset !== offset) this.render()
+    return this.count !== old || this.offset !== offset
   }
 }

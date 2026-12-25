@@ -10,12 +10,14 @@ export function autoRange(
   start: number,
   end: number,
   reach: number,
+  // The last candle as drawn, while it is still moving to a new price.
+  newest = bars.at(-1)!,
 ) {
   let lo = Infinity
   let hi = -Infinity
   let volume = 1
   function include(i: number) {
-    const b = bars[i]
+    const b = i === bars.length - 1 ? newest : bars[i]
     if (b[3] < lo) lo = b[3]
     if (b[2] > hi) hi = b[2]
     if (b[5] > volume) volume = b[5]

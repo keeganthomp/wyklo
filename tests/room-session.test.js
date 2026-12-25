@@ -535,6 +535,9 @@ test('an overlapping poll replays only missing chat and drawing changes and foll
     bars: Array(100),
     axisTime: { index: (time) => time - 100 },
     events: { custom() {} },
+    moveTo(offset, count) {
+      Object.assign(this, { offset, count })
+    },
     setRoom(room) {
       this.room = room
     },

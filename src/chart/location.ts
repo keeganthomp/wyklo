@@ -1,4 +1,3 @@
-import { reducedMotion } from '../shared/motion.ts'
 import type { Chart } from './chart.ts'
 import { isTicker, type Ticker } from '../market/assets.ts'
 import { candleIndex, isFrame, type Frame } from '../market/timeline.ts'
@@ -50,7 +49,6 @@ export function pinnedLocation(chart: Chart) {
   return parseLocation(locationToken({ symbol: chart.sym, frame: chart.frame, time, price }))
 }
 
-// Reuse the chart's frame loop. Skip long flights through unrelated history.
 function moveView(chart: Chart, count: number, offset: number) {
   if (chart.motion?.count === count && chart.motion.offset === offset) return
   chart.stopMotion()
@@ -58,29 +56,7 @@ function moveView(chart: Chart, count: number, offset: number) {
   chart.events.custom()
   chart.scale = 1
   chart.panY = 0
-  const fromCount = chart.visible
-  if (
-    typeof matchMedia === 'function' &&
-    !reducedMotion() &&
-    Math.abs(offset - chart.offset) < fromCount * 2
-  ) {
-    const start = performance.now()
-    chart.motion = {
-      count,
-      offset,
-      fromOffset: chart.offset,
-      step(now) {
-        const remaining = (1 - clamp((now - start) / 180, 0, 1)) ** 3
-        chart.count = count + (fromCount - count) * remaining
-        chart.offset = this.offset + (this.fromOffset - this.offset) * remaining
-        if (!remaining) chart.motion = undefined
-      },
-    }
-  } else {
-    chart.count = count
-    chart.offset = offset
-  }
-  chart.render()
+  chart.moveTo(offset, count)
 }
 
 export function revealLocation(chart: Chart, level: CandleLocation, smooth = true) {
