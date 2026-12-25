@@ -3,7 +3,12 @@ name: Vault
 on:
   push:
     branches: [main]
-    paths: &paths [programs/**, infra/kora/**, src/instant/**, .github/workflows/vault.yml]
+    paths: &paths
+      - programs/**
+      - infra/kora/**
+      - src/instant/**
+      - .github/workflows/vault.yml
+      - '!**/*.md'
   pull_request:
     paths: *paths
 
@@ -20,6 +25,9 @@ jobs:
     timeout-minutes: 60
     env:
       kora: 3.1.0
+      # Keeps the saved test crates small.
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,12 +44,22 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/elan-init" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      # Only the pinned compiler and Kora are kept between runs. The vault and its proofs are always built from scratch.
+      # Only the pinned compiler, the tests' dependencies and Kora are kept between runs. The vault and its proofs are
+      # always built from scratch. A saved copy is never added to, so import the parts of LeanSVM a file needs. All of it
+      # takes 20 minutes, on every run.
       - name: Restore the Lean compiler
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: programs/vault/.lake/packages
           key: lean-svm-${{ runner.os }}-${{ hashFiles('programs/vault/lean-toolchain', 'programs/vault/lake-manifest.json') }}
+      - name: Restore the tests' dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            programs/vault/tests/target
+          key: vault-tests-${{ runner.os }}-${{ hashFiles('programs/vault/tests/*.toml', 'programs/vault/tests/Cargo.lock') }}
       - name: Check the proofs and attack the vault
         run: programs/vault/check.sh
       - name: Install Redis
