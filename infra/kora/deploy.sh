@@ -18,7 +18,8 @@ program=$(cat "../../programs/vault/networks/$network/program")
 name=kora-$network
 account=$name@$GCP_PROJECT.iam.gserviceaccount.com
 images=$region-docker.pkg.dev/$GCP_PROJECT/$name
-redis=redis:8-alpine
+# redis:8-alpine, pinned like every other image so that a deploy never picks up a new one unseen.
+redis=redis@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
 
 cloud() { gcloud --project="$GCP_PROJECT" --quiet "$@"; }
 exists() { cloud "$@" >/dev/null 2>&1; }
@@ -65,15 +66,26 @@ npx --prefix ../.. esbuild server.ts --bundle --platform=node --format=esm --tar
   --outfile=build/gate.mjs
 gate=$(image gate build "Dockerfile gate.mjs")
 
+# Bind the newest version by its number, so that a restart never picks up a different one.
+secret() {
+  number=$(cloud secrets versions list "$name-$1" --filter=state:enabled --sort-by=~createTime --limit=1 \
+    --format='value(name.basename())')
+  [ -n "$number" ] || { echo "$name-$1 has no enabled version." >&2 && return 1; }
+  echo "$name-$1:$number"
+}
+api_key=$(secret api-key)
+hmac_secret=$(secret hmac-secret)
+keeper_seed=$(secret keeper-seed)
+
 # One copy only: its Redis counts each vault's free trades, and starts from zero when it restarts.
 # The ^;^ lets ORIGINS hold commas.
 shared="KORA_WALLET=$KORA_WALLET;KORA_REDIS_URL=redis://127.0.0.1:6379;SOLANA_RPC_URL=$rpc"
-keys="KORA_API_KEY=$name-api-key:latest,KORA_HMAC_SECRET=$name-hmac-secret:latest"
+keys="KORA_API_KEY=$api_key,KORA_HMAC_SECRET=$hmac_secret"
 cloud run deploy "$name" --region="$region" --service-account="$account" \
   --allow-unauthenticated --min-instances=0 --max-instances=1 \
   --container=gate --image="$gate" --port=8082 --cpu=1 --memory=256Mi --depends-on=kora,redis \
   --set-env-vars="^;^$shared;KORA_URL=http://127.0.0.1:8081;ORIGINS=$ORIGINS" \
-  --set-secrets="$keys,KEEPER_SEED=$name-keeper-seed:latest" \
+  --set-secrets="$keys,KEEPER_SEED=$keeper_seed" \
   --container=kora --image="$kora" --cpu=1 --memory=512Mi --depends-on=redis \
   --set-env-vars="^;^$shared;KORA_KMS_KEY=$KORA_KMS_KEY;VAULT_PROGRAM=$program" \
   --set-secrets="$keys" --startup-probe=tcpSocket.port=8081 \

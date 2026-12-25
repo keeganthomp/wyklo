@@ -5,6 +5,7 @@ import { discover } from '../scripts/discovery.ts'
 import { studies } from '../src/chart/indicators.ts'
 import { parseChart } from '../src/chart/location.ts'
 import { assets, listed, marketPath, symbols } from '../src/market/assets.ts'
+import { historyPath } from '../src/market/feed.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 import { missingPage } from '../src/shared/hosts.ts'
@@ -98,6 +99,28 @@ test('only public pages appear in the sitemap and have readable metadata', async
       'image/jpeg',
     )
   }
+})
+
+test('the load balancer lets every page, file and chart through', async () => {
+  const config = await readFile('infra/gcp/edge.tf', 'utf8')
+  const allowed = new RegExp(config.match(/request\.path\.matches\('([^']+)'\)/)[1])
+  const pages = Object.keys(files).map((key) => (key === 'index.html' ? '/' : '/' + key))
+  const charts = listed.flatMap((symbol) =>
+    frameKeys.flatMap((frame) => [historyPath(symbol, frame), historyPath(symbol, frame, 1234)]),
+  )
+  for (const path of [...pages, ...charts, '/app', '/favicon.ico', '/api/prices'])
+    assert.match(path, allowed)
+  for (const path of ['/.env', '/api/trade', '/markets/', '/room/', '/api/candles/SOL/1D/x'])
+    assert.doesNotMatch(path, allowed)
+})
+
+test('the notices name the version of every package they cover', async () => {
+  const { packages } = JSON.parse(await readFile('package-lock.json', 'utf8'))
+  const notices = await readFile('public/third-party.txt', 'utf8')
+  const named = [...notices.matchAll(/^(@?[a-z][\w./-]*) (\d+\.\d+\.\d+)$/gm)]
+  assert.ok(named.length > 5)
+  for (const [, name, version] of named)
+    assert.equal(packages['node_modules/' + name].version, version, name)
 })
 
 test('a reader without JavaScript gets the full list of markets and tools from the homepage and llms.txt', async () => {

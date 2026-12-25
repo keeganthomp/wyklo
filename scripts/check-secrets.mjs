@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
 const credential =
-  /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|(?:jup_|gh[pousr]_|github_pat_|sk-(?:live-|proj-)?|AKIA|ASIA|xox[baprs]-)[\w-]{16,}|https?:\/\/[^\s/]+:[^\s/@]+@|(?:api[_-]?key|secret[_-]?key|access[_-]?token|mnemonic|private[_-]?key|seed[_-]?phrase)["']?\s*[:=]\s*["'][\w .+=/-]{16,}["']|\[\s*(?:\d{1,3}\s*,\s*){63}\d{1,3}\s*\]/i
+  /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|(?:jup_|gh[pousr]_|github_pat_|sk-(?:live-|proj-)?|AKIA|ASIA|xox[baprs]-)[\w-]{16,}|https?:\/\/[^\s/]+:[^\s/@]+@|[?&]api[_-]?key=[\w-]{16,}|(?:api[_-]?key|secret[_-]?key|access[_-]?token|mnemonic|private[_-]?key|seed[_-]?phrase)["']?\s*[:=]\s*["'][\w .+=/-]{16,}["']|\[\s*(?:\d{1,3}\s*,\s*){63}\d{1,3}\s*\]/i
 function check(label, source) {
   if (
     credential.test(source) ||
