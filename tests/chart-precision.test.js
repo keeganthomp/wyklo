@@ -226,6 +226,19 @@ test('a wheel notch glides to the same zoom around the pointer, and a pinch foll
   timeStamp += 1000
   wheel({ deltaX: 3, deltaY: 5 })
   assert.notEqual(chart.count, zoomed)
+  // On a longer page an upright scroll belongs to the page. A pinch and a sideways swipe don't.
+  run()
+  Object.assign(chart, { inPage: true })
+  timeStamp += 1000
+  const preventDefault = t.mock.fn()
+  const held = chart.count
+  wheel({ deltaY: 100, preventDefault })
+  assert.equal(chart.count, held)
+  assert.equal(preventDefault.mock.callCount(), 0)
+  wheel({ deltaX: 6, deltaY: 1, preventDefault })
+  wheel({ deltaY: -10, ctrlKey: true, preventDefault })
+  assert.equal(preventDefault.mock.callCount(), 2)
+  assert.notEqual(chart.count, held)
 })
 
 test('dragging the time axis zooms, and double-clicking the price axis only fits prices', (t) => {

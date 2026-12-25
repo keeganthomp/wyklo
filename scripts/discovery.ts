@@ -5,7 +5,7 @@ import { assets, listed, marketPath, nameParts, symbols, type Ticker } from '../
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 import { missingPage, repository, siteOrigin } from '../src/shared/hosts.ts'
-import { dataCredit } from '../src/shared/credit.ts'
+import { creditLink, dataCredit } from '../src/shared/credit.ts'
 import { roomSize, roomTime } from '../src/shared/limits.ts'
 import { renderIcons } from '../src/ui/icons.ts'
 import { card, drawings, icon } from './cards.ts'
@@ -354,6 +354,7 @@ export function discover(
         .replace('<!-- markets -->', marketLinks)
         .replace('<!-- indicators -->', indicators)
         .replace('<!-- drawing tools -->', tools)
+        .replace('<!-- data credit -->', creditLink)
         .replace(/(href|src)="(?!https?:|\/|#)/g, '$1="/')
     }
   }

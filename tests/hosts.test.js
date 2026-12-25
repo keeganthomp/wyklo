@@ -124,6 +124,7 @@ test('production pages preload history from the API host and other addresses kee
   assert.doesNotMatch(body, /preload/)
   const [, chart] = /<script type="application\/json" id="firstChart">(.+?)<\/script>/.exec(body)
   assert.equal(JSON.parse(chart).bars.length, 400)
+  assert.ok((await send(siteOrigin, '/')).body.includes(chart))
   // Pages never gain cross-origin access through the site host itself.
   const foreign = { origin: siteOrigin, 'sec-fetch-site': 'cross-site' }
   assert.equal((await send(preview, '/api/candles/SOL/15m', foreign)).status, 403)

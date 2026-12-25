@@ -280,14 +280,17 @@ export function createAppServer(
       if (cacheable) res.setHeader('vary', 'Accept-Encoding')
       const zipped = cacheable && acceptsGzip(req.headers['accept-encoding'])
       const isApp = path === '/app' || path === '/app.html' || path.startsWith('/room/')
-      const chart = isApp ? market?.history.held(firstChart.symbol, firstChart.frame, true) : undefined
+      const chart =
+        isApp || path === '/'
+          ? market?.history.held(firstChart.symbol, firstChart.frame, true)
+          : undefined
       const entry = zipped ? compressed.get(path) : undefined
       let body = entry?.origin === origin && entry.chart === chart ? entry.body : undefined
       let encoded = !!body
       if (!body) {
-        if (isApp) {
+        if (isApp || chart) {
           let page = await response.text()
-          if (!liveTrading) page = page.replace('<head>', '<head>' + meta)
+          if (isApp && !liveTrading) page = page.replace('<head>', '<head>' + meta)
           // Send a new visitor's first chart along if it is ready. Otherwise the early request
           // for it must match the URL the script asks for.
           if (chart)

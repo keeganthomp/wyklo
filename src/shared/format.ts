@@ -30,6 +30,13 @@ export function levelInput(sym: Ticker, value: number) {
 }
 export const percent = (v: number) =>
   Number.isFinite(v) ? (v >= 0 ? '+' : '') + number(v || 0) + '%' : '—'
+// A price beside what it was 24 hours ago.
+export interface DailyPrice {
+  price: number
+  open: number
+}
+export const dayChange = (q: DailyPrice) => 100 * (q.price / q.open - 1)
+export const tone = (v: number) => (Number.isFinite(v) ? (v >= 0 ? 'positive' : 'negative') : '')
 export const compact = (v: number) =>
   v >= 1e9
     ? number(v / 1e9) + 'B'

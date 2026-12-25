@@ -167,6 +167,8 @@ interface ChartEvents {
 export class Chart {
   readonly opts: ChartOptions
   readonly events: ChartEvents
+  // Part of a longer page, so an upright scroll moves the page and not the zoom.
+  readonly inPage: boolean
   readonly el = $('plot')
   readonly legend = $('legend')
   readonly latest = $('return')
@@ -268,9 +270,10 @@ export class Chart {
   declare touching: boolean
   declare bypass: boolean
   declare snapped: ReturnType<typeof snapTarget>
-  constructor(options: ChartOptions, events: ChartEvents) {
+  constructor(options: ChartOptions, events: ChartEvents, inPage = false) {
     this.opts = options
     this.events = events
+    this.inPage = inPage
     // Whole screen pixels, where the browser reports them. The plot is often a fraction wider.
     const observer = new ResizeObserver((entries) =>
       this.resize(entries?.at(-1)?.devicePixelContentBoxSize?.[0]),

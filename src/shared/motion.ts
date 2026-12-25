@@ -1,3 +1,4 @@
+import { dayChange, percent, tone, type DailyPrice } from './format.ts'
 import { palette } from './palette.ts'
 
 // The same curve as --ease in base.css.
@@ -22,4 +23,11 @@ export function showPrice(el: Element, text: string) {
   digits.textContent = text.slice(same)
   el.replaceChildren(text.slice(0, same), digits)
   digits.animate([{ color: move > 0 ? palette.up : palette.down }, {}], { duration: 900, easing: ease })
+}
+
+export function showChange(el: Element, q: DailyPrice, pct = dayChange(q)) {
+  const text = percent(pct)
+  if (el.textContent !== text) el.textContent = text
+  const color = tone(pct)
+  if (el.className !== color) el.className = color
 }

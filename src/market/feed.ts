@@ -31,6 +31,12 @@ export function decodeHistory({ updated, bars, averages, warmup }: Encoded): Cha
     averages.forEach((v, i) => v && bars[i].push(v))
   return { updated, bars, warmup: validWarmup(warmup) ? warmup : [] }
 }
+// The page brings the first chart when the server has it ready. A reopened tab can restore an
+// old page, so the chart is only as recent as it says.
+export function sentChart() {
+  const sent = document.getElementById('firstChart')?.textContent
+  return sent ? decodeHistory(JSON.parse(sent)) : undefined
+}
 async function read(path: string, { signal, ...options }: RequestInit) {
   const late = AbortSignal.timeout(10000)
   const response = await fetch(apiUrl(path), {
