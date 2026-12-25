@@ -121,6 +121,7 @@ export function links(
         seq,
         cursor!.symbol,
         cursor!.p,
+        cursor!.t,
       ])
       broadcast(JSON.stringify(batch))
     }
@@ -232,8 +233,8 @@ export function links(
           if (m.relayed && !bridged()) return
           if (Array.isArray(m)) {
             if (!owner && m.length <= roomSize.people)
-              for (const [from, seq, symbol, point] of m)
-                accept({ from, seq, cursor: { symbol, p: point } })
+              for (const [from, seq, symbol, point, t] of m)
+                accept({ from, seq, cursor: { symbol, p: point, t } })
           } else if ('cursor' in m) accept(m)
         } catch {
           /* Drop malformed transient data. */

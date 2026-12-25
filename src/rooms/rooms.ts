@@ -623,9 +623,9 @@ export function attach(
   }
   function move() {
     if (sendTimer !== undefined || room.people.length < 2) return
-    // Prioritize ink over passive motion as the room grows.
+    // Prioritize ink over passive motion when many people move at once.
     const elapsed = performance.now() - lastSend
-    const interval = room.people.length > 4 && !chart.points.length ? 33 : 16
+    const interval = overlay.count() > 5 && !chart.points.length ? 33 : 16
     if (elapsed >= interval - 1) sendPosition()
     else sendTimer = setTimeout(sendPosition, interval - elapsed)
   }
