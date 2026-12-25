@@ -148,6 +148,9 @@ export function attach(
   let mutations = Promise.resolve()
   let lastSend = -Infinity
   let sendTimer: number | undefined
+  let settleTimer: number | undefined
+  let connectUntil = 0
+  let informedUntil = 0
   let cursor: Cursor | null = null
   let dirty = false
   let usingRelay = false
@@ -173,6 +176,10 @@ export function attach(
     () => wake(8),
     views.receive,
     wrote,
+    (news) => {
+      informedUntil = performance.now() + 4500
+      if (news.revision > revision || news.people !== peopleKey) wake()
+    },
   )
   function toggle(show = panel.inert) {
     if (!show) sheet.close()
@@ -276,6 +283,8 @@ export function attach(
     }
     if (peopleKey === next) return
     peopleKey = next
+    // Setting up a direct channel takes a few exchanges through the server. Hurry them along.
+    connectUntil = performance.now() + 4000
     for (const id of lastPulse.keys()) if (!person(id, room)) lastPulse.delete(id)
     html(
       'roster',
@@ -635,6 +644,9 @@ export function attach(
     cursor = next
     direct.send({ from: room.me, cursor })
     publishMotion()
+    // Any one sample can be lost, and the last is where the cursor rests. Send that one twice.
+    clearTimeout(settleTimer)
+    settleTimer = setTimeout(() => direct.send({ from: room.me, cursor }), 120)
   }
   function publishMotion() {
     if (!room.people.some(relayed)) return
@@ -655,6 +667,9 @@ export function attach(
       owner,
       relay: room.people.some(relayed),
       linked: direct.bridged(),
+      alone: owner && room.people.length === 1,
+      connecting: now < connectUntil,
+      informed: now < informedUntil,
       active: now < activeUntil,
       sending: dirty,
       drawing: !!chart.points?.length,
@@ -690,7 +705,7 @@ export function attach(
         payload.cursor = cursor
         dirty = false
       }
-      if (room.people.length > 1 && direct.needsRelay()) payload.relay = true
+      if ((owner || room.people.length > 1) && direct.needsRelay()) payload.relay = true
       markers.prepare(payload)
       const data = await request('sync', payload)
       if (stopped) return
@@ -701,6 +716,7 @@ export function attach(
       if (payload.trades || (owner && data.revision > revision && room.people.some(relayed)))
         direct.send({ refresh: true })
       apply(data)
+      if (owner) direct.beacon({ revision, people: peopleKey })
       direct.sync(data.people, performance.now() - started, data.relay)
       for (const p of data.people) {
         if (p.id === room.me || lastPulse.get(p.id) === p.seen) continue
@@ -740,6 +756,7 @@ export function attach(
     clearTimeout(writingTimer)
     if (!panel.inert) toggle(false)
     clearTimeout(sendTimer)
+    clearTimeout(settleTimer)
     clearTimeout(timer)
     direct.close()
     overlay.close()

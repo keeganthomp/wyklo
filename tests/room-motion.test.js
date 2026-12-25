@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { links } from '../src/rooms/links.ts'
+import { glideAt, glideTo } from '../src/rooms/pointers.ts'
 
 const relay = { server: { urls: 'turn:relay.test' }, lifeMs: 3_600_000 }
 function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
@@ -43,6 +44,7 @@ function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
   const views = []
   const typing = []
   const wake = t.mock.fn()
+  const news = []
   const direct = links(
     'host',
     me,
@@ -54,6 +56,7 @@ function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
     wake,
     (view) => views.push(view),
     (id) => typing.push(id),
+    (beacon) => news.push(beacon),
   )
   t.after(() => {
     direct.close()
@@ -66,7 +69,7 @@ function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
     ...Array.from({ length: 11 }, (_, i) => ({ id: String(i), offer: 'sdp' })),
   ]
   direct.sync(people, 0, relay)
-  return { configs, channels, received, direct, people, views, wake, typing }
+  return { configs, channels, received, direct, people, views, wake, typing, news }
 }
 const sample = (seq, from = 'spoof') => ({ from, seq, cursor: { symbol: 'SOL', p: [seq, 1] } })
 
@@ -93,6 +96,43 @@ test('host coalesces 11 guest streams, binds sender IDs and drops superseded mot
   direct.close()
   t.mock.timers.tick(9)
   assert.equal(channels[1].sent.length, 2)
+})
+test('only the host can tell guests what is new', (t) => {
+  const beacon = { revision: 4, people: 'host1' }
+  const host = connect(t, 'host', 'wyklo.motion.2')
+  host.direct.beacon(beacon)
+  assert.ok(host.channels.every(({ sent }) => sent.at(-1).news.revision === 4))
+  host.channels[0].push({ news: beacon })
+  assert.deepEqual(host.news, [])
+})
+test('guests hear the host’s news', (t) => {
+  const { channels, news } = connect(t, '0')
+  channels[0].push({ news: { revision: 4, people: 'host1' } })
+  assert.deepEqual(news, [{ revision: 4, people: 'host1' }])
+})
+test('a cursor moves at a steady pace between uneven samples and stops where it was left', () => {
+  // A hand moving one unit each millisecond, heard about every 33 ms with some jitter.
+  const jitter = [0, 9, -7, 4, -9, 8, 2, -5]
+  const arrivals = Array.from({ length: 40 }, (_, i) => [i * 33 + jitter[i % 8], i * 33])
+  let glide
+  let last
+  const steps = []
+  for (let now = 0; now < 1700; now += 16) {
+    while (arrivals.length && arrivals[0][0] <= now) {
+      const [at, x] = arrivals.shift()
+      glide = glideTo(glide, [x, 0], at)
+    }
+    if (!glide) continue
+    const [x] = glideAt(glide, now)
+    if (now > 400 && now < 1250) steps.push(x - last)
+    last = x
+  }
+  assert.ok(Math.min(...steps) > 0 && Math.max(...steps) < 28, steps.map(Math.round).join())
+  assert.equal(last, 39 * 33)
+  // After a pause the first move glides too, instead of jumping the whole way.
+  const moved = glideTo(glide, [2000, 0], 3000)
+  const [x] = glideAt(moved, 3016)
+  assert.ok(x > last && x < 1900)
 })
 test('guests skip echoes and stale motion independently per author', (t) => {
   const {
