@@ -62,8 +62,13 @@ If a usage check fails, the server gives no new passes until one succeeds, and l
 - **Down:** the app or a chart's candles fail from two regions. Google asks every minute from six places, through Cloudflare, so the checks keep working once `EDGE_KEY` is set.
 - **Failing requests:** five or more 5xx responses in five minutes.
 - **Logged errors:** more than ten in ten minutes, which usually means Helius or Birdeye is failing.
+- **New feedback:** someone wrote in from the app. A busy hour still sends one email.
 
 The checks stay within the free million runs a month. Google plans to charge for alert rules [no sooner than September 2027](https://cloud.google.com/products/observability/pricing). Errors that only happen in a visitor's browser are not covered. The checks run on Google Cloud too, so a wide Google outage could delay an alert.
+
+### Feedback
+
+Messages sent from the app land in the Firestore collection `feedback`, each with its text and time. Read and delete them in the [console](https://console.cloud.google.com/firestore). They never appear in the logs. `feedback` in [limits.ts](../../src/shared/limits.ts) sets how many one network and one server accept. Like rooms, feedback needs `EDGE_KEY`, and the app hides the form without it. The same words are kept once. These limits bound a flood from many networks at once, but it can use up the shared allowance until that refills.
 
 ### Keyless delivery
 

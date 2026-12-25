@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Email someone when wyklo.com goes down or starts failing. Run it once, or again
+# Email someone when wyklo.com goes down, starts failing or gets feedback. Run it once, or again
 # after changing a rule here: PROJECT=my-project ALERT_EMAIL=me@example.com bash scripts/alerts.sh
 # Leave ALERT_EMAIL out to keep whoever already gets them.
 set -euo pipefail
@@ -35,7 +35,7 @@ check() {
 check 'Wyklo app' wyklo.com /app
 check 'Wyklo charts' api.wyklo.com /api/candles/SOL/1D --headers=Origin=https://wyklo.com
 
-# Send one email when a problem starts and one when it ends.
+# Send one email when something starts and one when it ends, however much arrives between.
 policy() {
   local name=$1 filter=$2 limit=$3 duration=$4 aggregation=$5 advice=$6
   jq -n --arg name "$name" --arg filter "$filter" --argjson limit "$limit" --arg duration "$duration" \
@@ -75,6 +75,10 @@ policy 'Wyklo requests are failing' \
 policy 'Wyklo is logging errors' \
   "$service AND metric.type = \"logging.googleapis.com/log_entry_count\" AND metric.labels.log = \"run.googleapis.com/stderr\"" \
   10 0s "$(total 600s)" "More than ten errors in ten minutes, usually because Helius or Birdeye is failing. Check [the logs]($logs)."
+# The server's ordinary log holds one line for each new message and nothing else.
+policy 'Wyklo has new feedback' \
+  "$service AND metric.type = \"logging.googleapis.com/log_entry_count\" AND metric.labels.log = \"run.googleapis.com/stdout\"" \
+  0 0s "$(total 3600s)" "Someone wrote in. Read [the messages](https://console.cloud.google.com/firestore/databases/-default-/data/panel/feedback?project=$PROJECT)."
 
 # Only now drop what this run replaced, so a failed run leaves the old alerts working.
 for name in $old_policies; do g monitoring policies delete "$name"; done

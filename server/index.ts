@@ -6,6 +6,7 @@ import worker from '../worker/index.ts'
 import { createAppServer } from './http.ts'
 import { postgres } from './postgres.ts'
 import { alertApi } from './alert-api.ts'
+import { feedbackApi, feedbackStore } from './feedback.ts'
 import { marketData } from './market/index.ts'
 import type { Firestore } from '@google-cloud/firestore'
 
@@ -61,10 +62,11 @@ async function start() {
           return alertStore(await database())
         })
       : undefined
+    const feedback = feedbackApi(async (id, message) => feedbackStore(await database())(id, message))
     const server = createAppServer(
       worker,
       { rooms },
-      { alerts, market, edgeKey, network: emulator && 'local' },
+      { alerts, feedback, market, edgeKey, network: emulator && 'local' },
     )
     server.listen(Number(PORT || 8080), emulator ? '127.0.0.1' : '0.0.0.0')
     process.once('SIGTERM', () => {
