@@ -15,6 +15,10 @@ export interface MarketData {
 }
 const compress = promisify(gzip)
 const maxBacklog = 64 * 1024
+// An open stream keeps a replaced version running, and billed. Moving people on
+// every few minutes, each at their own moment, lets it stop soon after a release.
+const streamMs = { min: 2 * 60_000, max: 5 * 60_000 }
+const reconnectMs = 250
 // Never spend anything on candles that cannot exist.
 const isPage = (frame: Frame, page?: number) =>
   page === undefined ||
@@ -41,7 +45,16 @@ export function marketRoutes({ prices, history }: MarketData) {
       if (res.writableLength > maxBacklog) res.destroy()
     })
     const stopWatching = watching.enter(network)
+    const ending = setTimeout(
+      () => {
+        // A price sent after the end would be an error.
+        leave()
+        res.end(`retry: ${reconnectMs}\n\n`)
+      },
+      streamMs.min + Math.random() * (streamMs.max - streamMs.min),
+    )
     res.on('close', () => {
+      clearTimeout(ending)
       leave()
       stopWatching()
     })
