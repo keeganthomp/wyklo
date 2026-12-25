@@ -1,9 +1,9 @@
 import { reducedMotionQuery } from '../shared/motion.ts'
 import { palette } from '../shared/palette.ts'
-import { clamp } from '../shared/format.ts'
 import type { Drawing, Point } from '../chart/drawings.ts'
 import type { Chart } from '../chart/chart.ts'
 import { type Room, type Cursor, point, shape } from './protocol.ts'
+import { playback } from './playback.ts'
 
 // Cache the arrow and name on one small sheet, even when the label flips at an edge.
 function sprite(name: string, dpr: number) {
@@ -35,26 +35,6 @@ function sprite(name: string, dpr: number) {
   return { image, width, dpr }
 }
 
-// Samples arrive less often than the screen draws, and unevenly. Travel to each one in about the
-// time the next takes to come, so the cursor moves at a steady pace instead of in steps.
-interface Glide {
-  from: Point
-  to: Point
-  start: number
-  gap: number
-}
-export function glideAt({ from, to, start, gap }: Glide, now: number): Point {
-  const k = clamp((now - start) / (gap * 1.1), 0, 1)
-  return [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k]
-}
-export function glideTo(last: Glide | undefined, to: Point, now: number): Glide {
-  if (!last) return { from: to, to, start: now, gap: 16 }
-  const wait = now - last.start
-  // A longer wait means the hand stopped, which says nothing about the next sample.
-  const gap = wait < 300 ? last.gap + (Math.min(wait, 120) - last.gap) * 0.25 : last.gap
-  return { from: glideAt(last, now), to, start: now, gap }
-}
-
 // Separate surface keeps remote cursors off both the candle and local crosshair paths.
 export function pointers(chart: Chart, room: Room) {
   const layer = document.createElement('canvas')
@@ -63,7 +43,11 @@ export function pointers(chart: Chart, room: Room) {
   const c = layer.getContext('2d')!
   const states = new Map<
     string,
-    Omit<Cursor, 'p'> & { glide: Glide; sprite?: ReturnType<typeof sprite> }
+    Pick<Cursor, 'symbol' | 'line'> & {
+      track: ReturnType<typeof playback>
+      at: number
+      sprite?: ReturnType<typeof sprite>
+    }
   >()
   // Hold a bounded, non-authoritative preview across the gap between pen-up and sync.
   const finishing = new Map<string, { line: Drawing; symbol: Chart['sym']; until: number }>()
@@ -122,17 +106,17 @@ export function pointers(chart: Chart, room: Room) {
     }
     for (const [id, s] of states) {
       const user = room.people.find((p) => p.id === id)
-      if (!user || s.symbol !== chart.sym || now - s.glide.start > 3200) {
+      if (!user || s.symbol !== chart.sym || now - s.at > 3200) {
         states.delete(id)
         continue
       }
       // A quiet cursor fades instead of blinking out.
-      const alpha = Math.min(1, (3200 - now + s.glide.start) / 400)
-      nextExpiry = Math.min(nextExpiry, s.glide.start + (alpha < 1 ? 3210 : 2810))
+      const alpha = Math.min(1, (3200 - now + s.at) / 400)
+      nextExpiry = Math.min(nextExpiry, s.at + (alpha < 1 ? 3210 : 2810))
       if (alpha < 1 && !reduced.matches) redraw()
-      const { to } = s.glide
-      const p = s.line || reduced.matches ? to : glideAt(s.glide, now)
-      if (p[0] !== to[0] || p[1] !== to[1]) redraw()
+      const { p, moving } =
+        s.line || reduced.matches ? { p: s.track.latest(), moving: false } : s.track.at(now)
+      if (moving) redraw()
       const x = tx(p[0])
       const py = y(p[1])
       if (!Number.isFinite(x + py)) continue
@@ -175,6 +159,7 @@ export function pointers(chart: Chart, room: Room) {
       p: cursor.p,
       symbol: chart.sym,
       line: user.draw ? shape(cursor.line, true) : undefined,
+      t: Number.isFinite(cursor.t) ? cursor.t : undefined,
     }
     const at = performance.now()
     const uid = cursor.line?.uid
@@ -187,15 +172,17 @@ export function pointers(chart: Chart, room: Room) {
       return data
     }
     const state = states.get(id)
-    const { p, symbol, line } = data
-    const last = state?.symbol === symbol ? state.glide : undefined
-    states.set(id, { symbol, line, glide: glideTo(last, p, at), sprite: state?.sprite })
+    const { p, symbol, line, t } = data
+    const track = state?.symbol === symbol ? state.track : playback()
+    track.push(p, at, t)
+    states.set(id, { symbol, line, track, at, sprite: state?.sprite })
     redraw()
     return data
   }
   return {
     receive,
     redraw,
+    count: () => states.size,
     reconcile() {
       for (const [id, draft] of finishing)
         if (chart.drawings.some((l) => l.uid === draft.line.uid)) {
@@ -237,5 +224,5 @@ export function position(chart: Chart) {
                 : [points[0], preview],
         }
       : undefined
-  return { p, symbol: chart.sym, line } satisfies Cursor
+  return { p, symbol: chart.sym, line, t: performance.now() } satisfies Cursor
 }

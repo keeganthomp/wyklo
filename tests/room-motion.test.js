@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { links } from '../src/rooms/links.ts'
-import { glideAt, glideTo } from '../src/rooms/pointers.ts'
+import { playback } from '../src/rooms/playback.ts'
 
 const relay = { server: { urls: 'turn:relay.test' }, lifeMs: 3_600_000 }
 function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
@@ -110,29 +110,48 @@ test('guests hear the host’s news', (t) => {
   channels[0].push({ news: { revision: 4, people: 'host1' } })
   assert.deepEqual(news, [{ revision: 4, people: 'host1' }])
 })
-test('a cursor moves at a steady pace between uneven samples and stops where it was left', () => {
-  // A hand moving one unit each millisecond, heard about every 33 ms with some jitter.
-  const jitter = [0, 9, -7, 4, -9, 8, 2, -5]
-  const arrivals = Array.from({ length: 40 }, (_, i) => [i * 33 + jitter[i % 8], i * 33])
-  let glide
-  let last
-  const steps = []
-  for (let now = 0; now < 1700; now += 16) {
-    while (arrivals.length && arrivals[0][0] <= now) {
-      const [at, x] = arrivals.shift()
-      glide = glideTo(glide, [x, 0], at)
+// A hand moving one unit each millisecond. Each sample is [arrival, sent], by two unrelated clocks.
+function replay(arrivals, until) {
+  const track = playback()
+  const frames = []
+  const queue = arrivals.toSorted((a, b) => a[0] - b[0])
+  for (let now = queue[0][0]; now < until; now += 16) {
+    while (queue.length && queue[0][0] <= now) {
+      const [at, x] = queue.shift()
+      track.push([x, 0], at, x + 5e6)
     }
-    if (!glide) continue
-    const [x] = glideAt(glide, now)
-    if (now > 400 && now < 1250) steps.push(x - last)
-    last = x
+    const { p, moving } = track.at(now)
+    frames.push({ now, x: p[0], moving })
   }
-  assert.ok(Math.min(...steps) > 0 && Math.max(...steps) < 28, steps.map(Math.round).join())
-  assert.equal(last, 39 * 33)
-  // After a pause the first move glides too, instead of jumping the whole way.
-  const moved = glideTo(glide, [2000, 0], 3000)
-  const [x] = glideAt(moved, 3016)
-  assert.ok(x > last && x < 1900)
+  return { track, frames }
+}
+test('a cursor keeps an even pace through jitter and lost samples, then rests where it was left', () => {
+  const jitter = [0, 9, 2, 12, 5, 14, 1, 7]
+  const arrivals = Array.from({ length: 200 }, (_, i) => [1040 + i * 16 + jitter[i % 8], i * 16])
+  const { frames } = replay(
+    arrivals.filter((_, i) => i % 23 !== 7),
+    4600,
+  )
+  const middle = frames.filter(({ now }) => now > 1700 && now < 4100)
+  const steps = middle.slice(1).map(({ x }, i) => x - middle[i].x)
+  assert.ok(Math.min(...steps) > 11 && Math.max(...steps) < 18, steps.map(Math.round).join())
+  // Close behind the hand, on a connection that takes 40 to 54 ms.
+  assert.ok(middle.every(({ now, x }) => now - 1000 - x < 110))
+  assert.equal(frames.at(-1).x, 199 * 16)
+  assert.equal(frames.at(-1).moving, false)
+})
+test('a cursor leaves a rest promptly and survives a restarted clock', () => {
+  const { track, frames } = replay(
+    [
+      [1000, 0],
+      [3000, 2000],
+    ],
+    3200,
+  )
+  assert.ok(frames.every(({ now, x }) => now >= 3000 || x === 0))
+  assert.equal(frames.at(-1).x, 2000)
+  track.push([7, 7], 3300, 12)
+  assert.deepEqual(track.at(3316), { p: [7, 7], moving: false })
 })
 test('guests skip echoes and stale motion independently per author', (t) => {
   const {

@@ -85,6 +85,8 @@ export interface Peer {
   answer?: string
 }
 export interface Cursor {
+  // When it was there, by the sender's clock.
+  t?: number
   p: Point
   symbol: Ticker
   line?: Drawing
