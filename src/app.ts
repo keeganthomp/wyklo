@@ -199,7 +199,7 @@ function isFresh(t?: number) {
 function clock() {
   if (document.hidden) return
   scrollBack()
-  setText($('time'), new Date().toISOString().slice(11, 16) + ' UTC')
+  setText($('time'), new Date(market.now()).toISOString().slice(11, 16) + ' UTC')
   const q = market.quotes[symbol]
   const ok = isFresh(market.current?.updated) && fresh(q) !== undefined
   const feed = $('feed')
@@ -407,11 +407,7 @@ function focus() {
 }
 on('expand', focus)
 on('auto', () => {
-  chart.room?.detach?.()
-  chart.stopMotion()
-  chart.scale = 1
-  chart.panY = 0
-  chart.render()
+  chart.autoScale()
   clock()
 })
 on('log', () => {
@@ -595,8 +591,8 @@ document.addEventListener('keydown', (e) => {
     else if (!$('tools').inert) drawingTools(false)
     else if (body.classList.contains('focus')) focus()
   }
-  if (k === '+' || k === '=') chart.zoom(0.82)
-  if (k === '-') chart.zoom(1.2)
+  if (k === '+' || k === '=') chart.glideZoom(0.82)
+  if (k === '-') chart.glideZoom(1.2)
   if (k === '0') $('chartTab').click()
   const interval = frameKeys[Number(k) - 1]
   if (interval || Object.hasOwn(commands, k)) {

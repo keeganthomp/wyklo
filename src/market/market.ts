@@ -205,9 +205,14 @@ export class Market {
   frame!: Frame
   key!: string
   private readonly live = livePrices((prices) => this.receive(prices), {
-    shares: (shares) => this.receiveShares(shares),
-    opens: (opens) => this.receiveOpens(opens),
+    shares: (shares: Partial<Record<Ticker, number>>) => this.receiveShares(shares),
+    opens: (opens: Partial<Record<Ticker, number>>) => this.receiveOpens(opens),
+    time: (ms: number) => {
+      if (Number.isFinite(ms)) this.ahead = Date.now() - ms
+    },
   })
+  // How far this device's clock runs ahead of the server's. Candles follow the server's.
+  private ahead = 0
   private shares: Partial<Record<Ticker, number>> = {}
   // Every market's price 24 hours ago, whether or not its chart has loaded.
   private readonly opens: Partial<Record<Ticker, number>> = {}
@@ -231,6 +236,10 @@ export class Market {
   }
   get warmup() {
     return this.current?.warmup || empty
+  }
+  // The time by the server's clock.
+  now(at = Date.now()) {
+    return at - this.ahead
   }
   get current() {
     return this.cache.get(this.key)
@@ -442,7 +451,7 @@ export class Market {
       if (signal.aborted || !normalize(bars, step)) return
       const now = Date.now()
       // The server keeps its last good copy through an outage. Show it as saved.
-      const updated = now - read < step * 1000 + 120000 ? now : 0
+      const updated = this.now(now) - read < step * 1000 + 120000 ? now : 0
       if (!updated && existing) return
       let next: History = { bars, warmup, updated, known: read / 1000 }
       const { goal } = this
@@ -458,7 +467,7 @@ export class Market {
       next = join(held, next, step)
       const old = this.quotes[symbol]
       const price = fresh(old)
-      if (price !== undefined) updateBar(next, step, price, old!.tickTime! / 1000)
+      if (price !== undefined) updateBar(next, step, price, this.now(old!.tickTime) / 1000)
       if (held?.updated && held.bars.at(-1)![0] > next.bars.at(-1)![0]) return
       this.cache.set(key, { ...next, bars: merge(held, next) })
       if (!updated) return
@@ -531,7 +540,8 @@ export class Market {
       const entry = this.cache.get(key)
       if (!entry?.updated) continue
       const size = entry.bars.length
-      if (!updateBar(entry, frames[f], price, time / 1000) || size === entry.bars.length) continue
+      if (!updateBar(entry, frames[f], price, this.now(time) / 1000) || size === entry.bars.length)
+        continue
       // Background ticks can run for days without a history refresh. Preserve
       // a full UTC session for VWAP and leave the visible chart's anchors alone.
       const limit = Math.max(historySize, daySeconds / frames[f])

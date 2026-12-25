@@ -8,8 +8,17 @@ import { clamp, levelInput, price } from '../shared/format.ts'
 
 const levels = ['', 'Open', 'High', 'Low', 'Close']
 const holdMs = 175
+// A wheel or trackpad gesture ends after this long without an event.
+const wheelPauseMs = 150
 const clickRadius = 2
-export const candleWidth = (dx: number) => Math.max(1, Math.round(dx * 0.66))
+// Whole screen pixels, both odd or both even, so every wick sits in the exact middle of its body.
+export function candleWidths(dx: number, dpr = 1): [wick: number, body: number] {
+  const width = dx * dpr * 0.66
+  const wick = Math.max(1, Math.min(Math.floor(dpr), Math.round(width)))
+  let body = wick + 2 * Math.max(0, Math.round((width - wick) / 2))
+  if (body > wick && body > dx * dpr - 1) body -= 2
+  return [wick / dpr, body / dpr]
+}
 
 // Compare both axes in pixels. A body edge can be nearer than a wick at the exact pointer price.
 function nearestLevel(
@@ -20,7 +29,7 @@ function nearestLevel(
   dx = 0,
 ) {
   const candles = !chart || chart.opts.type === 'candles'
-  const body = chart && candles ? Math.max(0, dx - candleWidth(chart.dx) / 2) : dx
+  const body = chart && candles ? Math.max(0, dx - candleWidths(chart.dx, chart.dpr)[1] / 2) : dx
   let best = 0
   let distance = chart ? (chart.touching ? 14 : 8) ** 2 : Infinity
   for (let i = candles ? 1 : 4; i <= 4; i++) {
@@ -139,6 +148,7 @@ export function bindControls(chart: Chart) {
   let dragState: ReturnType<typeof beginDrag> | null = null
   let hoverFrame = 0
   let drawingClick = false
+  let wheeled = { at: -Infinity, sideways: false }
   el.onkeydown = (e) => {
     if (!touches.size) inspectKey(chart, e)
   }
@@ -206,13 +216,18 @@ export function bindControls(chart: Chart) {
     if (chart.selection) chart.deselect()
     if (chart.pinned) chart.unpin(false)
     const [x] = pos(e)
+    // Keep to the direction a swipe started in, so a slightly crooked pan never zooms.
+    const across = Math.abs(e.deltaX)
+    const along = Math.abs(e.deltaY)
+    const bias = e.timeStamp - wheeled.at < wheelPauseMs ? (wheeled.sideways ? 3 : 1 / 3) : 1
+    wheeled = { at: e.timeStamp, sideways: across * bias > along }
     if (x > chart.W) {
       const scale = clamp(chart.scale * Math.exp(-e.deltaY * 0.002), 0.3, 6)
       if (scale !== chart.scale) {
         chart.scale = scale
         chart.render()
       }
-    } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    } else if (wheeled.sideways) {
       // A zoom earlier in the same wheel burst can still be waiting for paint.
       const count = clamp(chart.count ?? chart.visible, 12, chart.most)
       const offset = clamp(chart.offset - e.deltaX / chart.dx, 0, chart.bars.length - count)
@@ -220,15 +235,34 @@ export function bindControls(chart: Chart) {
         chart.offset = offset
         chart.render()
       }
-    } else chart.zoom(Math.exp(clamp(e.deltaY * 0.0016, -0.45, 0.45)), x)
+    } else {
+      // Browsers report a trackpad pinch as a wheel with Ctrl held, in hundredths of its scale.
+      const factor = Math.exp(clamp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0016), -0.45, 0.45))
+      if (chart.zooming || (along >= 40 && !e.ctrlKey)) chart.glideZoom(factor, x)
+      else chart.zoom(factor, x)
+    }
     // Scrolling into a boundary can still dismiss a pin or drawing handles.
     if (clearOverlay && !chart.queued) refresh()
   }
   el.ondblclick = (e) => {
     if (drawingClick || chart.tool !== 'cross' || e.target === chart.latest) return
+    if (pos(e)[0] >= chart.W) return chart.autoScale()
     chart.reset()
     chart.events.custom()
   }
+  // Safari reports a trackpad pinch as its own gesture. On touch screens the pointers cover it.
+  let pinch = 1
+  el.addEventListener?.('gesturestart', (e) => {
+    e.preventDefault()
+    pinch = 1
+  })
+  el.addEventListener?.('gesturechange', (e) => {
+    e.preventDefault()
+    const { scale } = e as Event & { scale: number }
+    if (touches.size || !chart.dx || chart.awaitingProjection) return
+    chart.zoom(pinch / scale, pos(e as MouseEvent)[0])
+    pinch = scale
+  })
   el.onpointerdown = (e) => {
     if (!chart.bars.length || !chart.x || chart.awaitingProjection) return
     if (e.target === chart.latest || touches.size >= 2 || e.button > 0) return
@@ -275,6 +309,7 @@ export function bindControls(chart: Chart) {
     const prev = touches.get(e.pointerId)
     if (!prev && (touches.size || e.pointerType === 'touch')) return
     const p = pos(e)
+    if (!prev) el.style.cursor = p[0] >= chart.W ? 'ns-resize' : p[1] >= chart.H ? 'ew-resize' : ''
     if (prev) {
       touches.set(e.pointerId, p)
       if (touches.size === 2) {
@@ -351,7 +386,11 @@ export function bindControls(chart: Chart) {
         pan,
       } = drag
       if (x >= chart.W) chart.scale = clamp(scale * Math.exp((y - p[1]) * 0.006), 0.3, 6)
-      else {
+      else if (y >= chart.H && !drag.touch) {
+        chart.zoom(Math.exp((panX - p[0]) * 0.005))
+        drag.panX = p[0]
+        return
+      } else {
         const next = clamp(chart.offset + (p[0] - panX) / chart.dx, 0, chart.bars.length - chart.visible)
         drag.panX = p[0]
         if (next === chart.offset && chart.scale === 1) {
@@ -414,7 +453,7 @@ export function bindControls(chart: Chart) {
       chart.glide = {
         start: performance.now(),
         offset: chart.offset,
-        velocity: clamp(drag.velocity, -1.6, 1.6),
+        velocity: clamp(drag.velocity, -3, 3),
       }
       chart.render()
     }

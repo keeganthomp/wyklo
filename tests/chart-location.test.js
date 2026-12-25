@@ -17,6 +17,7 @@ import { fixtureBars } from './fixtures.js'
 
 function chartAt(width, bars = fixtureBars()) {
   const chart = Object.assign(Object.create(Chart.prototype), {
+    dpr: 1,
     c: createCanvas(width, 420).getContext('2d'),
     opts: { type: 'candles', grid: true, enabled: [] },
     ticks: new Map(),

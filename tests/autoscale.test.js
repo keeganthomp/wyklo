@@ -10,6 +10,8 @@ import { fixtureBars } from './fixtures.js'
 function replay(bars, log) {
   function noop() {}
   const chart = Object.assign(Object.create(Chart.prototype), {
+    dpr: 1,
+    count: 42,
     opts: { ...defaults, log },
     c: new Proxy({ measureText: () => ({ width: 40 }) }, { get: (obj, key) => obj[key] ?? noop }),
     w: 390,
