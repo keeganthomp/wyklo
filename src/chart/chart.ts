@@ -167,8 +167,9 @@ interface ChartEvents {
 export class Chart {
   readonly opts: ChartOptions
   readonly events: ChartEvents
-  // Part of a longer page, so an upright scroll moves the page and not the zoom.
-  readonly inPage: boolean
+  // Set where the chart is part of a longer page. An upright scroll then moves the page and not
+  // the zoom, and candles start this far apart, so they line up with the ones the page came with.
+  readonly inPage?: { spacing(width: number): number }
   readonly el = $('plot')
   readonly legend = $('legend')
   readonly latest = $('return')
@@ -270,7 +271,7 @@ export class Chart {
   declare touching: boolean
   declare bypass: boolean
   declare snapped: ReturnType<typeof snapTarget>
-  constructor(options: ChartOptions, events: ChartEvents, inPage = false) {
+  constructor(options: ChartOptions, events: ChartEvents, inPage?: Chart['inPage']) {
     this.opts = options
     this.events = events
     this.inPage = inPage
@@ -555,7 +556,9 @@ export class Chart {
   }
   // Until someone zooms, candles are a whole number of screen pixels apart, so every gap matches.
   private evenCount(width: number, small: boolean) {
-    const spacing = this.align(spacingFor(width, clamp(width / 10.3, small ? 42 : 72, 136)))
+    const spacing =
+      this.inPage?.spacing(this.w) ??
+      this.align(spacingFor(width, clamp(width / 10.3, small ? 42 : 72, 136)))
     return countFor(width, spacing)
   }
   private layout(size: number) {

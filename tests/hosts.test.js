@@ -8,7 +8,7 @@ import { apiOrigin, apiUrl, siteOrigin } from '../src/shared/hosts.ts'
 import { demoMarket } from './demo-market.mjs'
 
 const page =
-  '<head><link rel="preload" as="fetch" href="/api/candles/SOL/15m" crossorigin></head><body></body>'
+  '<head><link rel="preload" as="fetch" href="/api/candles/BTC/15m" crossorigin></head><body></body>'
 
 async function serve(t) {
   const seen = []
@@ -110,8 +110,8 @@ test('production pages preload history from the API host and other addresses kee
   const { send } = await serve(t)
   const preview = 'https://wyklo.example.run.app'
   for (const [origin, href] of [
-    [siteOrigin, apiOrigin + '/api/candles/SOL/15m'],
-    [preview, '/api/candles/SOL/15m'],
+    [siteOrigin, apiOrigin + '/api/candles/BTC/15m'],
+    [preview, '/api/candles/BTC/15m'],
   ]) {
     const { body, headers } = await send(origin, '/app')
     assert.ok(body.includes(`href="${href}"`))
@@ -119,7 +119,7 @@ test('production pages preload history from the API host and other addresses kee
     assert.equal(headers['access-control-allow-origin'], undefined)
   }
   // Once the server holds the first chart, the page brings it along instead.
-  await send(preview, '/api/candles/SOL/15m')
+  await send(preview, '/api/candles/BTC/15m')
   const { body } = await send(siteOrigin, '/app')
   assert.doesNotMatch(body, /preload/)
   const [, chart] = /<script type="application\/json" id="firstChart">(.+?)<\/script>/.exec(body)
@@ -127,5 +127,5 @@ test('production pages preload history from the API host and other addresses kee
   assert.ok((await send(siteOrigin, '/')).body.includes(chart))
   // Pages never gain cross-origin access through the site host itself.
   const foreign = { origin: siteOrigin, 'sec-fetch-site': 'cross-site' }
-  assert.equal((await send(preview, '/api/candles/SOL/15m', foreign)).status, 403)
+  assert.equal((await send(preview, '/api/candles/BTC/15m', foreign)).status, 403)
 })

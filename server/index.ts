@@ -8,6 +8,7 @@ import { postgres } from './postgres.ts'
 import { alertApi } from './alert-api.ts'
 import { feedbackApi, feedbackStore } from './feedback.ts'
 import { marketData } from './market/index.ts'
+import { firstChart } from '../src/market/feed.ts'
 import type { Firestore } from '@google-cloud/firestore'
 
 // Open price streams would hold the server up. Browsers reconnect to its replacement.
@@ -15,6 +16,8 @@ const endStreams = (server: Server) => setTimeout(() => server.closeAllConnectio
 
 async function start() {
   const market = marketData(process.env)
+  // Have the first chart ready, so the homepage can always bring it along.
+  market?.history.read(firstChart.symbol, firstChart.frame).catch(() => {})
   const { INSTANCE_CONNECTION_NAME, DB_USER, JUPITER_API_KEY, HELIUS_API_KEY, LIVE_TRADING, PORT } =
     process.env
   const liveTrading = LIVE_TRADING === 'true'

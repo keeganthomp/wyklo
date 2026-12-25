@@ -80,7 +80,7 @@ export const sketches = poses.map((pose) => {
 const plots = poses.map(plot)
 const flat = plot({ ...poses[0], main: () => 0.5, other: () => 0.5 })
 
-export const ease = (t: number) => (t < 0.5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2)
+const ease = (t: number) => (t < 0.5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2)
 
 // One drawing changes shape between the three descriptions.
 export function figure(svg: SVGSVGElement, motion: MediaQueryList) {

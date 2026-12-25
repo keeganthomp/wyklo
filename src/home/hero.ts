@@ -5,13 +5,13 @@ import { Market, fresh, validUntil } from '../market/market.ts'
 import { price } from '../shared/format.ts'
 import { showChange, showPrice } from '../shared/motion.ts'
 import { $ } from '../ui/dom.ts'
+import { spacing } from './snapshot.ts'
 
 const { symbol, frame } = firstChart
 const ignore = () => {}
 
-// The app's own chart, on the homepage. Nothing appears until there are candles to show.
-// `appear` gets the line the price follows, so the drawing above can settle into it.
-export function openHero(appear: (line: (x: number) => number) => void) {
+// The app's own chart, on the homepage. It takes over from the candles the page came with.
+export function openHero(appear: () => void) {
   const plot = $('plot')
   let shown = false
   let expiry: ReturnType<typeof setTimeout> | undefined
@@ -27,15 +27,18 @@ export function openHero(appear: (line: (x: number) => number) => void) {
         if (chart.size && chart.start < chart.visible) market.older()
       },
     },
-    true,
+    { spacing },
   )
   const market = new Market(update, undefined, true)
-  function close(x: number) {
-    const last = chart.size - 1
-    const at = Math.min(last, Math.max(0, chart.start + x / chart.dx - 0.5))
-    const i = Math.floor(at)
-    const from = chart.y(chart.bars[i][4])
-    return from + (chart.y(chart.bars[Math.min(last, i + 1)][4]) - from) * (at - i)
+  // Let the candles finish rising first, unless someone reaches for the chart.
+  async function reveal() {
+    const rising = $('snapshot').getAnimations({ subtree: true })
+    const touched = new Promise((resolve) =>
+      plot.addEventListener('pointerdown', resolve, { once: true }),
+    )
+    await Promise.race([touched, Promise.allSettled(rising.map((a) => a.finished))])
+    plot.classList.add('drawn', 'shown')
+    appear()
   }
   function update() {
     const { bars, warmup } = market
@@ -44,11 +47,10 @@ export function openHero(appear: (line: (x: number) => number) => void) {
     chart.setData(symbol, frame, bars, warmup, quote?.price)
     if (!shown) {
       shown = true
-      // Measure and draw it now, so there is a line to follow.
+      // Draw it now rather than a frame later.
       chart.resize()
       chart.paint()
-      plot.classList.add('shown')
-      appear(close)
+      void reveal()
     }
     if (!quote) return
     showPrice($('price'), price(symbol, quote.price))

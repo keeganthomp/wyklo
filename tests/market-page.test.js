@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { test } from 'node:test'
 import { createAppServer } from '../server/http.ts'
-import { marketQuote } from '../server/market/page.ts'
+import { drawHome, marketQuote } from '../server/market/page.ts'
+import { layouts, sliceSize } from '../src/home/snapshot.ts'
 import { daySeconds } from '../src/market/timeline.ts'
 import { demoMarket } from './demo-market.mjs'
 
@@ -64,4 +65,19 @@ test('market pages carry fresh figures and still load when the provider fails', 
   assert.equal(reads, 2)
   assert.match(await get('/charts'), /<!--quote-->/)
   assert.equal(reads, 2)
+})
+
+test('the homepage arrives with its chart drawn, and without old prices', () => {
+  const page =
+    '<div id="plot"><div id="snapshot" aria-hidden="true"></div><b id="price"></b><span id="change"></span></div>'
+  const drawn = drawHome(page, history(400), now)
+  assert.match(drawn, /id="plot" class="drawn"/)
+  assert.match(drawn, /id="price">\$110\.00<.*class="positive">\+10\.00%/)
+  // Every candle is there once for each layout, in slices that rise together.
+  for (const { sent } of Object.values(layouts)) {
+    const slices = Math.ceil(sent / sliceSize)
+    assert.ok(drawn.includes(`--back:${slices - 1}"`))
+  }
+  assert.doesNotMatch(drawn, /NaN|Infinity|undefined/)
+  assert.equal(drawHome(page, history(400), now + 2 * daySeconds * 1000), page)
 })

@@ -11,7 +11,7 @@ import { allowances, deadlines, occupancy, payOff, waitFor } from './allowances.
 import { sha256 } from './hash.ts'
 import type { History } from './market/history.ts'
 import { marketRoutes, type MarketData } from './market/routes.ts'
-import { marketQuote } from './market/page.ts'
+import { drawHome, marketQuote } from './market/page.ts'
 import { marketPath, symbols } from '../src/market/assets.ts'
 import { encodeHistory, firstChart } from '../src/market/feed.ts'
 import { traffic } from '../src/shared/limits.ts'
@@ -280,10 +280,10 @@ export function createAppServer(
       if (cacheable) res.setHeader('vary', 'Accept-Encoding')
       const zipped = cacheable && acceptsGzip(req.headers['accept-encoding'])
       const isApp = path === '/app' || path === '/app.html' || path.startsWith('/room/')
+      const isHome = path === '/'
+      // The app reads a chart that is past due again. The homepage shows it until then.
       const chart =
-        isApp || path === '/'
-          ? market?.history.held(firstChart.symbol, firstChart.frame, true)
-          : undefined
+        isApp || isHome ? market?.history.held(firstChart.symbol, firstChart.frame, isApp) : undefined
       const entry = zipped ? compressed.get(path) : undefined
       let body = entry?.origin === origin && entry.chart === chart ? entry.body : undefined
       let encoded = !!body
@@ -291,6 +291,7 @@ export function createAppServer(
         if (isApp || chart) {
           let page = await response.text()
           if (isApp && !liveTrading) page = page.replace('<head>', '<head>' + meta)
+          if (isHome && chart) page = drawHome(page, chart)
           // Send a new visitor's first chart along if it is ready. Otherwise the early request
           // for it must match the URL the script asks for.
           if (chart)

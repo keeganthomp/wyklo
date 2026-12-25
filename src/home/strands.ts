@@ -27,8 +27,6 @@ interface Mood {
   calm?: number
   // The noise also settles around a pointer, in fractions of the width.
   focus?: { x: number; strength: number }
-  // Another line to become, in pixels, and how far along that is from 0 to 1.
-  target?: { line: (x: number) => number; part: number }
 }
 
 // The line every strand resolves into, as a fraction of the height.
@@ -59,7 +57,7 @@ type Surface = Pick<
 
 // The homepage, reduced-motion view and social card share one seeded drawing.
 export function strands(ctx: Surface, w: number, h: number, mood: Mood = {}) {
-  const { time = 0, target } = mood
+  const { time = 0 } = mood
   const step = 4
   const count = Math.ceil(w / step) + 1
   const middle = new Float32Array(count)
@@ -68,9 +66,6 @@ export function strands(ctx: Surface, w: number, h: number, mood: Mood = {}) {
     const u = (i * step) / w
     middle[i] = course(u, time) * h
     spread[i] = noise(u, mood) * h
-    if (!target) continue
-    middle[i] += (target.line(i * step) - middle[i]) * target.part
-    spread[i] *= 1 - target.part
   }
   const fade = ctx.createLinearGradient(0, 0, w, 0)
   fade.addColorStop(0, palette.ink + '38')

@@ -86,14 +86,75 @@ h2 {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  --axis: 80px;
+  --rise: 74px;
+  --gap: 30px;
   visibility: hidden;
   user-select: none;
   -webkit-user-select: none;
   touch-action: pan-y;
   cursor: crosshair;
 }
-#plot.shown {
+#plot.drawn {
   visibility: visible;
+}
+/* Candles drawn by the server, where the chart in chart.ts will draw them once it runs. */
+#snapshot,
+#snapshot div {
+  position: absolute;
+  inset: 0;
+}
+#snapshot {
+  right: var(--axis);
+  bottom: 31px;
+}
+#snapshot i {
+  position: absolute;
+  inset: 0 calc(round(max(var(--gap), 4.489%), 1px) + var(--back) * var(--slice)) 0 auto;
+  width: var(--slice);
+}
+#snapshot svg {
+  position: absolute;
+  left: 0;
+  top: min(21%, var(--rise));
+  width: 100%;
+  height: calc(87% - min(21%, var(--rise)) - 22px);
+  overflow: visible;
+}
+#snapshot .volume {
+  top: 87%;
+  height: 13%;
+  opacity: 0.28;
+}
+#snapshot path {
+  fill: currentColor;
+  stroke: currentColor;
+  vector-effect: non-scaling-stroke;
+}
+#snapshot .volume path {
+  stroke: none;
+}
+#snapshot .phone {
+  display: none;
+}
+#plot > canvas {
+  transition: opacity 0.35s ease-out;
+}
+#plot:not(.shown) > canvas {
+  opacity: 0;
+}
+@media (max-width: 569px) {
+  #plot {
+    --axis: 74px;
+    --rise: 59px;
+    --gap: 24px;
+  }
+  #snapshot .phone {
+    display: block;
+  }
+  #snapshot .wide {
+    display: none;
+  }
 }
 #quote,
 #hint,
@@ -475,9 +536,20 @@ footer {
   .charted .intro {
     justify-self: start;
   }
+  /* Four prices need two lines here, so a reading stands in for the quote. */
+  #plot:has(.reading) #quote {
+    visibility: hidden;
+  }
+  #legend {
+    top: 0;
+    max-width: 205px;
+  }
+  #plot .dataCredit {
+    top: 26px;
+  }
   #plot .dataCredit,
   #return {
-    right: 68px;
+    right: 80px;
   }
   .intro {
     width: min(100%, 22rem);
@@ -548,35 +620,31 @@ footer {
     font-size: 1.08rem;
   }
 }
-/* The price needs the whole first line. */
 @media (max-width: 374px) {
+  #hint {
+    display: none;
+  }
   #plot .dataCredit {
-    top: 26px;
+    top: 42px;
+    left: var(--edge-space);
+    right: auto;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
   :root {
     scroll-behavior: smooth;
   }
-  /* The newest candles come first, along the line the drawing settles into. */
-  #plot.shown {
-    animation: appear 1.1s 0.35s var(--ease) both;
-    mask: linear-gradient(270deg, #000 33%, transparent 67%) 0 / 300% 100%;
+  /* A wave from the oldest candle to the newest. Only the compositor's properties change, so it
+     stays smooth while scripts load. */
+  #snapshot i {
+    transform-origin: 50% 87%;
+    animation: rise 0.6s calc((1 - var(--back) / var(--slices)) * 0.3s - 0.08s)
+      cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
-  #plot.shown + #strands {
-    animation: leave 0.45s 0.65s ease-in both;
-  }
-  @keyframes appear {
+  @keyframes rise {
     from {
-      mask-position: 0;
-    }
-    to {
-      mask-position: 100%;
-    }
-  }
-  @keyframes leave {
-    to {
       opacity: 0;
+      transform: translateY(14px) scaleY(0.7);
     }
   }
 }

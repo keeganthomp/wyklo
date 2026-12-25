@@ -31,6 +31,7 @@ for (const key of await readdir('public')) {
 const instant = process.argv.includes('--instant')
 // Where its vault's gate is, for real trades on devnet. Without one it runs on pretend money.
 const gate = process.env.INSTANT_GATE ?? ''
+// Build each entry independently so the homepage doesn't import the workspace cache.
 const client = (entryPoints: string[]) =>
   build({
     entryPoints,
@@ -46,15 +47,9 @@ const client = (entryPoints: string[]) =>
     target: 'es2022',
     define: { __INSTANT__: String(instant), __GATE__: JSON.stringify(gate) },
   })
-const [app, market, push] = await Promise.all([
-  // The homepage shares the chart's code, so opening the app afterwards fetches less.
-  client([
-    'src/app.ts',
-    'src/style.css',
-    'src/home/home.ts',
-    'src/home/home.css',
-    ...(instant ? ['src/instant/instant.css'] : []),
-  ]),
+const [app, home, market, push] = await Promise.all([
+  client(['src/app.ts', 'src/style.css', ...(instant ? ['src/instant/instant.css'] : [])]),
+  client(['src/home/home.ts', 'src/home/home.css']),
   client(['src/home/market.ts', 'src/home/market.css']),
   build({
     entryPoints: ['src/alert-worker.ts'],
@@ -66,11 +61,13 @@ const [app, market, push] = await Promise.all([
   }),
 ])
 include('alert-worker.js', push.outputFiles[0].text)
-for (const file of [...app.outputFiles, ...market.outputFiles]) include(basename(file.path), file.text)
+for (const file of [...app.outputFiles, ...home.outputFiles, ...market.outputFiles])
+  include(basename(file.path), file.text)
 // Start the first chart and shared imports alongside the entry script. Rooms stay lazy.
 const html = renderShell(await readFile('src/index.html', 'utf8'))
 const entries = Object.entries({
   ...app.metafile.outputs,
+  ...home.metafile.outputs,
   ...market.metafile.outputs,
 })
 const asset = (name: string) =>
@@ -78,42 +75,32 @@ const asset = (name: string) =>
 // Styles travel with the page, so the first paint never waits on a second request.
 const inline = (name: string) => `<style>${files[asset(name)][1].trim()}</style>`
 const script = asset('app.ts')
-// A script and everything it needs before it can run.
-function needs(name: string, found = new Set<string>()) {
-  function visit(path: string) {
-    if (found.has(path)) return
-    found.add(path)
-    for (const entry of app.metafile.outputs[path].imports)
-      if (entry.kind === 'import-statement') visit(entry.path)
-  }
-  visit('dist/' + asset(name))
-  return found
+const initial = new Set<string>()
+function visit(path: string) {
+  if (initial.has(path)) return
+  initial.add(path)
+  for (const entry of app.metafile.outputs[path].imports)
+    if (entry.kind === 'import-statement') visit(entry.path)
 }
-const initial = needs('app.ts')
-const homepage = needs('home/hero.ts', needs('home/home.ts'))
-for (const [name, scripts] of Object.entries({ Initial: initial, Homepage: homepage })) {
-  const size = [...scripts].reduce((sum, path) => sum + gzipSync(files[basename(path)][1]).length, 0)
-  console.log(name + ' JavaScript (gzip): ' + size + ' bytes')
-}
-// The page already names the first script.
-const preloads = (scripts: Set<string>) =>
-  [...scripts]
-    .slice(1)
-    .map((path) => `<link rel="modulepreload" href="${basename(path)}">`)
-    .join('')
-const preload =
-  preloads(initial) +
-  `<link rel="preload" as="fetch" href="${historyPath(firstChart.symbol, firstChart.frame)}" crossorigin>`
+visit('dist/' + script)
+const size = [...initial].reduce((sum, path) => sum + gzipSync(files[basename(path)][1]).length, 0)
+console.log('Initial JavaScript (gzip): ' + size + ' bytes')
+const preload = [...initial]
+  .slice(1)
+  .map((path) => `<link rel="modulepreload" href="${basename(path)}">`)
+  .concat(
+    `<link rel="preload" as="fetch" href="${historyPath(firstChart.symbol, firstChart.frame)}" crossorigin>`,
+  )
+  .join('')
 // The page fetches these after it loads, before a later release can remove them.
 const later = Object.keys(app.metafile.outputs)
-  .filter((path) => path.endsWith('.js') && !initial.has(path) && !homepage.has(path))
+  .filter((path) => path.endsWith('.js') && !initial.has(path))
   .map((path) => '/' + basename(path))
   .join(' ')
 include(
   'index.html',
   renderIcons(await readFile('src/home/index.html', 'utf8'))
     .replace(/<link rel="stylesheet"[^>]+>/, () => inline('home/home.css'))
-    .replace('<script', () => preloads(homepage) + '<script')
     .replace('home.ts', asset('home/home.ts')),
 )
 const styles = inline('style.css') + (instant ? inline('instant/instant.css') : '')

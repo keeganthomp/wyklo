@@ -37,18 +37,3 @@ test('the drawing is deterministic and stays finite at any size', () => {
     assert.deepEqual(draw(), values)
   }
 })
-
-test('strands settle exactly onto the line they are given', () => {
-  const heights = []
-  const point = (x, y) => heights.push([x, y])
-  const surface = {
-    beginPath() {},
-    stroke() {},
-    moveTo: point,
-    lineTo: point,
-    createLinearGradient: () => ({ addColorStop() {} }),
-  }
-  strands(surface, 400, 200, { time: 3, target: { line: (x) => 50 + x / 10, part: 1 } })
-  assert.ok(heights.length)
-  for (const [x, y] of heights) assert.ok(Math.abs(y - (50 + x / 10)) < 1e-4)
-})

@@ -1,5 +1,6 @@
 import { roomHash } from '../shared/hosts.ts'
-import { ease, figure } from './figure.ts'
+import { figure } from './figure.ts'
+import { openHero } from './hero.ts'
 import { strands } from './strands.ts'
 
 // Older invites predate the dedicated workspace route.
@@ -10,14 +11,11 @@ followInvite()
 window.addEventListener('hashchange', followInvite)
 
 const motion = matchMedia('(prefers-reduced-motion: no-preference)')
-const saving = navigator.connection?.saveData
 const hero = document.querySelector<HTMLElement>('.hero')!
-// How long the drawing takes to become the chart.
-const settleMs = 1100
 
 function field(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!
-  const animated = () => motion.matches && !saving
+  const animated = () => motion.matches && !navigator.connection?.saveData
   const focus = { x: 0.5, strength: 0 }
   let aim = 0.5
   let near = 0
@@ -28,17 +26,14 @@ function field(canvas: HTMLCanvasElement) {
   let previous = 0
   let frame = 0
   let visible = true
-  let settling: { line: (x: number) => number; passed: number } | undefined
   function paint() {
     ctx.clearRect(0, 0, width, height)
-    const target = settling && { line: settling.line, part: ease(settling.passed / settleMs) }
-    strands(ctx, width, height, { time: elapsed, calm, focus, target })
+    strands(ctx, width, height, { time: elapsed, calm, focus })
   }
   function tick(now: number) {
     const dt = previous ? Math.min(64, Math.max(0, now - previous)) : 0
     previous = now
     elapsed += dt / 1000
-    if (settling && (settling.passed += dt) >= settleMs) return canvas.remove()
     const follow = 1 - Math.exp(-dt / 260)
     calm += (Math.min(1, Math.max(0, scrollY / (hero.offsetHeight * 0.7))) - calm) * follow
     focus.x += (aim - focus.x) * follow
@@ -75,18 +70,11 @@ function field(canvas: HTMLCanvasElement) {
   hero.addEventListener('pointerleave', () => (near = 0))
   document.addEventListener('visibilitychange', sync)
   motion.addEventListener('change', sync)
-  return (line: (x: number) => number) => {
-    if (!animated()) return canvas.remove()
-    settling = { line, passed: 0 }
-  }
 }
-const settle = field(document.querySelector('#strands')!)
-// The drawing stays if the chart can't load, and for anyone saving data.
-if (!saving)
-  import('./hero.ts').then(
-    ({ openHero }) => openHero(settle),
-    () => {},
-  )
+// The page arrives with its chart drawn. Without one, the lines hold the space until it loads.
+const lines = document.querySelector<HTMLCanvasElement>('#strands')!
+if (!document.querySelector('#plot.drawn')) field(lines)
+if (!navigator.connection?.saveData) openHero(() => lines.remove())
 
 const steps = document.querySelectorAll<HTMLElement>('.step')
 const pose = figure(document.querySelector('.figure svg')!, motion)

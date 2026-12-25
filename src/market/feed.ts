@@ -10,8 +10,8 @@ export interface ChartHistory {
   warmup: number[]
 }
 
-// A new visitor starts here. The page requests this history before any script runs.
-export const firstChart: { symbol: Ticker; frame: Frame } = { symbol: 'SOL', frame: '15m' }
+// The homepage shows this chart and a new visitor's app opens on it, so it never has to load twice.
+export const firstChart: { symbol: Ticker; frame: Frame } = { symbol: 'BTC', frame: '15m' }
 export const historyPath = (symbol: Ticker, frame: Frame, page?: number) =>
   `/api/candles/${symbol}/${frame}` + (page === undefined ? '' : '/' + page)
 
