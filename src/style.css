@@ -428,6 +428,10 @@ dialog {
   transform: translateX(calc(var(--rail) + var(--rail-inset)));
   transition: transform var(--rail-in);
 }
+#tools:not([inert]) + #plot .dataCredit {
+  transform: translateX(var(--credit-rail, 0));
+  transition: transform var(--rail-in);
+}
 #tools button {
   width: 34px;
   min-height: 34px;
@@ -595,6 +599,7 @@ dialog {
   }
 }
 #plot {
+  --readout-left: 16px;
   transform-origin: left center;
   position: relative;
   flex: 1;
@@ -660,8 +665,8 @@ canvas {
 #legend {
   transition: transform var(--rail-out);
   position: absolute;
-  left: 16px;
-  top: 12px;
+  left: var(--readout-left);
+  top: var(--readout-top, 12px);
   pointer-events: none;
   color: var(--gray);
   font-size: var(--small);
@@ -691,11 +696,37 @@ canvas {
   white-space: nowrap;
 }
 #plot .dataCredit {
+  transition: transform var(--rail-out);
   position: absolute;
-  top: 12px;
-  right: 95px;
+  inset: 12px 95px auto var(--credit-left, auto);
+  width: max-content;
   line-height: 21px;
   text-shadow: 0 1px 3px var(--bg);
+}
+/* The data credit moves left, above the readout, when a floating chat or a short screen would cover it. */
+@media (max-height: 480px) {
+  #plot {
+    --credit-left: var(--readout-left);
+    --credit-rail: calc(var(--rail) + var(--rail-inset));
+    --readout-top: 33px;
+  }
+}
+@media (min-width: 561px) and (max-width: 1099px) and (min-height: 481px) {
+  .chatting #plot {
+    --credit-left: var(--readout-left);
+    --credit-rail: calc(var(--rail) + var(--rail-inset));
+    --readout-top: 33px;
+  }
+  .chatting #plot .dataCredit {
+    animation: message-in var(--base) var(--ease);
+  }
+  .chatting #levelActions {
+    --tray-top: 61px;
+  }
+  /* Wrap before the chat. */
+  .chatting #legend {
+    max-width: max(240px, calc(100% - 361px));
+  }
 }
 #chartState {
   position: absolute;
@@ -723,7 +754,7 @@ canvas {
 }
 #chartState.switching:has(button[hidden]) {
   place-content: start;
-  padding: 12px 16px;
+  padding: var(--readout-top, 12px) 16px;
   color: var(--ink);
   font-size: var(--small);
   line-height: 21px;
@@ -1949,8 +1980,8 @@ dialog[open][inert]::backdrop {
     padding: 4px 0;
     border-radius: var(--r2);
   }
-  #legend {
-    left: 12px;
+  #plot {
+    --readout-left: 12px;
   }
   #pair {
     font-size: var(--body);
@@ -3115,6 +3146,9 @@ dialog[open][inert]::backdrop {
     padding-block: 10px;
     gap: 6px;
   }
+}
+/* Only the phone layout has a peek. A wider short screen shows the whole chat. */
+@media (max-height: 500px) and (max-width: 800px) {
   #roomPanel[data-size='peek']:not(.typing):has(#roomOptions[hidden]) {
     top: auto;
     height: 146px;
