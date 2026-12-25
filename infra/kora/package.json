@@ -14,11 +14,11 @@
     "list": "node tests/list.ts"
   },
   "dependencies": {
-    "@solana-program/token": "0.18.0",
+    "@solana-program/token": "0.19.0",
     "@solana/kit": "8.7.0",
-    "@solana/kit-plugin-instruction-plan": "0.19.0",
-    "@solana/kit-plugin-rpc": "0.22.0",
-    "@solana/kit-plugin-signer": "0.19.0",
+    "@solana/kit-plugin-instruction-plan": "0.23.0",
+    "@solana/kit-plugin-rpc": "0.23.0",
+    "@solana/kit-plugin-signer": "0.24.0",
     "@solana/kora": "0.3.1",
     "redis": "6.4.0"
   },
