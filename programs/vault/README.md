@@ -13,12 +13,12 @@ There are six instructions. These five are for a vault, and [`list`](#the-list-o
 | Instruction                                            | Owner | Trading key | Anyone else | Compute units |
 | ------------------------------------------------------ | :---: | :---------: | :---------: | ------------: |
 | `approve` a trading key, and open the vault if need be |  Yes  |             |             |    528, 1,729 |
-| `revoke` it, which turns trading off                   |  Yes  |     Yes     |             |           198 |
+| `revoke` it, which turns trading off                   |  Yes  |     Yes     |             |           200 |
 | `withdraw` any token, only to the owner                |  Yes  |             |             |         1,642 |
 | `close` the vault and get its rent back                |  Yes  |             |             |           275 |
-| `swap` a token for USDC or back                        |       |     Yes     |             |  4,699, 4,731 |
+| `swap` a token for USDC or back                        |       |     Yes     |             |  4,707, 4,738 |
 
-The costs of a swap are a buy's and a sale's of SOL, without the exchange's own. A stock's are 5,207 and 6,276. Withdrawing needs no price, no exchange, no server and not even an open vault, so none of them can block it.
+The costs of a swap are a buy's and a sale's of SOL, without the exchange's own. A stock's are 5,215 and 6,283. Withdrawing needs no price, no exchange, no server and not even an open vault, so none of them can block it.
 
 ## If a trading key is stolen
 
