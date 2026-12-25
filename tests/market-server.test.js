@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { test } from 'node:test'
 import { birdeye } from '../server/market/birdeye.ts'
 import { heliusPrices } from '../server/market/helius.ts'
@@ -8,6 +8,7 @@ import { marketData } from '../server/market/index.ts'
 import { priceBoard } from '../server/market/pools.ts'
 import { dailyOpens } from '../server/market/opens.ts'
 import { priceHub } from '../server/market/prices.ts'
+import { marketRoutes } from '../server/market/routes.ts'
 import { recentPrices } from '../server/market/recent.ts'
 import { createAppServer } from '../server/http.ts'
 import { assets, symbols } from '../src/market/assets.ts'
@@ -608,4 +609,48 @@ test('the server streams prices and serves compressed, revalidated history to it
   ])
     assert.equal((await fetch(base + target, options)).status, status, target)
   await settle()
+})
+
+test('a price stream ends within minutes, at its own moment, and asks the browser straight back', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const chances = [0, 0.5, 0]
+  t.mock.method(Math, 'random', () => chances.shift() ?? 0)
+  const viewers = new Set()
+  const prices = {
+    get viewers() {
+      return viewers.size
+    },
+    watch(send) {
+      viewers.add(send)
+      return () => viewers.delete(send)
+    },
+  }
+  const route = marketRoutes({ prices })
+  const open = () => {
+    const req = Object.assign(new EventEmitter(), { method: 'GET', headers: {} })
+    const res = Object.assign(new EventEmitter(), {
+      writableLength: 0,
+      writeHead: () => res,
+      write: () => true,
+      end: t.mock.fn(() => assert.equal(viewers.has(res.send), false)),
+    })
+    const before = new Set(viewers)
+    route(req, res, '/api/prices')
+    res.send = [...viewers].find((send) => !before.has(send))
+    return res
+  }
+  const later = open()
+  const sooner = open()
+  t.mock.timers.tick(2 * 60_000 - 1)
+  assert.equal(sooner.end.mock.callCount(), 0)
+  t.mock.timers.tick(1)
+  assert.deepEqual(sooner.end.mock.calls[0].arguments, ['retry: 250\n\n'])
+  assert.equal(later.end.mock.callCount(), 0)
+  t.mock.timers.tick(3 * 60_000)
+  assert.equal(later.end.mock.callCount(), 1)
+  // Someone who left has nothing to end.
+  const gone = open()
+  gone.emit('close')
+  t.mock.timers.tick(5 * 60_000)
+  assert.equal(gone.end.mock.callCount(), 0)
 })
