@@ -32,6 +32,9 @@ function page(t) {
       style: {
         transition: '',
         value: '',
+        setProperty(name, value) {
+          this[name] = value
+        },
         set transform(value) {
           this.value = value
           if (value) stats.writes++
@@ -137,6 +140,14 @@ test('mobile sheet gestures', async (t) => {
     reset(ticket)
     assert.equal(stats.closes, 1)
     assert.ok(!ticket.open)
+    // 520 of 600px left at about 1.6px/ms takes longer than the cap, so the cap applies.
+    assert.match(
+      ticket.style['--coast'],
+      /^clamp\(60ms, [\d.]+ms, 0\.867 \* var\(--slide-time\)\) linear$/,
+    )
+    showPanel(ticket, 'trade')
+    dismiss(ticket)
+    assert.equal(ticket.style['--coast'], '', 'the close button keeps its own motion')
     showPanel(watchPanel, 'watchlist')
     watchPanel.height = 300
     watchPanel.onpointerdown(pointer(0, 0))

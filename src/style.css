@@ -19,7 +19,8 @@
   --r2: 10px;
   --r3: 16px;
   --slide-in: 260ms var(--ease);
-  --slide-out: 180ms cubic-bezier(0.4, 0, 0.8, 0.4);
+  --slide-time: 180ms;
+  --slide-out: var(--slide-time) cubic-bezier(0.4, 0, 0.8, 0.4);
   --dock-out: 220ms var(--ease);
   --dock-motion: var(--dock-out);
   --shadow: 0 0 0 1px var(--hair), 0 24px 64px #0009;
@@ -1637,7 +1638,7 @@ dialog[open][inert] {
 }
 dialog[open][inert]::backdrop {
   opacity: 0;
-  transition-duration: var(--base);
+  transition: opacity var(--coast, var(--base) ease-out);
 }
 @starting-style {
   dialog[open] {
@@ -1652,7 +1653,7 @@ dialog[open][inert]::backdrop {
   dialog[data-sheet] {
     --away: translateY(100%);
     --in: var(--slide-in);
-    --out: var(--slide-out);
+    --out: var(--coast, var(--slide-out));
     margin: auto auto 0;
     width: min(100%, var(--sheet-width, 480px));
     max-width: 100%;

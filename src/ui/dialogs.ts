@@ -79,16 +79,18 @@ export function modal(title: string, contents: string, sheet?: ContentSheet) {
   }
 }
 // Keep the native modal in the top layer until the slide finishes, including on Safari.
-export async function dismiss(panel: HTMLDialogElement) {
+// A swipe passes its own timing as --coast. Every other way out clears it.
+export async function dismiss(panel: HTMLDialogElement, coast = '') {
   if (!panel.open || panel.inert) return
   swipe.cancel(panel)
+  panel.style.setProperty('--coast', coast)
   if (panel === tradePanel) changeDock(panel, () => (panel.inert = true))
   else panel.inert = true
-  const motion = panel.getAnimations()
-  if (motion.length) {
+  const animations = panel.getAnimations()
+  if (animations.length) {
     const exit = { sheet: panel.dataset.sheet, view: panel.dataset.view }
     closing.set(panel, exit)
-    await Promise.allSettled(motion.map((animation) => animation.finished))
+    await Promise.allSettled(animations.map((animation) => animation.finished))
     if (closing.get(panel) !== exit) return
     closing.delete(panel)
   }

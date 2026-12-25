@@ -2,7 +2,7 @@ import { moveY } from './dom.ts'
 
 // A native dialog can cover another one. Only a single header owns a drag,
 // and opening a picker or changing the sheet always disarms the old gesture.
-export function sheetDrag(query: string, dismiss: (panel: HTMLDialogElement) => void) {
+export function sheetDrag(query: string, dismiss: (panel: HTMLDialogElement, coast: string) => void) {
   let media: MediaQueryList | undefined
   let frame: number | undefined
   let drag:
@@ -92,6 +92,14 @@ export function sheetDrag(query: string, dismiss: (panel: HTMLDialogElement) => 
     if (!ending && frame === undefined) frame = requestAnimationFrame(paint)
   }
 
+  // Carry on at the speed of the finger, and never slower than the close button.
+  // The floor leaves the backdrop time to fade when little of the sheet is left.
+  function coast(d: { height: number; offset: number; velocity: number }, distance: number) {
+    const left = Math.max(0, d.height - d.offset - distance)
+    const time = left / Math.max(d.velocity, 0.1)
+    return `clamp(60ms, ${time.toFixed(1)}ms, ${(left / d.height).toFixed(3)} * var(--slide-time)) linear`
+  }
+
   function end(e: PointerEvent) {
     const d = drag
     if (!d || d.pointer !== e.pointerId) return
@@ -109,7 +117,7 @@ export function sheetDrag(query: string, dismiss: (panel: HTMLDialogElement) => 
       d.panel.dataset.sheet &&
       media?.matches
     )
-      dismiss(d.panel)
+      dismiss(d.panel, coast(d, distance))
   }
 
   return { start, move, end, cancel }
