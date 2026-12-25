@@ -62,4 +62,5 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           cd infra/kora
           npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=high
           npm test
