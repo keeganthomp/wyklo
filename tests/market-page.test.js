@@ -23,6 +23,7 @@ test('a market page states the price, its time and only the changes its history 
   assert.match(html, /datetime="2026-12-23T00:59:00\.000Z"/)
   assert.match(html, /<dt>7 days<\/dt><dd class="up">\+10\.00%/)
   assert.match(html, /<dt>30 days/)
+  assert.match(html, /<a [^>]*href="https:\/\/birdeye\.so"[^>]*>Data by Birdeye<\/a>/)
   assert.doesNotMatch(html, /1 year|NaN|—/)
   assert.match(marketQuote('SOL', history(31, 95), now), /<dt>7 days<\/dt><dd class="down">-5\.00%/)
 })

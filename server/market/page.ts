@@ -1,5 +1,6 @@
 import type { Ticker } from '../../src/market/assets.ts'
 import { candleIndex, dayMs, daySeconds, type Candle } from '../../src/market/timeline.ts'
+import { creditLink } from '../../src/shared/credit.ts'
 import { compact, percent, price } from '../../src/shared/format.ts'
 import type { History } from './history.ts'
 
@@ -29,11 +30,11 @@ function drawing(symbol: Ticker, bars: Candle[]) {
     paths[close >= open ? 'up' : 'down'] +=
       `M${x} ${y(high)}V${y(low)}M${(Number(x) - half).toFixed(1)} ${a}h${(half * 2).toFixed(1)}V${end.toFixed(1)}h-${(half * 2).toFixed(1)}z`
   })
-  const day = (bar: Candle) => date.format(bar[0] * 1000)
   const label = `${symbol} daily candles over ${bars.length} days, from ${price(symbol, bottom)} to ${price(symbol, top)}`
-  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${label}"><path class="up" d="${paths.up}"/><path class="down" d="${paths.down}"/></svg><p class="span"><span>${day(bars[0])}</span><span>${day(bars.at(-1)!)}</span></p>`
+  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${label}"><path class="up" d="${paths.up}"/><path class="down" d="${paths.down}"/></svg>`
 }
 
+const day = (bar: Candle) => date.format(bar[0] * 1000)
 const tone = (value: number) => (value < 0 ? 'down' : 'up')
 
 // Crawlers and AI agents rarely run scripts, so the figures are in the page itself.
@@ -64,11 +65,12 @@ export function marketQuote(symbol: Ticker, { bars, updated }: History, now = Da
   const since = today
     ? `<span id="change" class="${tone(change)}" data-open="${open}">${percent(change)}</span> <span>since 00:00 UTC</span>`
     : ''
+  const visible = bars.slice(-shown)
   const stats = rows
     .map(
       ([label, value, kind]) =>
         `<div><dt>${label}</dt><dd${kind ? ` class="${kind}"` : ''}>${value}</dd></div>`,
     )
     .join('')
-  return `<section class="quote" data-symbol="${symbol}"><p><b id="price">${price(symbol, close)}</b>${since}</p><p class="asof" id="asof">As of <time datetime="${new Date(updated).toISOString()}">${clock.format(updated)} UTC</time></p><a href="/app#chart=${symbol}:1D" aria-label="Open the ${symbol} chart">${drawing(symbol, bars.slice(-shown))}</a><dl>${stats}</dl></section>`
+  return `<section class="quote" data-symbol="${symbol}"><p><b id="price">${price(symbol, close)}</b>${since}</p><p class="asof" id="asof">As of <time datetime="${new Date(updated).toISOString()}">${clock.format(updated)} UTC</time></p><a href="/app#chart=${symbol}:1D" aria-label="Open the ${symbol} chart">${drawing(symbol, visible)}</a><p class="span"><span>${day(visible[0])}</span>${creditLink}<span>${day(last)}</span></p><dl>${stats}</dl></section>`
 }

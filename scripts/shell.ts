@@ -1,5 +1,6 @@
 import { frameKeys, periods } from '../src/market/timeline.ts'
 import { drawingModes } from '../src/chart/drawings.ts'
+import { creditLink } from '../src/shared/credit.ts'
 import { renderIcons } from '../src/ui/icons.ts'
 
 // Static controls need no client-side markup generation or SVG path table.
@@ -30,6 +31,7 @@ export function renderShell(html: string) {
       .replace('<!-- intervals -->', buttons(frameKeys))
       .replace('<!-- ranges -->', buttons(Object.keys(periods)))
       .replace('<!-- drawing tools -->', toolbar)
+      .replaceAll('<!-- data credit -->', creditLink)
       .replace('<!-- keypad -->', keypad),
   )
 }

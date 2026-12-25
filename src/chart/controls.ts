@@ -182,6 +182,9 @@ export function bindControls(chart: Chart) {
     scale: chart.scale,
     pan: chart.panY,
   })
+  // These sit on the chart but keep their own clicks.
+  const onControl = ({ target }: Event) =>
+    target === chart.latest || !!(target as Element).closest?.('.dataCredit')
   function pos(e: MouseEvent): Pixel {
     if (e.target === el || (e.target as HTMLElement).id === 'overlay') return [e.offsetX, e.offsetY]
     const r = el.getBoundingClientRect()
@@ -245,7 +248,7 @@ export function bindControls(chart: Chart) {
     if (clearOverlay && !chart.queued) refresh()
   }
   el.ondblclick = (e) => {
-    if (drawingClick || chart.tool !== 'cross' || e.target === chart.latest) return
+    if (drawingClick || chart.tool !== 'cross' || onControl(e)) return
     if (pos(e)[0] >= chart.W) return chart.autoScale()
     chart.reset()
     chart.events.custom()
@@ -265,7 +268,7 @@ export function bindControls(chart: Chart) {
   })
   el.onpointerdown = (e) => {
     if (!chart.bars.length || !chart.x || chart.awaitingProjection) return
-    if (e.target === chart.latest || touches.size >= 2 || e.button > 0) return
+    if (onControl(e) || touches.size >= 2 || e.button > 0) return
     chart.room?.detach?.()
     chart.stopMotion()
     const p = pos(e)

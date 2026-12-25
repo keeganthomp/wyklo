@@ -1,3 +1,4 @@
+import { dataCredit } from '../shared/credit.ts'
 import { palette } from '../shared/palette.ts'
 import type { Chart } from './chart.ts'
 
@@ -33,6 +34,11 @@ export function chartImage(chart: Chart, brand: string, drawings = false) {
     chart.paintDrawings()
     if (chart.ink) ctx.drawImage(chart.ink.canvas, 0, header)
   }
+  // Where the live chart shows it, clear of the prices.
+  ctx.font = `${12 * scale}px Inter, sans-serif`
+  ctx.letterSpacing = '0px'
+  ctx.fillStyle = palette.quiet
+  ctx.fillText(dataCredit, out.width - 95 * scale, header + 26 * scale)
   const name = [brand.toLowerCase(), sym, frame].join('-') + '.png'
   return new Promise<File>((resolve, reject) =>
     out.toBlob((blob) => {
