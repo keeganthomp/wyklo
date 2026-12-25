@@ -53,7 +53,9 @@ jobs:
           curl -fsS --retry 8 --retry-connrefused --retry-delay 1 "http://$FIRESTORE_EMULATOR_HOST/" -o /dev/null
           npm run check
       - run: npm audit --omit=dev --audit-level=high
+      # On main the release builds and checks this same image.
       - name: Check the non-root runtime
+        if: github.event_name == 'pull_request'
         run: |
           docker build -t wyklo:test .
           test "$(docker inspect -f '{{.Config.User}}' wyklo:test)" = node

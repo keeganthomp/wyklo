@@ -1,4 +1,4 @@
-import LeanSVM
+import LeanSVM.CPI
 
 /-!
 # A transfer hook that allows everything

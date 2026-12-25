@@ -387,7 +387,7 @@ impl World {
     }
 
     pub fn list_instruction(&self, feed: &str, multiplier: u64) -> Instruction {
-        let (listing, bump) = self.listing();
+        let listing = self.listing().0;
         let accounts = vec![
             AccountMeta::new_readonly(self.upgrader.pubkey(), true),
             AccountMeta::new_readonly(self.program, false),
@@ -396,7 +396,7 @@ impl World {
             AccountMeta::new_readonly(self.mint, false),
             AccountMeta::new_readonly(SYSTEM, false),
         ];
-        let data = [&[5][..], &feed_id(feed), &multiplier.to_le_bytes(), &[bump]].concat();
+        let data = [&[5][..], &feed_id(feed), &multiplier.to_le_bytes()].concat();
         self.instruction(accounts, data)
     }
 
