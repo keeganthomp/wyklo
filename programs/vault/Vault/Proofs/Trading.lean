@@ -130,7 +130,7 @@ theorem swap_ok {mem : Memory} {infos data : Ptr} {len count : UInt64} {s s' : S
       -- What changed hands since the start came out of the allowances.
       Counted s after valued vaultUsdc vaultToken buying tens (s.readU64 (data + 10)) tokenPrice usdcPrice valueIn valueOut ∧
       charge vault now valueIn valueOut valued = .ok () s' := by
-  unfold swap AccountView.readDataU64 AccountView.readDataU32 at h
+  unfold swap AccountView.dataLen AccountView.readDataU64 AccountView.readDataU32 at h
   simp only [ABI.accDataOffset] at h
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
@@ -145,6 +145,10 @@ theorem swap_ok {mem : Memory} {infos data : Ptr} {len count : UInt64} {s s' : S
   step e h; obtain ⟨rfl, listed⟩ := requireListing_reads.ok e
   step e h; cases e
   step e h; cases e
+  step e h; cases e
+  step e h; obtain ⟨-, rfl⟩ := require_ok e
+  step e h; cases e
+  step e h; obtain ⟨-, rfl⟩ := require_ok e
   step e h; obtain ⟨rfl, rfl⟩ := held_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := held_reads.ok e
   step e h; have c₁ := unixTime_quiet.none e; obtain rfl := unixTime_ok e
@@ -157,15 +161,15 @@ theorem swap_ok {mem : Memory} {infos data : Ptr} {len count : UInt64} {s s' : S
   step e h; have c₄ := requireAssociated_quiet.none e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
+  step e h; obtain ⟨rfl, tokenPriced⟩ := readPrice_ok e
   step e h; obtain ⟨rfl, tokenFeed⟩ := pubkeyEq_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := require_ok e
+  step e h; obtain ⟨rfl, perToken⟩ := perToken_reads.ok e
+  step e h; obtain ⟨rfl, usdcPriced⟩ := readPrice_ok e
   step e h; obtain ⟨rfl, dollarFeed⟩ := keyIs_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := require_ok e
   step e h; cases e
   step e h; obtain ⟨exponent, rfl⟩ := require_ok e
-  step e h; obtain ⟨rfl, tokenPriced⟩ := readPrice_ok e
-  step e h; obtain ⟨rfl, perToken⟩ := perToken_reads.ok e
-  step e h; obtain ⟨rfl, usdcPriced⟩ := readPrice_ok e
   step e h; obtain ⟨rfl, tens⟩ := scaleOf_reads.ok e
   rw [tokenFeed rfl] at tokenPriced
   rw [dollarFeed rfl] at usdcPriced

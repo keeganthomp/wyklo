@@ -237,6 +237,9 @@ fn refuses_every_account_out_of_place() {
                 let expected = match at {
                     1 if *other == theirs.address => code::NOT_AUTHORIZED,
                     1 => code::NOT_A_VAULT,
+                    2 | 3 if world.svm.get_account(other).is_none_or(|account| account.data.len() < 165) => {
+                        code::BAD_TOKEN_ACCOUNT
+                    }
                     2 | 3 => code::WRONG_ADDRESS,
                     6 | 7 => code::NOT_LISTED,
                     _ => code::BAD_PRICE,

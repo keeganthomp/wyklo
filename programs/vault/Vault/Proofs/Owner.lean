@@ -49,9 +49,11 @@ theorem revoke_ok {mem : Memory} {programId : Ptr} {s s' : SvmState} {u : Unit}
     (SignedBy s vault (accountAt mem s 0) Field.owner programId ∨
       SignedBy s vault (accountAt mem s 0) Field.tradingKey programId) ∧
     key s' (field vault Field.tradingKey) = zeroKey := by
-  unfold revoke at h
+  unfold revoke AccountView.dataLen at h
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
+  step e h; cases e
+  step e h; obtain ⟨-, rfl⟩ := require_ok e
   step e h; obtain ⟨rfl, -⟩ := pubkeyEq_reads.ok e
   step e h; obtain ⟨rfl, signed⟩ := requireVault_reads.ok e
   refine ⟨?_, key_writeKey (by unfold InMemory at hm; apart) h⟩
