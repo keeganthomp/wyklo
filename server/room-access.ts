@@ -2,7 +2,7 @@ import { createHmac, createSecretKey, timingSafeEqual } from 'node:crypto'
 import { roomRates, roomTime, type Allowance } from '../src/shared/limits.ts'
 import { hasKey } from '../src/shared/keys.ts'
 import { isUuid } from '../src/shared/checks.ts'
-import { deadlines, payOff, waitFor } from './allowances.ts'
+import { allowances } from './allowances.ts'
 import { sha256 } from './hash.ts'
 import { expired, slowDown, type Input } from './room-rules.ts'
 
@@ -40,13 +40,10 @@ function deny(message = badInvite, status = 403): never {
 // Allocate counters only after authentication. Firestore still enforces quotas
 // across replicas.
 function roomLimits() {
-  const limits = deadlines(4096)
+  const take = allowances(4096)
   return (key: string, allowance: Allowance) => {
-    const now = Date.now()
-    const paid = limits.next(key, now)
-    const wait = waitFor(now, paid, allowance)
+    const wait = take(key, allowance)
     if (wait > 0) slowDown(wait)
-    limits.set(key, payOff(now, paid, allowance))
   }
 }
 

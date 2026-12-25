@@ -1,11 +1,19 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
-import { isTicker } from '../../src/market/assets.ts'
-import { frames, hasTrades, isFrame, pageStart, type Frame } from '../../src/market/timeline.ts'
+import { isTicker, listed, type Ticker } from '../../src/market/assets.ts'
+import {
+  frameKeys,
+  frames,
+  hasTrades,
+  isFrame,
+  pageStart,
+  trim,
+  type Frame,
+} from '../../src/market/timeline.ts'
 import { traffic } from '../../src/shared/limits.ts'
 import { encodeHistory } from '../../src/market/feed.ts'
-import { occupancy } from '../allowances.ts'
+import { allowances, occupancy } from '../allowances.ts'
 import { SpentError, type History, type historyCache } from './history.ts'
 import type { priceHub } from './prices.ts'
 
@@ -15,6 +23,10 @@ export interface MarketData {
 }
 const compress = promisify(gzip)
 const maxBacklog = 64 * 1024
+// Charts sent ahead are read again when opened, so everyone can share a slightly older copy.
+const aheadMs = 10_000
+// More than any screen shows at first, and over a day of 15-minute candles for the watchlist.
+const aheadSize = 160
 // An open stream keeps a replaced version running, and billed. Moving people on
 // every few minutes, each at their own moment, lets it stop soon after a release.
 const streamMs = { min: 2 * 60_000, max: 5 * 60_000 }
@@ -27,6 +39,8 @@ const isPage = (frame: Frame, page?: number) =>
 export function marketRoutes({ prices, history }: MarketData) {
   // Compress each history once, however many people read it.
   const bodies = new WeakMap<History, Promise<Buffer>>()
+  const ahead = new Map<string, { until: number; body: Promise<Buffer> }>()
+  const fair = allowances(4096)
   const watching = occupancy()
 
   function stream(req: IncomingMessage, res: ServerResponse, network = '') {
@@ -70,14 +84,45 @@ export function marketRoutes({ prices, history }: MarketData) {
   ) {
     if (!isTicker(symbol) || !isFrame(frame) || !isPage(frame, page))
       return void res.writeHead(404).end()
-    const entry = await history(symbol, frame, page)
-    const etag = `"${entry.updated}"`
+    const entry = await history.read(symbol, frame, page)
+    // A reader with live prices already has everything since the provider's last answer.
+    // Cloudflare compresses again, which only a weak tag survives.
+    const etag = `W/"${entry.read}"`
     res.setHeader('etag', etag)
     res.setHeader('cache-control', entry.settled ? 'private, max-age=86400' : 'no-cache')
     if (req.headers['if-none-match'] === etag) return void res.writeHead(304).end()
     const body = bodies.get(entry) ?? compress(encodeHistory(entry))
     bodies.set(entry, body)
-    const data = await body
+    send(res, await body)
+  }
+
+  // The other intervals of one market, or every market on one interval, so that switching
+  // never waits. Only a market someone is looking at is worth reading from the provider.
+  async function gather(name: Ticker | Frame) {
+    const entries = isFrame(name)
+      ? listed.map((symbol) => [symbol, history.held(symbol, name)] as const)
+      : await Promise.all(
+          frameKeys.map(async (frame) => [frame, await history.anticipate(name, frame)] as const),
+        )
+    const encoded = entries.flatMap(([key, entry]) =>
+      entry
+        ? `"${key}":` + encodeHistory({ ...entry, ...trim(entry.bars, entry.warmup, aheadSize) })
+        : [],
+    )
+    return compress(`{${encoded.join()}}`)
+  }
+  async function charts(res: ServerResponse, name: string, network = '') {
+    if (!isTicker(name) && !isFrame(name)) return void res.writeHead(404).end()
+    if (network && fair(network, traffic.networkCharts) > 0)
+      return void res.writeHead(429, { 'retry-after': '5' }).end()
+    let entry = ahead.get(name)
+    if (!entry || Date.now() >= entry.until) {
+      entry = { until: Date.now() + aheadMs, body: gather(name) }
+      ahead.set(name, entry)
+    }
+    send(res, await entry.body)
+  }
+  function send(res: ServerResponse, data: Buffer) {
     res
       .writeHead(200, {
         'content-type': 'application/json',
@@ -90,17 +135,21 @@ export function marketRoutes({ prices, history }: MarketData) {
   // Returns false for a path that belongs to someone else.
   return (req: IncomingMessage, res: ServerResponse, path: string, network?: string) => {
     const [, symbol, frame, page] = /^\/api\/candles\/(\w+)\/(\w+)(?:\/(\d{1,6}))?$/.exec(path) ?? []
-    if (path !== '/api/prices' && !symbol) return false
+    const [, name] = /^\/api\/charts\/(\w+)$/.exec(path) ?? []
+    if (path !== '/api/prices' && !symbol && !name) return false
     const site = req.headers['sec-fetch-site']
     if (site && site !== 'same-origin') res.writeHead(403).end()
     else if (req.method !== 'GET') res.writeHead(405).end()
-    else if (!symbol) stream(req, res, network)
-    else
-      candles(req, res, symbol, frame, page ? Number(page) : undefined).catch((error: unknown) => {
+    else if (name || symbol) {
+      const reply = name
+        ? charts(res, name, network)
+        : candles(req, res, symbol, frame, page ? Number(page) : undefined)
+      reply.catch((error: unknown) => {
         const code = error instanceof SpentError ? 429 : 503
         if (!res.headersSent) res.writeHead(code, { 'cache-control': 'no-store', 'retry-after': '5' })
         res.end()
       })
+    } else stream(req, res, network)
     return true
   }
 }

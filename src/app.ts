@@ -1,7 +1,7 @@
 import { showPrice } from './shared/motion.ts'
 import type { Tool } from './chart/drawings.ts'
 import { assetName, assets, isTicker, type Ticker } from './market/assets.ts'
-import { firstChart } from './market/feed.ts'
+import { decodeHistory, firstChart } from './market/feed.ts'
 import { Market, fresh, windowStart } from './market/market.ts'
 import { Chart } from './chart/chart.ts'
 import { chartOptions, chartStyles, defaults } from './chart/options.ts'
@@ -621,6 +621,13 @@ async function openChartLink() {
   revealShared = 'time' in target ? () => links.revealLocation(chart, target, false) : undefined
   select(target.symbol, target.frame, undefined, '', true, 'time' in target ? target.time : undefined)
   return true
+}
+// The page brings the first chart when the server has it ready. A reopened tab can restore an
+// old page, so the chart is only as recent as it says.
+const sent = document.getElementById('firstChart')?.textContent
+if (sent) {
+  const first = decodeHistory(JSON.parse(sent))
+  market.hold(firstChart.symbol, firstChart.frame, first, first.updated)
 }
 if (chartLink() === undefined || !(await openChartLink())) select(symbol, frame)
 market.start(watchlist.visible)

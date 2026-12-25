@@ -44,9 +44,9 @@ test('market pages carry fresh figures and still load when the provider fails', 
   }
   const market = demoMarket()
   let reads = 0
-  const read = market.history
+  const read = market.history.read
   let fail = false
-  market.history = async (...args) => {
+  market.history.read = async (...args) => {
     reads++
     if (fail) throw Error('offline')
     return read(...args)

@@ -11,7 +11,7 @@ const checkMs = 300000
 
 // Where each market traded 24 hours ago, for the change shown beside its price.
 // It matches the first candle of the chart's own daily summary.
-export function dailyOpens(history: ReturnType<typeof historyCache>) {
+export function dailyOpens(history: Pick<ReturnType<typeof historyCache>, 'read'>) {
   const held = new Map<Ticker, { bars: Candle[]; updated: number }>()
   let checked = -Infinity
   let checking = false
@@ -35,7 +35,7 @@ export function dailyOpens(history: ReturnType<typeof historyCache>) {
         const age = Date.now() - (held.get(symbol)?.updated ?? -Infinity)
         if (age < rereadSeconds * 1000) continue
         try {
-          held.set(symbol, await history(symbol, '15m'))
+          held.set(symbol, await history.read(symbol, '15m'))
           loaded()
         } catch {
           // The history cache logs the reason. Try again on a later check.

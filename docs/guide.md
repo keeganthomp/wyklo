@@ -6,7 +6,7 @@ How the chart, tickets, alerts and rooms behave, in detail. [Live trading](live-
 
 Search with Ctrl K, Command K, or /. Arrow keys and Enter select a search result. Press W for the watchlist, D for drawings, I for indicators, B or S to open an order, and F to focus. Drag to pan, and older candles load as you go, back to the first trade the provider has. Pinch or scroll to zoom. Drag the price scale to stretch it, and double-click it to fit prices again. With a mouse, drag the time scale to zoom. Double-click the chart to reset everything.
 
-Outside rooms, this tab remembers each market’s interval, zoom and chart position. Return through search or the watchlist to restore that view and any pin still in history. Opening the watchlist preloads nearby charts. Hovering over a market or interval, focusing it or pressing it can also preload its history. Hidden tabs and Data Saver skip prefetching.
+Outside rooms, this tab remembers each market’s interval, zoom and chart position. Return through search or the watchlist to restore that view and any pin still in history. A second after a chart opens, its other intervals and the watchlist’s small charts load too. Opening search or the watchlist loads every market the server has ready on the current interval. Hovering over a market or interval, focusing it or pressing it can also preload its history. Hidden tabs and Data Saver skip prefetching.
 
 Draw a line with two taps or one drag. The magnet starts on and remembers your choice. A ring and price label show the nearest candle body edge or wick tip in range. Line and area charts use only closing prices. Hold Alt or Option to place freely. Brushes and text always move freely. Pinching cancels a stroke, and undo cancels an unfinished drawing first.
 

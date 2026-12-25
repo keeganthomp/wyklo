@@ -7,7 +7,8 @@ import { createAppServer } from '../server/http.ts'
 import { apiOrigin, apiUrl, siteOrigin } from '../src/shared/hosts.ts'
 import { demoMarket } from './demo-market.mjs'
 
-const page = '<head><link rel="preload" as="fetch" href="/api/candles/SOL/15m" crossorigin></head>'
+const page =
+  '<head><link rel="preload" as="fetch" href="/api/candles/SOL/15m" crossorigin></head><body></body>'
 
 async function serve(t) {
   const seen = []
@@ -117,6 +118,12 @@ test('production pages preload history from the API host and other addresses kee
     assert.ok(headers['content-security-policy'].includes(`connect-src 'self' ${apiOrigin} `))
     assert.equal(headers['access-control-allow-origin'], undefined)
   }
+  // Once the server holds the first chart, the page brings it along instead.
+  await send(preview, '/api/candles/SOL/15m')
+  const { body } = await send(siteOrigin, '/app')
+  assert.doesNotMatch(body, /preload/)
+  const [, chart] = /<script type="application\/json" id="firstChart">(.+?)<\/script>/.exec(body)
+  assert.equal(JSON.parse(chart).bars.length, 400)
   // Pages never gain cross-origin access through the site host itself.
   const foreign = { origin: siteOrigin, 'sec-fetch-site': 'cross-site' }
   assert.equal((await send(preview, '/api/candles/SOL/15m', foreign)).status, 403)

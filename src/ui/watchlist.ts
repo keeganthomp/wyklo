@@ -107,7 +107,11 @@ export function bindWatchlist(
     star.title = watched ? 'Remove from watchlist' : 'Add to watchlist'
   }
   function watchlist() {
-    if (watch.length) market.watch(watch, frameFor)
+    // One reply draws every small chart. Refresh each of them after that.
+    void market.prepare('15m').then(() => {
+      if (watchPanel.open && watch.length) market.watch(watch, frameFor)
+    })
+    void market.prepare(market.frame)
     if (!$('rows').childElementCount) rebuildRows()
     updateRows()
     showPanel(watchPanel, 'watchlist')
@@ -187,6 +191,7 @@ export function bindWatchlist(
     }
   }
   function markets(edit = false) {
+    void market.prepare(market.frame)
     modal(
       edit ? 'Edit watchlist' : 'Markets',
       `<div class="field">

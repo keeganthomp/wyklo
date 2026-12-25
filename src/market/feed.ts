@@ -4,7 +4,7 @@ import { apiUrl } from '../shared/hosts.ts'
 
 // Everything the charts read comes from Wyklo's own server. See server/market.
 
-interface ChartHistory {
+export interface ChartHistory {
   updated: number
   bars: Candle[]
   warmup: number[]
@@ -25,23 +25,31 @@ export const encodeHistory = ({ updated, bars, warmup }: ChartHistory) =>
     warmup,
   })
 
-export async function candles(
-  symbol: Ticker,
-  frame: Frame,
-  signal: AbortSignal,
-  priority: RequestPriority = 'auto',
-  page?: number,
-): Promise<ChartHistory> {
-  const response = await fetch(apiUrl(historyPath(symbol, frame, page)), {
-    priority,
-    signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
-  })
-  if (!response.ok) throw Error('Market data unavailable')
-  const { updated, bars, averages, warmup } = await response.json()
+type Encoded = ChartHistory & { averages?: (number | null)[] }
+export function decodeHistory({ updated, bars, averages, warmup }: Encoded): ChartHistory {
   if (Array.isArray(averages) && averages.length === bars.length)
     averages.forEach((v, i) => v && bars[i].push(v))
   return { updated, bars, warmup: validWarmup(warmup) ? warmup : [] }
 }
+async function read(path: string, { signal, ...options }: RequestInit) {
+  const late = AbortSignal.timeout(10000)
+  const response = await fetch(apiUrl(path), {
+    ...options,
+    signal: signal ? AbortSignal.any([signal, late]) : late,
+  })
+  if (!response.ok) throw Error('Market data unavailable')
+  return response.json()
+}
+
+export const candles = async (
+  symbol: Ticker,
+  frame: Frame,
+  { page, ...options }: RequestInit & { page?: number },
+) => decodeHistory(await read(historyPath(symbol, frame, page), options))
+
+// What the server already has for every interval of a market, or every market on an interval.
+export const charts = (name: Ticker | Frame): Promise<Record<string, Encoded>> =>
+  read('/api/charts/' + name, { priority: 'low' })
 
 // The browser reconnects a dropped stream by itself. It gives up after an HTTP
 // error, so retry that here, spread out to avoid a rush on a busy server.

@@ -1,6 +1,6 @@
 import { roomRelay } from '../src/shared/limits.ts'
 import type { Relay } from '../src/rooms/protocol.ts'
-import { deadlines, payOff, waitFor } from './allowances.ts'
+import { allowances } from './allowances.ts'
 import type { Input } from './room-rules.ts'
 
 // Cloudflare's relay carries cursors between browsers, so nobody in a room learns anyone
@@ -33,7 +33,7 @@ function parseKey(json: string): RelayKey {
 
 export function relay(json: string, send: typeof fetch = fetch) {
   const { account, id, secret, usage } = parseKey(json)
-  const networks = deadlines(4096)
+  const take = allowances(4096)
   const issued = new Map<string, number>()
   let checkedAt = -Infinity
   let checking: Promise<boolean> | undefined
@@ -90,9 +90,7 @@ export function relay(json: string, send: typeof fetch = fetch) {
   }
   return async (network: string): Promise<Relay | null> => {
     const now = Date.now()
-    const paid = networks.next(network, now)
-    if (!network || waitFor(now, paid, roomRelay.network) > 0) return null
-    networks.set(network, payOff(now, paid, roomRelay.network))
+    if (!network || take(network, roomRelay.network) > 0) return null
     if (!(await withinLimit())) return null
     try {
       const response = await call(`${issuer}${id}/credentials/generate-ice-servers`, secret, {

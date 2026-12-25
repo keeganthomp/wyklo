@@ -88,7 +88,7 @@ test('a split adjusts live prices and every candle together, and tells the brows
   let per = 1
   const shares = { ready: async () => {}, per: () => per, current: () => ({ NVDA: per }) }
   const { source, recent } = history(t, 100000, ['Date', 'setTimeout', 'setInterval'])
-  const read = historyCache(source, recent, shares)
+  const { read } = historyCache(source, recent, shares)
   let on
   const stream = (signal, handlers) => {
     on = handlers
@@ -242,7 +242,7 @@ function history(t, dailyBudget = 100000, apis = ['Date']) {
     }),
   }
   const recent = recentPrices()
-  return { source, calls, recent, read: historyCache(source, recent, oneShare) }
+  return { source, calls, recent, ...historyCache(source, recent, oneShare) }
 }
 
 test('a thousand simultaneous readers cost one request, and a refresh only reads the tail', async (t) => {
@@ -268,7 +268,7 @@ test('a thousand simultaneous readers cost one request, and a refresh only reads
 test('one read of each market gives its 24-hour start for half a day, matching the chart', async (t) => {
   const { source, recent } = history(t)
   // Give every candle its own open.
-  const get = historyCache(
+  const { read: get } = historyCache(
     {
       ...source,
       candles: async (...args) =>
@@ -277,7 +277,7 @@ test('one read of each market gives its 24-hour start for half a day, matching t
     recent,
     oneShare,
   )
-  const opens = dailyOpens(get)
+  const opens = dailyOpens({ read: get })
   const loaded = t.mock.fn()
   assert.deepEqual(opens.current(), {})
   await Promise.all([opens.refresh(loaded), opens.refresh(loaded)])
@@ -303,7 +303,9 @@ test('one read of each market gives its 24-hour start for half a day, matching t
 test('one market without history does not hold back the others, and is retried sparingly', async (t) => {
   const { source, read } = history(t)
   const btc = t.mock.fn(() => Promise.reject(Error('down')))
-  const opens = dailyOpens((symbol, frame) => (symbol === 'BTC' ? btc() : read(symbol, frame)))
+  const opens = dailyOpens({
+    read: (symbol, frame) => (symbol === 'BTC' ? btc() : read(symbol, frame)),
+  })
   await opens.refresh(() => {})
   assert.deepEqual(
     Object.keys(opens.current()),
@@ -386,7 +388,7 @@ test('scrolling back forever spends a quarter of the budget and never blocks a l
     units += cost(candles.length)
     return candles
   }
-  const read = historyCache({ candles: spent, cost, dailyBudget }, recent, oneShare)
+  const { read } = historyCache({ candles: spent, cost, dailyBudget }, recent, oneShare)
   let page = pageOf(now, 60)
   for (let hour = 0; hour < 24; hour++) {
     for (let i = 0; i < 60; i++)
@@ -483,7 +485,7 @@ test('six hours with every market open on four intervals stays within budget and
     units += cost((to - from) / frames[frame])
     return source.candles(symbol, frame, from, to)
   }
-  const read = historyCache({ candles: spent, cost, dailyBudget }, recent, oneShare)
+  const { read } = historyCache({ candles: spent, cost, dailyBudget }, recent, oneShare)
   const charts = symbols.flatMap((s) => ['1m', '15m', '1h', '1D'].map((f) => [s, f]))
   let oldest = 0
   for (let minute = 0; minute < 360; minute++) {
@@ -540,6 +542,21 @@ test('a burst over the Birdeye rate limit waits its turn instead of failing', as
   assert.equal(sent.length, 7)
 })
 
+test('charts sent ahead are read once per market, and never once the budget runs low', async (t) => {
+  const { read, held, anticipate, calls } = history(t, 10000)
+  assert.equal(held('SOL', '1h'), undefined)
+  assert.equal((await anticipate('SOL', '1h')).bars.length, 400)
+  t.mock.timers.tick(3600000)
+  // Past due, so only someone opening it is worth another read.
+  assert.equal(held('SOL', '1h', true), undefined)
+  assert.equal((await anticipate('SOL', '1h')).bars.length, 400)
+  assert.equal(calls.length, 1)
+  await read('BTC', '1h')
+  await read('ETH', '1h')
+  assert.equal(await anticipate('JUP', '1h'), undefined)
+  assert.equal(calls.length, 3)
+})
+
 test('a spent budget for older candles asks visitors to wait, and is not a server error', async (t) => {
   const market = demoMarket()
   const spent = async () => {
@@ -548,7 +565,7 @@ test('a spent budget for older candles asks visitors to wait, and is not a serve
   const server = createAppServer(
     { fetch: () => new Response('app') },
     {},
-    { market: { ...market, history: spent } },
+    { market: { ...market, history: { ...market.history, read: spent } } },
   )
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -593,6 +610,16 @@ test('the server streams prices and serves compressed, revalidated history to it
   const headers = { ...own, 'if-none-match': first.headers.get('etag') }
   assert.equal((await fetch(path, { headers })).status, 304)
   assert.equal(first.headers.get('cache-control'), 'no-cache')
+  // Cloudflare compresses replies again and drops any tag that isn't weak.
+  assert.match(first.headers.get('etag'), /^W\//)
+
+  const ahead = async (name) => (await fetch(base + '/api/charts/' + name, { headers: own })).json()
+  const intervals = await ahead('BTC')
+  assert.deepEqual(Object.keys(intervals), Object.keys(frames))
+  assert.ok(Object.values(intervals).every((c) => c.bars.length === 160 && c.warmup.length === 250))
+  // Only what the server already has.
+  assert.deepEqual(Object.keys(await ahead('1m')), ['BTC'])
+
   const page = pageOf(bars[0][0], 900) - 1
   const older = await fetch(path + '/' + page, { headers: own })
   assert.match(older.headers.get('cache-control'), /max-age/)
@@ -602,6 +629,8 @@ test('the server streams prices and serves compressed, revalidated history to it
     ['/api/candles/SOL/2m', {}, 404],
     ['/api/candles/SOL/15m', { method: 'POST' }, 405],
     ['/api/prices', { headers: { 'sec-fetch-site': 'cross-site' } }, 403],
+    ['/api/charts/SOL', { headers: { 'sec-fetch-site': 'cross-site' } }, 403],
+    ['/api/charts/HNT', {}, 404],
     ['/api/candles/SOL/15m/x', {}, 200],
     // Before Solana existed, and in the future.
     ['/api/candles/SOL/15m/1', {}, 404],

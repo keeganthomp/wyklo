@@ -26,6 +26,8 @@ function setup(t) {
   const update = t.mock.fn()
   const tick = t.mock.fn()
   const market = new Market(update, tick)
+  // Batches have tests of their own.
+  t.mock.method(market, 'prepare', () => {})
   market.cache.set('SOL15m', { bars: [[time, 10, 12, 9, 11, 200]], updated: Date.now() })
   market.select('SOL', '15m')
   return { market, requests, update, tick, connection }
