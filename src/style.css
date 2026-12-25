@@ -685,7 +685,7 @@ canvas {
   font-weight: 500;
 }
 .dataCredit {
-  color: var(--quiet);
+  color: var(--faint);
   font-size: var(--small);
   text-decoration: none;
   white-space: nowrap;

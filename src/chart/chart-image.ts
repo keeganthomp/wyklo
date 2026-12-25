@@ -37,7 +37,7 @@ export function chartImage(chart: Chart, brand: string, drawings = false) {
   // Where the live chart shows it, clear of the prices.
   ctx.font = `${12 * scale}px Inter, sans-serif`
   ctx.letterSpacing = '0px'
-  ctx.fillStyle = palette.quiet
+  ctx.fillStyle = palette.faint
   ctx.fillText(dataCredit, out.width - 95 * scale, header + 26 * scale)
   const name = [brand.toLowerCase(), sym, frame].join('-') + '.png'
   return new Promise<File>((resolve, reject) =>
