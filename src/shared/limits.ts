@@ -70,6 +70,13 @@ export const traffic = {
   networkPriceStreams: 60,
   // Batches of charts, sent ahead so that switching never waits.
   networkCharts: { burst: 60, everyMs: 2000 },
+  networkCandles: { burst: 600, everyMs: 50 },
+  // Reads from our data provider: pages of older candles, and charts nobody has opened yet
+  // once the budget runs low.
+  networkNewCharts: { burst: 30, everyMs: 60_000 },
+  networkNewPages: { burst: 20, everyMs: 20 * 60_000 },
+  networkPages: { burst: 300, everyMs: 20 },
+  networkBytesPerSecond: 1024 * 1024,
   // For everyone together.
   rooms: { burst: 500, everyMs: 2 },
   alerts: { burst: 12, everyMs: 200 },

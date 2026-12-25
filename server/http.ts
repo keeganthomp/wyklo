@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import type { RuntimeEnv, Lifetime } from '../worker/env.ts'
 import type { alertApi } from './alert-api.ts'
-import { allowances, occupancy, payOff, waitFor } from './allowances.ts'
+import { allowances, deadlines, occupancy, payOff, waitFor } from './allowances.ts'
 import { sha256 } from './hash.ts'
 import type { History } from './market/history.ts'
 import { marketRoutes, type MarketData } from './market/routes.ts'
@@ -137,15 +137,23 @@ export function createAppServer(
     paid[pool] = payOff(now, paid[pool], traffic[pool])
     return true
   }
-  function admitDownload(bytes: number) {
+  const downloads = deadlines(4096)
+  function admitDownload(bytes: number, network?: string) {
     const now = Date.now()
+    const latest = now + traffic.pageBurstSeconds * 1000
     const next = Math.max(now, downloaded) + (bytes * 1000) / traffic.pageBytesPerSecond
-    if (next > now + traffic.pageBurstSeconds * 1000) return false
+    if (next > latest) return false
+    if (network) {
+      const own = downloads.next(network, now) + (bytes * 1000) / traffic.networkBytesPerSecond
+      if (own > latest) return false
+      downloads.set(network, own)
+    }
     downloaded = next
     return true
   }
-  // One network cannot spend every room's allowance.
-  const take = allowances(4096)
+  // One network cannot spend everyone's allowance.
+  const takeRoom = allowances(4096)
+  const takePage = allowances(4096)
   const visiting = occupancy()
   // Keep headroom for chart loads, even when rooms are waiting on slow request
   // bodies or storage.
@@ -214,13 +222,14 @@ export function createAppServer(
         activeRooms + activeAlerts >= traffic.openRequests ||
         (network &&
           (visiting.count(network) >= traffic.networkOpenRooms ||
-            take(network, traffic.networkRooms) > 0))
+            takeRoom(network, traffic.networkRooms) > 0))
       )
         return stop(429)
       if (alert ? activeAlerts >= traffic.openAlerts || !admit('alerts') : !admit('rooms'))
         return stop(429)
     } else if (hasRooms) {
       if (!read) return stop(405)
+      if (network && takePage(network, traffic.networkPages) > 0) return stop(429)
       if (!admit('pages')) return stop(429)
     }
     // Only allocate a streaming request once it has passed admission.
@@ -293,7 +302,7 @@ export function createAppServer(
       // Budget the actual static payload after compression. Two seconds of
       // burst capacity let simultaneous cold page loads through.
       if (hasRooms && req.method === 'GET' && response.status === 200) {
-        if (!admitDownload(body.length)) return stop(429)
+        if (!admitDownload(body.length, network)) return stop(429)
       }
       if (encoded) res.setHeader('content-encoding', 'gzip')
       res.setHeader('content-length', body.length)

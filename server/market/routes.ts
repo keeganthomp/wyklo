@@ -40,7 +40,8 @@ export function marketRoutes({ prices, history }: MarketData) {
   // Compress each history once, however many people read it.
   const bodies = new WeakMap<History, Promise<Buffer>>()
   const ahead = new Map<string, { until: number; body: Promise<Buffer> }>()
-  const fair = allowances(4096)
+  const takeCharts = allowances(4096)
+  const takeCandles = allowances(4096)
   const watching = occupancy()
 
   function stream(req: IncomingMessage, res: ServerResponse, network = '') {
@@ -81,10 +82,12 @@ export function marketRoutes({ prices, history }: MarketData) {
     symbol: string,
     frame: string,
     page?: number,
+    network = '',
   ) {
     if (!isTicker(symbol) || !isFrame(frame) || !isPage(frame, page))
       return void res.writeHead(404).end()
-    const entry = await history.read(symbol, frame, page)
+    if (network && takeCandles(network, traffic.networkCandles) > 0) throw new SpentError()
+    const entry = await history.read(symbol, frame, page, network)
     // A reader with live prices already has everything since the provider's last answer.
     // Cloudflare compresses again, which only a weak tag survives.
     const etag = `W/"${entry.read}"`
@@ -113,8 +116,7 @@ export function marketRoutes({ prices, history }: MarketData) {
   }
   async function charts(res: ServerResponse, name: string, network = '') {
     if (!isTicker(name) && !isFrame(name)) return void res.writeHead(404).end()
-    if (network && fair(network, traffic.networkCharts) > 0)
-      return void res.writeHead(429, { 'retry-after': '5' }).end()
+    if (network && takeCharts(network, traffic.networkCharts) > 0) throw new SpentError()
     let entry = ahead.get(name)
     if (!entry || Date.now() >= entry.until) {
       entry = { until: Date.now() + aheadMs, body: gather(name) }
@@ -143,7 +145,7 @@ export function marketRoutes({ prices, history }: MarketData) {
     else if (name || symbol) {
       const reply = name
         ? charts(res, name, network)
-        : candles(req, res, symbol, frame, page ? Number(page) : undefined)
+        : candles(req, res, symbol, frame, page ? Number(page) : undefined, network)
       reply.catch((error: unknown) => {
         const code = error instanceof SpentError ? 429 : 503
         if (!res.headersSent) res.writeHead(code, { 'cache-control': 'no-store', 'retry-after': '5' })
