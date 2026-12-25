@@ -1,6 +1,6 @@
 # Working on Wyklo
 
-Wyklo is a chart-first Solana trading app. The browser client is strict TypeScript with Canvas 2D and no UI framework. A Node server supplies prices, history and chart rooms. The [README](README.md) covers behavior in full. [SECURITY.md](SECURITY.md) covers credentials and releases.
+Wyklo is a chart-first Solana trading app. The browser client is strict TypeScript with Canvas 2D and no UI framework. A Node server supplies prices, history and chart rooms. [docs](docs) covers behavior in full. [SECURITY.md](SECURITY.md) covers credentials and releases.
 
 ## Commands
 
