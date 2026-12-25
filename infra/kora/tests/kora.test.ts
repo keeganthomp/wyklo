@@ -2,7 +2,20 @@
 // through, and then the ones sponsor.ts exists for go to it.
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { AccountRole, getBase64Encoder, type Address, type Instruction } from '@solana/kit'
+import {
+  AccountRole,
+  appendTransactionMessageInstructions,
+  compileTransaction,
+  createTransactionMessage,
+  getBase64EncodedWireTransaction,
+  getBase64Encoder,
+  partiallySignTransactionWithSigners,
+  pipe,
+  setTransactionMessageFeePayer,
+  setTransactionMessageLifetimeUsingBlockhash,
+  type Address,
+  type Instruction,
+} from '@solana/kit'
 import { KoraClient } from '@solana/kora'
 import { Refused, sponsor, type Sponsor } from '../sponsor.ts'
 import { Chain, DOLLAR, newAddress, newSigner, startKora, SYSTEM, type Vault } from './chain.ts'
@@ -37,6 +50,20 @@ const build = (instructions: Instruction[], options = {}, signers = [vault.trade
   chain.build(instructions, signers, { feePayer: kora.feeWallet, ...options })
 const direct = (transaction: string, user_id: string = vault.address) =>
   client.signAndSendTransaction({ transaction, user_id })
+
+/** A trade in a format from before version 1, which nothing in Wyklo builds. */
+async function old(version: 0 | 'legacy') {
+  const { value: latest } = await chain.rpc.getLatestBlockhash().send()
+  const message = pipe(
+    createTransactionMessage({ version }),
+    (empty) => setTransactionMessageFeePayer(kora.feeWallet, empty),
+    (paid) => setTransactionMessageLifetimeUsingBlockhash(latest, paid),
+    (timed) => appendTransactionMessageInstructions([buy()], timed),
+  )
+  return getBase64EncodedWireTransaction(
+    await partiallySignTransactionWithSigners([vault.trader], compileTransaction(message)),
+  )
+}
 
 /** Nothing was signed: the fee wallet has exactly what it had. */
 async function refusedByKora(transaction: string, reason: RegExp) {
@@ -115,8 +142,8 @@ test('Kora will not pay an inflated priority fee', async () => {
 })
 
 test('Kora only takes version 1 transactions', async () => {
-  await refusedByKora(await build([buy()], { version: 0 }), /version/)
-  await refusedByKora(await build([buy()], { version: 'legacy' }), /version/)
+  await refusedByKora(await old(0), /version/)
+  await refusedByKora(await old('legacy'), /version/)
 })
 
 test('Kora will not pay for a trade that would fail', async () => {
@@ -154,7 +181,7 @@ test('the sponsor pays only for one trade or log out', async () => {
   await refused(await build([buy(), buy()]), /one instruction/)
   await refused(await build([transfer(kora.feeWallet, 1_000_000n)], {}, []), /Only vault/)
   await refused(await build([{ ...buy(), data: Uint8Array.of(2, ...new Uint8Array(9)) }]), /Only trades/)
-  await refused(await build([buy()], { version: 0 }), /version 1/)
+  await refused(await old(0), /version 1/)
   await refused(await build([buy()], { feePayer: await newAddress() }), /fee wallet must pay/)
   const extra = [{ address: kora.feeWallet, role: AccountRole.WRITABLE_SIGNER }]
   await refused(await build([buy(10 * DOLLAR, { extra })]), /only pays the fee/)

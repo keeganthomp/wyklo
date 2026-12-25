@@ -30,7 +30,10 @@ function stats(values: number[]) {
 async function request(mode: Mode, amount: string) {
   const build = mode !== 'order'
   const params = new URLSearchParams({ inputMint: usdc, outputMint: mint, amount })
-  if (build) params.set('taker', taker)
+  if (build) {
+    params.set('taker', taker)
+    params.set('transactionVersion', '1')
+  }
   if (mode === 'fast') params.set('mode', 'fast')
   const endpoint = build ? 'build' : 'order'
   const start = performance.now()

@@ -25,6 +25,8 @@ interface Claim {
 }
 type Settlement = Partial<Receipt> & { id?: string; txSignature?: string; depositConfirmed?: boolean }
 
+// The 4,096 bytes a version 1 transaction can hold, in base64.
+const maxTransaction = 5464
 const base58 = getBase58Encoder()
 const encode = getBase58Decoder()
 const decoder = getTransactionDecoder()
@@ -130,7 +132,7 @@ async function signed(body: Input) {
       target >= 0,
   )
   requireInput((body.op === 'market' && target === 0) || (body.op !== 'market' && target > 0))
-  requireInput(typeof signedTransaction === 'string' && signedTransaction.length <= 1644)
+  requireInput(typeof signedTransaction === 'string' && signedTransaction.length <= maxTransaction)
   const tx = decoder.decode(fromBase64(signedTransaction))
   const key = await crypto.subtle.importKey(
     'raw',

@@ -3,30 +3,22 @@ import assert from 'node:assert/strict'
 import { getBase58Decoder } from '@solana/codecs-strings'
 import { trade, claim } from '../worker/trading.ts'
 import { database } from './db.mjs'
+import { emptyMessage } from './transaction.mjs'
 import { budget, sample, metrics, measureReceipt } from '../src/trading/execution.ts'
 import { positions, updateBasis } from '../src/trading/positions.ts'
 import { assets, usdc } from '../src/market/assets.ts'
 import { triggerTarget, termsFor, createTrigger, cancelTrigger } from '../src/trading/triggers.ts'
 
-// Random ephemeral key and inert messages with no instructions. No outbound requests.
+const random = () => crypto.getRandomValues(new Uint8Array(32))
+// Random ephemeral key and inert messages, with as many addresses as a long route. No outbound requests.
 async function fixture() {
   const { publicKey, privateKey } = await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])
   const pub = new Uint8Array(await crypto.subtle.exportKey('raw', publicKey))
   const taker = getBase58Decoder().decode(pub)
   return async () => {
-    const msg = Uint8Array.from([
-      128,
-      1,
-      0,
-      0,
-      1,
-      ...pub,
-      ...crypto.getRandomValues(new Uint8Array(32)),
-      0,
-      0,
-    ])
+    const msg = emptyMessage(pub, random(), Array.from({ length: 63 }, random))
     const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', privateKey, msg))
-    const wire = Uint8Array.from([1, ...sig, ...msg])
+    const wire = Uint8Array.from([...msg, ...sig])
     return {
       signature: getBase58Decoder().decode(sig),
       body: {

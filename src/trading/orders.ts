@@ -80,7 +80,11 @@ export function estimate(order: Order, q: Quote, solPrice?: number) {
 export async function getOrder(order: Order, signal?: AbortSignal, taker?: string) {
   const { inputMint, outputMint, amount } = order
   const params = new URLSearchParams({ inputMint, outputMint, amount })
-  if (taker) params.set('taker', taker)
+  if (taker) {
+    params.set('taker', taker)
+    // Without this Jupiter always answers with version 0. Some of its routes still do.
+    params.set('maxSupportedTransactionVersion', '1')
+  }
   const start = Date.now()
   const timeout = AbortSignal.timeout(taker ? 7000 : 3000)
   const started = performance.now()

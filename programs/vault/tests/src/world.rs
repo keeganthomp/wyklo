@@ -4,9 +4,10 @@ use solana_address::{Address, address};
 use solana_clock::Clock;
 use solana_instruction::{Instruction, account_meta::AccountMeta, error::InstructionError};
 use solana_keypair::Keypair;
-use solana_message::Message;
+use solana_message::VersionedMessage;
+use solana_message::v1::{Message, TransactionConfig};
 use solana_signer::Signer;
-use solana_transaction::Transaction;
+use solana_transaction::versioned::VersionedTransaction;
 use solana_transaction_error::TransactionError;
 
 pub const SYSTEM: Address = address!("11111111111111111111111111111111");
@@ -299,10 +300,16 @@ impl World {
     }
 
     pub fn send(&mut self, instructions: &[Instruction], signers: &[&Keypair]) -> Outcome {
+        let payer = self.payer.pubkey();
         let mut keys = vec![&self.payer];
-        keys.extend(signers);
-        let message = Message::new(instructions, Some(&self.payer.pubkey()));
-        let transaction = Transaction::new(&keys, message, self.svm.latest_blockhash());
+        keys.extend(signers.iter().filter(|key| key.pubkey() != payer));
+        // Version 1 has no defaults: a limit left out is zero, and the transaction fails.
+        let config = TransactionConfig::empty()
+            .with_compute_unit_limit(1_400_000)
+            .with_loaded_accounts_data_size_limit(1 << 26);
+        let blockhash = self.svm.latest_blockhash();
+        let message = Message::try_compile_with_config(&payer, instructions, blockhash, config).unwrap();
+        let transaction = VersionedTransaction::try_new(VersionedMessage::V1(message), &keys).unwrap();
         let outcome = self.svm.send_transaction(transaction).map_err(|failed| failed.err);
         self.svm.expire_blockhash();
         outcome
