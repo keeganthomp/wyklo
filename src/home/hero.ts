@@ -122,8 +122,9 @@ export function openHero(appear: () => void) {
       if (e.persisted) sync()
     })
   }
-  chart.latest.onclick = () => chart.goLatest()
-  plot.addEventListener('pointerdown', () => plot.classList.add('touched'), { once: true })
+  chart.latest.onclick = () => chart.home()
+  for (const kind of ['pointerdown', 'wheel'])
+    plot.addEventListener(kind, () => plot.classList.add('touched'), { once: true, passive: true })
 
   const sent = sentChart()
   if (!sent) return goLive()

@@ -183,6 +183,15 @@ export function bindControls(chart: Chart) {
     scale: chart.scale,
     pan: chart.panY,
   })
+  // A swipe that scrolls the page would flash a reading on its way, so wait for the hold.
+  function showWhenHeld(drag: ReturnType<typeof beginDrag>) {
+    chart.cursor = null
+    setTimeout(() => {
+      if (dragState !== drag || drag.moving || drag.inspectAt === Infinity) return
+      chart.cursor = drag.p
+      refresh()
+    }, holdMs)
+  }
   // These sit on the chart but keep their own clicks.
   const onControl = ({ target }: Event) =>
     target === chart.latest || !!(target as Element).closest?.('.dataCredit')
@@ -190,6 +199,19 @@ export function bindControls(chart: Chart) {
     if (e.target === el || (e.target as HTMLElement).id === 'overlay') return [e.offsetX, e.offsetY]
     const r = el.getBoundingClientRect()
     return [e.clientX - r.left, e.clientY - r.top]
+  }
+  // On a longer page an upright swipe over the candles scrolls it. Every other touch is the chart's,
+  // so the page has to stay still under it.
+  if (chart.inPage) {
+    el.addEventListener(
+      'touchmove',
+      (e) => {
+        const drag = dragState
+        const held = drag && (drag.moving || drag.p[0] >= chart.W || e.timeStamp >= drag.inspectAt)
+        if (held || touches.size > 1) e.preventDefault()
+      },
+      { passive: false },
+    )
   }
   const free = ([x, y]: Pixel): Point => [chart.timeAt(x), chart.value(y)]
   function pointer(e: PointerEvent) {
@@ -301,6 +323,7 @@ export function bindControls(chart: Chart) {
       if (dragState.touch) dragState.inspectAt = e.timeStamp + holdMs
       else dragState.click = e.pointerType === 'mouse' && !e.ctrlKey && !e.metaKey && !e.altKey
     }
+    if (chart.inPage && dragState.touch) showWhenHeld(dragState)
     // Preview immediately, but wait for release to commit in case a second finger starts a pinch.
     if (chart.tool !== 'cross') {
       const pt = point(p)
@@ -354,8 +377,15 @@ export function bindControls(chart: Chart) {
     // A short hold locks inspection instead of panning.
     const inspect = drag && !drag.moving && e.timeStamp >= drag.inspectAt
     if (drag?.touch && !inspect) {
-      if (!drag.moving && Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) < 4) return
+      const across = Math.abs(p[0] - drag.p[0])
+      const along = Math.abs(p[1] - drag.p[1])
+      if (!drag.moving && Math.hypot(across, along) < 4) return
       chart.cursor = null
+      // Leave the page its swipe, however crooked.
+      if (chart.inPage && !drag.moving && along > across && drag.p[0] < chart.W) {
+        dragState = null
+        return refresh()
+      }
       drag.moving = true
       const dt = e.timeStamp - drag.time
       if (dt > 0) {
@@ -391,7 +421,7 @@ export function bindControls(chart: Chart) {
         pan,
       } = drag
       if (x >= chart.W) chart.scale = clampScale(scale * Math.exp((y - p[1]) * 0.006))
-      else if (y >= chart.H && !drag.touch) {
+      else if (y >= chart.H && (!drag.touch || chart.inPage)) {
         chart.zoom(Math.exp((panX - p[0]) * 0.005))
         drag.panX = p[0]
         return

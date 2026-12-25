@@ -310,6 +310,10 @@ h2 {
   pointer-events: auto;
   color: var(--faint);
 }
+/* The scale may still be settling before then. */
+#plot:not(.touched) #return {
+  display: none;
+}
 #return {
   position: absolute;
   right: 95px;
@@ -623,8 +627,10 @@ footer {
   h1 {
     font-size: clamp(3rem, 15.4vw, 6rem);
   }
+  /* A fixed height, so the page never moves as the browser's own bars come and go. */
   .charted {
-    grid-template: minmax(180px, 1fr) auto auto / 100%;
+    min-height: 0;
+    grid-template: 380px auto auto / 100%;
   }
   .charted .intro {
     justify-self: start;
@@ -711,6 +717,12 @@ footer {
   }
   summary {
     font-size: 1.08rem;
+  }
+}
+@media (max-width: 569px) {
+  .charted {
+    /* Shorter only where the button would drop off a very small screen. */
+    grid-template-rows: clamp(190px, 100svh - 404px, 260px) auto auto;
   }
 }
 @media (max-width: 374px) {

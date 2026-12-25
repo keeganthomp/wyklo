@@ -295,6 +295,48 @@ test('reset glides back to the opening view, which still follows the width of th
   assert.equal(chart.count, undefined)
 })
 
+test('in a page, only an upright swipe over the candles scrolls it', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { chart, el, run } = setup(t)
+  const listeners = {}
+  el.addEventListener = (kind, listener) => (listeners[kind] = listener)
+  chart.inPage = inPage
+  chart.paint()
+  bindControls(chart)
+  let timeStamp = 0
+  // Whether the page may scroll, after one finger goes from one point to another.
+  function swipe(from, to, wait = 16) {
+    const event = ([offsetX, offsetY]) => {
+      return { target: el, pointerId: 1, pointerType: 'touch', offsetX, offsetY, timeStamp }
+    }
+    timeStamp += 1000
+    el.onpointerdown(event(from))
+    timeStamp += wait
+    t.mock.timers.tick(wait)
+    const reading = !!chart.cursor
+    el.onpointermove(event(to))
+    const preventDefault = t.mock.fn()
+    listeners.touchmove({ timeStamp, preventDefault })
+    el.onpointerup(event(to))
+    run()
+    return { scrolls: !preventDefault.mock.callCount(), reading }
+  }
+  const still = { scrolls: false, reading: false }
+  const { visible } = chart
+  assert.deepEqual(swipe([300, 200], [320, 120]), { scrolls: true, reading: false })
+  assert.deepEqual([chart.offset, chart.scale, chart.latest.hidden], [0, 1, true])
+  // The price axis stretches prices, and the button that undoes it appears.
+  assert.deepEqual(swipe([chart.W + 20, 200], [chart.W + 20, 120]), still)
+  assert.ok(chart.scale > 1)
+  assert.equal(chart.latest.hidden, false)
+  assert.deepEqual(swipe([300, chart.H + 10], [360, chart.H + 12]), still)
+  assert.ok(chart.visible < visible)
+  assert.deepEqual(swipe([300, 200], [380, 210]), still)
+  assert.ok(chart.offset > 0)
+  // Holding first reads a candle, whichever way the finger then goes.
+  assert.deepEqual(swipe([300, 200], [300, 120], 200), { scrolls: false, reading: true })
+})
+
 test('dragging the time axis zooms, and double-clicking the price axis only fits prices', (t) => {
   const { chart, el, run } = setup(t)
   bindControls(chart)
