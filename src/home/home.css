@@ -57,14 +57,271 @@ h2 {
   justify-content: space-between;
   gap: 48px;
 }
-#strands {
+/* The chart takes the room the words leave, so they never meet on a short screen. */
+.charted {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / auto auto;
+  gap: clamp(24px, 5svh, 56px) 48px;
+}
+.stage {
+  position: relative;
+  grid-column: 1 / -1;
+  align-self: stretch;
+  margin: 0 calc(-1 * var(--edge-space));
+}
+.charted .intro {
+  justify-self: end;
+}
+.stage canvas {
   position: absolute;
-  z-index: -1;
-  left: 0;
-  top: -40px;
+  inset: 0;
   width: 100%;
-  height: 66%;
+  height: 100%;
+}
+#strands {
   pointer-events: none;
+}
+/* A sideways drag moves the chart. An upright one still scrolls the page. */
+#plot {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  --rise: 74px;
+  --gap: 30px;
+  visibility: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+#plot.drawn {
+  visibility: visible;
+}
+/* The chart as drawn by the server, where chart.ts will draw it once it runs. */
+#snapshot {
+  font:
+    12px/22px Inter,
+    sans-serif;
+  letter-spacing: 0;
+  color: var(--quiet);
+}
+#snapshot,
+#snapshot :is(div, i, svg, b, p) {
+  position: absolute;
+}
+#snapshot,
+#snapshot div {
+  inset: 0;
+}
+#snapshot > div {
+  /* Wicks land on whole screen pixels, on the same ones the chart picks. */
+  --end: round(max(var(--gap), 4.489%) + 0.499px, var(--pixel, 1px));
+  right: var(--axis);
+  bottom: 31px;
+}
+#snapshot i {
+  inset: 0 calc(var(--end) + var(--back) * var(--slice)) 0 auto;
+  width: var(--slice);
+}
+#snapshot svg {
+  left: 0;
+  width: 100%;
+  overflow: visible;
+}
+#snapshot svg,
+#snapshot .prices {
+  top: min(21%, var(--rise));
+  height: calc(87% - min(21%, var(--rise)) - 22px);
+}
+#snapshot b {
+  font-weight: inherit;
+}
+#snapshot .prices b {
+  right: calc(9px - var(--axis));
+  margin-top: -11px;
+}
+/* The line across at the current price, with the price at its end. */
+#snapshot p {
+  --tone: var(--up);
+  width: 100%;
+  height: 1px;
+  margin: -0.5px 0 0;
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--tone) 69%, transparent) 0 2px,
+    transparent 2px 6px
+  );
+}
+#snapshot p.negative {
+  --tone: var(--down);
+}
+#snapshot .prices p b {
+  right: calc(2px - var(--axis));
+  width: calc(var(--axis) - 2px);
+  margin-top: -10.5px;
+  border-radius: 4px;
+  color: var(--bg);
+  background: var(--tone);
+  text-align: center;
+  font-weight: 500;
+}
+#snapshot .times {
+  overflow: hidden;
+  bottom: -31px;
+}
+#snapshot .times b {
+  bottom: 4px;
+  right: calc(var(--end) + var(--back) * var(--spacing) - 30.5px);
+  width: 60px;
+  text-align: center;
+}
+#snapshot::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 30px;
+  height: 1px;
+  background: var(--raise);
+}
+#snapshot .volume {
+  top: 87%;
+  height: 13%;
+  opacity: 0.28;
+}
+#snapshot path {
+  fill: currentColor;
+  stroke: currentColor;
+  vector-effect: non-scaling-stroke;
+}
+#snapshot .volume path {
+  stroke: none;
+}
+#snapshot :is(.phone, .monitor) {
+  display: none;
+}
+#plot > canvas {
+  letter-spacing: 0;
+  transition: opacity 0.2s linear;
+}
+#plot.touched > canvas {
+  transition: none;
+}
+#plot:not(.shown) > canvas {
+  opacity: 0;
+}
+@media (max-width: 569px) {
+  #plot {
+    --rise: 59px;
+    --gap: 24px;
+  }
+  #snapshot {
+    font-size: 11px;
+  }
+  #snapshot .phone {
+    display: block;
+  }
+  #snapshot .laptop {
+    display: none;
+  }
+}
+@media (min-width: 1640px) {
+  #snapshot .laptop {
+    display: none;
+  }
+  #snapshot .monitor {
+    display: block;
+  }
+}
+@media (min-resolution: 2dppx) {
+  #snapshot {
+    --pixel: 0.5px;
+  }
+}
+@media (min-resolution: 3dppx) {
+  #snapshot {
+    --pixel: calc(1px / 3);
+  }
+}
+#quote,
+#hint,
+#legend,
+#plot .dataCredit {
+  position: absolute;
+  left: var(--edge-space);
+  margin: 0;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+#quote {
+  top: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+#quote b {
+  font-weight: 500;
+  transition: color 0.3s ease-out;
+}
+#plot.stale #price {
+  color: var(--gray);
+}
+#quote span:first-child {
+  color: var(--gray);
+}
+.positive {
+  color: var(--up);
+}
+.negative {
+  color: var(--down);
+}
+#hint,
+#legend,
+#plot .dataCredit {
+  top: 26px;
+  font-size: 12px;
+  line-height: 21px;
+  letter-spacing: 0;
+  color: var(--quiet);
+}
+#hint {
+  transition: opacity 0.3s ease-out;
+}
+#plot.touched #hint {
+  opacity: 0;
+}
+/* Both take the same line. */
+#plot:has(.reading) #hint,
+#legend:not(.reading) {
+  visibility: hidden;
+}
+#legend {
+  color: var(--direction);
+}
+#legend span {
+  margin: 0 10px 0 4px;
+}
+#legend b,
+#legend div {
+  display: none;
+}
+#plot .dataCredit {
+  left: auto;
+  right: 95px;
+  top: 0;
+  pointer-events: auto;
+  color: var(--faint);
+}
+#return {
+  position: absolute;
+  right: 95px;
+  bottom: 46px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  background: var(--raise);
+  cursor: pointer;
 }
 .intro {
   width: 21.5rem;
@@ -358,9 +615,26 @@ footer {
   h1 {
     font-size: clamp(3rem, 15.4vw, 6rem);
   }
-  #strands {
-    top: -24px;
-    height: 56%;
+  .charted {
+    grid-template: minmax(180px, 1fr) auto auto / 100%;
+  }
+  .charted .intro {
+    justify-self: start;
+  }
+  /* Four prices need two lines here, so a reading stands in for the quote. */
+  #plot:has(.reading) #quote {
+    visibility: hidden;
+  }
+  #legend {
+    top: 0;
+    max-width: 205px;
+  }
+  #plot .dataCredit {
+    top: 26px;
+  }
+  #plot .dataCredit,
+  #return {
+    right: 80px;
   }
   .intro {
     width: min(100%, 22rem);
@@ -431,9 +705,40 @@ footer {
     font-size: 1.08rem;
   }
 }
+@media (max-width: 374px) {
+  #hint {
+    display: none;
+  }
+  #plot .dataCredit {
+    top: 42px;
+    left: var(--edge-space);
+    right: auto;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   :root {
     scroll-behavior: smooth;
+  }
+  /* A wave from the oldest candle to the newest. Only the compositor's properties change, so it
+     stays smooth while scripts load. */
+  #snapshot i {
+    transform-origin: 50% 87%;
+    animation: rise 0.42s calc((1 - var(--back) / var(--slices)) * 0.16s - 0.05s)
+      cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  #snapshot p {
+    animation: arrive 0.3s 0.12s ease-out backwards;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(14px) scaleY(0.7);
+    }
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,6 @@
 import { roomHash } from '../shared/hosts.ts'
 import { figure } from './figure.ts'
+import { openHero } from './hero.ts'
 import { strands } from './strands.ts'
 
 // Older invites predate the dedicated workspace route.
@@ -70,7 +71,10 @@ function field(canvas: HTMLCanvasElement) {
   document.addEventListener('visibilitychange', sync)
   motion.addEventListener('change', sync)
 }
-field(document.querySelector('#strands')!)
+// The page arrives with its chart drawn. Without one, the lines hold the space until it loads.
+const lines = document.querySelector<HTMLCanvasElement>('#strands')!
+if (!document.querySelector('#plot.drawn')) field(lines)
+if (!navigator.connection?.saveData) openHero(() => lines.remove())
 
 const steps = document.querySelectorAll<HTMLElement>('.step')
 const pose = figure(document.querySelector('.figure svg')!, motion)

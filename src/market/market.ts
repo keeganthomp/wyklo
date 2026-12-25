@@ -242,9 +242,13 @@ export class Market {
   private goal?: number
   private reading?: { controller: AbortController; done: Promise<void> }
   private olderFailed = -Infinity
-  constructor(update: Market['update'], tick: Market['tick']) {
+  // Set where nobody can switch charts, so none are sent ahead.
+  private readonly single: boolean
+  private refreshTimer?: ReturnType<typeof setInterval>
+  constructor(update: Market['update'], tick: Market['tick'] = () => {}, single = false) {
     this.update = update
     this.tick = tick
+    this.single = single
   }
   get bars() {
     return this.current?.bars || empty
@@ -365,6 +369,7 @@ export class Market {
   }
   // What someone is likely to open from here: the watchlist and its small charts, or another interval.
   private prepareNext() {
+    if (this.single) return
     void this.prepare('15m')
     void this.prepare(this.symbol)
   }
@@ -619,26 +624,33 @@ export class Market {
   reconnect() {
     this.live.open()
   }
-  start(watched: () => Ticker[]) {
-    const refresh = () => {
-      if (document.hidden) return
-      this.prepareNext()
-      this.load(this.symbol, this.frame)
-      if (this.frame !== '15m') this.load(this.symbol, '15m')
-      this.watch(watched())
-    }
+  private refresh(watched: Ticker[]) {
+    this.prepareNext()
+    this.load(this.symbol, this.frame)
+    if (this.frame !== '15m') this.load(this.symbol, '15m')
+    this.watch(watched)
+  }
+  // Keep prices and candles current until paused.
+  resume(watched: () => Ticker[] = () => []) {
+    clearInterval(this.refreshTimer)
     this.live.open()
-    setInterval(refresh, 30000)
+    this.refreshTimer = setInterval(() => {
+      if (!document.hidden) this.refresh(watched())
+    }, 30000)
+  }
+  pause() {
+    clearInterval(this.refreshTimer)
+    this.cancelWarm()
+    this.abortUnused('warm')
+    this.watch([])
+    this.live.close()
+  }
+  start(watched: () => Ticker[]) {
+    this.resume(watched)
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) {
-        this.cancelWarm()
-        this.abortUnused('warm')
-        this.watch([])
-        this.live.close()
-      } else {
-        this.live.open()
-        refresh()
-      }
+      if (document.hidden) return this.pause()
+      this.resume(watched)
+      this.refresh(watched())
     })
   }
 }

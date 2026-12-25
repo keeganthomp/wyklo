@@ -428,3 +428,12 @@ test('warm history never generates a tick, refreshes a mark or replaces a newer 
   assert.equal(fresh(market.quotes.ETH), undefined)
   assert.equal(tick.mock.callCount(), 0)
 })
+
+test('a page with a single chart never asks for the others', async (t) => {
+  setup(t)
+  const market = new Market(() => {}, undefined, true)
+  const prepare = t.mock.method(market, 'prepare', () => {})
+  market.select('SOL', '15m')
+  t.mock.timers.tick(5000)
+  assert.equal(prepare.mock.callCount(), 0)
+})

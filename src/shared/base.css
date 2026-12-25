@@ -89,4 +89,8 @@ h2 {
   @view-transition {
     navigation: auto;
   }
+  /* The homepage chart grows into the app's. */
+  #plot {
+    view-transition-name: chart;
+  }
 }

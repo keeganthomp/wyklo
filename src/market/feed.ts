@@ -10,8 +10,8 @@ export interface ChartHistory {
   warmup: number[]
 }
 
-// A new visitor starts here. The page requests this history before any script runs.
-export const firstChart: { symbol: Ticker; frame: Frame } = { symbol: 'SOL', frame: '15m' }
+// The homepage shows this chart and a new visitor's app opens on it, so it never has to load twice.
+export const firstChart: { symbol: Ticker; frame: Frame } = { symbol: 'BTC', frame: '15m' }
 export const historyPath = (symbol: Ticker, frame: Frame, page?: number) =>
   `/api/candles/${symbol}/${frame}` + (page === undefined ? '' : '/' + page)
 
@@ -30,6 +30,12 @@ export function decodeHistory({ updated, bars, averages, warmup }: Encoded): Cha
   if (Array.isArray(averages) && averages.length === bars.length)
     averages.forEach((v, i) => v && bars[i].push(v))
   return { updated, bars, warmup: validWarmup(warmup) ? warmup : [] }
+}
+// The page brings the first chart when the server has it ready. A reopened tab can restore an
+// old page, so the chart is only as recent as it says.
+export function sentChart() {
+  const sent = document.getElementById('firstChart')?.textContent
+  return sent ? decodeHistory(JSON.parse(sent)) : undefined
 }
 async function read(path: string, { signal, ...options }: RequestInit) {
   const late = AbortSignal.timeout(10000)

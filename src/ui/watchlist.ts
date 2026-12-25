@@ -1,21 +1,12 @@
-import { showPrice } from '../shared/motion.ts'
+import { showChange, showPrice } from '../shared/motion.ts'
 import { assetName, assets, isTicker, listed, type Ticker } from '../market/assets.ts'
-import { fresh, stats, windowStart, type Market, type Quote } from '../market/market.ts'
+import { fresh, stats, windowStart, type Market } from '../market/market.ts'
 import type { Candle, Frame } from '../market/timeline.ts'
-import { price, percent } from '../shared/format.ts'
+import { dayChange, price, tone } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
 import { icon } from './icons.ts'
 import { watchPanel, showPanel, modal, item, close } from './dialogs.ts'
 import { $, on, html, rows, setText, toggle } from './dom.ts'
-
-const tone = (v: number) => (Number.isFinite(v) ? (v >= 0 ? 'positive' : 'negative') : '')
-type DailyPrice = Pick<Quote, 'price' | 'open'>
-const change = (q: DailyPrice) => 100 * (q.price / q.open - 1)
-export function showChange(el: Element, q: DailyPrice, pct = change(q)) {
-  setText(el, percent(pct))
-  const color = tone(pct)
-  if (el.className !== color) el.className = color
-}
 
 function spark(s: Ticker) {
   return `<svg viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true">
@@ -157,7 +148,7 @@ export function bindWatchlist(
       if (!q) continue
       const [asset, graph, last, pct] = row.children as HTMLCollectionOf<HTMLSpanElement>
       asset.lastElementChild!.toggleAttribute('hidden', fresh(q) !== undefined)
-      const delta = change(q)
+      const delta = dayChange(q)
       const color = 'spark ' + tone(delta)
       if (graph.className !== color) graph.className = color
       if (history?.bars.length) drawSpark(graph, history.bars, history.updated)

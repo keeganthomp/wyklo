@@ -5,6 +5,7 @@ import { Chart } from '../src/chart/chart.ts'
 import { bindControls, candleWidths } from '../src/chart/controls.ts'
 import { studies } from '../src/chart/indicators.ts'
 import { timeLabels } from '../src/chart/time-axis.ts'
+import { inPage, layoutFor, pageFit } from '../src/home/snapshot.ts'
 import { frames } from '../src/market/timeline.ts'
 import { fixtureBars } from './fixtures.js'
 
@@ -132,6 +133,23 @@ test('time labels fall on round times that hold still while panning', () => {
   }
 })
 
+test('on the homepage the chart takes over exactly where the drawing left it', (t) => {
+  const { chart, bars, run } = setup(t)
+  for (const w of [320, 390, 430, 780, 1440, 1639, 1920]) {
+    Object.assign(chart, { inPage, w, axisChars: 0 })
+    chart.paint()
+    const layout = layoutFor(w)
+    assert.ok(Math.abs(chart.dx - layout.spacing) < 1e-9)
+    assert.equal(chart.w - chart.W, layout.axis)
+    const { mid, span } = pageFit(bars, layout)
+    assert.ok(
+      Math.abs(chart.fit.mid / mid - 1) < 1e-9 && Math.abs(chart.fit.span / span - 1) < 1e-9,
+      `${w}`,
+    )
+  }
+  run()
+})
+
 test('the live candle glides to each price while its label is exact at once', (t) => {
   const { chart, bars, run } = setup(t)
   const y = () => chart.y(chart.live?.bar[4] ?? bars.at(-1)[4])
@@ -226,6 +244,19 @@ test('a wheel notch glides to the same zoom around the pointer, and a pinch foll
   timeStamp += 1000
   wheel({ deltaX: 3, deltaY: 5 })
   assert.notEqual(chart.count, zoomed)
+  // On a longer page an upright scroll belongs to the page. A pinch and a sideways swipe don't.
+  run()
+  Object.assign(chart, { inPage })
+  timeStamp += 1000
+  const preventDefault = t.mock.fn()
+  const held = chart.count
+  wheel({ deltaY: 100, preventDefault })
+  assert.equal(chart.count, held)
+  assert.equal(preventDefault.mock.callCount(), 0)
+  wheel({ deltaX: 6, deltaY: 1, preventDefault })
+  wheel({ deltaY: -10, ctrlKey: true, preventDefault })
+  assert.equal(preventDefault.mock.callCount(), 2)
+  assert.notEqual(chart.count, held)
 })
 
 test('dragging the time axis zooms, and double-clicking the price axis only fits prices', (t) => {

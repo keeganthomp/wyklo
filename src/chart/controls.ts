@@ -210,6 +210,7 @@ export function bindControls(chart: Chart) {
   el.ownerDocument?.addEventListener('keydown', modifier)
   el.ownerDocument?.addEventListener('keyup', modifier)
   el.onwheel = (e) => {
+    if (chart.inPage && !e.ctrlKey && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) return
     e.preventDefault()
     if (!chart.dx || !chart.bars.length || chart.awaitingProjection) return
     if (chart.selection?.moving) return

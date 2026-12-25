@@ -15,8 +15,20 @@
       <a class="open" href="/app">Open app</a>
     </header>
     <main>
-      <section class="hero">
-        <canvas id="strands" aria-hidden="true"></canvas>
+      <section class="hero charted">
+        <div class="stage">
+          <div id="plot" role="group" aria-label="Live BTC price chart">
+            <div id="snapshot" aria-hidden="true"></div>
+            <canvas id="base" aria-hidden="true"></canvas>
+            <canvas id="overlay" aria-hidden="true"></canvas>
+            <p id="quote"><span>BTC</span><b id="price"></b><span id="change"></span></p>
+            <p id="hint" aria-hidden="true">Drag to look back</p>
+            <div id="legend"></div>
+            <!-- data credit -->
+            <button id="return" hidden>Latest</button>
+          </div>
+          <canvas id="strands" aria-hidden="true"></canvas>
+        </div>
         <h1>More chart.<br />Less noise.</h1>
         <div class="intro">
           <p>A quiet place to follow markets, practice a trade and share what you see.</p>
