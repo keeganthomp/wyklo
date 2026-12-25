@@ -161,7 +161,6 @@ const lifetime = 15000
 const breakMs = 10000
 // Someone who stays this long on a chart may well open the ones beside it.
 const settleMs = 1000
-const preparedMs = 600000
 export const validUntil = (q?: Pick<Quote, 'tickTime'>) => (q?.tickTime ?? NaN) + lifetime
 export const fresh = (q?: Pick<Quote, 'price' | 'tickTime'>) =>
   q && Date.now() < validUntil(q) ? q.price : undefined
@@ -237,7 +236,7 @@ export class Market {
   private warmTimer?: ReturnType<typeof setTimeout>
   private warmStarts: number[] = []
   private prepareTimer?: ReturnType<typeof setTimeout>
-  private readonly prepared = new Map<Ticker | Frame, number>()
+  private readonly prepared = new Map<Ticker | Frame, Promise<void>>()
   private watchQueue: [Ticker, Frame][] = []
   // A time the selected chart has to include before it appears.
   private goal?: number
@@ -279,7 +278,7 @@ export class Market {
     this.load(symbol, frame)
     if (frame !== '15m') this.load(symbol, '15m')
     clearTimeout(this.prepareTimer)
-    this.prepareTimer = setTimeout(() => void this.prepare(symbol), settleMs)
+    this.prepareTimer = setTimeout(() => this.prepareNext(), settleMs)
     this.update()
   }
   get olderState() {
@@ -289,7 +288,8 @@ export class Market {
   // Safe to call on every paint. One read runs at a time, and a failure waits before the next.
   older() {
     const { current, frame } = this
-    if (!current?.updated || current.whole || this.olderState) return
+    // A chart sent ahead is short until its full read arrives.
+    if (!current?.updated || !current.known || current.whole || this.olderState) return
     const step = frames[frame]
     void this.extend(current, oldest(current) - 2 * warmupSize * step)
   }
@@ -363,12 +363,20 @@ export class Market {
     if (immediate) await start()
     else this.warmTimer = setTimeout(start, 90)
   }
+  // What someone is likely to open from here: the watchlist and its small charts, or another interval.
+  private prepareNext() {
+    void this.prepare('15m')
+    void this.prepare(this.symbol)
+  }
   // Bring every interval of a market, or every market on an interval, before anyone asks for it.
   // Opening one still reads it in full.
   async prepare(name: Ticker | Frame) {
-    const last = this.prepared.get(name) ?? -Infinity
-    if (!backgroundAllowed() || Date.now() - last < preparedMs) return
-    this.prepared.set(name, Date.now())
+    if (!backgroundAllowed()) return
+    const started = this.prepared.get(name) ?? this.bring(name)
+    this.prepared.set(name, started)
+    await started
+  }
+  private async bring(name: Ticker | Frame) {
     try {
       for (const [key, chart] of Object.entries(await charts(name))) {
         const [symbol, frame] = isFrame(name) ? [key, name] : [name, key]
@@ -376,10 +384,10 @@ export class Market {
         await new Promise((resolve) => setTimeout(resolve))
         if (!isTicker(symbol) || !isFrame(frame) || this.cache.get(symbol + frame)?.updated) continue
         const history = decodeHistory(chart)
-        if (normalize(history.bars, frames[frame]))
-          this.hold(symbol, frame, { ...history, known: 0 }, Date.now() - lifetime)
+        if (!normalize(history.bars, frames[frame])) continue
+        this.hold(symbol, frame, { ...history, known: 0 }, Date.now() - lifetime)
+        this.update()
       }
-      this.update()
     } catch {
       this.prepared.delete(name)
     }
@@ -614,7 +622,7 @@ export class Market {
   start(watched: () => Ticker[]) {
     const refresh = () => {
       if (document.hidden) return
-      void this.prepare(this.symbol)
+      this.prepareNext()
       this.load(this.symbol, this.frame)
       if (this.frame !== '15m') this.load(this.symbol, '15m')
       this.watch(watched())

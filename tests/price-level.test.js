@@ -171,7 +171,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   const network = t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected request'))
   const { bindTicket } = await import('../src/ui/ticket.ts')
   const chart = { sym: 'BONK', opts: {}, bars: [] }
-  const market = { symbol: chart.sym, quotes: { BONK: { price: 0.00001234 } }, prepare() {} }
+  const market = { symbol: chart.sym, quotes: { BONK: { price: 0.00001234 } }, prepare: async () => {} }
   saved.set('wyklo:account', JSON.stringify({ funds: { BONK: 1e6 }, orders: [], history: [] }))
   const ticket = bindTicket(chart, market)
   saved.delete('wyklo:account')

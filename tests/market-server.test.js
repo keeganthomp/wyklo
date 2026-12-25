@@ -615,7 +615,7 @@ test('the server streams prices and serves compressed, revalidated history to it
   const ahead = async (name) => (await fetch(base + '/api/charts/' + name, { headers: own })).json()
   const intervals = await ahead('BTC')
   assert.deepEqual(Object.keys(intervals), Object.keys(frames))
-  assert.ok(Object.values(intervals).every((c) => c.bars.length === 400 && c.warmup.length === 250))
+  assert.ok(Object.values(intervals).every((c) => c.bars.length === 160 && c.warmup.length === 250))
   // Only what the server already has.
   assert.deepEqual(Object.keys(await ahead('1m')), ['BTC'])
 

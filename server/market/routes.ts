@@ -6,7 +6,6 @@ import {
   frameKeys,
   frames,
   hasTrades,
-  historySize,
   isFrame,
   pageStart,
   trim,
@@ -26,6 +25,8 @@ const compress = promisify(gzip)
 const maxBacklog = 64 * 1024
 // Charts sent ahead are read again when opened, so everyone can share a slightly older copy.
 const aheadMs = 10_000
+// More than any screen shows at first, and over a day of 15-minute candles for the watchlist.
+const aheadSize = 160
 // Never spend anything on candles that cannot exist.
 const isPage = (frame: Frame, page?: number) =>
   page === undefined ||
@@ -92,7 +93,7 @@ export function marketRoutes({ prices, history }: MarketData) {
         )
     const encoded = entries.flatMap(([key, entry]) =>
       entry
-        ? `"${key}":` + encodeHistory({ ...entry, ...trim(entry.bars, entry.warmup, historySize) })
+        ? `"${key}":` + encodeHistory({ ...entry, ...trim(entry.bars, entry.warmup, aheadSize) })
         : [],
     )
     return compress(`{${encoded.join()}}`)
