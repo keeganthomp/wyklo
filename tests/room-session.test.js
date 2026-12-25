@@ -16,6 +16,7 @@ function roomPage(t, invite, sessions) {
       querySelector: (selector) => {
         return get(selector === 'input' ? 'nickname' : 'button/' + id)
       },
+      style: { setProperty() {} },
       showModal() {
         this.open = true
         nodes.delete('button/enterRoom')
