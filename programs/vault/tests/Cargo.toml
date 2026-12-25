@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-litesvm = "0.18.2"
+litesvm = "0.18.4"
 solana-account = "4"
 solana-address = { version = "~2.7.0", features = ["curve25519"] }
 solana-clock = "4"
