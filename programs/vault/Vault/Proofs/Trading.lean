@@ -72,6 +72,15 @@ theorem Priced.range {s : SvmState} {vault update : AccountView} {feed : Key} {n
   · rw [UInt64.toNat_add]; omega
   · rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))]; omega
 
+/-- What the vault valued a trade with: two of Pyth's prices, the listing's and USDC's, each on the side that favors the
+vault, and the first turned into the price of a token. -/
+def Quoted (s : SvmState) (vault tokenUpdate usdcUpdate listing mint : AccountView) (now : UInt64) (buying : Bool)
+    (tens tokenPrice usdcPrice : UInt64) : Prop :=
+  ∃ quoted, Priced s vault tokenUpdate (key s (field listing ListingField.feed)) now (!buying) quoted ∧
+    Priced s vault usdcUpdate usdcFeed now buying usdcPrice ∧
+    s.readU32 (usdcUpdate + (88 + PriceField.exponent)) = usdcExponent ∧
+    PerToken s mint listing now quoted (!buying) tokenPrice ∧ Tens s mint tokenUpdate tens
+
 /-! ## The trade -/
 
 /-- From `before` to `after` the vault gave up `valueIn` and got `valueOut`, in millionths of a USDC. -/
@@ -110,17 +119,11 @@ theorem swap_ok {mem : Memory} {infos data : Ptr} {len count : UInt64} {s s' : S
     SignedBy s vault (accountAt mem s 0) Field.tradingKey (data + len) ∧
     now < s.readU64 (vault + (88 + Field.expiresAt)) ∧
     Listed s listing mint (data + len) ∧ s.readU64 (listing + (88 + ListingField.activeAt)) ≤ now ∧
-    ∃ quoted tokenPrice usdcPrice tens valueIn valueOut, ∃ priced approving exchanging after valued : SvmState,
+    ∃ tokenPrice usdcPrice tens valueIn valueOut, ∃ priced approving exchanging after valued : SvmState,
     ∃ approval exchange,
-      -- Before any call, the vault read two of Pyth's prices, the listing's and USDC's, each on the side that favors
-      -- the vault.
-      let tokenUpdate := accountAt mem priced 4
-      let usdcUpdate := accountAt mem priced 5
+      -- Before any call, the vault read the prices.
       priced.cpiCalls = s.cpiCalls ∧
-      Priced priced vault tokenUpdate (key priced (field listing ListingField.feed)) now (!buying) quoted ∧
-      Priced priced vault usdcUpdate usdcFeed now buying usdcPrice ∧
-      priced.readU32 (usdcUpdate + (88 + PriceField.exponent)) = usdcExponent ∧
-      PerToken priced mint listing now quoted (!buying) tokenPrice ∧ Tens priced mint tokenUpdate tens ∧
+      Quoted priced vault (accountAt mem priced 4) (accountAt mem priced 5) listing mint now buying tens tokenPrice usdcPrice ∧
       -- It made two calls. It signed the first, to a token program, and the exchange's went without its signature.
       TokenProgram approving (if buying then vaultUsdc else vaultToken).ownerPtr ∧ approving.cpiCalls = s.cpiCalls ∧
       exchanging.cpiCalls = s.cpiCalls ++ [approval] ∧ Unsigned exchanging exchange ∧
@@ -128,7 +131,8 @@ theorem swap_ok {mem : Memory} {infos data : Ptr} {len count : UInt64} {s s' : S
       -- After both, no one else can spend from either token account.
       SoleControl after vaultUsdc vault ∧ SoleControl after vaultToken vault ∧
       -- What changed hands since the start came out of the allowances.
-      Counted s after valued vaultUsdc vaultToken buying tens (s.readU64 (data + 10)) tokenPrice usdcPrice valueIn valueOut ∧
+      Counted s after valued vaultUsdc vaultToken buying tens
+          (s.readU64 (data + 10)) tokenPrice usdcPrice valueIn valueOut ∧
       charge vault now valueIn valueOut valued = .ok () s' := by
   unfold swap AccountView.dataLen AccountView.readDataU64 AccountView.readDataU32 at h
   simp only [ABI.accDataOffset] at h
@@ -205,8 +209,8 @@ theorem swap_ok {mem : Memory} {infos data : Ptr} {len count : UInt64} {s s' : S
     step e h; obtain ⟨rfl, more, rfl⟩ := checkedSub_ok e
     step e h; obtain ⟨enough, rfl⟩ := require_ok e
     step e h
-    refine ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, e₁, tokenPriced, usdcPriced, eq_of_beq exponent, perToken, tens,
-      program rfl, e₂, e₃, unsigned, d₃, usdcOurs, tokenOurs, ?_, h⟩
+    refine ⟨_, _, _, _, _, _, _, _, _, _, _, _, e₁, ⟨_, tokenPriced, usdcPriced, eq_of_beq exponent, perToken, tens⟩,
+        program rfl, e₂, e₃, unsigned, d₃, usdcOurs, tokenOurs, ?_, h⟩
   · rw [Counted, ite_eq_left side]
     exact ⟨more, of_decide_eq_true enough, rfl, e⟩
   · rw [Counted, ite_eq_right side]

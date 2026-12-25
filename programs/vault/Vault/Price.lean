@@ -96,6 +96,7 @@ token's already. -/
 /-- A token's units times its price make this many millionths of a USDC's worth, as a power of ten: the token's
 decimals and its price's, less the 14 that USDC has. -/
 @[inline] def scaleOf (mint update : AccountView) : SolanaM UInt64 := do
+  SolanaM.require (TokenField.mintSize ≤ (← mint.dataLen)) Error.notListed
   let decimals := (← mint.readDataU8 TokenField.mintDecimals).toUInt64
   let places := decimals + (0 - (← update.readDataU32 PriceField.exponent)).toUInt64
   SolanaM.require (14 ≤ places && places ≤ 17) Error.notListed

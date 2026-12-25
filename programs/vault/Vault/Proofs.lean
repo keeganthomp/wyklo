@@ -1,4 +1,5 @@
 import Lean
+import Vault.Proofs.MemoryEntry
 import Vault.Proofs.Owner
 import Vault.Proofs.Trading
 
@@ -16,6 +17,8 @@ namespace Vault
 
 proven
   entrypoint_ok
+  entrypoint_safe
+  laid_example
   approve_ok
   revoke_ok
   withdraw_ok
@@ -24,6 +27,7 @@ proven
   swap_ok
   charge_ok
   stolen_key_loss_bounded
+  Traded.trades
   valueHigh_covers
   valueLow_covers
   perToken_reads

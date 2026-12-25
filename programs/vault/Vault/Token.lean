@@ -17,6 +17,7 @@ abbrev nativeTag : UInt64 := 109
 abbrev closeAuthorityTag : UInt64 := 129
 abbrev size : UInt64 := 165
 abbrev mintDecimals : UInt64 := 44
+abbrev mintSize : UInt64 := 82
 end TokenField
 
 /-! The token programs' instructions. -/
