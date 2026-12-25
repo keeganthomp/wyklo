@@ -6,3 +6,6 @@ import { roomHash } from '../shared/hosts.ts'
 export const roomPath = (symbol: Ticker, frame: Frame) => '/room/' + symbol + '/' + frame
 export const roomLink = (symbol: Ticker, frame: Frame, key: string) =>
   roomPath(symbol, frame) + roomHash + key
+
+// Phones have a share sheet that goes straight to a friend. Elsewhere copying is quicker.
+export const hasShareSheet = () => !!navigator.share && matchMedia('(pointer: coarse)').matches

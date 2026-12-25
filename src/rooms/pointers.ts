@@ -1,5 +1,6 @@
 import { reducedMotionQuery } from '../shared/motion.ts'
 import { palette } from '../shared/palette.ts'
+import { clamp } from '../shared/format.ts'
 import type { Drawing, Point } from '../chart/drawings.ts'
 import type { Chart } from '../chart/chart.ts'
 import { type Room, type Cursor, point, shape } from './protocol.ts'
@@ -34,6 +35,26 @@ function sprite(name: string, dpr: number) {
   return { image, width, dpr }
 }
 
+// Samples arrive less often than the screen draws, and unevenly. Travel to each one in about the
+// time the next takes to come, so the cursor moves at a steady pace instead of in steps.
+interface Glide {
+  from: Point
+  to: Point
+  start: number
+  gap: number
+}
+export function glideAt({ from, to, start, gap }: Glide, now: number): Point {
+  const k = clamp((now - start) / (gap * 1.1), 0, 1)
+  return [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k]
+}
+export function glideTo(last: Glide | undefined, to: Point, now: number): Glide {
+  if (!last) return { from: to, to, start: now, gap: 16 }
+  const wait = now - last.start
+  // A longer wait means the hand stopped, which says nothing about the next sample.
+  const gap = wait < 300 ? last.gap + (Math.min(wait, 120) - last.gap) * 0.25 : last.gap
+  return { from: glideAt(last, now), to, start: now, gap }
+}
+
 // Separate surface keeps remote cursors off both the candle and local crosshair paths.
 export function pointers(chart: Chart, room: Room) {
   const layer = document.createElement('canvas')
@@ -42,24 +63,23 @@ export function pointers(chart: Chart, room: Room) {
   const c = layer.getContext('2d')!
   const states = new Map<
     string,
-    Cursor & { x: number; y: number; at: number; sprite?: ReturnType<typeof sprite> }
+    Omit<Cursor, 'p'> & { glide: Glide; sprite?: ReturnType<typeof sprite> }
   >()
   // Hold a bounded, non-authoritative preview across the gap between pen-up and sync.
   const finishing = new Map<string, { line: Drawing; symbol: Chart['sym']; until: number }>()
   const reduced = matchMedia(reducedMotionQuery)
   let frame = 0
   let expiry: number
-  let lastTime = 0
   let preview = false
   const dirty: { x: number; y: number; width: number }[] = []
   function redraw(project = false) {
     if (!preview && !dirty.length && !states.size && !finishing.size) return
     if (project) {
       cancelAnimationFrame(frame)
-      paint(performance.now(), true)
+      paint(performance.now())
     } else if (!frame) frame = requestAnimationFrame(paint)
   }
-  function paint(now: number, project = false) {
+  function paint(now: number) {
     frame = 0
     const { W, bottom, tx, y } = chart
     if (!tx || !chart.bars.length) {
@@ -84,8 +104,6 @@ export function pointers(chart: Chart, room: Room) {
     c.beginPath()
     c.rect(0, 0, W, bottom)
     c.clip()
-    const ease = project || reduced.matches ? 1 : 1 - Math.exp(-Math.max(0, now - lastTime) / 14)
-    lastTime = now
     let nextExpiry = Infinity
     for (const [id, draft] of finishing) {
       if (
@@ -104,43 +122,38 @@ export function pointers(chart: Chart, room: Room) {
     }
     for (const [id, s] of states) {
       const user = room.people.find((p) => p.id === id)
-      if (!user || s.symbol !== chart.sym || now - s.at > 3200) {
+      if (!user || s.symbol !== chart.sym || now - s.glide.start > 3200) {
         states.delete(id)
         continue
       }
       // A quiet cursor fades instead of blinking out.
-      const alpha = Math.min(1, (3200 - now + s.at) / 400)
-      nextExpiry = Math.min(nextExpiry, s.at + (alpha < 1 ? 3210 : 2810))
+      const alpha = Math.min(1, (3200 - now + s.glide.start) / 400)
+      nextExpiry = Math.min(nextExpiry, s.glide.start + (alpha < 1 ? 3210 : 2810))
       if (alpha < 1 && !reduced.matches) redraw()
-      const x = tx(s.p[0])
-      const py = y(s.p[1])
+      const { to } = s.glide
+      const p = s.line || reduced.matches ? to : glideAt(s.glide, now)
+      if (p[0] !== to[0] || p[1] !== to[1]) redraw()
+      const x = tx(p[0])
+      const py = y(p[1])
       if (!Number.isFinite(x + py)) continue
       if (user.draw && s.line && !chart.hidden) {
         preview = true
         chart.draw(c, s.line)
       }
       if (x < 0 || x > W || py < 0 || py > bottom) continue
-      if (!Number.isFinite(s.x) || s.line || ease === 1) {
-        s.x = x
-        s.y = py
-      } else {
-        s.x += (x - s.x) * ease
-        s.y += (py - s.y) * ease
-        if (Math.abs(x - s.x) + Math.abs(py - s.y) > 0.4) redraw()
-      }
       if (s.sprite?.dpr !== dpr) s.sprite = sprite(user.name, dpr)
       const { width, image } = s.sprite
-      const left = s.x + width + 10 > W ? -width - 5 : 9
-      const top = s.y + 36 > bottom ? -25 : 11
-      const px = Math.round(s.x * dpr) / dpr
-      const sy = Math.round(s.y * dpr) / dpr
+      const left = x + width + 10 > W ? -width - 5 : 9
+      const top = py + 36 > bottom ? -25 : 11
+      const px = Math.round(x * dpr) / dpr
+      const sy = Math.round(py * dpr) / dpr
       c.globalAlpha = reduced.matches ? 1 : alpha
       c.drawImage(image, 0, 0, 20 * dpr, 20 * dpr, px - 2, sy - 2, 20, 20)
       c.drawImage(image, 20 * dpr, 0, width * dpr, 22 * dpr, px + left, sy + top, width, 22)
       c.globalAlpha = 1
       dirty.push({
-        x: Math.floor(s.x + Math.min(left, 0)) - 4,
-        y: Math.floor(s.y) - 28,
+        x: Math.floor(x + Math.min(left, 0)) - 4,
+        y: Math.floor(py) - 28,
         width: Math.ceil(width) + 32,
       })
     }
@@ -174,11 +187,9 @@ export function pointers(chart: Chart, room: Room) {
       return data
     }
     const state = states.get(id)
-    if (state?.symbol === data.symbol) {
-      state.p = data.p
-      state.line = data.line
-      state.at = at
-    } else states.set(id, { ...data, x: NaN, y: NaN, at })
+    const { p, symbol, line } = data
+    const last = state?.symbol === symbol ? state.glide : undefined
+    states.set(id, { symbol, line, glide: glideTo(last, p, at), sprite: state?.sprite })
     redraw()
     return data
   }

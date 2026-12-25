@@ -173,7 +173,7 @@ for (const host of [true, false]) {
     if (host) {
       assert.match(form, /Copy chart link/)
       assert.match(form, /Save chart image/)
-      assert.match(form, /Start room/)
+      assert.match(form, /Chart together/)
       assert.equal(requests.length, 0)
       await get('copyChart').onclick()
       assert.equal(get('chartURL').value, 'https://example.test/app#chart=SOL:15m')
@@ -204,6 +204,32 @@ for (const host of [true, false]) {
     assert.deepEqual([...sessions], [['room:' + room, start.secret]])
   })
 }
+
+test('a phone sends a new room straight from its share sheet', async (t) => {
+  const { get } = roomPage(t, '', new Map())
+  const room = crypto.randomUUID() + '.' + (Date.now() + 86400000) + '.' + 'x'.repeat(43)
+  const board = { symbol: 'SOL', frame: '15m', lines: [], messages: [] }
+  const people = [{ id: 'A', draw: 1, name: 'Host' }]
+  const start = { id: 'A', host: 'A', revision: 1, board, people, seatToken: 's'.repeat(43), room }
+  t.mock.method(globalThis, 'fetch', async () => Response.json(start))
+  const shared = []
+  navigator.share = async (data) => {
+    shared.push(data)
+    throw new DOMException('Closed', 'AbortError')
+  }
+  t.after(() => delete navigator.share)
+  const chart = { sym: 'SOL', frame: '15m', el: get('plot'), setRoom() {}, updateDrawings() {} }
+  const { open } = await import('../src/ui/share.ts')
+  await open({ chart, select() {}, tools() {} })
+  await get('startRoom').onclick()
+  const url = 'https://example.test/room/SOL/15m#room=' + room
+  assert.deepEqual(shared, [{ url }])
+  assert.equal(get('invite').hidden, false)
+  await get('sendInvite').onclick()
+  assert.equal(shared.length, 2)
+  // Closing the sheet is not a failure, so nothing falls back to copying.
+  assert.notEqual(get('shareURL').value, url)
+})
 
 test('rooms reject unsigned links and clear expired signed invites', async (t) => {
   const uuid = crypto.randomUUID()

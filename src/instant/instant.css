@@ -272,9 +272,6 @@
 }
 .instant .qr {
   width: 164px;
-  border-radius: var(--r2);
-  background: #fff;
-  shape-rendering: crispEdges;
 }
 .instant .address {
   height: 32px;

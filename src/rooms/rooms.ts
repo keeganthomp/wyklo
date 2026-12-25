@@ -1,7 +1,7 @@
 import { HttpError } from '../shared/api.ts'
 import { roomSize, roomText } from '../shared/limits.ts'
 import { ease, reducedMotion } from '../shared/motion.ts'
-import { roomLink } from './invite.ts'
+import { hasShareSheet, roomLink } from './invite.ts'
 import { sameStroke, type Drawing } from '../chart/drawings.ts'
 import type { Ticker } from '../market/assets.ts'
 import type { Frame } from '../market/timeline.ts'
@@ -24,6 +24,7 @@ import { $, on, html, setText, paperOnly } from '../ui/dom.ts'
 import { changeDock } from '../ui/dock.ts'
 import { dialog, close, notify, choice, confirmAction, tradePanel } from '../ui/dialogs.ts'
 import { icon } from '../ui/icons.ts'
+import { qrCode } from '../ui/qr.ts'
 import { roomTrades } from './room-trades.ts'
 import { links } from './links.ts'
 import { pointers, position, sample } from './pointers.ts'
@@ -56,16 +57,18 @@ interface Session {
   start: Joined
   request: RequestRoom
   saveImage: (e: MouseEvent) => void
+  created?: boolean
   // Settles once a new room's link is on the clipboard.
   copied?: Promise<void>
 }
 export function attach(
   { chart, select, tools, draft: draftOrder }: RoomContext,
-  { key, secret, name, start, request, saveImage, copied }: Session,
+  { key, secret, name, start, request, saveImage, created, copied }: Session,
 ) {
   const entry = $('share')
   const badge = $('roomCount')
   const owner = start.id === start.host
+  const shareSheet = hasShareSheet()
   const previousView = { symbol: chart.sym, frame: chart.frame }
   const hidden = chart.hidden
   const markers = roomTrades(start.id, wake, (trades) => {
@@ -116,6 +119,11 @@ export function attach(
       <div class="between roomActions"><button id="sharing" aria-haspopup="dialog">Share my trades</button><button id="leaveRoom">${owner ? 'End room' : 'Leave room'}</button></div>
       </div>
       <button id="roomLatest"><span id="latestAuthor"></span> <span id="latestText">${emptyChat}</span></button>
+      <div id="invite" hidden>
+        <div id="inviteCode"></div>
+        <p>Scan to join from a phone, or send the link.</p>
+        <button id="sendInvite" class="primary">${shareSheet ? icon('share') + 'Send invite' : icon('link') + '<span>Copy link</span>'}</button>
+      </div>
       <div id="messages" role="log" aria-label="Room chat" tabindex="0"><small>${emptyChat}</small></div>
       <button id="newMessages" aria-controls="messages" hidden>New messages ${icon('down')}</button>
       <button id="attachment" hidden title="Remove price"><span></span>${icon('x')}</button>
@@ -140,6 +148,9 @@ export function attach(
   let mutations = Promise.resolve()
   let lastSend = -Infinity
   let sendTimer: number | undefined
+  let settleTimer: number | undefined
+  let connectUntil = 0
+  let informedUntil = 0
   let cursor: Cursor | null = null
   let dirty = false
   let usingRelay = false
@@ -165,6 +176,10 @@ export function attach(
     () => wake(8),
     views.receive,
     wrote,
+    (news) => {
+      informedUntil = performance.now() + 4500
+      if (news.revision > revision || news.people !== peopleKey) wake()
+    },
   )
   function toggle(show = panel.inert) {
     if (!show) sheet.close()
@@ -228,6 +243,15 @@ export function attach(
             : typing ||
               (n === 2 ? 'With ' + room.people.find((p) => p.id !== room.me)!.name : n + ' here'),
     )
+    $('invite').hidden = !owner || n > 1 || locked
+    drawCode()
+  }
+  const link = () => location.origin + roomLink(board.symbol, board.frame, key)
+  let drawn = ''
+  function drawCode() {
+    if (!board || shareSheet || $('invite').hidden || drawn === link()) return
+    drawn = link()
+    html('inviteCode', qrCode(drawn))
   }
   let locked = false
   function setLocked(next: boolean) {
@@ -259,6 +283,8 @@ export function attach(
     }
     if (peopleKey === next) return
     peopleKey = next
+    // Setting up a direct channel takes a few exchanges through the server. Hurry them along.
+    connectUntil = performance.now() + 4000
     for (const id of lastPulse.keys()) if (!person(id, room)) lastPulse.delete(id)
     html(
       'roster',
@@ -434,8 +460,10 @@ export function attach(
         board.messages = board.messages.slice(-roomSize.messages)
     }
     revision = data.revision
-    if (old?.symbol !== board.symbol || old?.frame !== board.frame)
-      history.replaceState(null, '', roomLink(board.symbol, board.frame, key))
+    if (old?.symbol !== board.symbol || old?.frame !== board.frame) {
+      history.replaceState(null, '', link())
+      drawCode()
+    }
     if (old?.messages !== board.messages) chat(board.messages, old?.messages)
     if (follow(!old)) return
     if (old?.lines !== board.lines) lines()
@@ -616,6 +644,9 @@ export function attach(
     cursor = next
     direct.send({ from: room.me, cursor })
     publishMotion()
+    // Any one sample can be lost, and the last is where the cursor rests. Send that one twice.
+    clearTimeout(settleTimer)
+    settleTimer = setTimeout(() => direct.send({ from: room.me, cursor }), 120)
   }
   function publishMotion() {
     if (!room.people.some(relayed)) return
@@ -636,6 +667,9 @@ export function attach(
       owner,
       relay: room.people.some(relayed),
       linked: direct.bridged(),
+      alone: owner && room.people.length === 1,
+      connecting: now < connectUntil,
+      informed: now < informedUntil,
       active: now < activeUntil,
       sending: dirty,
       drawing: !!chart.points?.length,
@@ -671,7 +705,7 @@ export function attach(
         payload.cursor = cursor
         dirty = false
       }
-      if (room.people.length > 1 && direct.needsRelay()) payload.relay = true
+      if ((owner || room.people.length > 1) && direct.needsRelay()) payload.relay = true
       markers.prepare(payload)
       const data = await request('sync', payload)
       if (stopped) return
@@ -682,6 +716,7 @@ export function attach(
       if (payload.trades || (owner && data.revision > revision && room.people.some(relayed)))
         direct.send({ refresh: true })
       apply(data)
+      if (owner) direct.beacon({ revision, people: peopleKey })
       direct.sync(data.people, performance.now() - started, data.relay)
       for (const p of data.people) {
         if (p.id === room.me || lastPulse.get(p.id) === p.seen) continue
@@ -717,11 +752,11 @@ export function attach(
     if (stopped) return
     stopped = true
     lifecycle.abort()
-    clearTimeout(copiedTimer)
     clearTimeout(cooldown)
     clearTimeout(writingTimer)
     if (!panel.inert) toggle(false)
     clearTimeout(sendTimer)
+    clearTimeout(settleTimer)
     clearTimeout(timer)
     direct.close()
     overlay.close()
@@ -871,19 +906,17 @@ export function attach(
       b.firstChild!.textContent = allow ? 'View only' : 'Can draw'
     })
   })
-  let copiedTimer: number
-  async function copyLink(copying?: Promise<void>) {
-    const url = location.origin + roomLink(board.symbol, board.frame, key)
+  async function copyLink(copying?: Promise<void>, button = $('copyLink')) {
+    const url = link()
     const input = $('shareURL')
-    const label = $('copyLink').querySelector('span')!
+    const label = button.querySelector('span')!
     try {
       await (copying ?? navigator.clipboard.writeText(url))
       if (stopped) return
       if (copying) notify('Room link copied. Send it to anyone.')
       input.hidden = true
       setText(label, 'Copied')
-      clearTimeout(copiedTimer)
-      copiedTimer = setTimeout(() => setText(label, 'Copy link'), 1800)
+      setTimeout(() => setText(label, 'Copy link'), 1800)
     } catch {
       if (stopped) return
       if (panel.inert) toggle(true)
@@ -893,7 +926,20 @@ export function attach(
       input.select()
     }
   }
+  async function openShareSheet() {
+    try {
+      await navigator.share({ url: link() })
+    } catch (e) {
+      // Closing the sheet is a choice. Anything else still needs a way to send the link.
+      return e instanceof Error && e.name === 'AbortError'
+    }
+    return true
+  }
   on('copyLink', () => copyLink())
+  on('sendInvite', async () => {
+    if (!shareSheet) return copyLink(undefined, $('sendInvite'))
+    if (!(await openShareSheet())) copyLink()
+  })
   on('roomImage', saveImage)
   const input = $('message')
   const send = $('compose').querySelector('button')!
@@ -1015,4 +1061,6 @@ export function attach(
   views.viewport()
   wake()
   if (copied) copyLink(copied)
+  // A slow start can outlast the tap that browsers ask for. The invite button is right there.
+  else if (created) openShareSheet()
 }

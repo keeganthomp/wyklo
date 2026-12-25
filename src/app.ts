@@ -697,6 +697,10 @@ function handleInvite() {
 }
 window.addEventListener('hashchange', handleInvite)
 if (location.hash.startsWith(roomHash)) handleInvite()
+else if (entry.searchParams.has('share')) {
+  history.replaceState(history.state, '', '/app')
+  openShare()
+}
 
 // A release replaces every script. Fetch the on-demand ones once the page settles, so alerts, sharing
 // and the rest still open in a tab that outlives this release.

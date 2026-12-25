@@ -8,7 +8,7 @@ import { icon } from './icons.ts'
 import { roomText } from '../shared/limits.ts'
 import { read, save } from '../shared/storage.ts'
 import { HttpError, post } from '../shared/api.ts'
-import { roomLink } from '../rooms/invite.ts'
+import { hasShareSheet, roomLink } from '../rooms/invite.ts'
 import { hashTarget, roomHash } from '../shared/hosts.ts'
 
 const signedLink = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.\d{13}\.[\w-]{43}$/
@@ -83,7 +83,7 @@ export async function open(context: RoomContext) {
       joined = true
       close()
     }
-    attach(context, { key, secret, name, start, request, saveImage, copied: link?.done })
+    attach(context, { key, secret, name, start, request, saveImage, copied: link?.done, created: !room })
   }
 
   async function startRoom() {
@@ -92,7 +92,7 @@ export async function open(context: RoomContext) {
     if (button.disabled) return
     button.disabled = true
     hint.textContent = 'Starting…'
-    const link = copyLater()
+    const link = hasShareSheet() ? undefined : copyLater()
     try {
       await enter(saved || 'Host', button, link)
     } catch (e) {
@@ -101,7 +101,7 @@ export async function open(context: RoomContext) {
       hint.setAttribute('role', 'alert')
       hint.textContent = failure(e)
     } finally {
-      link.cancel()
+      link?.cancel()
     }
   }
 
@@ -125,17 +125,12 @@ export async function open(context: RoomContext) {
     const url = location.origin + '/app' + fragment(target)
     modal(
       'Share chart',
-      item('Copy chart link', describe(target), 'id="copyChart"', icon('link')) +
+      (hasRooms
+        ? item('Chart together', 'Send a link to a live room', 'id="startRoom"', icon('people'))
+        : '') +
+        item('Copy chart link', describe(target), 'id="copyChart"', icon('link')) +
         '<div id="manualCopy" hidden><label class="field"><input id="chartURL" aria-label="Chart link" readonly></label></div>' +
-        item('Save chart image', 'PNG', 'id="saveImage"', icon('download')) +
-        (hasRooms
-          ? item(
-              'Start room',
-              'Copies a link to chat and draw together',
-              'id="startRoom"',
-              icon('people'),
-            )
-          : ''),
+        item('Save chart image', 'PNG', 'id="saveImage"', icon('download')),
     )
     on('copyChart', async () => {
       const field = $('chartURL') as HTMLInputElement

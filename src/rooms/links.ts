@@ -23,6 +23,11 @@ interface Sample {
   from: string
   cursor: Cursor | null
 }
+// What the host last saw. A guest who has seen less asks the server.
+export interface Beacon {
+  revision: number
+  people: string
+}
 type Packet = Sample & { seq: number }
 const protocol = 'wyklo.motion.2'
 // Ask again this long after the relay was refused, and stop using a pass this long before it ends.
@@ -38,6 +43,7 @@ export function links(
   wake: () => void,
   onView?: (view: Viewport) => void,
   onTyping?: (id: string) => void,
+  onBeacon?: (news: Beacon) => void,
 ) {
   const peers = new Map<string, PeerLink>()
   const owner = host === me
@@ -88,6 +94,7 @@ export function links(
   function typing(from = me, except?: string) {
     broadcast(JSON.stringify({ typing: from }), except, true)
   }
+  const beacon = (news: Beacon) => broadcast(JSON.stringify({ news }), undefined, true)
   function relay(from: string, cursor: Cursor | null) {
     if (!owner || !fast || document.hidden || open(peers.get(from))) return
     broadcast(JSON.stringify({ from, cursor, seq: ++sequence, relayed: true }), from, true)
@@ -218,6 +225,10 @@ export function links(
             return
           }
           if (m.refresh) return requestRefresh(now)
+          if (m.news) {
+            if (!owner) onBeacon?.(m.news)
+            return
+          }
           if (m.relayed && !bridged()) return
           if (Array.isArray(m)) {
             if (!owner && m.length <= roomSize.people)
@@ -298,6 +309,7 @@ export function links(
     needsRelay,
     view,
     typing,
+    beacon,
     relay,
     bridged,
     answered: () => !!peers.get(host)?.accepted,

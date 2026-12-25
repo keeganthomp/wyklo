@@ -9,7 +9,7 @@ import { $, active, setText } from '../ui/dom.ts'
 import { icon, svg, vaultShapes } from '../ui/icons.ts'
 import { orderKeypad } from '../ui/keypad.ts'
 import { attempt, Stopped } from './attempt.ts'
-import { qrCode } from './qr.ts'
+import { qrCode } from '../ui/qr.ts'
 import { testMoney, type Account, type Approval, type Step, type Vault } from './vault.ts'
 
 type Screen = 'start' | 'deposit' | 'add' | 'trade' | 'account' | 'withdraw' | 'how'

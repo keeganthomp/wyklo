@@ -10,6 +10,9 @@ const idle = {
   owner: false,
   relay: true,
   linked: false,
+  alone: false,
+  connecting: false,
+  informed: false,
   active: false,
   sending: false,
   drawing: false,
@@ -24,9 +27,19 @@ test('moving guests keep sending, ink has priority and stalled requests never pi
   assert.equal(delay({ drawing: true, active: true }), 50)
   assert.equal(delay({ elapsed: 300, active: true }), 16)
   assert.equal(delay({ active: true, hidden: true }), 3500)
+  assert.equal(delay({ connecting: true }), 70)
   assert.equal(delay({ urgent: true }), 0)
   assert.equal(delay({ urgent: true, errors: 1 }), 1400)
   assert.equal(delay({ errors: 10 }), 8000)
+})
+
+test('quiet rooms ask rarely, unless nobody is there to say what changed', () => {
+  const delay = (overrides) => syncDelay({ ...idle, relay: false, ...overrides })
+  assert.equal(delay({ informed: true }), 5000)
+  assert.equal(delay({}), 1800)
+  assert.equal(delay({ owner: true }), 900)
+  assert.equal(delay({ owner: true, alone: true }), 450)
+  assert.equal(delay({ owner: true, alone: true, hidden: true }), 3500)
 })
 
 // Measure the serialized roster for one actual poll, not a guessed
