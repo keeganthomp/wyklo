@@ -678,7 +678,7 @@ canvas {
   max-width: calc(100% - 270px);
 }
 #legend span {
-  margin: 0 10px 0 4px;
+  margin: 0 7px 0 4px;
   font-weight: 500;
 }
 #legend:not(.reading) section {
@@ -1063,22 +1063,8 @@ dialog .field {
   border-radius: var(--r2);
   height: 45px;
 }
-dialog:is([data-view='interval'], [data-view='chart'], [data-view='indicators']) {
-  --in: var(--fast) var(--ease);
-  --out: var(--fast) ease-in;
-}
 dialog[data-view='markets'] {
   width: min(480px, calc(100vw - 24px));
-}
-dialog[data-view='markets'] .sectionhead {
-  position: absolute;
-  right: 18px;
-  top: 12px;
-  padding: 0;
-  background: none;
-}
-dialog[data-view='markets'] h2 {
-  display: none;
 }
 dialog:is([data-view='markets'], [data-view='edit']) #content {
   display: flex;
@@ -1090,13 +1076,14 @@ dialog:is([data-view='markets'], [data-view='edit']) .field {
   flex: none;
   background: transparent;
   border: 0;
-  height: 58px;
-  padding: 0 43px 0 12px;
+  height: 42px;
+  padding: 0 4px 0 12px;
   gap: 10px;
 }
-dialog[data-view='edit'] .field {
-  height: 42px;
-  padding-right: 4px;
+/* Rows fade out where the list continues. */
+#content #matches {
+  padding-bottom: 24px;
+  mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
 }
 #content .field label {
   display: inline-flex;
@@ -1654,7 +1641,7 @@ dialog[data-view='chart'] #content button {
 }
 /* Mobile sheets share one surface and motion. Desktop panels enter from the side. */
 @media (width > 800px) and ((height > 540px) or (not (pointer: coarse))) {
-  :is(#tradePanel, #watchPanel, dialog[data-view='paper'], dialog[data-sheet='orders']) {
+  :is(#tradePanel, #watchPanel, dialog[data-sheet='portfolio'], dialog[data-sheet='orders']) {
     --away: translateX(calc(100% + var(--pad)));
     --in: var(--slide-in);
     --out: var(--slide-out);
@@ -1667,6 +1654,100 @@ dialog[data-view='chart'] #content button {
   }
   :is(#watchPanel, #dialog[data-sheet='portfolio'], #dialog[data-sheet='orders'])::backdrop {
     background: var(--veil);
+  }
+  /* The bar under the chart already has it. */
+  #content #sendFeedback {
+    display: none;
+  }
+  /* The top stays put while a search narrows the list below it. */
+  dialog:is([data-view='markets'], [data-view='edit']) {
+    margin-top: 12dvh;
+  }
+  dialog[data-view='markets'] {
+    & .sectionhead {
+      position: absolute;
+      right: 18px;
+      top: 12px;
+      padding: 0;
+      background: none;
+    }
+    & h2 {
+      display: none;
+    }
+    & .field {
+      height: 58px;
+      padding-right: 43px;
+    }
+  }
+  #dialog:is([data-view='share'], :has(#enterRoom)) {
+    width: 370px;
+  }
+  #dialog[data-view='image'] {
+    width: min(880px, calc(100vw - 24px));
+  }
+  /* A menu opens beside its button and leaves the chart in view. */
+  @supports (top: anchor(bottom)) {
+    #feed {
+      anchor-name: --market;
+    }
+    #type {
+      anchor-name: --chart;
+    }
+    #indicators {
+      anchor-name: --indicators;
+    }
+    #settings {
+      anchor-name: --settings;
+    }
+    #alerts {
+      anchor-name: --alerts;
+    }
+    #share {
+      anchor-name: --share;
+    }
+    #dialog:is(
+      [data-view='market'],
+      [data-view='chart'],
+      [data-view='indicators'],
+      [data-view='settings'],
+      [data-view='price'],
+      [data-view='share'],
+      [data-view='save']
+    ) {
+      --away: translateY(-6px);
+      --in: var(--fast) var(--ease);
+      --out: var(--fast) ease-in;
+      inset: anchor(bottom) auto auto anchor(left);
+      margin: 8px 0 0 -12px;
+      max-height: calc(100dvh - var(--head) - 156px);
+      &::backdrop {
+        background: var(--veil);
+      }
+    }
+    #dialog:is([data-view='settings'], [data-view='price'], [data-view='share'], [data-view='save']) {
+      inset: anchor(bottom) anchor(right) auto auto;
+      margin: 8px 0 0;
+    }
+    #dialog[data-view='market'] {
+      position-anchor: --market;
+      margin-left: 0;
+    }
+    #dialog[data-view='chart'] {
+      position-anchor: --chart;
+      width: 220px;
+    }
+    #dialog[data-view='indicators'] {
+      position-anchor: --indicators;
+    }
+    #dialog[data-view='settings'] {
+      position-anchor: --settings;
+    }
+    #dialog[data-view='price'] {
+      position-anchor: --alerts;
+    }
+    #dialog:is([data-view='share'], [data-view='save']) {
+      position-anchor: --share;
+    }
   }
 }
 dialog[open] {
@@ -1716,6 +1797,19 @@ dialog[open][inert]::backdrop {
   }
   dialog[data-sheet='trade'] {
     --sheet-height: 100dvh;
+  }
+  /* A search never changes the height of its sheet. */
+  dialog:is([data-view='markets'], [data-view='edit']) {
+    height: 82dvh;
+    & #content,
+    & #content .list {
+      flex: 1;
+      min-height: 0;
+    }
+  }
+  /* What these change shows in the chart above them. */
+  dialog:is([data-view='chart'], [data-view='indicators'], [data-view='settings'])::backdrop {
+    background: var(--veil);
   }
   #orderPrice {
     color: var(--ink);
@@ -2038,8 +2132,12 @@ dialog[open][inert]::backdrop {
   #legend b {
     display: none;
   }
+  #legend {
+    letter-spacing: -0.02em;
+    word-spacing: -1px;
+  }
   #legend span {
-    margin: 0 4px 0 2px;
+    margin: 0 1px 0 2px;
   }
   #legend:not(.reading) {
     display: none;
@@ -2514,9 +2612,6 @@ dialog[open][inert]::backdrop {
   color: var(--gray);
   text-decoration: none;
 }
-#dialog[data-view='share'] {
-  width: min(370px, calc(100vw - 32px));
-}
 #enterRoom .i {
   width: 17px;
 }
@@ -2595,9 +2690,6 @@ dialog[open][inert]::backdrop {
 }
 #dialog[open][data-view='image'] ~ #toast {
   bottom: 45%;
-}
-#dialog[data-view='image'] {
-  width: min(880px, calc(100vw - 24px));
 }
 #chartPreview {
   width: 100%;
@@ -3303,9 +3395,6 @@ dialog[open][inert]::backdrop {
 }
 #roomPanel.typing #roomGrip {
   display: none;
-}
-#dialog:has(#enterRoom) {
-  width: min(370px, calc(100vw - 32px));
 }
 #dialog:has(#enterRoom) .sectionhead {
   padding: 16px 20px 6px;

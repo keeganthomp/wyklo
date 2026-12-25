@@ -24,7 +24,7 @@ import {
 } from './drawings.ts'
 import type { ChartRoom, Trade } from '../rooms/protocol.ts'
 import { type Study, type Series, type SeriesKey, createSeries, studies } from './indicators.ts'
-import { bindControls, candleWidths, snapTarget } from './controls.ts'
+import { bindControls, candleWidths, clampScale, snapTarget } from './controls.ts'
 import { markers } from './markers.ts'
 import { fullTime, timeLabels } from './time-axis.ts'
 import { reducedMotion } from '../shared/motion.ts'
@@ -142,6 +142,13 @@ function canvas(el: HTMLCanvasElement, w: number, h: number, dpr: number) {
 }
 export type Pixel = [x: number, y: number]
 type Transform = (v: number) => number
+// Which candles are on screen, and how far their prices are stretched and moved.
+interface Camera {
+  count: number
+  offset: number
+  scale: number
+  panY: number
+}
 type Panel = 'rsi' | 'macd'
 const panelTypes: Panel[] = ['rsi', 'macd']
 const legendOrder: Study[] = ['fast', 'slow', 'sma', 'vwap', 'bands', 'volume']
@@ -212,16 +219,12 @@ export class Chart {
   declare tradeInfo?: HTMLElement
   declare cursor?: Pixel | null
   pinned: Point | null = null
-  declare motion?: {
-    count: number
-    offset: number
-    fromOffset: number
-    step(now: number): void
-  }
+  declare motion?: Camera & { fromOffset: number; step(now: number): void }
   // The newest candle as drawn. It glides to each price while the labels show the exact one,
   // and a new candle slides the chart along instead of jumping.
   private live?: { bar: Candle; slide: number; at: number; until: number }
-  zooming?: { left: number; anchor?: number; at: number }
+  // Time and price zoom still to apply, as logarithms.
+  zooming?: { left: number; tall: number; anchor?: number; at: number }
   // Remember the original timestamp across coarser intervals and edge clamps.
   // Only reuse it while the user has left that restored view alone.
   private inspection?: Inspection
@@ -339,43 +342,65 @@ export class Chart {
   }
   autoScale() {
     this.room?.detach?.()
-    this.stopMotion()
-    this.scale = 1
-    this.panY = 0
-    this.render()
+    this.moveTo(this.offset, this.visible, 1, 0)
+  }
+  // Whether prices fit themselves to the pane, or are on their way to.
+  get auto(): boolean {
+    const { scale, panY } = this.motion ?? this
+    return scale === 1 && !panY
   }
   // Skip long flights through unrelated history.
-  moveTo(offset: number, count = this.visible) {
-    const { offset: fromOffset, visible: fromCount } = this
-    if (this.motion?.count === count && this.motion.offset === offset) return
+  moveTo(offset: number, count = this.visible, scale = this.scale, panY = this.panY) {
+    const { offset: fromOffset, visible: fromCount, scale: fromScale, panY: fromPan, motion: old } = this
+    if (old?.count === count && old.offset === offset && old.scale === scale && old.panY === panY) return
     this.stopMotion()
+    // The usual size follows the width of the pane, so leave it free to.
+    const finish = () => {
+      if (count !== fromCount) this.count = count === this.usualCount ? undefined : count
+      this.scale = scale
+      this.panY = panY
+      this.motion = undefined
+    }
     if (reducedMotion() || Math.abs(offset - fromOffset) >= fromCount * 2) {
-      if (count !== fromCount) this.count = count
+      finish()
       this.offset = offset
     } else {
       const start = performance.now()
       const step = (now: number) => {
         const remaining = (1 - clamp((now - start) / 180, 0, 1)) ** 3
-        if (count !== fromCount) this.count = count + (fromCount - count) * remaining
-        this.offset = motion.offset + (motion.fromOffset - motion.offset) * remaining
-        if (!remaining) this.motion = undefined
+        const ease = (from: number, to: number) => to + (from - to) * remaining
+        if (count !== fromCount) this.count = ease(fromCount, count)
+        this.offset = ease(motion.fromOffset, motion.offset)
+        this.scale = ease(fromScale, scale)
+        this.panY = ease(fromPan, panY)
+        if (!remaining) finish()
       }
-      const motion = (this.motion = { count, offset, fromOffset, step })
+      const motion = (this.motion = { count, offset, scale, panY, fromOffset, step })
     }
     this.render()
   }
-  reset(count?: number) {
+  // Let go of everything someone was holding, reading or drawing.
+  private release() {
     this.switching = false
     this.backdrop = this.inspection = this.restored = undefined
     this.unpin(false)
     this.stopMotion()
     this.deselect()
+    this.cursor = this.snapped = this.preview = null
+    this.points = []
+  }
+  reset(count?: number) {
+    this.release()
     this.count = count
     this.offset = this.panY = 0
     this.scale = 1
-    this.cursor = this.snapped = this.preview = null
-    this.points = []
     this.render()
+  }
+  // Glide back to the view the chart opened with.
+  home() {
+    if (!this.bars.length || !this.W || this.awaitingProjection) return this.reset()
+    this.release()
+    this.moveTo(0, this.usualCount, 1, 0)
   }
   private viewAnchor(): Inspection | undefined {
     const { restored, pinned, offset, W } = this
@@ -565,6 +590,9 @@ export class Chart {
       this.inPage?.(this.w).spacing ??
       this.align(spacingFor(width, clamp(width / 10.3, small ? 42 : 72, 136)))
     return countFor(width, spacing)
+  }
+  private get usualCount() {
+    return clamp(this.evenCount(this.W, this.w < 570), 12, this.most)
   }
   private layout(size: number) {
     const { c, w, h } = this
@@ -1104,7 +1132,7 @@ export class Chart {
       this.keys = legendOrder.filter((k) => this.activeStudies.includes(k))
       // Only the built-in study names and colors are markup. Prices update in place.
       this.legend.innerHTML =
-        '<section>O<span></span>H<span></span>L<span></span>C<span></span><b></b></section>' +
+        '<section>O<span></span> H<span></span> L<span></span> C<span></span> <b></b></section>' +
         rows(this.keys, (k) => `<div>${studies[k][0]}<span style="color:${studies[k][1]}"></span></div>`)
       this.values = Array.from(this.legend.querySelectorAll('span, b'), (el) =>
         el.appendChild(document.createTextNode('')),
@@ -1405,25 +1433,45 @@ export class Chart {
     this.events.custom()
     if (this.applyZoom(factor, anchor, target)) this.render()
   }
-  // One notch of a mouse wheel or one key press is a big step. Spread it over a few frames.
+  // One notch of a mouse wheel or one key press is a big step. Spread it over a few frames,
+  // and add the next step to whatever is left of this one.
   glideZoom(factor: number, anchor?: number) {
     if (reducedMotion()) return this.zoom(factor, anchor)
     if (!this.bars.length || !this.W) return
-    const { left = 0, at = performance.now() } = this.zooming ?? {}
+    this.events.custom()
+    this.easeZoom(Math.log(factor), 0, anchor)
+  }
+  stretch(factor: number) {
+    this.stopMotion()
+    const scale = clampScale(this.scale * factor)
+    if (scale === this.scale) return
+    this.scale = scale
+    this.render()
+  }
+  glideStretch(factor: number) {
+    if (reducedMotion()) return this.stretch(factor)
+    this.easeZoom(0, Math.log(factor), this.zooming?.anchor)
+  }
+  private easeZoom(more: number, taller: number, anchor?: number) {
+    const { left = 0, tall = 0, at = performance.now() } = this.zooming ?? {}
     this.room?.detach?.()
     this.stopMotion()
-    this.events.custom()
-    this.zooming = { left: left + Math.log(factor), anchor, at }
+    this.zooming = { left: left + more, tall: tall + taller, anchor, at }
     this.render()
   }
   private stepZoom(now: number) {
     const { zooming } = this
     if (!zooming) return
-    const part = Math.abs(zooming.left) < 0.002 ? zooming.left : zooming.left * settled(now - zooming.at)
+    const share = settled(now - zooming.at)
+    const next = (left: number) => (Math.abs(left) < 0.002 ? left : left * share)
+    const part = next(zooming.left)
+    const taller = next(zooming.tall)
     const moved = this.applyZoom(Math.exp(part), zooming.anchor)
-    zooming.left -= part
+    this.scale = clampScale(this.scale * Math.exp(taller))
+    zooming.left = part && !moved ? 0 : zooming.left - part
+    zooming.tall -= taller
     zooming.at = now
-    if (!zooming.left || (part && !moved)) this.zooming = undefined
+    if (!zooming.left && !zooming.tall) this.zooming = undefined
   }
   private applyZoom(factor: number, anchor?: number, target = anchor) {
     const old = Math.min(this.count ?? this.visible, this.most)

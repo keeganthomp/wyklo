@@ -762,6 +762,7 @@ export function bindTicket(chart: Chart, market: Market) {
           }
           paperPortfolio()
         },
+        'portfolio',
       ),
     )
   }

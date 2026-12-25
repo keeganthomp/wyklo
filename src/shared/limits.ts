@@ -77,6 +77,8 @@ export const traffic = {
   networkRooms: { burst: 142, everyMs: 7 },
   networkOpenRooms: 24,
   networkPriceStreams: 60,
+  // Past that, or once the server is full, prices come as short visits instead.
+  networkPriceVisits: { burst: 120, everyMs: 50 },
   // Batches of charts, sent ahead so that switching never waits.
   networkCharts: { burst: 60, everyMs: 2000 },
   networkCandles: { burst: 600, everyMs: 50 },

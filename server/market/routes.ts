@@ -31,6 +31,8 @@ const aheadSize = 160
 // every few minutes, each at their own moment, lets it stop soon after a release.
 const streamMs = { min: 2 * 60_000, max: 5 * 60_000 }
 const reconnectMs = 250
+// With no room for another stream, a visitor calls back this often and still sees fresh prices.
+const revisitMs = 4000
 // Never spend anything on candles that cannot exist.
 const isPage = (frame: Frame, page?: number) =>
   page === undefined ||
@@ -42,16 +44,23 @@ export function marketRoutes({ prices, history }: MarketData) {
   const ahead = new Map<string, { until: number; body: Promise<Buffer> }>()
   const takeCharts = allowances(4096)
   const takeCandles = allowances(4096)
+  const takeVisits = allowances(4096)
   const watching = occupancy()
 
   function stream(req: IncomingMessage, res: ServerResponse, network = '') {
     // Leave room for pages, history and chart rooms on the same server.
-    if (
+    const full =
       prices.viewers >= traffic.priceStreams ||
       (network && watching.count(network) >= traffic.networkPriceStreams)
-    )
+    if (full && network && takeVisits(network, traffic.networkPriceVisits) > 0)
       return void res.writeHead(503, { 'retry-after': '5' }).end()
     res.writeHead(200, { 'content-type': 'text/event-stream', 'x-accel-buffering': 'no' })
+    // Hand over every current price and hang up. The browser comes back by itself.
+    if (full) {
+      res.write(`retry: ${Math.round(revisitMs * (0.75 + Math.random() / 2))}\n\n`)
+      prices.watch((message) => res.write(message))()
+      return void res.end()
+    }
     // Spread out reconnections after a release.
     res.write(`retry: ${1000 + Math.floor(Math.random() * 3000)}\n\n`)
     const leave = prices.watch((message) => {

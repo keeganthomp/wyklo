@@ -213,7 +213,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(panel.scrollTop, 0)
       if (id !== 'dialog') {
         modal('Choose', '')
-        assert.equal(get('dialog').dataset.sheet, undefined)
+        assert.equal(get('dialog').dataset.sheet, 'menu')
         await dismiss(get('dialog'))
         assert.ok(panel.open)
       }
@@ -223,7 +223,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(panel.open, false)
     }
     modal('Alert', '')
-    assert.equal(get('dialog').dataset.sheet, undefined)
+    assert.equal(get('dialog').dataset.sheet, 'menu')
     await dismiss(get('dialog'))
   })
 

@@ -31,9 +31,9 @@ export function notify(msg: string) {
     toastTimer = setTimeout(() => notice.hidePopover?.(), 200)
   }, 2600)
 }
-// Every bottom tab uses the same presentation. Separate native dialogs keep
+// On a phone everything rises from the bottom and swipes away. Separate native dialogs keep
 // a confirmation or picker above its originating sheet with focus intact.
-type ContentSheet = 'portfolio' | 'orders' | 'alert' | 'instant'
+type ContentSheet = 'menu' | 'portfolio' | 'orders' | 'alert' | 'instant'
 const closing = new WeakMap<HTMLDialogElement, { sheet?: string; view?: string }>()
 export function showPanel(panel: HTMLDialogElement, sheet?: 'watchlist' | 'trade' | ContentSheet) {
   swipe.cancel()
@@ -53,7 +53,7 @@ export function showPanel(panel: HTMLDialogElement, sheet?: 'watchlist' | 'trade
   if (panel === dialog) $('close').blur()
 }
 let orderResize: Animation | undefined
-export function modal(title: string, contents: string, sheet?: ContentSheet) {
+export function modal(title: string, contents: string, sheet: ContentSheet = 'menu') {
   const view = title.toLowerCase().split(' ')[0]
   // The list, price editor and cancellation prompt share a single sheet.
   // Resize only on navigation, never on quote updates or a list refresh.

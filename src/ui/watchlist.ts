@@ -129,7 +129,7 @@ export function bindWatchlist(
         watch,
         (s) => `<button id="watch${s}" title="${assetName(s)}" class="watchrow">
     <span>${s}<span role="img" aria-label="Cached price" title="Cached price" hidden>${icon('clock')}</span></span>
-    <span class="spark">${spark(s)}</span><span>–</span><span>–</span></button>`,
+    <span class="spark">${spark(s)}</span><span></span><span></span></button>`,
       ) || '<button class="minor" id="empty">Add a market</button>',
     )
     if (!watch.length) on('empty', () => markets(true))
@@ -208,7 +208,7 @@ export function bindWatchlist(
           const selected = edit ? watch.includes(s) : s === market.symbol
           const right = edit
             ? icon('star')
-            : '<span style="text-align:right"><span>—</span><small>—</small></span>'
+            : '<span style="text-align:right"><span></span><small></small></span>'
           return item(
             s,
             assetName(s),
