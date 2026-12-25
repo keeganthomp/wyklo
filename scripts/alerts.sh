@@ -5,7 +5,8 @@
 set -euo pipefail
 : "${PROJECT:?Set PROJECT to the Google Cloud project ID}"
 g() { gcloud "$@" --project="$PROJECT" --quiet; }
-named() { g monitoring "$@" --filter='displayName ~ "^Wyklo "' --format='value(name)'; }
+# What an earlier run made under this name. Alerts made by hand have other names and stay.
+named() { g monitoring "$1" "$2" --filter="displayName = \"$3\"" --format='value(name)'; }
 # gcloud manages contacts only through its beta commands, so call the API instead.
 contacts() {
   curl -fsS --max-time 15 --config <(printf 'header = "Authorization: Bearer %s"' "$(gcloud auth print-access-token)") \
@@ -13,8 +14,8 @@ contacts() {
     "https://monitoring.googleapis.com/v3/projects/$PROJECT/notificationChannels"
 }
 
-old_checks=$(named uptime list-configs)
-old_policies=$(named policies list)
+old_checks=''
+old_policies=''
 saved=$(contacts | jq -c '[.notificationChannels[]? | select(.displayName == "Wyklo alerts")]')
 if [[ -n "${ALERT_EMAIL:-}" ]] && ! jq -e 'any(.[]; .labels.email_address == env.ALERT_EMAIL)' <<<"$saved" >/dev/null; then
   created=$(jq -n '{ type: "email", displayName: "Wyklo alerts", labels: { email_address: env.ALERT_EMAIL } }' |
@@ -28,6 +29,7 @@ channels=$(jq -r 'map(.name) | join(",")' <<<"$saved")
 check() {
   local name=$1 host=$2 path=$3
   shift 3
+  old_checks+=" $(named uptime list-configs "$name")"
   g monitoring uptime create "$name" --resource-type=uptime-url \
     --resource-labels="host=$host,project_id=$PROJECT" --protocol=https --path="$path" \
     --validate-ssl=true --period=1 --timeout=10 "$@" >/dev/null
@@ -38,6 +40,7 @@ check 'Wyklo charts' api.wyklo.com /api/candles/SOL/1D --headers=Origin=https://
 # Send one email when something starts and one when it ends, however much arrives between.
 policy() {
   local name=$1 filter=$2 limit=$3 duration=$4 aggregation=$5 advice=$6
+  old_policies+=" $(named policies list "$name")"
   jq -n --arg name "$name" --arg filter "$filter" --argjson limit "$limit" --arg duration "$duration" \
     --argjson aggregation "$aggregation" --arg advice "$advice" '{
       displayName: $name,

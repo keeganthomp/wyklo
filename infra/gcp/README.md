@@ -57,7 +57,7 @@ If a usage check fails, the server gives no new passes until one succeeds, and l
 
 ### Outage and error alerts
 
-[alerts.sh](../../scripts/alerts.sh) emails one address when the site needs attention. It needs `jq` and an account that can edit Cloud Monitoring. Run it by hand, and again after changing a rule. It replaces its own checks and rules, which all have names starting with "Wyklo".
+[alerts.sh](../../scripts/alerts.sh) emails one address when the site needs attention. It needs `jq` and an account that can edit Cloud Monitoring. Run it by hand, and again after changing a rule. It replaces only the checks and rules it makes itself, by name.
 
 - **Down:** the app or a chart's candles fail from two regions. Google asks every minute from six places, through Cloudflare, so the checks keep working once `EDGE_KEY` is set.
 - **Failing requests:** five or more 5xx responses in five minutes.
