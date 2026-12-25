@@ -3,24 +3,41 @@ name: Vault
 on:
   push:
     branches: [main]
-    paths: &paths
-      - programs/**
-      - infra/kora/**
-      - src/instant/**
-      - .github/workflows/vault.yml
-      - '!**/*.md'
   pull_request:
-    paths: *paths
 
 permissions:
   contents: read
 
 concurrency:
-  group: vault-${{ github.ref }}
+  # A push to a pull request replaces its last run. Every push to main gets its own.
+  group: vault-${{ github.event.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
+  # Filtering by path here instead of under `on` lets every pull request report `vault`, which main requires.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      vault: ${{ steps.diff.outputs.vault }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          # A pull request is checked out merged into main, so its first parent is main.
+          BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+        run: |
+          if git diff --quiet "$BASE" HEAD -- programs infra/kora src/instant .github/workflows/vault.yml ':!*.md'; then
+            echo vault=false >> "$GITHUB_OUTPUT"
+          fi
+
   vault:
+    needs: changes
+    # GitHub counts a skipped job as passed, so skip only when nothing changed, never because `changes` failed.
+    if: ${{ !cancelled() && needs.changes.outputs.vault != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
