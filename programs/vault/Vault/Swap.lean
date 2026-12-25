@@ -69,6 +69,8 @@ exchange's data. -/
   requireListing listing mint (data + len)
   let activeAt ← listing.readDataU64 ListingField.activeAt
   let minimumOut ← loadU64 data 10
+  SolanaM.require (TokenField.size ≤ (← vaultUsdc.dataLen)) Error.badTokenAccount
+  SolanaM.require (TokenField.size ≤ (← vaultToken.dataLen)) Error.badTokenAccount
   let usdcBefore ← held vaultUsdc
   let tokenBefore ← held vaultToken
   let now ← unixTime
@@ -80,12 +82,12 @@ exchange's data. -/
 
   let tokenUpdate ← mem.account 4
   let usdcUpdate ← mem.account 5
-  SolanaM.require (← pubkeyEq (field tokenUpdate PriceField.feed) (field listing ListingField.feed)) Error.badPrice
-  SolanaM.require (← keyIs (field usdcUpdate PriceField.feed) usdcFeed) Error.badPrice
-  SolanaM.require ((← usdcUpdate.readDataU32 PriceField.exponent) == usdcExponent) Error.badPrice
   let quoted ← readPrice vault tokenUpdate now (!buying)
+  SolanaM.require (← pubkeyEq (field tokenUpdate PriceField.feed) (field listing ListingField.feed)) Error.badPrice
   let tokenPrice ← perToken mint listing now quoted (!buying)
   let usdcPrice ← readPrice vault usdcUpdate now buying
+  SolanaM.require (← keyIs (field usdcUpdate PriceField.feed) usdcFeed) Error.badPrice
+  SolanaM.require ((← usdcUpdate.readDataU32 PriceField.exponent) == usdcExponent) Error.badPrice
   let tens ← scaleOf mint tokenUpdate
   rememberPrices vault tokenUpdate usdcUpdate
 

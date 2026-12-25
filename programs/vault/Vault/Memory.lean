@@ -5,6 +5,9 @@ import Vault.Errors
 
 Solana hands a program its accounts and data in one block, and gives it 32 KB of zeroed scratch space. Both are
 reached from the block's address, so the compiler can check that no write lands anywhere else.
+
+Solana stops a program that reads past the end of an account, and gives no useful reason. So a trade's accounts have
+their size checked before anything in them is read.
 -/
 
 namespace Vault

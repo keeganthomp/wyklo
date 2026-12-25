@@ -55,6 +55,7 @@ Accounts: owner or trading key (signer), vault (writable). Data: tag. -/
 @[noinline] def revoke (mem : Memory) (programId : Ptr) : SolanaM Unit := do
   let signer ← mem.account 0
   let vault ← mem.account 1
+  SolanaM.require ((← vault.dataLen) == vaultSize) Error.notAVault
   let isOwner ← pubkeyEq signer.keyPtr (field vault Field.owner)
   requireVault vault signer (if isOwner then Field.owner else Field.tradingKey) programId
   writeKey (field vault Field.tradingKey) zeroKey
