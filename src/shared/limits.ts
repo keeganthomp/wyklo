@@ -68,6 +68,8 @@ export const traffic = {
   networkRooms: { burst: 142, everyMs: 7 },
   networkOpenRooms: 24,
   networkPriceStreams: 60,
+  // Batches of charts, sent ahead so that switching never waits.
+  networkCharts: { burst: 60, everyMs: 2000 },
   // For everyone together.
   rooms: { burst: 500, everyMs: 2 },
   alerts: { burst: 12, everyMs: 200 },

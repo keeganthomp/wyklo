@@ -19,6 +19,8 @@ import type { HistorySource } from './source.ts'
 
 export interface History {
   updated: number
+  // When the provider last answered. Live prices carry a chart past this.
+  read: number
   bars: Candle[]
   warmup: number[]
   // Old enough that its candles will never change.
@@ -159,7 +161,14 @@ export function historyCache(
     const due = Math.min(updated + refreshSeconds[frame] * 1000, close)
     const slower = stretch()
     const expires = slower > 1 ? updated + refreshSeconds[frame] * 1000 * slower : due
-    const entry = { per, updated, due, expires, ...trim(all, tail && old ? old.warmup : [], size) }
+    const entry = {
+      per,
+      updated,
+      read: updated,
+      due,
+      expires,
+      ...trim(all, tail && old ? old.warmup : [], size),
+    }
     saved.set(symbol + frame, entry)
     return entry
   }
@@ -169,7 +178,11 @@ export function historyCache(
     if (!updated) return entry
     if (entry.extended && updated - entry.extended.updated < extendMs) return entry.extended
     const bars = recent.extend(symbol, entry.bars, frames[frame], entry.updated)
-    return (entry.extended = { updated, ...trim(bars, entry.warmup, sizes[frame] ?? historySize) })
+    return (entry.extended = {
+      updated,
+      read: entry.read,
+      ...trim(bars, entry.warmup, sizes[frame] ?? historySize),
+    })
   }
 
   async function loadPage(symbol: Ticker, frame: Frame, page: number, key: string) {
@@ -190,7 +203,7 @@ export function historyCache(
     const settled = bars.length > 0 && updated / 1000 > to + tailSize * step
     const expires = settled ? Infinity : updated + Math.min(dayMs, rereadSteps * step * 1000)
     if (pages.size >= keptPages) pages.delete(pages.keys().next().value!)
-    const entry = { updated, bars, warmup: [], settled, expires }
+    const entry = { updated, read: updated, bars, warmup: [], settled, expires }
     pages.set(key, entry)
     return entry
   }
@@ -213,18 +226,29 @@ export function historyCache(
     )
   }
 
-  return async (symbol: Ticker, frame: Frame, page?: number): Promise<History> => {
+  // After a dividend or split, every candle has to be adjusted again.
+  function lastRead(symbol: Ticker, frame: Frame) {
+    const last = saved.get(symbol + frame)
+    return last?.per === shares.per(symbol) ? last : undefined
+  }
+  // Only wait past the usual time while live prices cover for it.
+  function isDue(symbol: Ticker, old: Saved) {
+    return Date.now() >= (recent.through(symbol, old.updated) ? old.expires : old.due)
+  }
+  // The copy in memory, which costs nothing. It can be past due unless asked for a fresh one.
+  function held(symbol: Ticker, frame: Frame, fresh = false) {
+    const old = lastRead(symbol, frame)
+    return old && !(fresh && isDue(symbol, old)) ? current(symbol, frame, old) : undefined
+  }
+
+  async function read(symbol: Ticker, frame: Frame, page?: number): Promise<History> {
     await shares.ready()
     if (page !== undefined) return older(symbol, frame, page)
-    const key = symbol + frame
-    const last = saved.get(key)
-    // After a dividend or split, every candle has to be adjusted again.
-    const old = last?.per === shares.per(symbol) ? last : undefined
-    // Only wait past the usual time while live prices cover for it.
-    const wait = old && (recent.through(symbol, old.updated) ? old.expires : old.due)
-    if (old && Date.now() < wait!) return current(symbol, frame, old)
+    const ready = held(symbol, frame, true)
+    if (ready) return ready
+    const old = lastRead(symbol, frame)
     // A provider outage leaves the last good history in place.
-    const entry = await share(key, () =>
+    const entry = await share(symbol + frame, () =>
       load(symbol, frame, old).catch((error: Error) => {
         console.error(error.message)
         if (!old) throw error
@@ -234,4 +258,13 @@ export function historyCache(
     )
     return current(symbol, frame, entry)
   }
+
+  // Someone may open this chart next. Read it once, and only while there is budget to spare.
+  async function anticipate(symbol: Ticker, frame: Frame) {
+    const copy = held(symbol, frame)
+    if (copy || stretch() > 1) return copy
+    return read(symbol, frame).catch(() => undefined)
+  }
+
+  return { read, held, anticipate }
 }

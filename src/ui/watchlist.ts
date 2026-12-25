@@ -108,6 +108,7 @@ export function bindWatchlist(
   }
   function watchlist() {
     if (watch.length) market.watch(watch, frameFor)
+    for (const frame of new Set<Frame>(['15m', market.frame])) void market.prepare(frame)
     if (!$('rows').childElementCount) rebuildRows()
     updateRows()
     showPanel(watchPanel, 'watchlist')
@@ -187,6 +188,7 @@ export function bindWatchlist(
     }
   }
   function markets(edit = false) {
+    void market.prepare(market.frame)
     modal(
       edit ? 'Edit watchlist' : 'Markets',
       `<div class="field">

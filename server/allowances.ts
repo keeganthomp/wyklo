@@ -20,6 +20,19 @@ export function deadlines(size: number) {
   }
 }
 
+// Takes one from a key's allowance. Returns zero if it fit, or how long until one will.
+export function allowances(size: number) {
+  const held = deadlines(size)
+  return (key: string, allowance: Allowance) => {
+    const now = Date.now()
+    const paid = held.next(key, now)
+    const wait = waitFor(now, paid, allowance)
+    if (wait > 0) return wait
+    held.set(key, payOff(now, paid, allowance))
+    return 0
+  }
+}
+
 // How many requests each key has open. Entering returns the way out.
 export function occupancy() {
   const open = new Map<string, number>()

@@ -202,10 +202,12 @@ test('a lagging history keeps the live price on its own candle', async (t) => {
   assert.deepEqual(market.bars, [row(midnight - 60), [midnight, 11, 15, 11, 15, 0]])
   const original = market.bars
   data.push(row(midnight))
+  t.mock.timers.tick(1000)
   await market.load('SOL', '1m', true)
   assert.equal(market.bars, original)
   assert.deepEqual(market.bars[1], [midnight, 10, 15, 9, 15, 200])
   data[0][5] = 300
+  t.mock.timers.tick(1000)
   await market.load('SOL', '1m', true)
   assert.notEqual(market.bars, original)
   assert.equal(market.bars[0][5], 300)
@@ -244,6 +246,7 @@ test('history from a provider outage is shown as saved, and never replaces a goo
 test('returning to the tab reuses fresh history and reloads it after fifteen seconds', async (t) => {
   const { market, fetch } = setup(t, midnight, () => [row(midnight)])
   market.cache.set('SOL15m', { bars: [row(midnight)], warmup: [], updated: Date.now(), known: midnight })
+  t.mock.method(market, 'prepare', () => {})
   market.start(() => [])
   async function resume() {
     fetch.mock.resetCalls()
@@ -258,6 +261,69 @@ test('returning to the tab reuses fresh history and reloads it after fifteen sec
   assert.deepEqual(await resume(), [])
   t.mock.timers.tick(1)
   assert.deepEqual(await resume(), ['/api/candles/SOL/1m', '/api/candles/SOL/15m'])
+})
+
+test('an open chart ignores an unchanged reply, and reads in full after a break in prices', async (t) => {
+  let updated = midnight * 1000
+  const bars = [row(midnight - 60)]
+  const { market, fetch } = setup(t, midnight, () => ({ updated, bars }))
+  market.reconnect()
+  const [stream] = Stream.all
+  const hear = () => stream.send(Date.now(), 'time')
+  hear()
+  const refresh = async () => {
+    await market.load('SOL', '1m', true)
+    return fetch.mock.calls.at(-1).arguments[1].cache
+  }
+  assert.equal(await refresh(), 'no-cache')
+  stream.send({ SOL: 20 })
+  stream.send({ SOL: 11 })
+  // The high since the last read exists only in this tab until the server reads again.
+  t.mock.timers.tick(4000)
+  hear()
+  assert.equal(await refresh(), 'no-cache')
+  assert.equal(market.bars.at(-1)[2], 20)
+  assert.equal(market.current.updated, Date.now())
+  t.mock.timers.tick(20000)
+  hear()
+  updated = Date.now()
+  bars.push(row(midnight))
+  assert.equal(await refresh(), 'reload')
+  assert.equal(await refresh(), 'no-cache')
+})
+
+test('charts brought ahead open at once, follow live prices and never replace a full read', async (t) => {
+  const { market, fetch } = setup(t, midnight, (url) =>
+    url.startsWith('/api/charts/')
+      ? {
+          '1m': { updated: Date.now(), bars: [row(midnight - 120)], warmup: [] },
+          '5m': { updated: Date.now(), bars: [row(midnight)], warmup: [] },
+          '1h': { updated: Date.now(), bars: [[midnight, -1, 0, 0, 0, 0]], warmup: [] },
+          '2h': { updated: Date.now(), bars: [row(midnight)], warmup: [] },
+        }
+      : [row(midnight)],
+  )
+  t.mock.timers.reset()
+  document.hidden = true
+  await market.prepare('SOL')
+  document.hidden = false
+  assert.equal(fetch.mock.callCount(), 0)
+  await Promise.all([market.prepare('SOL'), market.prepare('SOL')])
+  assert.deepEqual(
+    fetch.mock.calls.map((c) => c.arguments[0]),
+    ['/api/charts/SOL'],
+  )
+  assert.deepEqual([...market.cache.keys()], ['SOL1m', 'SOL5m'])
+  assert.equal(market.bars[0][0], midnight - 60)
+  market.applyPrice('SOL', 15, midnight * 1000)
+  assert.equal(market.cache.get('SOL5m').bars[0][4], 15)
+  market.select('SOL', '5m')
+  t.after(() => clearTimeout(market.prepareTimer))
+  assert.equal(market.bars.length, 1)
+  assert.deepEqual(
+    [fetch.mock.calls[1].arguments[0], fetch.mock.calls[1].arguments[1].cache],
+    ['/api/candles/SOL/5m', 'reload'],
+  )
 })
 
 test('background rollovers retain a VWAP session without trimming the active chart', (t) => {

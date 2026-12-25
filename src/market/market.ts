@@ -1,9 +1,10 @@
 import { keys } from '../shared/keys.ts'
 import { isTicker, type Ticker } from './assets.ts'
-import { candles, livePrices } from './feed.ts'
+import { candles, charts, decodeHistory, livePrices, type ChartHistory } from './feed.ts'
 import {
   frames,
   candleIndex,
+  isFrame,
   daySeconds,
   hasTrades,
   pageOf,
@@ -41,6 +42,8 @@ interface History {
   // It goes back to the market's first candle.
   whole?: boolean
 }
+// One on its way in, which may already hold older candles.
+type Chart = ChartHistory & Partial<History>
 interface HistoryRequest {
   controller: AbortController
   done: Promise<void>
@@ -79,7 +82,7 @@ function updateBar({ bars, known }: History, step: number, price: number, time: 
   return true
 }
 const oldest = ({ bars, older }: History) => (older?.[0] ?? bars[0])[0]
-const canReach = ({ bars, whole }: History, time: number, step: number) =>
+const canReach = ({ bars, whole }: Chart, time: number, step: number) =>
   !whole && time < bars[0][0] && bars[0][0] - time <= reachSize * step
 // Enough candles before a time to center it and settle the averages.
 const before = (time: number, step: number) => time - (warmupSize + historySize / 2) * step
@@ -99,7 +102,7 @@ async function readOlder(
   for (;;) {
     const pages: Promise<{ bars: Candle[] }>[] = []
     for (; page >= last && hasTrades(page, step); page--)
-      pages.push(candles(symbol, frame, signal, 'auto', page))
+      pages.push(candles(symbol, frame, { signal, page }))
     const read = (await Promise.all(pages)).map((p) => p.bars)
     bars.unshift(...read.toReversed().flat())
     const whole = !read.at(-1)?.length || !hasTrades(page, step)
@@ -113,7 +116,7 @@ async function readOlder(
     return { bars: found, whole }
   }
 }
-function prepend(entry: History, { bars, whole }: Awaited<ReturnType<typeof readOlder>>) {
+function prepend<T extends Chart>(entry: T, { bars, whole }: Awaited<ReturnType<typeof readOlder>>) {
   const all = bars.concat(entry.older ?? [], entry.bars)
   const older = whole ? [] : all.slice(0, warmupSize)
   return { ...entry, older, whole, ...trim(all, [], all.length - older.length) }
@@ -154,6 +157,11 @@ export function stats(bars: Candle[]) {
   return { price: bars.at(-1)![4], open: bars[first][1], high, low, volume }
 }
 const lifetime = 15000
+// Losing a few seconds of prices to a reconnection is fine. After longer, read every candle again.
+const breakMs = 10000
+// Someone who stays this long on a chart may well open the ones beside it.
+const settleMs = 1000
+const preparedMs = 600000
 export const validUntil = (q?: Pick<Quote, 'tickTime'>) => (q?.tickTime ?? NaN) + lifetime
 export const fresh = (q?: Pick<Quote, 'price' | 'tickTime'>) =>
   q && Date.now() < validUntil(q) ? q.price : undefined
@@ -208,11 +216,17 @@ export class Market {
     shares: (shares: Partial<Record<Ticker, number>>) => this.receiveShares(shares),
     opens: (opens: Partial<Record<Ticker, number>>) => this.receiveOpens(opens),
     time: (ms: number) => {
-      if (Number.isFinite(ms)) this.ahead = Date.now() - ms
+      if (!Number.isFinite(ms)) return
+      this.ahead = Date.now() - ms
+      if (ms - this.heard > breakMs) this.since = ms
+      this.heard = ms
     },
   })
   // How far this device's clock runs ahead of the server's. Candles follow the server's.
   private ahead = 0
+  // Live prices have arrived without a break since then, by the server's clock.
+  private since = Infinity
+  private heard = -Infinity
   private shares: Partial<Record<Ticker, number>> = {}
   // Every market's price 24 hours ago, whether or not its chart has loaded.
   private readonly opens: Partial<Record<Ticker, number>> = {}
@@ -222,6 +236,8 @@ export class Market {
   pending = new Map<string, HistoryRequest>()
   private warmTimer?: ReturnType<typeof setTimeout>
   private warmStarts: number[] = []
+  private prepareTimer?: ReturnType<typeof setTimeout>
+  private readonly prepared = new Map<Ticker | Frame, number>()
   private watchQueue: [Ticker, Frame][] = []
   // A time the selected chart has to include before it appears.
   private goal?: number
@@ -262,6 +278,8 @@ export class Market {
     if (goal === undefined) void this.restore(symbol, frame)
     this.load(symbol, frame)
     if (frame !== '15m') this.load(symbol, '15m')
+    clearTimeout(this.prepareTimer)
+    this.prepareTimer = setTimeout(() => void this.prepare(symbol), settleMs)
     this.update()
   }
   get olderState() {
@@ -344,6 +362,27 @@ export class Market {
     }
     if (immediate) await start()
     else this.warmTimer = setTimeout(start, 90)
+  }
+  // Bring every interval of a market, or every market on an interval, before anyone asks for it.
+  // Opening one still reads it in full.
+  async prepare(name: Ticker | Frame) {
+    const last = this.prepared.get(name) ?? -Infinity
+    if (!backgroundAllowed() || Date.now() - last < preparedMs) return
+    this.prepared.set(name, Date.now())
+    try {
+      for (const [key, chart] of Object.entries(await charts(name))) {
+        const [symbol, frame] = isFrame(name) ? [key, name] : [name, key]
+        // Take turns with the chart being drawn.
+        await new Promise((resolve) => setTimeout(resolve))
+        if (!isTicker(symbol) || !isFrame(frame) || this.cache.get(symbol + frame)?.updated) continue
+        const history = decodeHistory(chart)
+        if (normalize(history.bars, frames[frame]))
+          this.hold(symbol, frame, { ...history, known: 0 }, Date.now() - lifetime)
+      }
+      this.update()
+    } catch {
+      this.prepared.delete(name)
+    }
   }
   // A press can start the first batch. Only a click queues the rest of the list.
   primeWatch(symbolsToShow: Ticker[]) {
@@ -443,17 +482,21 @@ export class Market {
     const key = symbol + frame
     try {
       const step = frames[frame]
-      const {
-        bars,
-        warmup,
-        updated: read,
-      } = await candles(symbol, frame, signal, key === this.key ? 'high' : 'low')
+      const known = existing?.known ?? 0
+      const read = await candles(symbol, frame, {
+        signal,
+        priority: key === this.key ? 'high' : 'low',
+        // An unchanged reply lacks the prices since, so only ask for one if they all arrived here.
+        cache: known * 1000 >= this.since ? 'no-cache' : 'reload',
+      })
+      const { bars, warmup } = read
       if (signal.aborted || !normalize(bars, step)) return
-      const now = Date.now()
-      // The server keeps its last good copy through an outage. Show it as saved.
-      const updated = this.now(now) - read < step * 1000 + 120000 ? now : 0
-      if (!updated && existing) return
-      let next: History = { bars, warmup, updated, known: read / 1000 }
+      const entry = this.cache.get(key)
+      if (entry?.updated && known && read.updated <= known * 1000) {
+        entry.updated = Date.now()
+        return
+      }
+      let next: Chart = read
       const { goal } = this
       if (key === this.key && !existing && goal !== undefined && canReach(next, goal, step)) {
         // Without the older candles, the chart still opens at the nearest time.
@@ -463,21 +506,8 @@ export class Market {
         if (signal.aborted) return
         if (more) next = prepend(next, more)
       }
-      const held = this.cache.get(key)
-      next = join(held, next, step)
-      const old = this.quotes[symbol]
-      const price = fresh(old)
-      if (price !== undefined) updateBar(next, step, price, this.now(old!.tickTime) / 1000)
-      if (held?.updated && held.bars.at(-1)![0] > next.bars.at(-1)![0]) return
-      this.cache.set(key, { ...next, bars: merge(held, next) })
-      if (!updated) return
-      if (key === this.key || frame === '15m') void rememberBars(symbol, frame, bars, warmup)
-      if (frame === '15m') {
-        const q: Quote = { ...stats(bars), updated }
-        if (price !== undefined) q.tickTime = old!.tickTime
-        q.shares = this.shares[symbol]
-        this.quotes[symbol] = q
-      }
+      if (this.hold(symbol, frame, next) && (key === this.key || frame === '15m'))
+        void rememberBars(symbol, frame, bars, warmup)
     } catch {
       /* Keep the saved copy or the last successful response. */
     } finally {
@@ -488,6 +518,29 @@ export class Market {
       }
     }
   }
+  // Take in a chart from the server. Returns whether it was current.
+  hold(symbol: Ticker, frame: Frame, chart: Chart, now = Date.now()) {
+    const key = symbol + frame
+    const step = frames[frame]
+    const held = this.cache.get(key)
+    // The server keeps its last good copy through an outage. Show it as saved.
+    const updated = this.now(now) - chart.updated < step * 1000 + 120000 ? now : 0
+    if (!updated && held) return false
+    const { known = chart.updated / 1000 } = chart
+    const next = join(held, { ...chart, known, updated }, step)
+    const old = this.quotes[symbol]
+    const price = fresh(old)
+    if (price !== undefined) updateBar(next, step, price, this.now(old!.tickTime) / 1000)
+    if (held?.updated && held.bars.at(-1)![0] > next.bars.at(-1)![0]) return false
+    this.cache.set(key, { ...next, bars: merge(held, next) })
+    if (updated && frame === '15m') {
+      const q: Quote = { ...stats(chart.bars), updated }
+      if (price !== undefined) q.tickTime = old!.tickTime
+      q.shares = this.shares[symbol]
+      this.quotes[symbol] = q
+    }
+    return !!updated
+  }
   private receive(prices: Partial<Record<Ticker, number>>) {
     for (const [symbol, price] of Object.entries(prices))
       if (isTicker(symbol)) this.applyPrice(symbol, price)
@@ -497,6 +550,7 @@ export class Market {
   private receiveShares(shares: Partial<Record<Ticker, number>>) {
     const old = this.shares
     this.shares = shares
+    this.prepared.clear()
     for (const symbol of keys(shares)) {
       if (!old[symbol] || old[symbol] === shares[symbol]) continue
       delete this.quotes[symbol]
@@ -560,6 +614,7 @@ export class Market {
   start(watched: () => Ticker[]) {
     const refresh = () => {
       if (document.hidden) return
+      void this.prepare(this.symbol)
       this.load(this.symbol, this.frame)
       if (this.frame !== '15m') this.load(this.symbol, '15m')
       this.watch(watched())
