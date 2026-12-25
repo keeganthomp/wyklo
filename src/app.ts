@@ -626,8 +626,8 @@ async function openChartLink() {
 // old page, so the chart is only as recent as it says.
 const sent = document.getElementById('firstChart')?.textContent
 if (sent) {
-  const chart = decodeHistory(JSON.parse(sent))
-  market.hold(firstChart.symbol, firstChart.frame, chart, chart.updated)
+  const first = decodeHistory(JSON.parse(sent))
+  market.hold(firstChart.symbol, firstChart.frame, first, first.updated)
 }
 if (chartLink() === undefined || !(await openChartLink())) select(symbol, frame)
 market.start(watchlist.visible)
