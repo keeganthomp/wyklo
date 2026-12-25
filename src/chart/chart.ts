@@ -890,7 +890,8 @@ export class Chart {
       block(c, this.lastPrice, W, badge, col, bg, axis - 2)
       c.restore()
     }
-    const atLatest = this.offset === 0
+    // A page has no other button to undo a stretched scale.
+    const atLatest = this.offset === 0 && (!page || this.auto)
     if (this.latest.hidden !== atLatest) this.latest.hidden = atLatest
     this.panelHeight = panels.length ? ph : 0
     panels.forEach((k, j) => {
