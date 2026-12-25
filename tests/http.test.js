@@ -314,7 +314,8 @@ test('behind Cloudflare, one network cannot take every price stream or room requ
   const now = Date.now()
   t.mock.method(Date, 'now', () => now)
   const app = { fetch: async () => new Response('ok') }
-  const base = await serve(t, app, { edgeKey, market: demoMarket() }, { rooms: assert.fail })
+  const market = demoMarket()
+  const base = await serve(t, app, { edgeKey, market }, { rooms: assert.fail })
   const aborted = new AbortController()
   t.after(() => aborted.abort())
   const from = (address) => ({ 'x-wyklo-edge': edgeKey, 'cf-connecting-ip': address, origin: base })
@@ -325,8 +326,13 @@ test('behind Cloudflare, one network cannot take every price stream or room requ
   const watch = (address) =>
     fetch(base + '/api/prices', { headers: from(address), signal: aborted.signal })
   // Addresses in one IPv6 range count together, however they are split up.
-  assert.equal(await statuses(70, (i) => watch(`2001:db8:1:2${(i % 90) + 10}:${i}::1`)), 60)
+  // Everyone past the limit still gets the current prices, up to a point.
+  const crowd = (i) => watch(`2001:db8:1:2${(i % 90) + 10}:${i}::1`)
+  assert.equal(await statuses(70, crowd), 70)
+  assert.equal(market.prices.viewers, 60)
+  assert.equal(await statuses(120, crowd), 110)
   assert.equal((await watch('2001:db8:1:3300::1')).status, 200)
+  assert.equal(market.prices.viewers, 61)
   assert.equal((await watch('192.0.2.1')).status, 200)
   const room = (address) => post(base + '/api/room', '{}', from(address))
   let allowed = 0

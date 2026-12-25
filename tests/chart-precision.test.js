@@ -259,6 +259,42 @@ test('a wheel notch glides to the same zoom around the pointer, and a pinch foll
   assert.notEqual(chart.count, held)
 })
 
+test('quick wheel notches add up to the same zoom as slow ones, on either axis', (t) => {
+  const { chart, el, run } = setup(t)
+  bindControls(chart)
+  const wheel = (offsetX) =>
+    el.onwheel({ target: el, offsetX, deltaX: 0, deltaY: -100, timeStamp: 0, preventDefault() {} })
+  const count = chart.visible
+  for (let i = 0; i < 5; i++) {
+    wheel(300)
+    run(1)
+  }
+  run()
+  assert.ok(Math.abs(chart.count - count * Math.exp(-0.8)) < 1e-6)
+  for (let i = 0; i < 3; i++) wheel(chart.W + 10)
+  run(1)
+  assert.ok(chart.scale > 1 && chart.scale < Math.exp(0.6))
+  run()
+  assert.ok(Math.abs(chart.scale - Math.exp(0.6)) < 1e-9)
+})
+
+test('reset glides back to the opening view, which still follows the width of the pane', (t) => {
+  const { chart, run } = setup(t)
+  chart.unpin = chart.deselect = () => {}
+  const count = chart.visible
+  Object.assign(chart, { count: count / 2, offset: 20, scale: 2, panY: 0.2 })
+  chart.render()
+  run()
+  assert.equal(chart.auto, false)
+  chart.home()
+  assert.equal(chart.auto, true)
+  run(3)
+  assert.ok(chart.offset > 0 && chart.offset < 20 && chart.scale > 1 && chart.scale < 2)
+  run()
+  assert.deepEqual([chart.visible, chart.offset, chart.scale, chart.panY], [count, 0, 1, 0])
+  assert.equal(chart.count, undefined)
+})
+
 test('dragging the time axis zooms, and double-clicking the price axis only fits prices', (t) => {
   const { chart, el, run } = setup(t)
   bindControls(chart)

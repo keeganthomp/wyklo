@@ -7,6 +7,7 @@ import { historyCache, SpentError } from '../server/market/history.ts'
 import { marketData } from '../server/market/index.ts'
 import { priceBoard } from '../server/market/pools.ts'
 import { dailyOpens } from '../server/market/opens.ts'
+import { traffic } from '../src/shared/limits.ts'
 import { priceHub } from '../server/market/prices.ts'
 import { marketRoutes } from '../server/market/routes.ts'
 import { recentPrices } from '../server/market/recent.ts'
@@ -707,4 +708,26 @@ test('a price stream ends within minutes, at its own moment, and asks the browse
   gone.emit('close')
   t.mock.timers.tick(5 * 60_000)
   assert.equal(gone.end.mock.callCount(), 0)
+})
+
+test('a full server hands over current prices and asks the browser back in a few seconds', (t) => {
+  t.mock.method(Math, 'random', () => 0.5)
+  const leave = t.mock.fn()
+  const prices = {
+    viewers: traffic.priceStreams,
+    watch(send) {
+      send('data: {"SOL":150}\n\n')
+      return leave
+    },
+  }
+  const sent = []
+  const res = {
+    writeHead: (code) => sent.push(code),
+    write: (text) => sent.push(text),
+    end: t.mock.fn(),
+  }
+  marketRoutes({ prices })({ method: 'GET', headers: {} }, res, '/api/prices')
+  assert.deepEqual(sent, [200, 'retry: 4000\n\n', 'data: {"SOL":150}\n\n'])
+  assert.equal(leave.mock.callCount(), 1)
+  assert.equal(res.end.mock.callCount(), 1)
 })

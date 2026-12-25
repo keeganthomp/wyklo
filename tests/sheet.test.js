@@ -157,7 +157,7 @@ test('mobile sheet gestures', async (t) => {
     reset(watchPanel)
   })
 
-  await t.test('scrolling, taps, controls, desktop and regular prompts never start drags', async () => {
+  await t.test('scrolling, taps, controls and desktop never start drags', async () => {
     showPanel(ticket, 'trade')
     const captured = stats.captures
     for (const target of [{ closest: () => false }, { closest: () => true }]) {
@@ -171,12 +171,14 @@ test('mobile sheet gestures', async (t) => {
     ticket.onpointerdown(pointer(10, 0))
     ticket.onpointerup(pointer(500, 100))
     media.matches = true
+    assert.equal(stats.captures, captured)
+    assert.ok(ticket.open)
+    // A prompt over a sheet swipes away on its own.
     modal('Review', '')
     dialog.onpointerdown(pointer(10, 0))
     dialog.onpointerup(pointer(500, 100))
-    assert.equal(stats.captures, captured)
-    assert.ok(ticket.open && dialog.open)
     await dismiss(dialog)
+    assert.ok(ticket.open && !dialog.open)
     for (const movement of [
       pointer(4, 10),
       pointer(22, 4),
@@ -215,7 +217,7 @@ test('mobile sheet gestures', async (t) => {
     dialog.onpointermove(pointer(300, 10))
     modal('Confirm', '')
     dialog.onpointerup(pointer(400, 20))
-    assert.ok(dialog.open && !dialog.dataset.sheet)
+    assert.ok(dialog.open && dialog.dataset.sheet === 'menu')
     reset(dialog)
     await dismiss(dialog)
     await dismiss(ticket)

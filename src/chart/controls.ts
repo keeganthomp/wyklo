@@ -11,6 +11,7 @@ const holdMs = 175
 // A wheel or trackpad gesture ends after this long without an event.
 const wheelPauseMs = 150
 const clickRadius = 2
+export const clampScale = (scale: number) => clamp(scale, 0.3, 6)
 // Whole screen pixels, both odd or both even, so every wick sits in the exact middle of its body.
 export function candleWidths(dx: number, dpr = 1): [wick: number, body: number] {
   const width = dx * dpr * 0.66
@@ -215,7 +216,6 @@ export function bindControls(chart: Chart) {
     if (!chart.dx || !chart.bars.length || chart.awaitingProjection) return
     if (chart.selection?.moving) return
     chart.room?.detach?.()
-    chart.stopMotion()
     const clearOverlay = chart.selection || chart.pinned
     if (chart.selection) chart.deselect()
     if (chart.pinned) chart.unpin(false)
@@ -225,13 +225,14 @@ export function bindControls(chart: Chart) {
     const along = Math.abs(e.deltaY)
     const bias = e.timeStamp - wheeled.at < wheelPauseMs ? (wheeled.sideways ? 3 : 1 / 3) : 1
     wheeled = { at: e.timeStamp, sideways: across * bias > along }
+    // A mouse reports a few big steps, and a trackpad many small ones.
+    const steps = !!chart.zooming || (along >= 40 && !e.ctrlKey)
     if (x > chart.W) {
-      const scale = clamp(chart.scale * Math.exp(-e.deltaY * 0.002), 0.3, 6)
-      if (scale !== chart.scale) {
-        chart.scale = scale
-        chart.render()
-      }
+      const factor = Math.exp(-e.deltaY * 0.002)
+      if (steps) chart.glideStretch(factor)
+      else chart.stretch(factor)
     } else if (wheeled.sideways) {
+      chart.stopMotion()
       // A zoom earlier in the same wheel burst can still be waiting for paint.
       const count = clamp(chart.count ?? chart.visible, 12, chart.most)
       const offset = clamp(chart.offset - e.deltaX / chart.dx, 0, chart.bars.length - count)
@@ -242,7 +243,7 @@ export function bindControls(chart: Chart) {
     } else {
       // Browsers report a trackpad pinch as a wheel with Ctrl held, in hundredths of its scale.
       const factor = Math.exp(clamp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0016), -0.45, 0.45))
-      if (chart.zooming || (along >= 40 && !e.ctrlKey)) chart.glideZoom(factor, x)
+      if (steps) chart.glideZoom(factor, x)
       else chart.zoom(factor, x)
     }
     // Scrolling into a boundary can still dismiss a pin or drawing handles.
@@ -251,7 +252,7 @@ export function bindControls(chart: Chart) {
   el.ondblclick = (e) => {
     if (drawingClick || chart.tool !== 'cross' || onControl(e)) return
     if (pos(e)[0] >= chart.W) return chart.autoScale()
-    chart.reset()
+    chart.home()
     chart.events.custom()
   }
   // Safari reports a trackpad pinch as its own gesture. On touch screens the pointers cover it.
@@ -389,7 +390,7 @@ export function bindControls(chart: Chart) {
         panX,
         pan,
       } = drag
-      if (x >= chart.W) chart.scale = clamp(scale * Math.exp((y - p[1]) * 0.006), 0.3, 6)
+      if (x >= chart.W) chart.scale = clampScale(scale * Math.exp((y - p[1]) * 0.006))
       else if (y >= chart.H && !drag.touch) {
         chart.zoom(Math.exp((panX - p[0]) * 0.005))
         drag.panX = p[0]

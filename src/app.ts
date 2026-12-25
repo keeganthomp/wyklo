@@ -4,6 +4,7 @@ import { assetName, assets, isTicker, type Ticker } from './market/assets.ts'
 import { firstChart, sentChart } from './market/feed.ts'
 import { Market, fresh, windowStart } from './market/market.ts'
 import { Chart } from './chart/chart.ts'
+import { fullTime } from './chart/time-axis.ts'
 import { chartOptions, chartStyles, defaults } from './chart/options.ts'
 import { icon } from './ui/icons.ts'
 import {
@@ -24,6 +25,7 @@ import {
   $,
   on,
   html,
+  rows,
   setText,
   active,
   dropdown,
@@ -103,7 +105,7 @@ const chart: Chart = new Chart(settings, {
     ticket.paint()
     scrollBack()
     if (chart.pinned) levels.position()
-    const auto = chart.scale === 1 && !chart.panY
+    const { auto } = chart
     if (auto !== automatic) {
       automatic = auto
       active($('auto'), auto)
@@ -197,9 +199,11 @@ function schedule() {
       const last = price(symbol, q.price)
       showPrice($('price'), last)
       showChange($('change'), q)
-      setText($('high'), price(symbol, q.high))
-      setText($('low'), price(symbol, q.low))
-      setText($('volume'), Number.isFinite(q.volume) ? '$' + compact(q.volume) : '—')
+      // The day's figures arrive with its candles, a moment after the first price.
+      const known = Number.isFinite(q.volume)
+      setText($('high'), known ? price(symbol, q.high) : '')
+      setText($('low'), known ? price(symbol, q.low) : '')
+      setText($('volume'), known ? '$' + compact(q.volume) : '')
       const title = `${last} ${symbol} · ${brand}`
       if (document.title !== title) document.title = title
     }
@@ -378,7 +382,7 @@ on('chartTab', () => {
   revealShared = undefined
   chart.room?.detach?.()
   range = ''
-  chart.reset()
+  chart.home()
   paintControls()
 })
 on('type', () =>
@@ -483,16 +487,23 @@ function refreshMarket() {
   clock()
 }
 on('reloadChart', refreshMarket)
+const facts = (list: readonly (readonly [string, string])[], tag = 'span') =>
+  rows(list, ([label, value]) => `<div class="between">${label}<${tag}>${value}</${tag}></div>`)
 on('feed', () => {
-  const utc = (ms: number) => new Date(ms).toLocaleString(undefined, { timeZone: 'UTC' }) + ' UTC'
+  const { name, stock } = assets[symbol]
   const q = market.quotes[symbol]
   const t = q?.tickTime || q?.updated
+  const candle = market.bars.at(-1)?.[0]
   modal(
     'Market data',
-    `<p>${assets[symbol].name}</p><p>Live prices come from Solana pools through Helius. Candles and volume come from Birdeye.${assets[symbol].stock ? ' Stock candles are adjusted for dividends and splits.' : ''} Chart times use UTC.</p>
-    <p>${t ? 'Last quote received ' + utc(t) : market.bars.length ? 'Using saved prices.' : 'Waiting for a quote.'}</p>
-    <p>Latest chart candle begins ${market.bars.length ? utc(market.bars.at(-1)![0] * 1000) : '—'}.</p>
-    <button id="retry" class="primary">Refresh data</button>`,
+    facts([
+      ['Market', name],
+      ['Live prices', 'Solana pools via Helius'],
+      ['Candles and volume', 'Birdeye'],
+      ...(stock ? ([['Adjusted for', 'Dividends and splits']] as const) : []),
+      ['Last price', t ? fullTime(t / 1000) + ' UTC' : market.bars.length ? 'Saved' : 'Waiting'],
+      ...(candle ? ([['Latest candle', fullTime(candle) + ' UTC']] as const) : []),
+    ]) + '<button id="retry" class="primary">Refresh data</button>',
   )
   on('retry', () => {
     refreshMarket()
@@ -504,7 +515,7 @@ $('feedback').hidden = !hasFeedback
 on('feedback', openFeedback)
 on('settings', () => {
   choice(
-    'Chart settings',
+    'Settings',
     [
       [
         'trades',
@@ -523,7 +534,7 @@ on('settings', () => {
         revealShared = undefined
         chart.room?.detach?.()
         Object.assign(settings, defaults)
-        chart.reset()
+        chart.home()
         range = ''
       } else settings[k] = !settings[k]
       paintControls()
@@ -554,30 +565,31 @@ const commands: Record<string, string> = {
 on('help', () =>
   modal(
     'Keyboard shortcuts',
-    [
-      ['Search markets', modifier + ' K or /'],
-      ['Indicators', 'I'],
-      ['Price alert', 'A'],
-      ['Buy or sell', 'B / S'],
-      ['Watchlist', 'W'],
-      ['Drawing tools', 'D'],
-      ['Focus mode', 'F'],
-      ['Time intervals', '1 – 7'],
-      ['Zoom', '+ / −'],
-      ['Reset view', '0'],
-      ['Pin price', 'Click or hold on touch'],
-      ['Inspect candles', 'Focus chart, then ← / →'],
-      ['Adjust pinned price', '↑ / ↓ (Shift ×10)'],
-      ['Read candle', 'Enter'],
-      ['Adjust a drawing', 'Drag an endpoint'],
-      ['Alert or prepare order', 'Pin a price'],
-      ['Free placement', 'Hold Alt / Option'],
-      ['Undo drawing', modifier + ' Z'],
-      ['Redo private drawing', modifier + ' Shift Z'],
-      ['Exit tool or focus', 'Esc'],
-    ]
-      .map(([a, b]) => '<div class="between">' + a + '<kbd>' + b + '</kbd></div>')
-      .join(''),
+    facts(
+      [
+        ['Search markets', modifier + ' K or /'],
+        ['Indicators', 'I'],
+        ['Price alert', 'A'],
+        ['Buy or sell', 'B / S'],
+        ['Watchlist', 'W'],
+        ['Drawing tools', 'D'],
+        ['Focus mode', 'F'],
+        ['Time intervals', '1 – 7'],
+        ['Zoom', '+ / −'],
+        ['Reset view', '0'],
+        ['Pin price', 'Click or hold on touch'],
+        ['Inspect candles', 'Focus chart, then ← / →'],
+        ['Adjust pinned price', '↑ / ↓ (Shift ×10)'],
+        ['Read candle', 'Enter'],
+        ['Adjust a drawing', 'Drag an endpoint'],
+        ['Alert or prepare order', 'Pin a price'],
+        ['Free placement', 'Hold Alt / Option'],
+        ['Undo drawing', modifier + ' Z'],
+        ['Redo private drawing', modifier + ' Shift Z'],
+        ['Exit tool or focus', 'Esc'],
+      ],
+      'kbd',
+    ),
   ),
 )
 addEventListener('pointerdown', () => (document.documentElement.dataset.input = 'pointer'), true)
