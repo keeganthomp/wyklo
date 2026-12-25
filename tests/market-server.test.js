@@ -542,6 +542,31 @@ test('a burst over the Birdeye rate limit waits its turn instead of failing', as
   assert.equal(sent.length, 7)
 })
 
+test('one network cannot spend the history budget for everyone else', async (t) => {
+  const { read } = history(t, 1_200_000)
+  const open = pageOf(now, 60)
+  async function refused(reads) {
+    const results = await Promise.allSettled(reads)
+    const errors = results.filter((r) => r.status === 'rejected').map((r) => r.reason)
+    assert.ok(errors.every((error) => error instanceof SpentError))
+    return errors.length
+  }
+  const scroll = (network) =>
+    Array.from({ length: 30 }, (_, i) => read('SOL', '1m', open - 1 - i, network))
+  assert.equal(await refused(scroll('one')), 10)
+  // Pages the server already holds are free, even for a network with nothing left.
+  assert.equal((await read('SOL', '1m', open - 1, 'one')).bars.length, pageSize)
+  assert.equal(await refused(scroll('two')), 0)
+
+  // Anyone can open any chart until the budget is half spent. Then each network has a share.
+  const every = symbols.flatMap((symbol) => Object.keys(frames).map((frame) => [symbol, frame]))
+  const loaded = every.length - (await refused(every.map(([s, f]) => read(s, f, undefined, 'one'))))
+  assert.ok(loaded > 100 && loaded < 200, 'loaded ' + loaded)
+  assert.equal((await read(...every[0], undefined, 'one')).bars.length, 1440)
+  assert.equal(await refused(every.slice(-30).map(([s, f]) => read(s, f, undefined, 'two'))), 0)
+  assert.equal(console.error.mock.callCount(), 0)
+})
+
 test('charts sent ahead are read once per market, and never once the budget runs low', async (t) => {
   const { read, held, anticipate, calls } = history(t, 10000)
   assert.equal(held('SOL', '1h'), undefined)

@@ -334,3 +334,37 @@ test('behind Cloudflare, one network cannot take every price stream or room requ
   assert.equal(allowed, 142)
   assert.equal((await room('192.0.2.2')).status, 200)
 })
+
+test('one network cannot use up page loads or downloads for everyone else', async (t) => {
+  const edgeKey = 'k'.repeat(43)
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const body = Buffer.alloc(256 * 1024)
+  const app = {
+    fetch: async ({ url }) =>
+      url.endsWith('.js') ? new Response(null, { status: 404 }) : new Response(body),
+  }
+  const base = await serve(t, app, { edgeKey }, { rooms: assert.fail })
+  async function load(path, address) {
+    const headers = {
+      'x-wyklo-edge': edgeKey,
+      'cf-connecting-ip': address,
+      'accept-encoding': 'identity',
+    }
+    const response = await fetch(base + path, { headers })
+    await response.arrayBuffer()
+    return response.status
+  }
+  async function count(times, wanted, path, address) {
+    let seen = 0
+    for (let i = 0; i < times; i++) seen += (await load(path, address)) === wanted
+    return seen
+  }
+  assert.equal(await count(360, 404, '/none.js', '192.0.2.1'), 300)
+  assert.equal(await load('/app', '192.0.2.2'), 200)
+  now += 60_000
+  assert.equal(await count(20, 200, '/app', '192.0.2.1'), 8)
+  assert.equal(await load('/app', '192.0.2.2'), 200)
+  now += 250
+  assert.equal(await load('/app', '192.0.2.1'), 200)
+})

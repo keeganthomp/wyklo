@@ -13,6 +13,8 @@ import {
   type Candle,
   type Frame,
 } from '../../src/market/timeline.ts'
+import { traffic } from '../../src/shared/limits.ts'
+import { allowances } from '../allowances.ts'
 import type { recentPrices } from './recent.ts'
 import type { ShareCounts } from './shares.ts'
 import type { HistorySource } from './source.ts'
@@ -27,7 +29,7 @@ export interface History {
   settled?: boolean
 }
 
-// Older candles have used up their share of the budget for now. Nothing is broken,
+// Older candles, or one network, have used up their share for now. Nothing is broken,
 // so it is never logged as an error.
 export class SpentError extends Error {}
 
@@ -125,6 +127,13 @@ export function historyCache(
     return slowest ** (1 - clamp(left, 0, 1))
   }
 
+  // One network cannot spend the budget for everyone. Copies we hold and reads already
+  // on their way are free.
+  const take = allowances(4096)
+  function charge(network: string, key: string, kind: 'networkNewCharts' | 'networkNewPages') {
+    if (network && !pending.has(key) && take(kind + network, traffic[kind]) > 0) throw new SpentError()
+  }
+
   function share<T>(key: string, start: () => Promise<T>) {
     const running = pending.get(key) as Promise<T> | undefined
     if (running) return running
@@ -210,7 +219,7 @@ export function historyCache(
 
   // A chart only asks for candles older than the ones it holds, which are at least
   // twice as old as rereadSteps, so a kept page always has them.
-  async function older(symbol: Ticker, frame: Frame, page: number): Promise<History> {
+  async function older(symbol: Ticker, frame: Frame, page: number, network: string): Promise<History> {
     const key = symbol + frame + '/' + page + '/' + shares.per(symbol)
     const kept = pages.get(key)
     pages.delete(key)
@@ -218,6 +227,7 @@ export function historyCache(
       pages.set(key, kept)
       return kept
     }
+    charge(network, key, 'networkNewPages')
     return share(key, () =>
       loadPage(symbol, frame, page, key).catch((error: Error) => {
         if (!(error instanceof SpentError)) console.error(error.message)
@@ -241,12 +251,15 @@ export function historyCache(
     return old && !(fresh && isDue(symbol, old)) ? current(symbol, frame, old) : undefined
   }
 
-  async function read(symbol: Ticker, frame: Frame, page?: number): Promise<History> {
+  // Without a network, the server is asking for itself.
+  async function read(symbol: Ticker, frame: Frame, page?: number, network = ''): Promise<History> {
     await shares.ready()
-    if (page !== undefined) return older(symbol, frame, page)
+    if (page !== undefined) return older(symbol, frame, page, network)
     const ready = held(symbol, frame, true)
     if (ready) return ready
     const old = lastRead(symbol, frame)
+    // With budget to spare, anyone can open any chart.
+    if (!old && stretch() > 1) charge(network, symbol + frame, 'networkNewCharts')
     // A provider outage leaves the last good history in place.
     const entry = await share(symbol + frame, () =>
       load(symbol, frame, old).catch((error: Error) => {
