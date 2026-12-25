@@ -148,10 +148,8 @@ export function readVault(data: Uint8Array) {
   }
 }
 
-const listing = (mint: Address) =>
-  getProgramDerivedAddress({ programAddress: devnet.program, seeds: [encode(mint), 'list'] })
-
-export const listingAddress = async (mint: Address) => (await listing(mint))[0]
+export const listingAddress = async (mint: Address) =>
+  (await getProgramDerivedAddress({ programAddress: devnet.program, seeds: [encode(mint), 'list'] }))[0]
 
 export const listingSize = 80
 // The feed a listing prices its token by. Undefined if this is not a listing.
@@ -161,8 +159,8 @@ export const readListing = (data: Uint8Array) =>
 // Put a market on the list, or change its feed. Only the key that can upgrade the vault may, and the listing's
 // address must already hold the rent for `listingSize` bytes.
 export async function list(upgrader: Address, { mint, feed }: Market): Promise<Instruction> {
-  const [[account, bump], [code]] = await Promise.all([
-    listing(mint),
+  const [account, [code]] = await Promise.all([
+    listingAddress(mint),
     getProgramDerivedAddress({ programAddress: loaderProgram, seeds: [encode(devnet.program)] }),
   ])
   return {
@@ -176,7 +174,7 @@ export async function list(upgrader: Address, { mint, feed }: Market): Promise<I
       read(systemProgram),
     ],
     // The price is for a whole token, so there is no multiplier to look up in the mint.
-    data: join([listTag], getBase16Encoder().encode(feed), u64(0), [bump]),
+    data: join([listTag], getBase16Encoder().encode(feed), u64(0)),
   }
 }
 
@@ -301,10 +299,10 @@ export interface Trade {
 // Trade through devnet's stand-in exchange, which burns what it is given and mints what it owes.
 export async function swap(at: Addresses, trader: Address, trade: Trade): Promise<Instruction> {
   const { market, buy, spend, receive, prices } = trade
-  const [usdc, token, [listed], pool] = await Promise.all([
+  const [usdc, token, listed, pool] = await Promise.all([
     tokenAccount(at.vault, devnet.usdc),
     tokenAccount(at.vault, market.mint),
-    listing(market.mint),
+    listingAddress(market.mint),
     exchangePool(),
   ])
   const [sold, from, bought, into] = buy

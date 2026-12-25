@@ -152,7 +152,7 @@ theorem list_ok {mem : Memory} {infos data programId : Ptr} {s s' : SvmState} {u
   step e h; obtain ⟨rfl, -⟩ := pubkeyEq_reads.ok e
   refine ⟨upgrader, ?_⟩
   split at h
-  case' isTrue => iterate 6 step _e h
+  case' isTrue => iterate 7 step _e h
   all_goals
     step e h; obtain ⟨rfl, listed⟩ := requireListing_reads.ok e
     step copy h

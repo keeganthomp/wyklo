@@ -49,13 +49,13 @@ deployed in, then whether anyone can upgrade it, then who. -/
   SolanaM.require (← pubkeyEq signer.keyPtr (field code 13)) Error.notAuthorized
 
 abbrev listAccounts : UInt64 := 6
-abbrev listSize : UInt64 := 42
+abbrev listSize : UInt64 := 41
 
 /-- Put a token on the list, or change its listing. Either way it cannot be traded until `listingDelay` has passed.
 To take one off, list it again with a feed of zeros.
 
 Accounts: whoever can upgrade this program (signer), this program, its code, listing (writable), mint, System program.
-Data: tag, feed, where the mint keeps its multiplier, the listing's bump. -/
+Data: tag, feed, where the mint keeps its multiplier. -/
 @[noinline] def list (mem : Memory) (infos data programId : Ptr) : SolanaM Unit := do
   requireUpgrader (← mem.account 0) (← mem.account 1) (← mem.account 2) programId
   let listing ← mem.account 3
@@ -64,7 +64,9 @@ Data: tag, feed, where the mint keeps its multiplier, the listing's bump. -/
   if !(← pubkeyEq listing.ownerPtr programId) then
     let seed := mem.data + 64
     storeU32 seed 0 0x7473696c -- "list"
-    storeU8 seed 4 (← loadU8 data 41)
+    -- Only the first bump that works will do. With any other, a token could have a second listing.
+    let _ ← CPI.writePdaSignerSeeds2 mem.seeds mint.keyPtr 32 seed 4
+    SolanaM.require ((← tryFindProgramAddress mem.seeds 2 programId mem.program (seed + 4)) == 0) Error.wrongAddress
     let _ ← CPI.writePdaSignerSeeds2 mem.seeds mint.keyPtr 32 seed 5
     mem.create infos listing listingSize programId
     pubkeyCopy (field listing ListingField.mint) mint.keyPtr

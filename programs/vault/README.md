@@ -35,11 +35,12 @@ The owner sets the allowances and an expiry when approving the key. The program 
 
 Each token a vault can trade has a small account on chain, its **listing**, so adding one does not change the program. It pairs the token with the Pyth price it is valued by. Everything else is read from the token and the price when a trade runs.
 
+- Each token has one listing at most. The program works out its address from the token, and refuses any other.
 - Only `list` writes a listing, and only for the key that can upgrade the program. That key could already change everything, so the list adds no one else to trust. If it is ever given up, the list is fixed for good.
 - A new or changed listing cannot be traded for three days on mainnet, so there is time to notice a bad one and turn trading off. On devnet it works at once.
 - Listing a token again with a price of all zeros takes it off at once. Its owners can still withdraw it.
 
-A listing with the wrong price is dangerous: a stolen trading key could swap USDC for a worthless token that the vault thinks is worth something, up to the volume allowance. So check that the price is for that very token before approving one. `list` costs 1,784 compute units, and the listing's rent is about 0.0014 SOL.
+A listing with the wrong price is dangerous: a stolen trading key could swap USDC for a worthless token that the vault thinks is worth something, up to the volume allowance. So check that the price is for that very token before approving one. Listing a new token costs 3,300 compute units, plus 1,500 for each address that has to be skipped, and the listing's rent is about 0.0014 SOL.
 
 **Stocks.** Tokens can come from Solana's newer token program, Token-2022, which stocks use. A stock's token can stand for more than one share, and the number changes with dividends and splits. If the price is for a share, the listing says where the token's mint keeps that number, and the vault multiplies by it. Nothing trades for an hour before and after it changes. Before listing a stock, check that:
 

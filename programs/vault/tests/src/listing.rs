@@ -127,14 +127,18 @@ fn a_listing_has_one_address() {
     let mut world = unlisted();
     let upgrader = world.upgrader.insecure_clone();
     let good = world.list_instruction(SOL_FEED, 0);
-    let mut wrong: Vec<Instruction> = (0..=u8::MAX)
-        .filter(|bump| *bump != world.listing().1)
-        .map(|bump| {
-            let mut instruction = good.clone();
-            *instruction.data.last_mut().unwrap() = bump;
-            instruction
-        })
-        .collect();
+    let mut wrong = Vec::<Instruction>::new();
+    // About half of the other bumps give an address that Solana would let the program create.
+    let used = world.listing().1;
+    for bump in (0..=u8::MAX).filter(|bump| *bump != used) {
+        let seeds = [world.mint.as_ref(), b"list", &[bump]];
+        let Ok(address) = Address::create_program_address(&seeds, &world.program) else { continue };
+        world.svm.airdrop(&address, 10_000_000).unwrap();
+        let mut instruction = good.clone();
+        instruction.accounts[3].pubkey = address;
+        wrong.push(instruction);
+    }
+    assert!(wrong.len() > 50);
     for (at, key) in [(3, world.thief.pubkey()), (3, world.vault.usdc), (4, SOL), (5, EXCHANGE)] {
         let mut instruction = good.clone();
         instruction.accounts[at].pubkey = key;
