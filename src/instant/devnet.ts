@@ -9,7 +9,7 @@ import type { Ticker } from '../market/assets.ts'
 import { daySeconds } from '../market/timeline.ts'
 import { fromBase64, sameBytes, toBase64 } from '../shared/bytes.ts'
 import { keys } from '../shared/keys.ts'
-import { signing, type TradingWallet } from '../trading/wallet.ts'
+import { needsV1, signing, signsV1, type TradingWallet } from '../trading/wallet.ts'
 import { Stopped, Unreachable, wait } from './attempt.ts'
 import { forgetTradingKey, newTradingKey, tradingKey } from './keys.ts'
 import * as program from './program.ts'
@@ -29,9 +29,9 @@ const sessionLimits = {
 // What Solana charges for a transaction with one signature, in billionths of a SOL.
 const signatureFee = 5000
 const tokenSize = 165
-// The most a version 0 transaction can hold, in bytes.
-const maxSize = 1232
-// The most calls Solana allows in a transaction.
+// The most a transaction can hold: its size in bytes, the accounts it names and the calls it makes.
+const maxSize = 4096
+const maxAccounts = 64
 const maxCalls = 64
 // How old a price can be when an order starts, in milliseconds. The vault refuses it at ten seconds.
 const priceAge = 7000
@@ -317,19 +317,21 @@ export function devnetVault(gate: string): Vault {
     return account
   }
 
+  // Build what the wallet will sign and pay for. A group can take all the computing Solana allows, and with no
+  // priority fee that costs nothing extra.
+  const build = (instructions: Instruction[], latest: Latest) =>
+    buildTransaction(instructions, [], {
+      priorityFee: 0n,
+      computeUnitLimit: 1400000,
+      feePayer: connected!.at.owner,
+      latest: lifetime(latest),
+    })
+
   // Have the wallet approve everything at once, then send it in order.
   async function approve(groups: Instruction[][], step: Step) {
-    const { wallet, account: signer, at } = connected!
+    const { wallet, account: signer } = connected!
     const latest = await latestBlock()
-    const unsigned = await Promise.all(
-      groups.map((instructions) =>
-        buildTransaction(instructions, [], {
-          version: 0,
-          feePayer: at.owner,
-          latest: lifetime(latest),
-        }),
-      ),
-    )
+    const unsigned = await Promise.all(groups.map((instructions) => build(instructions, latest)))
     const signed = await wallet.features[signing].signTransaction(
       ...unsigned.map((transaction) => ({ account: signer, chain: devnetChain, transaction }) as const),
     )
@@ -405,21 +407,24 @@ export function devnetVault(gate: string): Vault {
 
   // Put parts in as few transactions as they fit.
   async function pack(parts: Part[]) {
-    const size = async (instructions: Instruction[]) =>
-      (
-        await buildTransaction(instructions, [], {
-          version: 0,
-          feePayer: connected!.at.owner,
-          latest: lifetime({ blockhash: connected!.at.owner, lastValidBlockHeight: 0 }),
-        })
-      ).length
+    const { owner } = connected!.at
+    async function fits({ instructions, calls }: Part) {
+      const named = instructions.flatMap(({ programAddress, accounts = [] }) => [
+        programAddress,
+        ...accounts.map((meta) => meta.address),
+      ])
+      if (calls > maxCalls || new Set([owner, ...named]).size > maxAccounts) return false
+      const wire = await build(instructions, { blockhash: owner, lastValidBlockHeight: 0 })
+      return wire.length <= maxSize
+    }
     const groups: Part[] = []
     for (const part of parts) {
       const group = groups.at(-1)
-      const calls = part.calls + (group?.calls ?? 0)
-      const instructions = [...(group?.instructions ?? []), ...part.instructions]
-      if (group && calls <= maxCalls && (await size(instructions)) <= maxSize)
-        groups[groups.length - 1] = { instructions, calls }
+      const both = group && {
+        instructions: [...group.instructions, ...part.instructions],
+        calls: group.calls + part.calls,
+      }
+      if (both && (await fits(both))) groups[groups.length - 1] = both
       else groups.push(part)
     }
     return groups.map(({ instructions }) => instructions)
@@ -464,6 +469,7 @@ export function devnetVault(gate: string): Vault {
     async connect(name, silent) {
       const wallet = usable().find((found) => found.name === name)
       if (!wallet) throw Error('Wallet not found')
+      if (!signsV1(wallet)) throw new Stopped('failed', needsV1)
       const { accounts } = await wallet.features['standard:connect'].connect({ silent })
       const chosen = accounts[0] ?? wallet.accounts[0]
       if (!chosen) throw Error('No account')

@@ -19,6 +19,10 @@ export interface Connection {
   auth?: { token: string; until: number }
 }
 export const signing = 'solana:signTransaction'
+// Everything Wyklo builds is a version 1 transaction, which some wallets can't read yet.
+export const signsV1 = (wallet: TradingWallet) =>
+  !!wallet.features[signing].supportedTransactionVersions?.includes(1)
+export const needsV1 = 'Update this wallet or use another.'
 const decoder = getTransactionDecoder()
 const expired = () => Error('Price expired. Refresh to review a new price.')
 

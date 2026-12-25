@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { getWallets } from '@wallet-standard/app'
 import { getBase58Decoder } from '@solana/codecs-strings'
 import { liveOrder } from '../src/trading/orders.ts'
+import { emptyMessage } from './transaction.mjs'
 
 // Replacing the modal disconnects the previous receipt, just like the browser.
 function reviewDialog(t) {
@@ -51,11 +52,11 @@ test('market changes discard late quotes and signatures but preserve an in-fligh
   const filled = t.mock.fn()
   const review = () => live.openReview(order, { build: () => order, changed() {}, clear() {}, filled })
 
-  // Inert message with no instructions. Only the signature bytes change.
+  // Only the signature bytes change.
   const pub = new Uint8Array(32).fill(1)
   const signature = new Uint8Array(64).fill(2)
-  const message = [128, 1, 0, 0, 1, ...pub, ...new Uint8Array(32), 0, 0]
-  const unsigned = Buffer.from([1, ...new Uint8Array(64), ...message]).toString('base64')
+  const message = emptyMessage(pub)
+  const unsigned = Buffer.from([...message, ...new Uint8Array(64)]).toString('base64')
   const base58 = getBase58Decoder()
   const address = base58.decode(pub)
   const chains = ['solana:mainnet']
@@ -63,7 +64,7 @@ test('market changes discard late quotes and signatures but preserve an in-fligh
   const approval = Promise.withResolvers()
   const signTransaction = t.mock.fn(async ({ transaction }) => {
     await approval.promise
-    transaction.set(signature, 1)
+    transaction.set(signature, message.length)
     return [{ signedTransaction: transaction }]
   })
   t.after(
@@ -72,7 +73,7 @@ test('market changes discard late quotes and signatures but preserve an in-fligh
       chains,
       features: {
         'standard:connect': { connect: async () => ({ accounts }) },
-        'solana:signTransaction': { signTransaction },
+        'solana:signTransaction': { signTransaction, supportedTransactionVersions: ['legacy', 0, 1] },
       },
     }),
   )

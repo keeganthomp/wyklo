@@ -17,6 +17,7 @@ import {
 } from '../src/trading/orders.ts'
 import { dispatch as execute } from '../src/trading/execution.ts'
 import { signOrder, signing } from '../src/trading/wallet.ts'
+import { blockhashAt, emptyMessage } from './transaction.mjs'
 
 const signal = new AbortController().signal
 const order = liveOrder('BTC', true, '100', 50000)
@@ -27,8 +28,9 @@ const buyQuote = {
   outAmount: '199999',
 }
 const account = { address: '1'.repeat(32) }
-// Inert v0 fixture with no instructions. Never transmit a transaction in tests.
-const wire = Uint8Array.from([1, ...new Uint8Array(64), 128, 1, 0, 0, 1, ...new Uint8Array(64), 0, 0])
+// Never transmit a transaction in tests.
+const message = emptyMessage(new Uint8Array(32))
+const wire = Uint8Array.from([...message, ...new Uint8Array(64)])
 const firm = {
   ...buyQuote,
   swapMode: 'ExactIn',
@@ -158,8 +160,8 @@ test('changed wallet, unsigned, expired or modified messages fail closed', async
     /changed/,
   )
   const changed = wire.slice()
-  changed[1] = 1
-  changed[110] = 1
+  changed[message.length] = 1
+  changed[blockhashAt] = 1
   await assert.rejects(
     signOrder(
       wallet(() => [{ signedTransaction: changed }]),
@@ -172,18 +174,20 @@ test('changed wallet, unsigned, expired or modified messages fail closed', async
 
 test('mock wallet review to execution sends only the matched signed order once', async (t) => {
   const sign = t.mock.fn(({ transaction }) => {
-    transaction[1] = 1
+    transaction[message.length] = 1
     return [{ signedTransaction: transaction }]
   })
   const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (url.includes('/order?')) {
-      assert.equal(new URL(url).searchParams.get('taker'), account.address)
+      const { searchParams } = new URL(url)
+      assert.equal(searchParams.get('taker'), account.address)
+      assert.equal(searchParams.get('maxSupportedTransactionVersion'), '1')
       return Response.json(firm)
     }
     assert.equal(url, '/api/trade')
     const body = JSON.parse(options.body)
     assert.equal(body.requestId, firm.requestId)
-    assert.equal(atob(body.signedTransaction).charCodeAt(1), 1)
+    assert.equal(atob(body.signedTransaction).charCodeAt(message.length), 1)
     return Response.json({ status: 'Success', code: 0, signature: 'fixture' })
   })
   const q = await getOrder(order, signal, account.address)

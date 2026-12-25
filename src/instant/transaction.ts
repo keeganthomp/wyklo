@@ -15,18 +15,17 @@ import {
 import { getTransactionEncoder } from '@solana/transactions'
 
 export interface Options {
-  // Kora only pays for version 1. Wallets are surer to know version 0.
-  version?: 0 | 1 | 'legacy'
   priorityFee?: bigint
+  computeUnitLimit?: number
   feePayer: Address
   latest: Parameters<typeof setTransactionMessageLifetimeUsingBlockhash>[0]
 }
 
-// Build a transaction and sign it with `signers`. Anyone else who must sign is left blank.
+// Build a version 1 transaction and sign it with `signers`. Anyone else who must sign is left blank.
 export async function buildTransaction(
   instructions: Instruction[],
   signers: KeyPairSigner[],
-  { version = 1, priorityFee = 5000n, feePayer, latest }: Options,
+  { priorityFee = 5000n, computeUnitLimit = 600000, feePayer, latest }: Options,
 ) {
   const known = new Map(signers.map((signer) => [signer.address, signer]))
   const signed = instructions.map((instruction) => ({
@@ -36,26 +35,22 @@ export async function buildTransaction(
       return signer && account.role >= AccountRole.READONLY_SIGNER ? { ...account, signer } : account
     }),
   }))
-  function finish<T extends ReturnType<typeof createTransactionMessage>>(message: T) {
-    const payer = known.get(feePayer)
-    const paid = payer
-      ? setTransactionMessageFeePayerSigner(payer, message)
-      : setTransactionMessageFeePayer(feePayer, message)
-    return partiallySignTransactionMessageWithSigners(
-      appendTransactionMessageInstructions(
-        signed as Instruction[],
-        setTransactionMessageLifetimeUsingBlockhash(latest, paid),
-      ),
-    )
-  }
-  // Version 1 has no defaults: a limit left out is zero, and the transaction fails.
+  // There are no defaults: a limit left out is zero, and the transaction fails.
   const config = {
-    computeUnitLimit: 600000,
+    computeUnitLimit,
     loadedAccountsDataSizeLimit: 2 ** 25,
     priorityFeeLamports: priorityFee,
   }
-  const transaction = await (version === 1
-    ? finish(setTransactionMessageConfig(config, createTransactionMessage({ version: 1 })))
-    : finish(createTransactionMessage({ version })))
+  const message = setTransactionMessageConfig(config, createTransactionMessage({ version: 1 }))
+  const payer = known.get(feePayer)
+  const paid = payer
+    ? setTransactionMessageFeePayerSigner(payer, message)
+    : setTransactionMessageFeePayer(feePayer, message)
+  const transaction = await partiallySignTransactionMessageWithSigners(
+    appendTransactionMessageInstructions(
+      signed as Instruction[],
+      setTransactionMessageLifetimeUsingBlockhash(latest, paid),
+    ),
+  )
   return new Uint8Array(getTransactionEncoder().encode(transaction))
 }

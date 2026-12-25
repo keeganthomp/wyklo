@@ -10,7 +10,7 @@ import {
   triggerSlippageBps,
   triggerLifetimeDays,
 } from './contracts.ts'
-import { type Connection, type TradingWallet, signing, signOrder } from './wallet.ts'
+import { type Connection, type TradingWallet, needsV1, signing, signOrder, signsV1 } from './wallet.ts'
 import {
   type PendingOrder,
   outstanding,
@@ -146,6 +146,7 @@ function flow(title: string, changed: Action, ready: Action, sheet?: 'portfolio'
       b.className = 'lineitem'
       b.textContent = wallet.name
       b.onclick = async () => {
+        if (!signsV1(wallet)) return action(`<p>${needsV1}</p>`, 'Choose wallet', choose)
         action('', 'Connecting…')
         try {
           const { accounts } = await wallet.features['standard:connect'].connect()
