@@ -50,5 +50,7 @@ already hold its rent, which Solana enforces when the transaction ends, so this 
   pubkeyCopy (mem.data + 20) programId
   mem.pass infos 0 acc 1 1
   mem.call infos mem.program 1 mem.data 52
+  -- The System program always does this. Checking means the proofs need not take its word.
+  SolanaM.require ((← acc.dataLen) == size) Error.wrongAddress
 
 end Vault

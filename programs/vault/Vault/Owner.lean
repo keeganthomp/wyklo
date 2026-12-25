@@ -98,6 +98,9 @@ Data: tag, `amount`, the vault's bump. -/
   let destination ← mem.account 5
   let program ← mem.account 6
   SolanaM.require (← isTokenProgram program.keyPtr) Error.wrongAccounts
+  SolanaM.require (TokenField.size ≤ (← source.dataLen)) Error.badTokenAccount
+  SolanaM.require (TokenField.mintSize ≤ (← mint.dataLen)) Error.badTokenAccount
+  SolanaM.require (TokenField.size ≤ (← destination.dataLen)) Error.badTokenAccount
   SolanaM.require (← pubkeyEq (field destination TokenField.owner) owner.keyPtr) Error.badTokenAccount
   let amount ← loadU64 data 1
   let most ← source.readDataU64 TokenField.amount
@@ -113,6 +116,7 @@ Data: tag, `amount`, the vault's bump. -/
   mem.transfer infos withdrawAccounts count
   if amount == everything then
     storeU8 mem.data 0 TokenTag.closeAccount
+    mem.pass infos 0 source 1 0
     mem.pass infos 1 owner 1 0
     mem.pass infos 2 vault 0 1
     mem.call infos program.keyPtr 3 mem.data 1

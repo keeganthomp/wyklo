@@ -36,6 +36,9 @@ theorem withdraw_ok {mem : Memory} {infos data programId : Ptr} {count : UInt64}
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
   step e h; obtain ⟨rfl, program⟩ := isTokenProgram_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := require_ok e
+  iterate 3
+    step e h; cases e
+    step e h; obtain ⟨-, rfl⟩ := require_ok e
   step e h; obtain ⟨rfl, paid⟩ := pubkeyEq_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := require_ok e
   exact ⟨signed rfl, direct, paid rfl, program rfl⟩

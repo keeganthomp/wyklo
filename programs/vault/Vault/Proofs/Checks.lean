@@ -72,11 +72,13 @@ structure Upgrader (s : SvmState) (signer program code : AccountView) (programId
 
 theorem requireUpgrader_reads {signer program code : AccountView} {programId : Ptr} :
     Reads (requireUpgrader signer program code programId) fun s _ => Upgrader s signer program code programId := by
-  unfold requireUpgrader AccountView.readDataU8
+  unfold requireUpgrader AccountView.readDataU8 AccountView.dataLen
   refine Reads.imp (isSigner_reads.bind fun _ => Reads.require.bind fun _ => pubkeyEq_reads.bind fun _ =>
-    Reads.require.bind fun _ => pubkeyEq_reads.bind fun _ => Reads.require.bind fun _ => Reads.load8.bind fun _ =>
+    Reads.require.bind fun _ => Reads.load64.bind fun _ => Reads.require.bind fun _ => pubkeyEq_reads.bind fun _ =>
+    Reads.require.bind fun _ => Reads.load64.bind fun _ => Reads.require.bind fun _ => Reads.load8.bind fun _ =>
     Reads.require.bind fun _ => pubkeyEq_reads.bind fun _ => Reads.require) ?_
-  rintro s _ ⟨_, signed, -, rfl, _, program, -, rfl, _, code, -, rfl, _, rfl, -, upgradable, _, authority, rfl⟩
+  rintro s _ ⟨_, signed, -, rfl, _, program, -, rfl, _, rfl, -, -, _, code, -, rfl, _, rfl, -, -, _, rfl, -, upgradable,
+    _, authority, rfl⟩
   exact ⟨signed rfl, program rfl, code rfl, by simpa [ABI.accDataOffset] using upgradable, authority rfl⟩
 
 /-- `p` holds the address of the token program or of Token-2022. -/
