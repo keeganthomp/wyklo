@@ -15,6 +15,9 @@ updates:
       # The types follow the Node version the app runs on.
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
+      # The Helius client decides which major of this works. Change it by hand, together with it.
+      - dependency-name: '@solana/kit'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: npm
     directory: /infra/kora
@@ -26,6 +29,8 @@ updates:
       # Kora's client only works with certain versions of these. Change them by hand, together with it.
       - dependency-name: '@solana-program/token'
       - dependency-name: '@solana/kit-plugin-*'
+      - dependency-name: '@solana/kit'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /
