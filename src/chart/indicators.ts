@@ -7,7 +7,7 @@ export const studies = {
   fast: ['EMA 9', '#e5e5e5', 'Exponential moving average · 9'],
   slow: ['EMA 21', '#9a9a9f', 'Exponential moving average · 21'],
   volume: ['Volume', '#b1b1b5', 'Trading volume in USD'],
-  vwap: ['VWAP', '#dadada', 'Volume-weighted average · Resets at 00:00 UTC'],
+  vwap: ['VWAP', '#dadada', 'Volume weighted · Resets 00:00 UTC'],
   bands: ['Bollinger Bands', '#979798', '20 periods · 2 standard deviations'],
   sma: ['SMA 50', '#c9c9cc', 'Simple moving average · 50'],
   rsi: ['RSI 14', '#aeafb3', 'Relative strength · 30 / 70'],
