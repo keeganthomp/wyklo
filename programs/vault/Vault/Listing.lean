@@ -44,7 +44,9 @@ deployed in, then whether anyone can upgrade it, then who. -/
 @[noinline] def requireUpgrader (signer program code : AccountView) (programId : Ptr) : SolanaM Unit := do
   SolanaM.require (← signer.isSigner) Error.notAuthorized
   SolanaM.require (← pubkeyEq program.keyPtr programId) Error.wrongAccounts
+  SolanaM.require ((← program.dataLen) == 36) Error.wrongAccounts
   SolanaM.require (← pubkeyEq code.keyPtr (field program 4)) Error.wrongAccounts
+  SolanaM.require (45 ≤ (← code.dataLen)) Error.wrongAccounts
   SolanaM.require ((← code.readDataU8 12) == 1) Error.notAuthorized
   SolanaM.require (← pubkeyEq signer.keyPtr (field code 13)) Error.notAuthorized
 

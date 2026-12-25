@@ -167,6 +167,18 @@ fn refuses_a_scale_it_cannot_count_in() {
     }
 }
 
+/// Decimals are never read from an account too short to be a mint.
+#[test]
+fn refuses_a_mint_cut_short() {
+    let market = &MARKETS[2];
+    let mut world = world_for(market);
+    let trade = trade(&world, market, Side::Buy, DOLLAR, u64::MAX / 4);
+    let mut account = world.svm.get_account(&trade.accounts[7].pubkey).unwrap();
+    account.data.pop();
+    world.svm.set_account(trade.accounts[7].pubkey, account).unwrap();
+    refused(world.swap(trade), code::NOT_LISTED);
+}
+
 /// The multiplier is applied in full: a token of ten shares is worth ten times as much, and a tenth of one a tenth.
 #[test]
 fn a_token_is_worth_its_shares() {

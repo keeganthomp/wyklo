@@ -159,8 +159,10 @@ def Tens (s : SvmState) (mint update : AccountView) (tens : UInt64) : Prop :=
 
 theorem scaleOf_reads {mint update : AccountView} : Reads (scaleOf mint update) (Tens · mint update ·) := by
   refine ⟨fun {s s' tens} h => ?_⟩
-  unfold scaleOf AccountView.readDataU8 AccountView.readDataU32 at h
+  unfold scaleOf AccountView.dataLen AccountView.readDataU8 AccountView.readDataU32 at h
   simp only [ABI.accDataOffset] at h
+  step e h; cases e
+  step e h; obtain ⟨-, rfl⟩ := require_ok e
   step e h; cases e
   step e h; cases e
   step e h; obtain ⟨inRange, rfl⟩ := require_ok e

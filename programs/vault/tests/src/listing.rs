@@ -88,6 +88,17 @@ fn another_programs_upgrade_key_is_no_use() {
     }
 }
 
+/// The upgrade key ends at byte 45. It is never read from an account shorter than that.
+#[test]
+fn never_reads_past_the_code() {
+    let mut world = unlisted();
+    let code = world.code();
+    let mut account = world.svm.get_account(&code).unwrap();
+    account.data.truncate(44);
+    world.svm.set_account(code, account).unwrap();
+    refused(world.list(SOL_FEED, 0), code::WRONG_ACCOUNTS);
+}
+
 /// No one trades a new token for three days, so there is time to notice a bad one.
 #[test]
 fn a_new_listing_waits() {

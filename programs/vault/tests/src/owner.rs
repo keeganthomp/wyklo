@@ -340,9 +340,26 @@ fn withdrawals_need_real_token_accounts() {
     let to = world.token_account(USDC, world.vault.owner.pubkey());
     let (usdc, vault, payer) = (world.vault.usdc, world.vault.address, world.payer.pubkey());
     for (source, mint, to) in
-        [(USDC, USDC, to), (usdc, USDC, SOL), (vault, USDC, to), (usdc, payer, to), (usdc, SOL, to)]
+        [(USDC, USDC, to), (usdc, USDC, SOL), (vault, USDC, to), (usdc, payer, to)]
     {
-        refused_by_runtime(world.as_owner(world.withdraw_instruction(source, mint, to, 1)));
+        refused(world.as_owner(world.withdraw_instruction(source, mint, to, 1)), code::BAD_TOKEN_ACCOUNT);
+    }
+    // A real mint, but another token's.
+    refused_by_runtime(world.as_owner(world.withdraw_instruction(usdc, SOL, to, 1)));
+}
+
+/// The vault measures each account before it reads it. One byte short is too short.
+#[test]
+fn withdrawals_need_whole_accounts() {
+    for short in 0..3 {
+        let mut world = World::new();
+        let to = world.token_account(USDC, world.vault.owner.pubkey());
+        let withdraw = world.withdraw_instruction(world.vault.usdc, USDC, to, 1);
+        let address = [world.vault.usdc, USDC, to][short];
+        let mut account = world.svm.get_account(&address).unwrap();
+        account.data.pop();
+        world.svm.set_account(address, account).unwrap();
+        refused(world.as_owner(withdraw), code::BAD_TOKEN_ACCOUNT);
     }
 }
 

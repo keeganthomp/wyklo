@@ -12,13 +12,13 @@ There are six instructions. These five are for a vault, and [`list`](#the-list-o
 
 | Instruction                                            | Owner | Trading key | Anyone else | Compute units |
 | ------------------------------------------------------ | :---: | :---------: | :---------: | ------------: |
-| `approve` a trading key, and open the vault if need be |  Yes  |             |             |    528, 1,729 |
+| `approve` a trading key, and open the vault if need be |  Yes  |             |             |    528, 1,731 |
 | `revoke` it, which turns trading off                   |  Yes  |     Yes     |             |           200 |
-| `withdraw` any token, only to the owner                |  Yes  |             |             |         1,642 |
+| `withdraw` any token, only to the owner                |  Yes  |             |             |         1,653 |
 | `close` the vault and get its rent back                |  Yes  |             |             |           275 |
-| `swap` a token for USDC or back                        |       |     Yes     |             |  4,707, 4,738 |
+| `swap` a token for USDC or back                        |       |     Yes     |             |  4,710, 4,741 |
 
-The costs of a swap are a buy's and a sale's of SOL, without the exchange's own. A stock's are 5,215 and 6,283. Withdrawing needs no price, no exchange, no server and not even an open vault, so none of them can block it.
+The costs of a swap are a buy's and a sale's of SOL, without the exchange's own. A stock's are 5,218 and 6,286. Withdrawing needs no price, no exchange, no server and not even an open vault, so none of them can block it.
 
 ## If a trading key is stolen
 
@@ -52,24 +52,29 @@ A listing with the wrong price is dangerous: a stolen trading key could swap USD
 
 **Proven** in [Vault/Proofs](Vault/Proofs), about the very functions the program is compiled from, for every possible input and with no axioms but Lean's own. Read the statements from the top:
 
-| Theorem                                                          | Says                                                                                                                                                                                                                                                                                 |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`entrypoint_ok`](Vault/Proofs/Owner.lean)                       | If the program succeeded, one of the six instructions did. There is no other way in.                                                                                                                                                                                                 |
-| [`withdraw_ok`](Vault/Proofs/Owner.lean)                         | The owner signed, their wallet showed it, and the money went to a token account they hold.                                                                                                                                                                                           |
-| [`approve_ok`, `revoke_ok`, `close_ok`](Vault/Proofs/Owner.lean) | Who must have signed each, and what it left behind.                                                                                                                                                                                                                                  |
-| [`swap_ok`](Vault/Proofs/Trading.lean)                           | An unexpired trading key signed, the token was listed and had waited its time, both prices were good, the exchange was called once and without the vault's signature, no one else was left with a say over either token account, and the measured change came out of the allowances. |
-| [`list_ok`](Vault/Proofs/Owner.lean)                             | Whoever can upgrade the program signed, and the token waits its full time from then.                                                                                                                                                                                                 |
-| [`stolen_key_loss_bounded`](Vault/Proofs/Limits.lean)            | Whatever trades a thief makes, they cost at most one loss cap, plus one for each day, plus the error in the prices times the volume the limits allow.                                                                                                                                |
-| [`valueHigh_covers`, `valueLow_covers`](Vault/Proofs/Price.lean) | If the true prices are in the range Pyth gave, a trade is never valued in the thief's favor, to the last unit.                                                                                                                                                                       |
-| [`perToken_reads`](Vault/Proofs/Price.lean)                      | A stock's price per token is its price per share times the number in the mint, rounded against the trade, and that number is not about to change.                                                                                                                                    |
+| Theorem                                                          | Says                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`entrypoint_ok`](Vault/Proofs/Owner.lean)                       | If the program succeeded, one of the six instructions did. There is no other way in.                                                                                                                                                                                                                                                                                         |
+| [`withdraw_ok`](Vault/Proofs/Owner.lean)                         | The owner signed, their wallet showed it, and the money went to a token account they hold.                                                                                                                                                                                                                                                                                   |
+| [`approve_ok`, `revoke_ok`, `close_ok`](Vault/Proofs/Owner.lean) | Who must have signed each, and what it left behind.                                                                                                                                                                                                                                                                                                                          |
+| [`swap_ok`](Vault/Proofs/Trading.lean)                           | An unexpired trading key signed, the token was listed and had waited its time, both prices were good, the exchange was called once and without the vault's signature, no one else was left with a say over either token account, and the measured change came out of the allowances.                                                                                         |
+| [`list_ok`](Vault/Proofs/Owner.lean)                             | Whoever can upgrade the program signed, and the token waits its full time from then.                                                                                                                                                                                                                                                                                         |
+| [`entrypoint_safe`](Vault/Proofs/MemoryEntry.lean)               | Every read and write of the whole program is inside the memory it was given, in accounts of any size. Each instruction changes only the accounts named for it, and calls only the programs named for it, with exactly these accounts, signatures and data. A trade uses the vault's own token accounts, and neither the exchange nor the token program can touch its limits. |
+| [`Traded.trades`](Vault/Proofs/MemoryTrading.lean)               | So a real trade is one step of the next theorem.                                                                                                                                                                                                                                                                                                                             |
+| [`stolen_key_loss_bounded`](Vault/Proofs/Limits.lean)            | Whatever trades a thief makes, they cost at most one loss cap, plus one for each day, plus the error in the prices times the volume the limits allow.                                                                                                                                                                                                                        |
+| [`valueHigh_covers`, `valueLow_covers`](Vault/Proofs/Price.lean) | If the true prices are in the range Pyth gave, a trade is never valued in the thief's favor, to the last unit.                                                                                                                                                                                                                                                               |
+| [`perToken_reads`](Vault/Proofs/Price.lean)                      | A stock's price per token is its price per share times the number in the mint, rounded against the trade, and that number is not about to change.                                                                                                                                                                                                                            |
 
 **Certified**: the compiler checks, for this program, that the bytes it wrote do what the Lean source says.
 
-**Tested** in [tests](tests), against the compiled program in a local Solana runtime. The exchange there does [whatever an attacker tells it to](tests/HostileExchange.lean). Take any one check out of the program and a test fails. [Another test](../../infra/kora/tests/jupiter.ts) trades through the real Jupiter on a local copy of mainnet, and [one more](tests/src/costs.rs) fails if an instruction gets dearer.
+**Tested** in [tests](tests), against the compiled program in a local Solana runtime. The exchange there does [whatever an attacker tells it to](tests/HostileExchange.lean). Take any one check out of the program and a test fails, but for three that nothing on Solana can trip: a call's result, a new account's size, and the size of the program's own account. [Another test](../../infra/kora/tests/jupiter.ts) trades through the real Jupiter on a local copy of mainnet, and [one more](tests/src/costs.rs) fails if an instruction gets dearer.
+
+The compiler has an optional check of its own that reads stay inside accounts, `read-bounds`. It cannot follow this program and says so in the build's output. `entrypoint_safe` proves the same of the source, and more.
 
 **Assumed**, and worth attacking first:
 
 - Solana does what [lean-svm](https://github.com/aeyakovenko/lean-svm)'s model of it says, and the compiler's check of its own work is sound. Both are new and unaudited.
+- Solana lays out an instruction's accounts and data as [`Input.Laid`](Vault/Proofs/Input.lean) says, and a program that is called leaves no account longer than the room Solana gave it. Its list of the transaction's instructions is well formed.
 - Between two trades, nothing but this program writes to a vault's account. Solana promises that of every account a program owns, and the proof of the total loss takes it as given.
 - Pyth and the token programs work as documented. Jupiter is not trusted.
 
@@ -129,6 +134,7 @@ Read it in this order. Everything the program does is in these files, and each o
 | [Vault/Swap.lean](Vault/Swap.lean)       | Trading                                                                         |
 | [Vault/Owner.lean](Vault/Owner.lean)     | Approving, turning off, withdrawing and closing                                 |
 | [Vault.lean](Vault.lean)                 | The entry point                                                                 |
+| [Vault/Proofs.lean](Vault/Proofs.lean)   | Everything proven about the files above                                         |
 
 ## Check it
 
