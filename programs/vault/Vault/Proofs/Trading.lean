@@ -13,32 +13,17 @@ namespace Vault
 
 open LeanSVM
 
-/-! ## The clock and the prices -/
+/-! ## The prices -/
 
-theorem unixTime_ok {s s' : SvmState} {now : UInt64} (h : unixTime s = .ok now s') : now = s.unixTimestamp := by
-  unfold unixTime stackAlloc getClock at h
-  step e h; cases e
-  step e h
-  obtain ⟨_, _, r, h⟩ := bind_ok h
-  obtain ⟨zero, rfl⟩ := require_ok r
-  unfold sysGetClock at e
-  split at e
-  · cases e; cases zero
-  · split at e <;> cases e
-    cases h
-    exact SvmState.readU64_writeU64_same _ _ _
-
-/-- `price` is the end of the range Pyth's signers gave `asset` in `update`, the high one or the low one. -/
-structure Priced (s : SvmState) (vault update : AccountView) (asset now : UInt64) (highest : Bool) (price : UInt64) :
-    Prop where
+/-- `price` is the end of the range Pyth's signers gave `feed` in `update`, the high one or the low one. -/
+structure Priced (s : SvmState) (vault update : AccountView) (feed : Key) (now : UInt64) (highest : Bool)
+    (price : UInt64) : Prop where
   program : key s update.ownerPtr = priceProgram
   verified : s.readU8 (update + (88 + PriceField.verification)) = fullyVerified
-  feed : key s (field update PriceField.feed) = feed asset
-  exponent : s.readU32 (update + (88 + PriceField.exponent)) = exponent asset
+  feed : key s (field update PriceField.feed) = feed
   fresh : now ≤ s.readU64 (update + (88 + PriceField.publishedAt)) + maxPriceAge
   notFuture : s.readU64 (update + (88 + PriceField.publishedAt)) ≤ now + maxClockLag
-  notOlder : (s.readU32 (field vault (Field.pricedAt + asset * 4))).toUInt64 ≤
-    s.readU64 (update + (88 + PriceField.publishedAt))
+  notOlder : s.readU64 (vault + (88 + Field.pricedAt)) ≤ s.readU64 (update + (88 + PriceField.publishedAt))
   small : s.readU64 (update + (88 + PriceField.price)) ≤ maxPrice
   certain : s.readU64 (update + (88 + PriceField.confidence)) ≤
     s.readU64 (update + (88 + PriceField.price)) / minPriceCertainty
@@ -46,9 +31,10 @@ structure Priced (s : SvmState) (vault update : AccountView) (asset now : UInt64
     if highest then s.readU64 (update + (88 + PriceField.price)) + s.readU64 (update + (88 + PriceField.confidence))
     else s.readU64 (update + (88 + PriceField.price)) - s.readU64 (update + (88 + PriceField.confidence))
 
-theorem readPrice_ok {vault update : AccountView} {asset now price : UInt64} {highest : Bool} {s s' : SvmState}
-    (h : readPrice vault update asset now highest s = .ok price s') : Priced s vault update asset now highest price := by
-  unfold readPrice AccountView.dataLen AccountView.readDataU8 AccountView.readDataU32 AccountView.readDataU64 loadU32 at h
+theorem readPrice_ok {vault update : AccountView} {now price : UInt64} {highest : Bool} {s s' : SvmState}
+    (h : readPrice vault update now highest s = .ok price s') :
+    s = s' ∧ Priced s vault update (key s (field update PriceField.feed)) now highest price := by
+  unfold readPrice AccountView.dataLen AccountView.readDataU8 AccountView.readDataU64 at h
   simp only [ABI.accDataOffset] at h
   step e h; obtain ⟨rfl, program⟩ := keyIs_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := require_ok e
@@ -58,10 +44,6 @@ theorem readPrice_ok {vault update : AccountView} {asset now price : UInt64} {hi
   step e h; obtain ⟨-, rfl⟩ := require_ok e
   step e h; cases e
   step e h; obtain ⟨verified, rfl⟩ := require_ok e
-  step e h; obtain ⟨rfl, feed⟩ := keyIs_reads.ok e
-  step e h; obtain ⟨rfl, rfl⟩ := require_ok e
-  step e h; cases e
-  step e h; obtain ⟨exponent, rfl⟩ := require_ok e
   step e h; cases e
   step e h; obtain ⟨small, rfl⟩ := require_ok e
   step e h; cases e
@@ -71,14 +53,13 @@ theorem readPrice_ok {vault update : AccountView} {asset now price : UInt64} {hi
   step e h; obtain ⟨fresh, rfl⟩ := require_ok e
   step e h; cases e
   step e h; obtain ⟨notOlder, rfl⟩ := require_ok e
-  step e h; cases e
   cases h
   simp only [beq_iff_eq, decide_eq_true_eq, Bool.and_eq_true] at *
-  exact ⟨program trivial, verified, feed trivial, exponent, fresh, notFuture, by simpa using notOlder, small.2, certain, rfl⟩
+  exact ⟨trivial, program trivial, verified, rfl, fresh, notFuture, notOlder, small.2, certain, rfl⟩
 
 /-- No price accepted is large enough for valuing a trade with it to overflow. -/
-theorem Priced.range {s : SvmState} {vault update : AccountView} {asset now price : UInt64} {highest : Bool}
-    (h : Priced s vault update asset now highest price) : price.toNat ≤ 2 ^ 50 := by
+theorem Priced.range {s : SvmState} {vault update : AccountView} {feed : Key} {now price : UInt64}
+    {highest : Bool} (h : Priced s vault update feed now highest price) : price.toNat ≤ 2 ^ 50 := by
   have small := UInt64.le_iff_toNat_le.mp h.small
   have certain := UInt64.le_iff_toNat_le.mp h.certain
   rw [UInt64.toNat_div] at certain
@@ -95,17 +76,17 @@ theorem Priced.range {s : SvmState} {vault update : AccountView} {asset now pric
 
 /-- From `before` to `after` the vault gave up `valueIn` and got `valueOut`, in millionths of a USDC. -/
 def Counted (before after valued : SvmState) (vaultUsdc vaultToken : AccountView) (buying : Bool)
-    (asset minimumOut tokenPrice usdcPrice valueIn valueOut : UInt64) : Prop :=
+    (tens minimumOut tokenPrice usdcPrice valueIn valueOut : UInt64) : Prop :=
   if buying then
-    let received := balance after vaultToken asset - balance before vaultToken asset
-    balance before vaultToken asset ≤ balance after vaultToken asset ∧ minimumOut ≤ received ∧
-    valueIn = excess (balance before vaultUsdc usdc) (balance after vaultUsdc usdc) ∧
-    valueLow asset received tokenPrice usdcPrice after = .ok valueOut valued
+    let received := balance after vaultToken - balance before vaultToken
+    balance before vaultToken ≤ balance after vaultToken ∧ minimumOut ≤ received ∧
+    valueIn = excess (balance before vaultUsdc) (balance after vaultUsdc) ∧
+    valueLow tens received tokenPrice usdcPrice after = .ok valueOut valued
   else
-    let given := excess (balance before vaultToken asset) (balance after vaultToken asset)
-    balance before vaultUsdc usdc ≤ balance after vaultUsdc usdc ∧ minimumOut ≤ valueOut ∧
-    valueOut = balance after vaultUsdc usdc - balance before vaultUsdc usdc ∧
-    valueHigh asset given tokenPrice usdcPrice after = .ok valueIn valued
+    let given := excess (balance before vaultToken) (balance after vaultToken)
+    balance before vaultUsdc ≤ balance after vaultUsdc ∧ minimumOut ≤ valueOut ∧
+    valueOut = balance after vaultUsdc - balance before vaultUsdc ∧
+    valueHigh tens given tokenPrice usdcPrice after = .ok valueIn valued
 
 theorem checkedSub_ok {a b c e : UInt64} {s s' : SvmState} (h : checkedSub64 a b e s = .ok c s') :
     s = s' ∧ b ≤ a ∧ c = a - b := by
@@ -121,25 +102,36 @@ theorem swap_ok {mem : Memory} {infos data : Ptr} {len count : UInt64} {s s' : S
     let vault := accountAt mem s 1
     let vaultUsdc := accountAt mem s 2
     let vaultToken := accountAt mem s 3
+    let listing := accountAt mem s 6
+    let mint := accountAt mem s 7
     let buying := s.readU8 (data + 1) == buy
-    let asset := (s.readU8 (data + 2)).toUInt64
     let now := s.unixTimestamp
-    -- The trading key signed, its time is not up, and the token is one the vault trades.
+    -- The trading key signed, its time is not up, and the token is on the list and has waited its time there.
     SignedBy s vault (accountAt mem s 0) Field.tradingKey (data + len) ∧
-    now < s.readU64 (vault + (88 + Field.expiresAt)) ∧ usdc < asset ∧ asset < assetCount ∧
-    ∃ tokenPrice usdcPrice valueIn valueOut, ∃ s₁ s₂ exchanging after valued : SvmState, ∃ approval exchange,
-      -- Before any call, the vault read two of Pyth's prices, each on the side that favors the vault.
-      s₁.cpiCalls = s.cpiCalls ∧ Priced s₁ vault (accountAt mem s₁ 4) asset now (!buying) tokenPrice ∧
-      s₂.cpiCalls = s.cpiCalls ∧ Priced s₂ vault (accountAt mem s₂ 5) usdc now buying usdcPrice ∧
-      -- It made two calls, and the exchange's went without its signature.
+    now < s.readU64 (vault + (88 + Field.expiresAt)) ∧
+    Listed s listing mint (data + len) ∧ s.readU64 (listing + (88 + ListingField.activeAt)) ≤ now ∧
+    ∃ quoted tokenPrice usdcPrice tens valueIn valueOut, ∃ priced approving exchanging after valued : SvmState,
+    ∃ approval exchange,
+      -- Before any call, the vault read two of Pyth's prices, the listing's and USDC's, each on the side that favors
+      -- the vault.
+      let tokenUpdate := accountAt mem priced 4
+      let usdcUpdate := accountAt mem priced 5
+      priced.cpiCalls = s.cpiCalls ∧
+      Priced priced vault tokenUpdate (key priced (field listing ListingField.feed)) now (!buying) quoted ∧
+      Priced priced vault usdcUpdate usdcFeed now buying usdcPrice ∧
+      priced.readU32 (usdcUpdate + (88 + PriceField.exponent)) = usdcExponent ∧
+      PerToken priced mint listing now quoted (!buying) tokenPrice ∧ Tens priced mint tokenUpdate tens ∧
+      -- It made two calls. It signed the first, to a token program, and the exchange's went without its signature.
+      TokenProgram approving (if buying then vaultUsdc else vaultToken).ownerPtr ∧ approving.cpiCalls = s.cpiCalls ∧
       exchanging.cpiCalls = s.cpiCalls ++ [approval] ∧ Unsigned exchanging exchange ∧
       after.cpiCalls = s.cpiCalls ++ [approval, exchange] ∧
       -- After both, no one else can spend from either token account.
       SoleControl after vaultUsdc vault ∧ SoleControl after vaultToken vault ∧
       -- What changed hands since the start came out of the allowances.
-      Counted s after valued vaultUsdc vaultToken buying asset (s.readU64 (data + 11)) tokenPrice usdcPrice valueIn valueOut ∧
+      Counted s after valued vaultUsdc vaultToken buying tens (s.readU64 (data + 10)) tokenPrice usdcPrice valueIn valueOut ∧
       charge vault now valueIn valueOut valued = .ok () s' := by
-  unfold swap AccountView.readDataU64 at h
+  unfold swap AccountView.readDataU64 AccountView.readDataU32 at h
+  simp only [ABI.accDataOffset] at h
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
@@ -148,23 +140,40 @@ theorem swap_ok {mem : Memory} {infos data : Ptr} {len count : UInt64} {s s' : S
   step e h; cases e
   step e h; obtain ⟨-, rfl⟩ := require_ok e
   step e h; cases e
-  step e h; obtain ⟨known, rfl⟩ := require_ok e
+  step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
+  step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
+  step e h; obtain ⟨rfl, listed⟩ := requireListing_reads.ok e
+  step e h; cases e
   step e h; cases e
   step e h; obtain ⟨rfl, rfl⟩ := held_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := held_reads.ok e
-  step e h; cases e
   step e h; have c₁ := unixTime_quiet.none e; obtain rfl := unixTime_ok e
   step e h; obtain ⟨unexpired, rfl⟩ := require_ok e
-  step e h; cases e
-  step e h; have c₂ := requireAssociated_quiet.none e
+  step e h; obtain ⟨active, rfl⟩ := require_ok e
+  step e h; have c₂ := writeKey_quiet.none e
   step e h; cases e
   step e h; have c₃ := requireAssociated_quiet.none e
+  step e h; cases e
+  step e h; have c₄ := requireAssociated_quiet.none e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
-  step e h; have c₄ := readPrice_quiet.none e; have tokenPriced := readPrice_ok e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
-  step e h; have c₅ := readPrice_quiet.none e; have usdcPriced := readPrice_ok e
+  step e h; obtain ⟨rfl, tokenFeed⟩ := pubkeyEq_reads.ok e
+  step e h; obtain ⟨rfl, rfl⟩ := require_ok e
+  step e h; obtain ⟨rfl, dollarFeed⟩ := keyIs_reads.ok e
+  step e h; obtain ⟨rfl, rfl⟩ := require_ok e
+  step e h; cases e
+  step e h; obtain ⟨exponent, rfl⟩ := require_ok e
+  step e h; obtain ⟨rfl, tokenPriced⟩ := readPrice_ok e
+  step e h; obtain ⟨rfl, perToken⟩ := perToken_reads.ok e
+  step e h; obtain ⟨rfl, usdcPriced⟩ := readPrice_ok e
+  step e h; obtain ⟨rfl, tens⟩ := scaleOf_reads.ok e
+  rw [tokenFeed rfl] at tokenPriced
+  rw [dollarFeed rfl] at usdcPriced
+  step e h; have c₅ := rememberPrices_quiet.none e
+  step e h; obtain ⟨rfl, program⟩ := isTokenProgram_reads.ok e
+  step e h; obtain ⟨rfl, rfl⟩ := require_ok e
   step e h; have c₆ := signAsVault_quiet.none e
-  step e h; have c₇ := writeKey_quiet.none e
+  step e h; have c₇ := pubkeyCopy_quiet.none e
   step e h; have c₈ := Calls.store8.none e
   step e h; cases e
   step e h; have c₉ := Calls.store64.none e
@@ -180,27 +189,23 @@ theorem swap_ok {mem : Memory} {infos data : Ptr} {len count : UInt64} {s s' : S
   step e h; obtain ⟨rfl, tokenOurs⟩ := requireSoleControl_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := held_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := held_reads.ok e
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at known
-  have e₁ := c₃.trans (c₂.trans c₁)
-  have e₂ := c₄.trans e₁
+  have e₁ := c₄.trans (c₃.trans (c₂.trans c₁))
+  have e₂ := c₅.trans e₁
   have e₃ : exchanging.cpiCalls = s.cpiCalls ++ [approval] := by
-    rw [d₂, c₁₄, c₁₃, d₁, c₁₂, c₁₁, c₁₀, c₉, c₈, c₇, c₆, c₅, e₂]
+    rw [d₂, c₁₄, c₁₃, d₁, c₁₂, c₁₁, c₁₀, c₉, c₈, c₇, c₆, e₂]
   rw [← d₂, e₃, List.append_assoc] at d₃
-  refine ⟨signed, of_decide_eq_true unexpired, known.1, known.2, ?_⟩
+  refine ⟨signed, of_decide_eq_true unexpired, listed, of_decide_eq_true active, ?_⟩
   split at h
-  · rename_i buying
+  all_goals
+    rename_i side
     step e h; obtain ⟨rfl, more, rfl⟩ := checkedSub_ok e
     step e h; obtain ⟨enough, rfl⟩ := require_ok e
     step e h
-    refine ⟨_, _, _, _, _, _, _, _, _, _, _, e₁, tokenPriced, e₂, usdcPriced, e₃, unsigned, d₃, usdcOurs, tokenOurs, ?_, h⟩
-    rw [Counted, ite_eq_left buying]
+    refine ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, e₁, tokenPriced, usdcPriced, eq_of_beq exponent, perToken, tens,
+      program rfl, e₂, e₃, unsigned, d₃, usdcOurs, tokenOurs, ?_, h⟩
+  · rw [Counted, ite_eq_left side]
     exact ⟨more, of_decide_eq_true enough, rfl, e⟩
-  · rename_i selling
-    step e h; obtain ⟨rfl, more, rfl⟩ := checkedSub_ok e
-    step e h; obtain ⟨enough, rfl⟩ := require_ok e
-    step e h
-    refine ⟨_, _, _, _, _, _, _, _, _, _, _, e₁, tokenPriced, e₂, usdcPriced, e₃, unsigned, d₃, usdcOurs, tokenOurs, ?_, h⟩
-    rw [Counted, ite_eq_right selling]
+  · rw [Counted, ite_eq_right side]
     exact ⟨more, of_decide_eq_true enough, rfl, e⟩
 
 end Vault

@@ -25,3 +25,8 @@ srcDir = "tests"
 [[lean_lib]]
 name = "TestPrices"
 srcDir = "tests"
+
+# Stands in for a token issuer's own program in tests.
+[[lean_lib]]
+name = "TransferHook"
+srcDir = "tests"

@@ -6,12 +6,14 @@ import {
   getProgramDerivedAddress,
   type Address,
 } from '@solana/addresses'
+import { getBase16Decoder, getBase16Encoder } from '@solana/codecs-strings'
 import { AccountRole, type AccountMeta, type Instruction } from '@solana/instructions'
 import type { Ticker } from '../market/assets.ts'
 
 const systemProgram = address('11111111111111111111111111111111')
 const tokenProgram = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
 const associatedProgram = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
+const loaderProgram = address('BPFLoaderUpgradeab1e11111111111111111111111')
 const instructionsSysvar = address('Sysvar1nstructions1111111111111111111111111')
 
 // Where devnet keeps everything, from programs/vault/networks/devnet.
@@ -23,8 +25,6 @@ export const devnet = {
 }
 
 export interface Market {
-  // Its place in the vault's list of assets, Vault/Config.lean.
-  number: number
   mint: Address
   decimals: number
   feed: string
@@ -32,65 +32,50 @@ export interface Market {
   exponent: number
 }
 
-const listing = (
-  number: number,
-  mint: string,
-  decimals: number,
-  feed: string,
-  exponent = -8,
-): Market => ({
-  number,
-  mint: address(mint),
-  decimals,
-  feed,
-  exponent,
-})
-
-// Markets the vault doesn't know can still be charted and traded on paper.
+// Any other market can still be charted and traded on paper. To add one here, see infra/kora/README.md.
 export const markets: Partial<Record<Ticker, Market>> = {
-  SOL: listing(
-    1,
-    'APcLYvcrikF648kneSkNqQhhHzvxvPZ7bK9qhUba1noz',
-    9,
-    'ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d',
-  ),
-  BTC: listing(
-    2,
-    '6rESit1PNuvpoxiVT3bhV6vpyRA3akAKD3e1WCWoEDXt',
-    8,
-    'c9d8b075a5c69303365ae23633d4e085199bf5c520a3b90fed1322a0342ffc33',
-  ),
-  ETH: listing(
-    3,
-    '9LAxYE6P7mKK16h5rmvfbLu2H898CibqMd9r7X6NqE66',
-    8,
-    'ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace',
-  ),
-  JUP: listing(
-    4,
-    '6UUENde6PComztWVYaL7wZBo9g8SwgHoiS7JwnsH7MBH',
-    6,
-    '0a0408d619e9380abad35060f9192039ed5042fa6f82301d0e48bb52be830996',
-  ),
-  RAY: listing(
-    5,
-    '4EDN5r3KJN7NrUz8NiXbkHXNLBpZMC1XfnCY3XEkTh7t',
-    6,
-    '91568baa8beb53db23eb3fb7f22c6e8bd303d103919e19733f2bb642d3e7987a',
-  ),
-  BONK: listing(
-    6,
-    'GyekvKch64izy9NmmbnKdjX8FVwrMzA15Hc2Fo743CRJ',
-    5,
-    '72b021217ca3fe68922a19aaf990109cb9d84e9ad004b4d2025ad6f529314419',
-    -10,
-  ),
-  WIF: listing(
-    7,
-    'Gmma7zWKYngQLMvG1virwvMCyPh33Ub7CK5sEvKwZSAY',
-    6,
-    '4ca4beeca86f0d164160323817a4e42b10010a724c2217c6ee41b54cd4cc61fc',
-  ),
+  SOL: {
+    mint: address('APcLYvcrikF648kneSkNqQhhHzvxvPZ7bK9qhUba1noz'),
+    decimals: 9,
+    feed: 'ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d',
+    exponent: -8,
+  },
+  BTC: {
+    mint: address('6rESit1PNuvpoxiVT3bhV6vpyRA3akAKD3e1WCWoEDXt'),
+    decimals: 8,
+    feed: 'c9d8b075a5c69303365ae23633d4e085199bf5c520a3b90fed1322a0342ffc33',
+    exponent: -8,
+  },
+  ETH: {
+    mint: address('9LAxYE6P7mKK16h5rmvfbLu2H898CibqMd9r7X6NqE66'),
+    decimals: 8,
+    feed: 'ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace',
+    exponent: -8,
+  },
+  JUP: {
+    mint: address('6UUENde6PComztWVYaL7wZBo9g8SwgHoiS7JwnsH7MBH'),
+    decimals: 6,
+    feed: '0a0408d619e9380abad35060f9192039ed5042fa6f82301d0e48bb52be830996',
+    exponent: -8,
+  },
+  RAY: {
+    mint: address('4EDN5r3KJN7NrUz8NiXbkHXNLBpZMC1XfnCY3XEkTh7t'),
+    decimals: 6,
+    feed: '91568baa8beb53db23eb3fb7f22c6e8bd303d103919e19733f2bb642d3e7987a',
+    exponent: -8,
+  },
+  BONK: {
+    mint: address('GyekvKch64izy9NmmbnKdjX8FVwrMzA15Hc2Fo743CRJ'),
+    decimals: 5,
+    feed: '72b021217ca3fe68922a19aaf990109cb9d84e9ad004b4d2025ad6f529314419',
+    exponent: -10,
+  },
+  WIF: {
+    mint: address('Gmma7zWKYngQLMvG1virwvMCyPh33Ub7CK5sEvKwZSAY'),
+    decimals: 6,
+    feed: '4ca4beeca86f0d164160323817a4e42b10010a724c2217c6ee41b54cd4cc61fc',
+    exponent: -8,
+  },
 }
 
 // The token program's checked transfer, which names the token so that a wallet can show it.
@@ -109,6 +94,7 @@ const refusals: Record<number, string> = {
   12: 'The price moved.',
   13: 'Bad-swap protection is used up for today.',
   14: 'You reached today’s trading limit.',
+  16: 'This market isn’t live yet.',
 }
 export const refusal = (message: string) =>
   refusals[parseInt(/custom program error: (0x[\da-f]+)/i.exec(message)?.[1] ?? '')]
@@ -119,6 +105,7 @@ const revokeTag = 1
 const withdrawTag = 2
 const closeTag = 3
 const swapTag = 4
+const listTag = 5
 
 const read = (key: Address): AccountMeta => ({ address: key, role: AccountRole.READONLY })
 const write = (key: Address): AccountMeta => ({ address: key, role: AccountRole.WRITABLE })
@@ -150,7 +137,7 @@ export async function addresses(owner: Address) {
   return { owner, vault, bump }
 }
 
-export const vaultSize = 177
+export const vaultSize = 121
 // Who can trade a vault and until when, in milliseconds. Undefined if this is not a vault.
 export function readVault(data: Uint8Array) {
   if (data.length !== vaultSize) return
@@ -158,6 +145,38 @@ export function readVault(data: Uint8Array) {
   return {
     tradingKey: getAddressDecoder().decode(data, 32),
     until: Number(view.getBigUint64(64, true)) * 1000,
+  }
+}
+
+const listing = (mint: Address) =>
+  getProgramDerivedAddress({ programAddress: devnet.program, seeds: [encode(mint), 'list'] })
+
+export const listingAddress = async (mint: Address) => (await listing(mint))[0]
+
+export const listingSize = 80
+// The feed a listing prices its token by. Undefined if this is not a listing.
+export const readListing = (data: Uint8Array) =>
+  data.length === listingSize ? getBase16Decoder().decode(data.slice(32, 64)) : undefined
+
+// Put a market on the list, or change its feed. Only the key that can upgrade the vault may, and the listing's
+// address must already hold the rent for `listingSize` bytes.
+export async function list(upgrader: Address, { mint, feed }: Market): Promise<Instruction> {
+  const [[account, bump], [code]] = await Promise.all([
+    listing(mint),
+    getProgramDerivedAddress({ programAddress: loaderProgram, seeds: [encode(devnet.program)] }),
+  ])
+  return {
+    programAddress: devnet.program,
+    accounts: [
+      signs(upgrader),
+      read(devnet.program),
+      read(code),
+      write(account),
+      read(mint),
+      read(systemProgram),
+    ],
+    // The price is for a whole token, so there is no multiplier to look up in the mint.
+    data: join([listTag], getBase16Encoder().encode(feed), u64(0), [bump]),
   }
 }
 
@@ -282,9 +301,10 @@ export interface Trade {
 // Trade through devnet's stand-in exchange, which burns what it is given and mints what it owes.
 export async function swap(at: Addresses, trader: Address, trade: Trade): Promise<Instruction> {
   const { market, buy, spend, receive, prices } = trade
-  const [usdc, token, pool] = await Promise.all([
+  const [usdc, token, [listed], pool] = await Promise.all([
     tokenAccount(at.vault, devnet.usdc),
     tokenAccount(at.vault, market.mint),
+    listing(market.mint),
     exchangePool(),
   ])
   const [sold, from, bought, into] = buy
@@ -299,6 +319,8 @@ export async function swap(at: Addresses, trader: Address, trade: Trade): Promis
       write(token[0]),
       read(prices[0]),
       read(prices[1]),
+      read(listed),
+      read(market.mint),
       // The exchange's own accounts, which the calls below number from zero.
       read(tokenProgram),
       write(from),
@@ -310,7 +332,7 @@ export async function swap(at: Addresses, trader: Address, trade: Trade): Promis
       read(devnet.exchange),
     ],
     data: join(
-      [swapTag, buy ? 0 : 1, market.number],
+      [swapTag, buy ? 0 : 1],
       u64(spend),
       u64(receive),
       [usdc[1], token[1], pool[1]],

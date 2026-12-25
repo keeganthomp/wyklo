@@ -2,7 +2,7 @@
 
 use crate::world::*;
 use solana_address::Address;
-use solana_instruction::{Instruction, account_meta::AccountMeta, error::InstructionError};
+use solana_instruction::{Instruction, account_meta::AccountMeta};
 use solana_keypair::Keypair;
 use solana_signer::Signer;
 
@@ -92,7 +92,7 @@ fn never_signs_to_another_program() {
     let mut instruction = world.withdraw_instruction(world.vault.usdc, USDC, to, DOLLAR);
     instruction.accounts[6].pubkey = EXCHANGE;
     // The vault itself refuses. The exchange would have got its signature.
-    refused_with(world.as_owner(instruction), InstructionError::IncorrectProgramId);
+    refused(world.as_owner(instruction), code::WRONG_ACCOUNTS);
 }
 
 #[test]
@@ -259,10 +259,7 @@ fn revokes_and_empties_in_one_transaction() {
 fn withdrawals_only_pay_the_owner() {
     let mut world = World::new();
     let to = world.token_account(USDC, world.thief.pubkey());
-    refused(
-        world.as_owner(world.withdraw_instruction(world.vault.usdc, USDC, to, DOLLAR)),
-        code::BAD_TOKEN_ACCOUNT,
-    );
+    refused(world.as_owner(world.withdraw_instruction(world.vault.usdc, USDC, to, DOLLAR)), code::BAD_TOKEN_ACCOUNT);
     // Not a token account at all, though the right bytes are in the right place.
     let mut account = token_account(USDC, world.vault.owner.pubkey(), 0);
     account.owner = SYSTEM;
@@ -325,7 +322,7 @@ fn no_instruction_takes_a_copy_of_a_vault() {
 /// Anyone can make an account of any size and give it to the vault program, but only while it is all zero.
 #[test]
 fn no_instruction_takes_a_blank_account() {
-    for (size, code) in [(VAULT_SIZE, code::NOT_AUTHORIZED), (0, code::NOT_A_VAULT), (178, code::NOT_A_VAULT)] {
+    for (size, code) in [(VAULT_SIZE, code::NOT_AUTHORIZED), (0, code::NOT_A_VAULT), (122, code::NOT_A_VAULT)] {
         let mut world = World::new();
         world.svm.set_account(world.vault.address, rent_free(vec![0; size], world.program)).unwrap();
         let owner = world.vault.owner.insecure_clone();
@@ -342,7 +339,8 @@ fn withdrawals_need_real_token_accounts() {
     let mut world = World::new();
     let to = world.token_account(USDC, world.vault.owner.pubkey());
     let (usdc, vault, payer) = (world.vault.usdc, world.vault.address, world.payer.pubkey());
-    for (source, mint, to) in [(USDC, USDC, to), (usdc, USDC, SOL), (vault, USDC, to), (usdc, payer, to), (usdc, SOL, to)]
+    for (source, mint, to) in
+        [(USDC, USDC, to), (usdc, USDC, SOL), (vault, USDC, to), (usdc, payer, to), (usdc, SOL, to)]
     {
         refused_by_runtime(world.as_owner(world.withdraw_instruction(source, mint, to, 1)));
     }
@@ -430,11 +428,14 @@ fn only_the_owner_closes() {
 fn refuses_the_wrong_shape() {
     let mut world = World::new();
     let to = world.token_account(USDC, world.vault.owner.pubkey());
+    let mut list = world.list_instruction(SOL_FEED, 0);
+    list.accounts[0].pubkey = world.vault.owner.pubkey();
     for good in [
         world.approve_instruction(world.trader.pubkey(), world.now + 60, LIMITS),
         world.revoke_instruction(world.vault.owner.pubkey()),
         world.withdraw_instruction(world.vault.usdc, USDC, to, DOLLAR),
         world.close_instruction(),
+        list,
     ] {
         let mut short = good.clone();
         short.data.pop();
@@ -445,10 +446,13 @@ fn refuses_the_wrong_shape() {
         let mut few = good.clone();
         few.accounts.pop();
         refused(world.as_owner(few), code::WRONG_ACCOUNTS);
-        let mut many = good.clone();
-        many.accounts.push(AccountMeta::new_readonly(SYSTEM, false));
-        refused(world.as_owner(many), code::WRONG_ACCOUNTS);
-        for tag in 5..=u8::MAX {
+        // A withdrawal can bring more, for the token's issuer.
+        if good.data[0] != 2 {
+            let mut many = good.clone();
+            many.accounts.push(AccountMeta::new_readonly(SYSTEM, false));
+            refused(world.as_owner(many), code::WRONG_ACCOUNTS);
+        }
+        for tag in 6..=u8::MAX {
             let mut unknown = good.clone();
             unknown.data[0] = tag;
             refused(world.as_owner(unknown), code::UNKNOWN_INSTRUCTION);

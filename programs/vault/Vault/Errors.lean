@@ -21,5 +21,6 @@ abbrev tooLittleReceived : UInt64 := Err.custom 12
 abbrev lossLimit : UInt64 := Err.custom 13
 abbrev volumeLimit : UInt64 := Err.custom 14
 abbrev calledByProgram : UInt64 := Err.custom 15
+abbrev notListed : UInt64 := Err.custom 16
 
 end Vault.Error

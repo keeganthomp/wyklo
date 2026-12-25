@@ -13,6 +13,7 @@ abbrev revoke : UInt8 := 1
 abbrev withdraw : UInt8 := 2
 abbrev close : UInt8 := 3
 abbrev swap : UInt8 := 4
+abbrev list : UInt8 := 5
 end Tag
 
 /-- The instruction has exactly the accounts and data it needs. -/
@@ -39,11 +40,15 @@ def entrypoint (mem : Memory) : SolanaM Unit := do
     requireShape count len revokeAccounts revokeSize
     revoke mem programId
   else if tag == Tag.withdraw then
-    requireShape count len withdrawAccounts withdrawSize
-    withdraw mem infos data programId
+    SolanaM.require (withdrawAccounts ≤ count) Error.wrongAccounts
+    SolanaM.require (len == withdrawSize) Err.invalidInstructionData
+    withdraw mem infos data programId count
   else if tag == Tag.close then
     requireShape count len closeAccounts closeSize
     close mem programId
+  else if tag == Tag.list then
+    requireShape count len listAccounts listSize
+    list mem infos data programId
   else
     SolanaM.fail Error.unknownInstruction
 

@@ -20,11 +20,15 @@ proven
   revoke_ok
   withdraw_ok
   close_ok
+  list_ok
   swap_ok
   charge_ok
   stolen_key_loss_bounded
   valueHigh_covers
   valueLow_covers
+  perToken_reads
+  scaleOf_reads
+  scale_eq
   Priced.range
 
 end Vault

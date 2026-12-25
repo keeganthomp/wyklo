@@ -12,7 +12,7 @@ namespace Vault
 
 open LeanSVM
 
-abbrev vaultSize : UInt64 := 177
+abbrev vaultSize : UInt64 := 121
 
 /-! Byte offsets into the account's data. Times are Unix seconds, amounts millionths of a USDC. -/
 namespace Field
@@ -25,9 +25,9 @@ abbrev volumeCap : UInt64 := 80
 abbrev lossLeft : UInt64 := 88
 abbrev volumeLeft : UInt64 := 96
 abbrev refilledAt : UInt64 := 104
-/-- When the last price used was published, in 4 bytes for each asset. Room for 16. -/
+/-- When the older of the last two prices used was published. -/
 abbrev pricedAt : UInt64 := 112
-abbrev bump : UInt64 := 176
+abbrev bump : UInt64 := 120
 end Field
 
 /-- Where a field of `acc` is in memory. -/

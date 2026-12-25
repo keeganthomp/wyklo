@@ -77,9 +77,12 @@ fn cannot_take_over_a_token_account() {
                 if first {
                     route = route.call(TOKEN, accounts, data);
                 }
-                route = route
-                    .transfer(world.vault.usdc, world.pool_usdc, trader, 100 * DOLLAR)
-                    .transfer(world.pool_sol, world.vault.sol, world.pool, ONE_SOL);
+                route = route.transfer(world.vault.usdc, world.pool_usdc, trader, 100 * DOLLAR).transfer(
+                    world.pool_sol,
+                    world.vault.sol,
+                    world.pool,
+                    ONE_SOL,
+                );
                 if !first {
                     route = route.call(TOKEN, accounts, data);
                 }
@@ -91,7 +94,7 @@ fn cannot_take_over_a_token_account() {
 }
 
 /// Destroy some of the vault's USDC and touch nothing else.
-fn burn(world: &World, amount: u64) -> Trade {
+pub fn burn(world: &World, amount: u64) -> Trade {
     let (usdc, trader) = (world.vault.usdc, world.trader.pubkey());
     let accounts = [(usdc, true, false), (USDC, true, false), (trader, false, true)];
     let route = world.route().call(TOKEN, &accounts, &[&[8][..], &amount.to_le_bytes()].concat());
@@ -116,9 +119,7 @@ fn passes_on_no_signature_but_the_trading_keys() {
     world.svm.airdrop(&trader.pubkey(), ONE_SOL).unwrap();
     for signer in [world.payer.pubkey(), owner.pubkey(), trader.pubkey()] {
         let pay = [&[2, 0, 0, 0][..], &1u64.to_le_bytes()].concat();
-        let trade = fair_then(&world, |route| {
-            route.call(SYSTEM, &[(signer, true, true), (thief, true, false)], &pay)
-        });
+        let trade = fair_then(&world, |route| route.call(SYSTEM, &[(signer, true, true), (thief, true, false)], &pay));
         let mut instruction = world.trade_instruction(trade);
         for account in &mut instruction.accounts {
             account.is_signer |= account.pubkey == signer;
@@ -132,9 +133,8 @@ fn passes_on_no_signature_but_the_trading_keys() {
 /// Both token accounts must be ordinary ones and the vault's alone after every trade, however that came to change.
 #[test]
 fn refuses_an_account_the_vault_does_not_fully_control() {
-    let faults: [fn(&mut Account); 6] = [
-        |account| account.owner = TOKEN_2022,
-        |account| account.data.push(0),
+    let faults: [fn(&mut Account); 5] = [
+        |account| account.data.truncate(164),
         |account| account.data[32] ^= 1, // someone else owns it
         |account| account.data[72] = 1,  // or may spend from it
         |account| account.data[108] = 2, // or has frozen it
@@ -228,7 +228,7 @@ fn refuses_every_account_out_of_place() {
         let trade = |world: &World| world.trade(side, amount, world.exchange(side, amount, World::fair(side, amount)));
         let good = trade(&world).accounts;
         let mut others: Vec<Address> = good.iter().map(|account| account.pubkey).collect();
-        others.extend([USDC, SOL, mine, other_usdc, SYSTEM, TOKEN_2022, theirs.address, theirs.usdc, theirs.sol]);
+        others.extend([USDC, mine, other_usdc, SYSTEM, TOKEN_2022, theirs.address, theirs.usdc, theirs.sol]);
         for at in 1..good.len() {
             for other in others.iter().filter(|other| **other != good[at].pubkey) {
                 let mut trade = trade(&world);
@@ -238,6 +238,7 @@ fn refuses_every_account_out_of_place() {
                     1 if *other == theirs.address => code::NOT_AUTHORIZED,
                     1 => code::NOT_A_VAULT,
                     2 | 3 => code::WRONG_ADDRESS,
+                    6 | 7 => code::NOT_LISTED,
                     _ => code::BAD_PRICE,
                 };
                 refused(world.swap(trade), expected);
@@ -260,13 +261,13 @@ fn refuses_a_bad_shape() {
     let mut side = trade(&world);
     side.data[1] = 2;
     refused(world.send(&[side], &[&trader]), code::UNKNOWN_INSTRUCTION);
-    for size in [5, 20, 21] {
+    for size in [5, 19, 20] {
         let mut short = trade(&world);
         short.data.truncate(size);
         refused_with(world.send(&[short], &[&trader]), InstructionError::InvalidInstructionData);
     }
     let mut bare = trade(&world);
-    bare.accounts.truncate(6);
+    bare.accounts.truncate(8);
     refused(world.send(&[bare], &[&trader]), code::WRONG_ACCOUNTS);
     let mut full = trade(&world);
     full.accounts.resize(64, AccountMeta::new_readonly(SYSTEM, false));

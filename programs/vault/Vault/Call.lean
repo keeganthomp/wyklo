@@ -37,4 +37,18 @@ these, so no other owner's vault can ever be signed for. -/
 @[inline] def Memory.signAsVault (mem : Memory) (owner bump : Ptr) : SolanaM Unit := do
   let _ ← CPI.writePdaSignerSeeds2 mem.seeds owner 32 bump 1
 
+/-- Create `acc` with `size` bytes for this program, at an address the signature just set up is for. The address must
+already hold its rent, which Solana enforces when the transaction ends, so this never moves anyone's SOL. -/
+@[inline] def Memory.create (mem : Memory) (infos : Ptr) (acc : AccountView) (size : UInt64) (programId : Ptr) :
+    SolanaM Unit := do
+  -- An account that signed is somebody's own, and they would keep its key. Solana signs for a derived one.
+  SolanaM.require (!(← acc.isSigner)) Error.wrongAddress
+  writeKey mem.program zeroKey -- the System program
+  storeU32 mem.data 0 13 -- create an account that may already hold SOL
+  storeU64 mem.data 4 0
+  storeU64 mem.data 12 size
+  pubkeyCopy (mem.data + 20) programId
+  mem.pass infos 0 acc 1 1
+  mem.call infos mem.program 1 mem.data 52
+
 end Vault

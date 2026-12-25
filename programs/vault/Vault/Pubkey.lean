@@ -5,7 +5,7 @@ import LeanSVM.Math
 # Addresses known at compile time
 
 `pubkey! "..."` turns a base58 address into the four words the program compares, so the source shows the same
-address an explorer does. `pubkeys!` and `feeds!` choose one from a list by its number.
+address an explorer does. `feed!` does the same for the hexadecimal id of a Pyth price.
 -/
 
 namespace Vault
@@ -42,14 +42,7 @@ private def feedWords := words hex (· == 64)
 
 macro "pubkey!" text:str : term => do `(Key.mk $(← pubkeyWords text)*)
 
-/-- One of these keys, by number. -/
-private def pick (number : TSyntax `term) (keys : Array (Array (TSyntax `term))) : MacroM (TSyntax `term) := do
-  let numbered := keys.zipIdx
-  numbered.foldrM (init := ← `(zeroKey)) fun (words, i) rest =>
-    `(if $number == $(quote i) then Key.mk $words* else $rest)
-
-macro "pubkeys!" number:ident "[" texts:str,* "]" : term => do pick number (← texts.getElems.mapM pubkeyWords)
-macro "feeds!" number:ident "[" texts:str,* "]" : term => do pick number (← texts.getElems.mapM feedWords)
+macro "feed!" text:str : term => do `(Key.mk $(← feedWords text)*)
 
 /-- The 32 bytes at `p` are `k`. -/
 @[inline] def keyIs (p : Ptr) (k : Key) : SolanaM Bool := do

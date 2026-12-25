@@ -47,6 +47,16 @@ It needs `npm ci` in the top folder and here, `gcloud`, signed in, and an Ed2551
 
 The first run compiles Kora, which can take an hour. Then send a little devnet SOL to the fee wallet and to the wallet that posts prices, whose address is in the gate's log. It all shuts down when nobody uses it, and the count of free trades starts again from zero. Mainnet needs signed prices and a lasting Redis, so the command does not offer it.
 
+## Add a market on devnet
+
+Add a row to `markets` in [src/instant/program.ts](../../src/instant/program.ts) with a test token's mint, then put it on the vault's list:
+
+```sh
+PAYER=<keypair file that can upgrade the vault> npm run list
+```
+
+It skips markets that are already there, so run it again whenever that file changes. A vault deployed to a new address needs it once too.
+
 ## Run Kora yourself
 
 Install Kora with `cargo install kora-cli --version 3.1.0 --locked`. It also needs Redis, shared by every copy of Kora, to count trades.

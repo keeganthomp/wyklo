@@ -28,6 +28,8 @@ pub const DOLLAR: u64 = 1_000_000;
 pub const ONE_SOL: u64 = 1_000_000_000;
 pub const PRICE_DOLLAR: i64 = 100_000_000;
 pub const START: i64 = 1_800_000_000;
+/// How long a listing waits before it can be traded.
+pub const LISTING_DELAY: i64 = 259_200;
 
 /// The vault's own error codes, as in `Vault/Errors.lean`.
 pub mod code {
@@ -46,6 +48,7 @@ pub mod code {
     pub const LOSS_LIMIT: u32 = 13;
     pub const VOLUME_LIMIT: u32 = 14;
     pub const CALLED_BY_PROGRAM: u32 = 15;
+    pub const NOT_LISTED: u32 = 16;
 }
 
 pub type Outcome = Result<TransactionMetadata, TransactionError>;
@@ -81,7 +84,7 @@ pub struct Limits {
 pub const LIMITS: Limits = Limits { loss_cap: 20 * DOLLAR, volume_cap: 10_000 * DOLLAR };
 
 /// The vault account's size, and where some of its fields are, as in `Vault/State.lean`.
-pub const VAULT_SIZE: usize = 177;
+pub const VAULT_SIZE: usize = 121;
 pub mod field {
     pub const LOSS_LEFT: usize = 88;
     pub const VOLUME_LEFT: usize = 96;
@@ -107,7 +110,7 @@ impl Price {
         let mut data = vec![0x22, 0xf1, 0x23, 0x63, 0x9d, 0x7e, 0xf4, 0xcd];
         data.extend([7; 32]);
         data.push(self.verification);
-        data.extend((0..32).map(|i| u8::from_str_radix(&self.feed[i * 2..i * 2 + 2], 16).unwrap()));
+        data.extend(feed_id(self.feed));
         data.extend(self.price.to_le_bytes());
         data.extend(self.confidence.to_le_bytes());
         data.extend(self.exponent.to_le_bytes());
@@ -115,6 +118,10 @@ impl Price {
         data.resize(134, 0);
         rent_free(data, self.owner)
     }
+}
+
+pub fn feed_id(hex: &str) -> [u8; 32] {
+    std::array::from_fn(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap())
 }
 
 pub fn rent_free(data: Vec<u8>, owner: Address) -> Account {
@@ -144,8 +151,8 @@ pub fn token_account(mint: Address, owner: Address, amount: u64) -> Account {
     account
 }
 
-pub fn associated(owner: Address, mint: Address) -> (Address, u8) {
-    Address::find_program_address(&[owner.as_ref(), TOKEN.as_ref(), mint.as_ref()], &ASSOCIATED)
+pub fn associated(owner: Address, mint: Address, token_program: Address) -> (Address, u8) {
+    Address::find_program_address(&[owner.as_ref(), token_program.as_ref(), mint.as_ref()], &ASSOCIATED)
 }
 
 /// One owner's vault and its addresses.
@@ -162,8 +169,8 @@ pub struct Vault {
 impl Vault {
     pub fn of(program: Address, owner: Keypair) -> Self {
         let (address, bump) = Address::find_program_address(&[owner.pubkey().as_ref()], &program);
-        let (usdc, usdc_bump) = associated(address, USDC);
-        let (sol, sol_bump) = associated(address, SOL);
+        let (usdc, usdc_bump) = associated(address, USDC, TOKEN);
+        let (sol, sol_bump) = associated(address, SOL, TOKEN);
         Self { owner, address, bump, usdc, usdc_bump, sol, sol_bump }
     }
 }
@@ -177,7 +184,6 @@ pub enum Side {
 /// A trade to send. Change any part of it to write an attack.
 pub struct Trade {
     pub side: Side,
-    pub asset: u8,
     /// Of the vault's USDC and token accounts.
     pub bumps: [u8; 2],
     pub amount: u64,
@@ -230,6 +236,10 @@ pub struct World {
     pub vault: Vault,
     pub trader: Keypair,
     pub thief: Keypair,
+    /// Holds the program's upgrade key, so it can list tokens.
+    pub upgrader: Keypair,
+    /// What the vault trades for USDC, SOL unless a test changes it.
+    pub mint: Address,
     pub pool: Address,
     pub pool_bump: u8,
     pub pool_usdc: Address,
@@ -261,6 +271,8 @@ impl World {
             vault: Vault::of(program, owner),
             trader: Keypair::new(),
             thief: Keypair::new(),
+            upgrader: Keypair::new(),
+            mint: SOL,
             pool,
             pool_bump,
             pool_usdc: Address::new_unique(),
@@ -271,7 +283,8 @@ impl World {
         };
         world.svm.set_account(world.pool_usdc, token_account(USDC, pool, 10_000_000 * DOLLAR)).unwrap();
         world.svm.set_account(world.pool_sol, token_account(SOL, pool, 100_000 * ONE_SOL)).unwrap();
-        world.set_time(START);
+        world.set_upgrader(Some(world.upgrader.pubkey()));
+        world.list_long_ago(SOL_FEED, 0);
         world
     }
 
@@ -352,6 +365,63 @@ impl World {
         u64::from_le_bytes(data[offset..offset + 8].try_into().unwrap())
     }
 
+    // The list of tokens
+
+    /// Where Solana keeps the program's code, and who can replace it.
+    pub fn code(&self) -> Address {
+        let program = self.svm.get_account(&self.program).unwrap();
+        Address::try_from(&program.data[4..36]).unwrap()
+    }
+
+    /// Hand the program's upgrade key to someone, or give it up.
+    pub fn set_upgrader(&mut self, upgrader: Option<Address>) {
+        let address = self.code();
+        let mut code = self.svm.get_account(&address).unwrap();
+        code.data[12] = u8::from(upgrader.is_some());
+        code.data[13..45].copy_from_slice(upgrader.unwrap_or_default().as_ref());
+        self.svm.set_account(address, code).unwrap();
+    }
+
+    pub fn listing(&self) -> (Address, u8) {
+        Address::find_program_address(&[self.mint.as_ref(), b"list"], &self.program)
+    }
+
+    pub fn list_instruction(&self, feed: &str, multiplier: u64) -> Instruction {
+        let (listing, bump) = self.listing();
+        let accounts = vec![
+            AccountMeta::new_readonly(self.upgrader.pubkey(), true),
+            AccountMeta::new_readonly(self.program, false),
+            AccountMeta::new_readonly(self.code(), false),
+            AccountMeta::new(listing, false),
+            AccountMeta::new_readonly(self.mint, false),
+            AccountMeta::new_readonly(SYSTEM, false),
+        ];
+        let data = [&[5][..], &feed_id(feed), &multiplier.to_le_bytes(), &[bump]].concat();
+        self.instruction(accounts, data)
+    }
+
+    /// Put the rent for a new listing on its address.
+    pub fn pay_for_listing(&mut self) {
+        let listing = self.listing().0;
+        if self.lamports(listing) == 0 {
+            self.svm.airdrop(&listing, self.svm.minimum_balance_for_rent_exemption(80)).unwrap();
+        }
+    }
+
+    /// List the token early enough to be traded by the start.
+    pub fn list_long_ago(&mut self, feed: &str, multiplier: u64) {
+        self.set_clock(START - LISTING_DELAY - 60);
+        self.list(feed, multiplier).unwrap();
+        self.set_time(START);
+    }
+
+    /// Put the token on the list. `multiplier` is where its mint keeps one, or 0.
+    pub fn list(&mut self, feed: &str, multiplier: u64) -> Outcome {
+        self.pay_for_listing();
+        let upgrader = self.upgrader.insecure_clone();
+        self.send(&[self.list_instruction(feed, multiplier)], &[&upgrader])
+    }
+
     // The owner's instructions
 
     /// Another owner's vault, opened for `key` to trade, with nothing in it.
@@ -423,8 +493,7 @@ impl World {
     }
 
     pub fn revoke_instruction(&self, signer: Address) -> Instruction {
-        let accounts =
-            vec![AccountMeta::new_readonly(signer, true), AccountMeta::new(self.vault.address, false)];
+        let accounts = vec![AccountMeta::new_readonly(signer, true), AccountMeta::new(self.vault.address, false)];
         self.instruction(accounts, vec![1])
     }
 
@@ -496,13 +565,15 @@ impl World {
             AccountMeta::new(self.vault.sol, false),
             AccountMeta::new_readonly(self.sol_price, false),
             AccountMeta::new_readonly(self.usdc_price, false),
+            AccountMeta::new_readonly(self.listing().0, false),
+            AccountMeta::new_readonly(self.mint, false),
         ];
         let bumps = [self.vault.usdc_bump, self.vault.sol_bump];
-        Trade { side, asset: 1, bumps, amount, minimum_out: 0, accounts, route }
+        Trade { side, bumps, amount, minimum_out: 0, accounts, route }
     }
 
     pub fn trade_instruction(&self, trade: Trade) -> Instruction {
-        let mut data = vec![4, u8::from(trade.side == Side::Sell), trade.asset];
+        let mut data = vec![4, u8::from(trade.side == Side::Sell)];
         data.extend(trade.amount.to_le_bytes());
         data.extend(trade.minimum_out.to_le_bytes());
         data.extend(trade.bumps);

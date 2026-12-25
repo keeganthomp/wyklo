@@ -12,6 +12,8 @@ abbrev owner : UInt64 := 32
 abbrev amount : UInt64 := 64
 abbrev delegateTag : UInt64 := 72
 abbrev state : UInt64 := 108
+/-- 1 for an account of wrapped SOL. -/
+abbrev nativeTag : UInt64 := 109
 abbrev closeAuthorityTag : UInt64 := 129
 abbrev size : UInt64 := 165
 abbrev mintDecimals : UInt64 := 44
@@ -24,13 +26,18 @@ abbrev closeAccount : UInt8 := 9
 abbrev transferChecked : UInt8 := 12
 end TokenTag
 
-/-- `acc` is the standard account of `owner` for `asset`, so a trade cannot put tokens where the owner would not look
-for them. Its address is the SHA-256 of these bytes. -/
-@[noinline] def requireAssociated (acc owner : AccountView) (asset : UInt64) (bump : UInt8) : SolanaM Unit := do
+/-- `p` holds the address of one of Solana's two token programs, the only ones the vault ever signs to. -/
+@[noinline] def isTokenProgram (p : Ptr) : SolanaM Bool := do
+  if ← keyIs p tokenProgram then return true
+  keyIs p token2022Program
+
+/-- `acc` is the standard account of `owner` for the token at `mint`, so a trade cannot put tokens where the owner would
+not look for them. Its address is the SHA-256 of these bytes. -/
+@[noinline] def requireAssociated (acc owner : AccountView) (mint : Ptr) (bump : UInt8) : SolanaM Unit := do
   let buf ← stackAlloc 200
   pubkeyCopy buf owner.keyPtr
-  writeKey (buf + 32) tokenProgram
-  writeKey (buf + 64) (mint asset)
+  pubkeyCopy (buf + 32) acc.ownerPtr -- the token program
+  pubkeyCopy (buf + 64) mint
   storeU8 buf 96 bump
   writeKey (buf + 97) associatedTokenProgram
   storeU64 buf 129 0x446d6172676f7250 -- "ProgramD"
@@ -44,8 +51,9 @@ for them. Its address is the SHA-256 of these bytes. -/
 
 /-- A token account that only `owner` can spend from: no one else is approved to move or close it. -/
 @[noinline] def requireSoleControl (acc owner : AccountView) : SolanaM Unit := do
-  SolanaM.require (← keyIs acc.ownerPtr tokenProgram) Error.badTokenAccount
-  SolanaM.require ((← acc.dataLen) == TokenField.size) Error.badTokenAccount
+  SolanaM.require (← isTokenProgram acc.ownerPtr) Error.badTokenAccount
+  -- Token-2022 adds its extensions after the usual fields.
+  SolanaM.require (TokenField.size ≤ (← acc.dataLen)) Error.badTokenAccount
   SolanaM.require (← pubkeyEq (field acc TokenField.owner) owner.keyPtr) Error.badTokenAccount
   SolanaM.require ((← acc.readDataU8 TokenField.state) == 1) Error.badTokenAccount -- initialized, not frozen
   SolanaM.require ((← acc.readDataU32 TokenField.delegateTag) == 0) Error.badTokenAccount

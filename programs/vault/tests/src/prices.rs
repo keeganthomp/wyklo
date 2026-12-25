@@ -27,8 +27,6 @@ fn refuses_a_price_it_cannot_trust() {
         (code::BAD_PRICE, Box::new(move |now| Price { owner: EXCHANGE, ..good(now) })),
         (code::BAD_PRICE, Box::new(move |now| Price { feed: USDC_FEED, ..good(now) })),
         (code::BAD_PRICE, Box::new(move |now| Price { verification: 0, ..good(now) })),
-        (code::BAD_PRICE, Box::new(move |now| Price { exponent: -7, ..good(now) })),
-        (code::BAD_PRICE, Box::new(move |now| Price { exponent: 8, ..good(now) })),
         (code::BAD_PRICE, Box::new(move |now| Price { price: 0, ..good(now) })),
         (code::BAD_PRICE, Box::new(move |now| Price { price: -1, ..good(now) })),
         (code::BAD_PRICE, Box::new(move |now| Price { price: (1 << 48) + 1, ..good(now) })),
@@ -56,6 +54,16 @@ fn refuses_a_price_it_cannot_trust() {
         }
         world.set_usdc_price(price);
         refused(world.swap_fairly(Side::Buy, DOLLAR), code);
+    }
+}
+
+/// A token's price can be on another scale, which `markets` covers. USDC's never is.
+#[test]
+fn usdc_has_one_scale() {
+    for exponent in [-9, -7, 0, 8] {
+        let mut world = World::new();
+        world.set_usdc_price(Price { exponent, ..Price::new(USDC_FEED, PRICE_DOLLAR, world.now) });
+        refused(world.swap_fairly(Side::Buy, DOLLAR), code::BAD_PRICE);
     }
 }
 
@@ -100,6 +108,18 @@ fn never_goes_back_to_an_older_price() {
     refused(world.swap_fairly(Side::Buy, DOLLAR), code::STALE_PRICE);
     world.set_time(world.now);
     world.swap_fairly(Side::Buy, DOLLAR).unwrap();
+}
+
+/// The older of the two sets the limit, or one price that is a little behind would hold up every trade after it.
+#[test]
+fn takes_two_prices_of_different_ages() {
+    let mut world = World::new();
+    for _ in 0..2 {
+        world.set_usdc_price(Price::new(USDC_FEED, PRICE_DOLLAR, world.now - 5));
+        world.swap_fairly(Side::Buy, DOLLAR).unwrap();
+    }
+    world.set_usdc_price(Price::new(USDC_FEED, PRICE_DOLLAR, world.now - 6));
+    refused(world.swap_fairly(Side::Buy, DOLLAR), code::STALE_PRICE);
 }
 
 /// If USDC falls to $0.80, one SOL at $100 is worth 125 USDC. Taking 100 for it is a loss of 25.

@@ -10,7 +10,8 @@
     "test": "tsc && node --test tests/app.test.ts tests/kora.test.ts tests/gate.test.ts",
     "test:jupiter": "node --test tests/jupiter.ts",
     "test:devnet": "node tests/devnet.ts",
-    "local": "node tests/local.ts"
+    "local": "node tests/local.ts",
+    "list": "node tests/list.ts"
   },
   "dependencies": {
     "@solana-program/token": "0.18.0",
