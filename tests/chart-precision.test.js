@@ -82,12 +82,20 @@ test('candles, volume and histograms fill whole screen pixels while panning', (t
     const { c } = chart
     const candles = []
     const fills = []
+    const radii = new Set()
     c.rect = (...box) => candles.push(box)
+    c.roundRect = (x, y, w, h, radius) => {
+      if (w >= 20) return
+      candles.push([x, y, w, h])
+      radii.add(radius)
+      assert.ok(radius <= w / 2 && radius <= h / 2 && radius <= 2)
+    }
     c.fillRect = (x, y, w, h) => w < 20 && fills.push([x, y, w, h])
     for (let i = 0; i < 12; i++) {
       chart.offset = 20 + i * 0.137
       candles.length = fills.length = 0
       chart.paint()
+      assert.ok(radii.size)
       const boxes = candles.filter(([, , w]) => w < 20)
       assert.ok(boxes.length > 100 && fills.length > 100)
       for (const box of [...boxes, ...fills])

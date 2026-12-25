@@ -747,6 +747,14 @@ export class Chart {
     const { hair } = this
     const [wick, bw] = candleWidths(dx, this.dpr)
     // Bodies and volume share the wick's center, so a candle never shifts against its own wick.
+    // Soften bodies and wick tips a touch. Anything too thin to show a curve stays square,
+    // or it would only look blurred.
+    const corner = bw < 3 ? 0 : Math.min(2, bw * 0.2)
+    const tip = corner && wick * this.dpr >= 2 ? wick / 2 : 0
+    const box = (left: number, edge: number, width: number, height: number, radius: number) =>
+      radius
+        ? c.roundRect(left, edge, width, height, Math.min(radius, height / 2))
+        : c.rect(left, edge, width, height)
     const wickAt = (i: number) => this.align(x(i) - wick / 2)
     const bodyAt = (i: number) => wickAt(i) - (bw - wick) / 2
     if (vol) {
@@ -797,9 +805,9 @@ export class Chart {
           if (direction(b) !== color) continue
           const open = this.align(y(b[1]))
           const close = this.align(y(b[4]))
-          const tip = this.align(y(b[2]))
-          c.rect(wickAt(i), tip, wick, Math.max(hair, this.align(y(b[3])) - tip))
-          c.rect(bodyAt(i), Math.min(open, close), bw, Math.max(hair, Math.abs(close - open)))
+          const wickTop = this.align(y(b[2]))
+          box(wickAt(i), wickTop, wick, Math.max(hair, this.align(y(b[3])) - wickTop), tip)
+          box(bodyAt(i), Math.min(open, close), bw, Math.max(hair, Math.abs(close - open)), corner)
         }
         c.fillStyle = color
         c.fill()
