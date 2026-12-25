@@ -2757,6 +2757,57 @@ dialog[open][inert]::backdrop {
 #hideRoom {
   margin-right: -6px;
 }
+.qr {
+  border-radius: var(--r2);
+  background: #fff;
+  shape-rendering: crispEdges;
+}
+#invite {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  border-top: 1px solid var(--hair);
+  text-align: center;
+  animation: message-in var(--base) var(--ease);
+}
+#invite .qr {
+  display: block;
+  width: 176px;
+}
+#invite p {
+  max-width: 22ch;
+  color: var(--gray);
+  font-size: var(--body);
+  line-height: 1.5;
+  text-wrap: balance;
+}
+#sendInvite {
+  gap: 8px;
+  min-width: 136px;
+}
+#sendInvite .i {
+  width: 16px;
+  height: 16px;
+}
+#inviteCode:empty,
+#inviteCode:empty + p {
+  display: none;
+}
+/* The invite holds the empty chat's place until someone writes or joins. */
+#roomPanel:has(#messages p) #invite,
+#invite:not([hidden]) ~ #messages:not(:has(p)) {
+  display: none;
+}
+@media (max-height: 580px) {
+  #inviteCode,
+  #inviteCode + p {
+    display: none;
+  }
+}
 #newMessages {
   position: absolute;
   bottom: 76px;
@@ -3109,6 +3160,24 @@ dialog[open][inert]::backdrop {
     text-overflow: ellipsis;
     color: var(--ink);
     font-size: var(--body);
+  }
+  /* The preview line gives way to the invite, which shrinks to its button. */
+  #roomPanel[data-size='peek']:not(.typing):has(#invite:not([hidden])):not(:has(#messages p)) {
+    height: 172px;
+    gap: 8px;
+    & #roomLatest {
+      display: none !important;
+    }
+    & #invite {
+      border: 0;
+      padding: 0;
+    }
+    & :is(#inviteCode, #inviteCode + p) {
+      display: none;
+    }
+    & #sendInvite {
+      width: 100%;
+    }
   }
   #roomPanel[data-size='peek']:not(.typing) :is(#messages, #newMessages) {
     display: none;

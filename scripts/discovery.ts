@@ -103,7 +103,7 @@ const guides = [
     label: 'Chart rooms',
     caption: 'Follow, chat and draw together',
     title: 'How to share a live chart',
-    updated: '2026-12-23',
+    updated: '2026-12-25',
     description:
       'A Wyklo chart room lets people follow one market, chat and draw together in real time. Anyone with the invite link can join without an account.',
     sections: [
@@ -113,7 +113,7 @@ const guides = [
       ],
       [
         'How do I invite someone?',
-        `Open Share and choose Start room. Wyklo copies the link, so just paste it to your guests. A room holds ${roomSize.people} people and lasts up to ${roomTime.hours} hours. The host can end it early.`,
+        `Open Share and choose Chart together. On a computer, Wyklo copies the link and shows a code to scan with a phone. On a phone, pick who to send it to. A room holds ${roomSize.people} people and lasts up to ${roomTime.hours} hours. The host can end it early.`,
       ],
       [
         'How do I see what the host sees?',

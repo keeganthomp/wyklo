@@ -173,7 +173,7 @@ for (const host of [true, false]) {
     if (host) {
       assert.match(form, /Copy chart link/)
       assert.match(form, /Save chart image/)
-      assert.match(form, /Start room/)
+      assert.match(form, /Chart together/)
       assert.equal(requests.length, 0)
       await get('copyChart').onclick()
       assert.equal(get('chartURL').value, 'https://example.test/app#chart=SOL:15m')
