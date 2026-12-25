@@ -156,7 +156,6 @@ const pages = [
 ]
 
 const linkTo = (symbol: Ticker) => `<a href="${marketPath(symbol)}">${symbol}</a>`
-const chartLink = (symbol: (typeof symbols)[number]) => `/app#chart=${symbol}:15m`
 const marketLinks = describeMarkets(linkTo)
 const copyButton = renderIcons(
   '<button id="copy" aria-label="Copy token address"><i data-i="copy"></i><i data-i="check"></i></button>',
@@ -181,7 +180,7 @@ const marketPages = listed.map((symbol) => {
     caption: name + ' price chart',
     title,
     description,
-    body: `<h1>${name} price chart</h1><!--quote--><a class="start" href="${chartLink(symbol)}">Open live chart</a><h2>Which ${symbol} is this?</h2><p>${token} The token address is <code>${assets[symbol].mint}</code>${copyButton}</p><h2>Where does the price come from?</h2><p>The live price follows one of the deepest ${symbol} trading pools on Solana. Candles and volume combine trades from every pool.${stock ? ' Older candles are adjusted for dividends and splits.' : ''} Prices are in USDC, counted as one dollar.</p><h2>Can I practice trading ${symbol}?</h2><p>Yes. <a href="/paper-trading">Paper trading</a> gives you $10,000 in simulated dollars, with no account or wallet.</p><h2>Other markets</h2><p class="others">${others.join('')}</p>`,
+    body: `<h1>${name} price chart</h1><!--quote--><a class="start" href="/app#chart=${symbol}:15m">Open live chart</a><h2>Which ${symbol} is this?</h2><p>${token} The token address is <code>${assets[symbol].mint}</code>${copyButton}</p><h2>Where does the price come from?</h2><p>The live price follows one of the deepest ${symbol} trading pools on Solana. Candles and volume combine trades from every pool.${stock ? ' Older candles are adjusted for dividends and splits.' : ''} Prices are in USDC, counted as one dollar.</p><h2>Can I practice trading ${symbol}?</h2><p>Yes. <a href="/paper-trading">Paper trading</a> gives you $10,000 in simulated dollars, with no account or wallet.</p><h2>Other markets</h2><p class="others">${others.join('')}</p>`,
   }
 })
 
@@ -192,7 +191,7 @@ const sketch = ({ main, other, dotted, ring }: (typeof drawings)[string]) =>
 // drawn as two round line ends, which keep their shape.
 const { main: known, other: unknown, ring: end } = drawings['paper-trading']
 const dot = `M${end.map((at) => at.toFixed(1)).join(' ')}h0`
-const missing = `<svg class="drawing" viewBox="0 60 600 300" preserveAspectRatio="none" aria-hidden="true"><path d="${unknown}" stroke-dasharray="0.1 8"/><path d="${known}"/><path class="ring" d="${dot}"/><path class="hole" d="${dot}"/></svg><h1>Nothing<br>to chart.</h1><div class="intro"><p>This page doesn’t exist, or it has moved.</p><div class="actions"><a class="start" href="/app">Open charts</a><a class="source" href="/">Go home</a></div><nav aria-label="Markets">${symbols.map((symbol) => `<a href="${chartLink(symbol)}">${symbol}</a>`).join('')}</nav></div>`
+const missing = `<svg class="drawing" viewBox="0 60 600 300" preserveAspectRatio="none" aria-hidden="true"><path d="${unknown}" stroke-dasharray="0.1 8"/><path d="${known}"/><path class="ring" d="${dot}"/><path class="hole" d="${dot}"/></svg><h1>Nothing<br>to chart.</h1><div class="intro"><p>This page doesn’t exist, or it has moved.</p><div class="actions"><a class="start" href="/app">Open charts</a><a class="source" href="/">Go home</a></div></div>`
 
 // Browsers, Cloudflare and link previews keep images by address. A new drawing needs a new one.
 const versioned = (name: string, image: string | Buffer) =>

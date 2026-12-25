@@ -134,20 +134,6 @@ h2 {
   stroke: var(--bg);
   stroke-width: 8;
 }
-.missing nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 20px;
-  margin-top: 16px;
-  font-size: 0.925rem;
-  color: var(--quiet);
-}
-.missing nav a {
-  padding: 10px 0;
-}
-.missing nav a:hover {
-  color: var(--ink);
-}
 .story {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);

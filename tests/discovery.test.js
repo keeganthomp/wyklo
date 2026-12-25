@@ -146,7 +146,7 @@ test('a reader without JavaScript gets the full list of markets and tools from t
   assert.ok(parseChart(link))
 })
 
-test('an unknown address answers 404 with a page that leads back to every chart', async () => {
+test('an unknown address answers 404 with a page that leads back to the charts', async () => {
   for (const path of ['/nope', '/markets/nope', '/room/UNKNOWN/15m', '/' + missingPage]) {
     const response = await get(path)
     assert.equal(response.status, 404, path)
@@ -156,8 +156,6 @@ test('an unknown address answers 404 with a page that leads back to every chart'
     assert.doesNotMatch(page, /rel="canonical"/)
     // The page answers at any depth, so relative links would break.
     assert.doesNotMatch(page, /(href|src)="(?!\/)/)
-    const charts = Array.from(page.matchAll(/#chart=([^"]+)/g), ([, link]) => parseChart(link)?.symbol)
-    assert.deepEqual(charts, symbols)
   }
   assert.equal(await (await get('/api/nope')).text(), '')
 })
