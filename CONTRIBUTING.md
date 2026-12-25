@@ -11,7 +11,21 @@ npm ci --ignore-scripts
 npm run check
 ```
 
-The [README](README.md#develop) covers the local preview and [where to make changes](README.md#where-to-make-changes). [AGENTS.md](AGENTS.md) has the conventions, for people as well as coding agents.
+The [README](README.md#develop) covers the local preview and [the architecture page](docs/architecture.md#where-to-make-changes) says where to make changes. [AGENTS.md](AGENTS.md) has the conventions, for people as well as coding agents.
+
+## What the checks cover
+
+`npm run check` runs the following checks in order. GitHub Actions runs the same command on pull requests and pushes to `main`. CI also runs the PostgreSQL integration tests, production dependency audit, Docker build and Terraform validation with mock plans. Run `npm run format` to apply formatting locally.
+
+| Command                          | Checks                                                                                                                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run typecheck`              | Strict TypeScript for browser, Worker and Node tooling. Missing returns, unused locals and unused parameters fail the check.                                                   |
+| `npm run lint`                   | Oxlint with warnings treated as errors, including shadowed variables, duplicate imports, circular dependencies, explicit `any` and type suppression comments.                  |
+| `npm run unused`                 | Knip follows production, tool and test entry points to find unused files, exports, class members, types and dependencies. Review dynamic imports before deleting flagged code. |
+| `npm run format:check`           | Prettier verifies source, tests, configuration and docs.                                                                                                                       |
+| `npm test`                       | Offline tests run against the source with simulated provider responses, temporary signing keys and SQLite. Room tests run when the Firestore emulator is up, as it is in CI.   |
+| `npm run build`                  | esbuild produces the Worker and reports gzipped startup size. `npm run build:cloud` builds the Node version.                                                                   |
+| `node scripts/check-secrets.mjs` | Checks the working tree, Git history and both builds for common credential patterns. Manual review is still required before a public release.                                  |
 
 ## Open a pull request
 
