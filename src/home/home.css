@@ -86,7 +86,6 @@ h2 {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  --axis: 80px;
   --rise: 74px;
   --gap: 30px;
   visibility: hidden;
@@ -98,28 +97,90 @@ h2 {
 #plot.drawn {
   visibility: visible;
 }
-/* Candles drawn by the server, where the chart in chart.ts will draw them once it runs. */
+/* The chart as drawn by the server, where chart.ts will draw it once it runs. */
+#snapshot {
+  font:
+    12px/22px Inter,
+    sans-serif;
+  letter-spacing: 0;
+  color: var(--quiet);
+}
+#snapshot,
+#snapshot :is(div, i, svg, b, p) {
+  position: absolute;
+}
 #snapshot,
 #snapshot div {
-  position: absolute;
   inset: 0;
 }
-#snapshot {
+#snapshot > div {
+  /* Wicks land on whole screen pixels, on the same ones the chart picks. */
+  --end: round(max(var(--gap), 4.489%) + 0.499px, var(--pixel, 1px));
   right: var(--axis);
   bottom: 31px;
 }
 #snapshot i {
-  position: absolute;
-  inset: 0 calc(round(max(var(--gap), 4.489%), 1px) + var(--back) * var(--slice)) 0 auto;
+  inset: 0 calc(var(--end) + var(--back) * var(--slice)) 0 auto;
   width: var(--slice);
 }
 #snapshot svg {
-  position: absolute;
   left: 0;
-  top: min(21%, var(--rise));
   width: 100%;
-  height: calc(87% - min(21%, var(--rise)) - 22px);
   overflow: visible;
+}
+#snapshot svg,
+#snapshot .prices {
+  top: min(21%, var(--rise));
+  height: calc(87% - min(21%, var(--rise)) - 22px);
+}
+#snapshot b {
+  font-weight: inherit;
+}
+#snapshot .prices b {
+  right: calc(9px - var(--axis));
+  margin-top: -11px;
+}
+/* The line across at the current price, with the price at its end. */
+#snapshot p {
+  --tone: var(--up);
+  width: 100%;
+  height: 1px;
+  margin: -0.5px 0 0;
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--tone) 69%, transparent) 0 2px,
+    transparent 2px 6px
+  );
+}
+#snapshot p.negative {
+  --tone: var(--down);
+}
+#snapshot .prices p b {
+  right: calc(2px - var(--axis));
+  width: calc(var(--axis) - 2px);
+  margin-top: -10.5px;
+  border-radius: 4px;
+  color: var(--bg);
+  background: var(--tone);
+  text-align: center;
+  font-weight: 500;
+}
+#snapshot .times {
+  overflow: hidden;
+  bottom: -31px;
+}
+#snapshot .times b {
+  bottom: 4px;
+  right: calc(var(--end) + var(--back) * var(--spacing) - 30.5px);
+  width: 60px;
+  text-align: center;
+}
+#snapshot::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 30px;
+  height: 1px;
+  background: var(--raise);
 }
 #snapshot .volume {
   top: 87%;
@@ -134,26 +195,50 @@ h2 {
 #snapshot .volume path {
   stroke: none;
 }
-#snapshot .phone {
+#snapshot :is(.phone, .monitor) {
   display: none;
 }
 #plot > canvas {
-  transition: opacity 0.35s ease-out;
+  letter-spacing: 0;
+  transition: opacity 0.2s linear;
+}
+#plot.touched > canvas {
+  transition: none;
 }
 #plot:not(.shown) > canvas {
   opacity: 0;
 }
 @media (max-width: 569px) {
   #plot {
-    --axis: 74px;
     --rise: 59px;
     --gap: 24px;
+  }
+  #snapshot {
+    font-size: 11px;
   }
   #snapshot .phone {
     display: block;
   }
-  #snapshot .wide {
+  #snapshot .laptop {
     display: none;
+  }
+}
+@media (min-width: 1640px) {
+  #snapshot .laptop {
+    display: none;
+  }
+  #snapshot .monitor {
+    display: block;
+  }
+}
+@media (min-resolution: 2dppx) {
+  #snapshot {
+    --pixel: 0.5px;
+  }
+}
+@media (min-resolution: 3dppx) {
+  #snapshot {
+    --pixel: calc(1px / 3);
   }
 }
 #quote,
@@ -176,7 +261,7 @@ h2 {
   font-weight: 500;
   transition: color 0.3s ease-out;
 }
-#plot:not(.live) #price {
+#plot.stale #price {
   color: var(--gray);
 }
 #quote span:first-child {
@@ -638,8 +723,16 @@ footer {
      stays smooth while scripts load. */
   #snapshot i {
     transform-origin: 50% 87%;
-    animation: rise 0.6s calc((1 - var(--back) / var(--slices)) * 0.3s - 0.08s)
+    animation: rise 0.42s calc((1 - var(--back) / var(--slices)) * 0.16s - 0.05s)
       cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  #snapshot p {
+    animation: arrive 0.3s 0.12s ease-out backwards;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+    }
   }
   @keyframes rise {
     from {

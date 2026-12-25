@@ -14,6 +14,7 @@ import { marketRoutes, type MarketData } from './market/routes.ts'
 import { drawHome, marketQuote } from './market/page.ts'
 import { marketPath, symbols } from '../src/market/assets.ts'
 import { encodeHistory, firstChart } from '../src/market/feed.ts'
+import { frames, latestCandle } from '../src/market/timeline.ts'
 import { traffic } from '../src/shared/limits.ts'
 import { apiOrigin, siteOrigin } from '../src/shared/hosts.ts'
 
@@ -24,6 +25,8 @@ interface App {
 const compress = promisify(gzip)
 const quoted = new Map(symbols.map((symbol) => [marketPath(symbol), symbol]))
 const quoteWaitMs = 2000
+// The homepage has to feel instant, so it waits less.
+const homeWaitMs = 250
 const security = (connect: string[]) => ({
   'content-security-policy': [
     "default-src 'self'",
@@ -120,6 +123,14 @@ export function createAppServer(
     const late = wait(quoteWaitMs, undefined, { ref: false })
     const history = await Promise.race([market.history.read(symbol, '1D').catch(() => undefined), late])
     return history ? marketQuote(symbol, history) : ''
+  }
+  // After a quiet spell the newest candles are missing, and would shift the chart as they arrived.
+  async function homeChart({ history }: MarketData) {
+    const { symbol, frame } = firstChart
+    const kept = history.held(symbol, frame)
+    if (kept && kept.bars.at(-1)![0] >= latestCandle(Date.now() / 1000, frames[frame])) return kept
+    const late = wait(homeWaitMs, kept, { ref: false })
+    return Promise.race([history.read(symbol, frame).catch(() => kept), late])
   }
   const liveTrading = requested && !('rooms' in env)
   const hasRooms = 'rooms' in env
@@ -283,7 +294,11 @@ export function createAppServer(
       const isHome = path === '/'
       // The app reads a chart that is past due again. The homepage shows it until then.
       const chart =
-        isApp || isHome ? market?.history.held(firstChart.symbol, firstChart.frame, isApp) : undefined
+        market && isHome
+          ? await homeChart(market)
+          : isApp
+            ? market?.history.held(firstChart.symbol, firstChart.frame, true)
+            : undefined
       const entry = zipped ? compressed.get(path) : undefined
       let body = entry?.origin === origin && entry.chart === chart ? entry.body : undefined
       let encoded = !!body

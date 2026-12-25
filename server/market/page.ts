@@ -1,10 +1,10 @@
 import type { Ticker } from '../../src/market/assets.ts'
-import { autoRange } from '../../src/chart/autoscale.ts'
 import { candleWidths } from '../../src/chart/controls.ts'
-import { layouts, sliceSize } from '../../src/home/snapshot.ts'
+import { timeLabels } from '../../src/chart/time-axis.ts'
+import { layouts, pageFit, pageTicks, sliceSize } from '../../src/home/snapshot.ts'
 import { firstChart } from '../../src/market/feed.ts'
 import { stats as summary } from '../../src/market/market.ts'
-import { candleIndex, dayMs, daySeconds, type Candle } from '../../src/market/timeline.ts'
+import { candleIndex, dayMs, daySeconds, frames, type Candle } from '../../src/market/timeline.ts'
 import { creditLink } from '../../src/shared/credit.ts'
 import { compact, dayChange, percent, price, tone as sign } from '../../src/shared/format.ts'
 import type { History } from './history.ts'
@@ -85,20 +85,23 @@ export function marketQuote(symbol: Ticker, { bars, updated }: History, now = Da
   return `<section class="quote" data-symbol="${symbol}"><p><b id="price">${price(symbol, close)}</b>${since}</p><p class="asof" id="asof">As of <time datetime="${new Date(updated).toISOString()}">${clock.format(updated)} UTC</time></p><a href="/app#chart=${symbol}:1D" aria-label="Open the ${symbol} chart">${drawing(symbol, visible)}</a><p class="span"><span>${day(visible[0])}</span>${creditLink}<span>${day(last)}</span></p><dl>${stats}</dl></section>`
 }
 
-// Candles in the page itself, so they arrive with the first paint. The scale is worked out as the
+// The chart in the page itself, so it arrives with the first paint. The scale is worked out as the
 // chart does it, and home.css stretches the drawing to the height the chart will have. A few
 // candles share each slice, which the browser can move without redrawing it.
 function snapshot(name: keyof typeof layouts, bars: Candle[]) {
-  const { spacing, fits, reach, sent } = layouts[name]
+  const { symbol, frame } = firstChart
+  const layout = layouts[name]
+  const { spacing, axis, times, fits, sent } = layout
   const tall = 1000
   const end = bars.length
-  const { mid, span, maxV } = autoRange(bars, [], false, Math.max(0, end - fits), end, reach)
+  const fit = pageFit(bars, layout)
+  const { mid, span, maxV } = fit
   const body = candleWidths(spacing)[1]
   const scale = (value: number) => tall * (0.5 - (value - mid) / span)
   const wide = sliceSize * spacing
   // Half a pixel over, so wicks land on whole ones.
   const draw = (kind: string, { up, down }: Record<'up' | 'down', string>) =>
-    `<svg class="${kind}" viewBox="0.5 0 ${wide} ${tall}" preserveAspectRatio="none"><path class="positive" d="${up}"/><path class="negative" d="${down}"/></svg>`
+    `<svg class="${kind}" viewBox="-0.5 0 ${wide} ${tall}" preserveAspectRatio="none"><path class="positive" d="${up}"/><path class="negative" d="${down}"/></svg>`
   let slices = ''
   // Count from the newest candle, which sits in the same place on every screen.
   for (let back = 0; back * sliceSize < Math.min(sent, end); back++) {
@@ -113,7 +116,18 @@ function snapshot(name: keyof typeof layouts, bars: Candle[]) {
     const candles = candlePaths(slice, spacing, (body - 1) / 2, scale)
     slices += `<i style="--back:${back}">${draw('candles', candles)}${draw('volume', volume)}</i>`
   }
-  return `<div class="${name}" style="--slice:${wide}px;--slices:${Math.ceil(fits / sliceSize)}">${slices}</div>`
+  const [, open, , , close] = bars[end - 1]
+  const place = (value: number) => `style="top:${Number((scale(value) / tall) * 100).toFixed(2)}%"`
+  const prices = pageTicks(layout, fit, close).map((at) => `<b ${place(at)}>${price(symbol, at)}</b>`)
+  const hours = timeLabels(
+    Math.max(0, end - sent),
+    end - 1,
+    frames[frame],
+    (times / spacing) * frames[frame],
+    (i) => bars[i][0],
+  ).map(([i, text]) => `<b style="--back:${end - i - 0.5}">${text}</b>`)
+  const now = `<p class="${close >= open ? 'positive' : 'negative'}" ${place(close)}><b>${price(symbol, close)}</b></p>`
+  return `<div class="${name}" style="--axis:${axis}px;--spacing:${spacing}px;--slice:${wide}px;--slices:${Math.ceil(fits / sliceSize)}">${slices}<div class="times">${hours.join('')}</div><div class="prices">${prices.join('')}${now}</div></div>`
 }
 
 export function drawHome(page: string, { bars, updated }: History, now = Date.now()) {
@@ -124,7 +138,7 @@ export function drawHome(page: string, { bars, updated }: History, now = Date.no
     .replace('id="plot"', 'id="plot" class="drawn"')
     .replace(
       'aria-hidden="true"></div>',
-      `aria-hidden="true">${snapshot('phone', bars)}${snapshot('wide', bars)}</div>`,
+      `aria-hidden="true">${(['phone', 'laptop', 'monitor'] as const).map((name) => snapshot(name, bars)).join('')}</div>`,
     )
     .replace('id="price">', `id="price">${price(firstChart.symbol, quote.price)}`)
     .replace('id="change">', `id="change" class="${sign(change)}">${percent(change)}`)

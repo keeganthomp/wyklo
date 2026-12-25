@@ -12,7 +12,7 @@ import {
   frames,
 } from '../market/timeline.ts'
 import { palette } from '../shared/palette.ts'
-import { autoRange } from './autoscale.ts'
+import { autoRange, stepFor, type Fit } from './autoscale.ts'
 import {
   brushOutside,
   brushPreview,
@@ -130,12 +130,6 @@ function clearLabelSpace(o: Context, left: number, width: number, y: number, lab
     }
   }
 }
-// The next round step, never finer than the smallest price shown or between two of them.
-function stepFor(least: number, tick: number) {
-  const n = Math.max(least, tick)
-  const m = 10 ** Math.floor(Math.log10(n))
-  return [1, 2, 2.5, 5, 10].find((k) => k * m >= n && (k !== 2.5 || m > 2 * tick))! * m
-}
 function canvas(el: HTMLCanvasElement, w: number, h: number, dpr: number) {
   el.width = Math.round(w * dpr)
   el.height = Math.round(h * dpr)
@@ -152,6 +146,15 @@ type Panel = 'rsi' | 'macd'
 const panelTypes: Panel[] = ['rsi', 'macd']
 const legendOrder: Study[] = ['fast', 'slow', 'sma', 'vwap', 'bands', 'volume']
 
+// What a drawing made before the chart's size is known has to settle. All of it follows from the
+// width at most. The scale always takes in this many candles, and looks this far past them.
+export interface PageLayout {
+  spacing: number
+  axis: number
+  fits: number
+  reach: number
+  ticks(fit: Fit, price: number): number[]
+}
 interface ChartEvents {
   level?(value?: number): void
   unavailable?(frame: Frame): void
@@ -168,8 +171,8 @@ export class Chart {
   readonly opts: ChartOptions
   readonly events: ChartEvents
   // Set where the chart is part of a longer page. An upright scroll then moves the page and not
-  // the zoom, and candles start this far apart, so they line up with the ones the page came with.
-  readonly inPage?: { spacing(width: number): number }
+  // the zoom, and everything sits where the drawing the page came with has it.
+  readonly inPage?: (width: number) => PageLayout
   readonly el = $('plot')
   readonly legend = $('legend')
   readonly latest = $('return')
@@ -256,6 +259,8 @@ export class Chart {
   declare start: number
   declare visible: number
   declare axis: number
+  // The prices in view before anyone stretches or moves them.
+  declare fit: Fit
   declare panelHeight: number
   panelLeft = 16
   declare size: number
@@ -557,7 +562,7 @@ export class Chart {
   // Until someone zooms, candles are a whole number of screen pixels apart, so every gap matches.
   private evenCount(width: number, small: boolean) {
     const spacing =
-      this.inPage?.spacing(this.w) ??
+      this.inPage?.(this.w).spacing ??
       this.align(spacingFor(width, clamp(width / 10.3, small ? 42 : 72, 136)))
     return countFor(width, spacing)
   }
@@ -569,7 +574,8 @@ export class Chart {
     if (this.axisChars < this.lastPrice.length) {
       this.axisChars = this.lastPrice.length
       const sample = this.lastPrice.replace(/\d/g, '0')
-      this.axis = Math.max(small ? 55 : 72, Math.ceil(c.measureText(sample).width) + 16)
+      this.axis =
+        this.inPage?.(w).axis ?? Math.max(small ? 55 : 72, Math.ceil(c.measureText(sample).width) + 16)
     }
     const W = w - this.axis
     return {
@@ -593,7 +599,8 @@ export class Chart {
     const times: number[] = []
     for (const [i, text] of timeLabels(first, last, interval, spacing, time)) {
       const px = this.hairAt(x(i)) + this.hair / 2
-      if (px < 20 || px > W - 16) continue
+      // In a page the chart runs off the edge of the screen, and so can a label.
+      if (px < (this.inPage ? -20 : 20) || px > W - 16) continue
       if (this.opts.grid) this.upright(c, px, H, grid)
       label(c, text, px, H + 16, quiet, 'center')
       times.push(px)
@@ -685,8 +692,10 @@ export class Chart {
     const vol = this.volume && h >= 155 ? bottom * 0.13 : 0
     const top = Math.min(bottom * 0.21, small ? 59 : 74)
     const bh = Math.max(5, bottom - vol - top - 22)
-    const reach = Math.min(bh, W) / (4 * dx)
-    const fit = autoRange(bars, this.bounds, opts.log, start, start + W / dx, reach, newest)
+    const page = this.inPage?.(w)
+    const reach = page?.reach ?? Math.min(bh, W) / (4 * dx)
+    const from = page ? Math.min(start, start + count - page.fits) : start
+    const fit = autoRange(bars, this.bounds, opts.log, from, start + W / dx, reach, newest)
     const span = fit.span / this.scale
     const mid = fit.mid + span * this.panY
     const maxV = fit.maxV
@@ -709,6 +718,7 @@ export class Chart {
       start,
       visible: count,
       priceHeight: bh,
+      fit,
       bottom,
     })
     this.awaitingProjection = false
@@ -727,8 +737,19 @@ export class Chart {
     // Prices bunch up toward the top of a log scale, so the step there has to grow with them.
     const stepAt = (p: number) =>
       stepFor(opts.log ? value(y(p) - gap) - p : ((high - low) * gap) / bottom, tick)
+    const mark = (at: number, py: number) => {
+      labels.push(py)
+      if (this.ticks.size > 128) this.ticks.clear()
+      if (!this.ticks.has(at)) this.ticks.set(at, price(sym, at))
+      label(c, this.ticks.get(at)!, w - 9, py, quiet, 'right')
+    }
     let step = stepAt(low)
-    if (Number.isFinite(step) && step > 0) {
+    if (page) {
+      for (const at of page.ticks({ mid, span }, newest[4])) {
+        const py = y(at)
+        if (py >= 10 && py <= bottom - 8) mark(at, py)
+      }
+    } else if (Number.isFinite(step) && step > 0) {
       for (let p = Math.ceil(low / step) * step, j = 0; p <= high && j++ < 60;) {
         const at = p
         if (opts.log) step = stepAt(p)
@@ -737,12 +758,7 @@ export class Chart {
         // Zooming out can put empty space below zero. A price never goes there.
         if (at <= 0 || py < 10 || py > bottom - 8) continue
         if (opts.grid) this.across(c, py, W, grid)
-        if (badge === undefined || Math.abs(py - badge) > 20) {
-          labels.push(py)
-          if (this.ticks.size > 128) this.ticks.clear()
-          if (!this.ticks.has(at)) this.ticks.set(at, price(sym, at))
-          label(c, this.ticks.get(at)!, w - 9, py, quiet, 'right')
-        }
+        if (badge === undefined || Math.abs(py - badge) > 20) mark(at, py)
       }
     }
     this.timeLabels = this.paintTimes(W, H, first, last, dx, x, (i) => bars[i][0])

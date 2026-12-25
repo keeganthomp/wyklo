@@ -1,5 +1,18 @@
 import type { Candle } from '../market/timeline.ts'
 
+// The next round step, never finer than the smallest price shown or between two of them.
+export function stepFor(least: number, tick: number) {
+  const n = Math.max(least, tick)
+  const m = 10 ** Math.floor(Math.log10(n))
+  return [1, 2, 2.5, 5, 10].find((k) => k * m >= n && (k !== 2.5 || m > 2 * tick))! * m
+}
+
+// The middle of the prices in view, and how far they spread.
+export interface Fit {
+  mid: number
+  span: number
+}
+
 // Blend the fits of nested windows, starting with the visible candles. All fits
 // contain the visible wicks and overlays. An extreme just outside either edge
 // gains weight continuously as it approaches, even when panning in reverse.
