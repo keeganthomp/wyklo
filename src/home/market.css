@@ -27,7 +27,7 @@
   font-size: 0.9rem;
   color: var(--quiet);
 }
-.quote a {
+.quote > a {
   display: block;
   margin-top: 2rem;
 }
@@ -46,6 +46,13 @@
   margin-top: 10px;
   font-size: 0.85rem;
   color: var(--quiet);
+}
+.guide .dataCredit {
+  color: var(--faint);
+  text-decoration: none;
+}
+.guide .dataCredit:hover {
+  color: var(--ink);
 }
 .quote dl {
   display: grid;

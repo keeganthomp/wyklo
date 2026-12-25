@@ -5,6 +5,7 @@ import { assets, listed, marketPath, nameParts, symbols, type Ticker } from '../
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 import { missingPage, repository, siteOrigin } from '../src/shared/hosts.ts'
+import { dataCredit } from '../src/shared/credit.ts'
 import { roomSize, roomTime } from '../src/shared/limits.ts'
 import { renderIcons } from '../src/ui/icons.ts'
 import { card, drawings, icon } from './cards.ts'
@@ -428,7 +429,7 @@ ${links(pages.filter((p) => !('sections' in p)))}
 
 ## Markets
 
-Each page includes the latest price, change and volume in its HTML, with the time they were read.
+Each page includes the latest price, change and volume in its HTML, with the time they were read. ${dataCredit}.
 
 ${links(marketPages)}
 

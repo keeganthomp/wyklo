@@ -26,6 +26,8 @@ The command picks the most traded verified token, or the one whose address you p
 
 [server/market/index.ts](server/market/index.ts) is the only place that picks providers. Implement `LiveSource` or `HistorySource` from [source.ts](server/market/source.ts) in its own file and name it there. The browser only talks to Wyklo's server. Jupiter is for quoting and executing swaps, never for charts.
 
+Candles and volume need a visible “Data by Birdeye” wherever they appear, including saved images. Use [credit.ts](src/shared/credit.ts), and change it if the history provider changes.
+
 ## Change the trading vault
 
 [programs/vault](programs/vault) is a Lean program that will hold people's money. Run `programs/vault/check.sh` after any change to it, and `npm test` in [infra/kora](infra/kora) after a change to either. Add an attack to the tests for every check you add, keep the theorems in `Vault/Proofs` saying what the README claims, and raise a number in `tests/src/costs.rs` only on purpose. Neither is part of `npm run check`, but CI runs both. Never deploy the vault to mainnet.

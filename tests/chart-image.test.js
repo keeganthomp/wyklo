@@ -48,8 +48,8 @@ test('PNG uses the market and visible drawings only, at the chart’s pixel dens
     ],
   )
   assert.deepEqual(
-    ctx.fillText.mock.calls.slice(-3).map((call) => call.arguments[0]),
-    ['SOL/USD', '15m', 'Wyklo'],
+    ctx.fillText.mock.calls.slice(-4).map((call) => call.arguments[0]),
+    ['SOL/USD', '15m', 'Wyklo', 'Data by Birdeye'],
   )
   chart.hidden = true
   ctx.drawImage.mock.resetCalls()

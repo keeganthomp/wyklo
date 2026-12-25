@@ -60,4 +60,4 @@ Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](C
 
 ## License
 
-[MIT](LICENSE) covers Wyklo's original code. See the [Inter font license](public/inter-license.txt) and [bundled package notices](public/third-party.txt). Builds serve these at `/license.txt`, `/inter-license.txt` and `/third-party.txt`. External services and market data have their own terms. Review the terms for [Jupiter](https://developers.jup.ag/docs/legal/sdk-api-license-agreement), Helius and Birdeye before using or distributing data.
+[MIT](LICENSE) covers Wyklo's original code. See the [Inter font license](public/inter-license.txt) and [bundled package notices](public/third-party.txt). Builds serve these at `/license.txt`, `/inter-license.txt` and `/third-party.txt`. External services and market data have their own terms. Review the terms for [Jupiter](https://developers.jup.ag/docs/legal/sdk-api-license-agreement), Helius and Birdeye before using or distributing data. Keep the “Data by Birdeye” credit wherever its data appears.
