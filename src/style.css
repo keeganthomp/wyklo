@@ -2558,7 +2558,11 @@ dialog[open][inert]::backdrop {
   font-weight: 500;
   margin-left: -2px;
 }
-#share.unread:after {
+#alerts {
+  position: relative;
+}
+#share.unread:after,
+#alerts.unread:after {
   content: '';
   position: absolute;
   top: 3px;
@@ -2567,6 +2571,10 @@ dialog[open][inert]::backdrop {
   width: 6px;
   height: 6px;
   border-radius: 50%;
+}
+#alerts.unread:after {
+  top: 6px;
+  right: 7px;
 }
 .peers {
   pointer-events: none;

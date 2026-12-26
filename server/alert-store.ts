@@ -7,7 +7,7 @@ import {
   type DocumentSnapshot,
 } from '@google-cloud/firestore'
 import { dayMs } from '../src/market/timeline.ts'
-import { type AlertEvent, type AlertRule, type AlertSync } from '../src/shared/alert.ts'
+import { sameTarget, type AlertEvent, type AlertRule, type AlertSync } from '../src/shared/alert.ts'
 import { isPositive } from '../src/shared/checks.ts'
 import { isSubscription, type Subscription, type SyncRequest } from './alert-api.ts'
 import { atomic } from './atomic.ts'
@@ -72,11 +72,6 @@ function take(now: number, next: number, spacing: number, burst: number) {
 }
 function sameSubscription(a: Subscription, b: Subscription) {
   return a.endpoint === b.endpoint && a.keys.auth === b.keys.auth && a.keys.p256dh === b.keys.p256dh
-}
-function sameRule(a: AlertRule, b: AlertRule) {
-  return (
-    a.id === b.id && a.s === b.s && a.above === b.above && a.target === b.target && a.amount === b.amount
-  )
 }
 function active(state: Device) {
   return state.rules.filter((rule) => !state.events.some((event) => event.id === rule.id))
@@ -168,7 +163,7 @@ export function alertStore(db: Firestore, clock: () => number = () => Date.now()
       const prior = new Map(state?.rules.map((r) => [r.id, r]))
       for (const rule of rules) {
         const old = prior.get(rule.id)
-        if (old && !sameRule(old, rule)) throw new Response(null, { status: 409 })
+        if (old && !sameTarget(old, rule)) throw new Response(null, { status: 409 })
       }
       if (state && revision === state.revision) {
         if (

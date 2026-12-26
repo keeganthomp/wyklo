@@ -40,6 +40,8 @@ type ElementFor<K> = K extends InputId
 
 // The narrow layout in style.css.
 export const phoneQuery = '(max-width: 800px)'
+// Focusing a field here raises no on-screen keyboard.
+export const hasKeyboard = () => !matchMedia('(pointer: coarse)').matches
 export const touchQuery = phoneQuery + ', (pointer: coarse)'
 // What the server says about this deployment. See server/http.ts.
 export const pageSetting = (name: 'paper-only' | 'locked-rooms' | 'alerts-key' | 'feedback') =>

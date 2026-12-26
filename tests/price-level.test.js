@@ -674,6 +674,9 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     counts(1)
     assert.equal(network.mock.callCount(), 0)
   })
+  // Those prices also reached the alert.
+  await t.waitFor(() => assert.equal(get('alerts').ariaLabel, 'Price alerts, 1 new'))
+  assert.equal(get('toast').textContent, 'BONK rose to $0.000012345')
 
   await t.test(
     'Manage confirms a grouped price once and discards an edit after a cross-tab update',

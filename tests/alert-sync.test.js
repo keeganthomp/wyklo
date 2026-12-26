@@ -246,7 +246,7 @@ test('a stale tab reads another tab’s committed opt-out before sending any new
 test('busy lock, conflict and temporary outage back off, retry latest revision and merge exactly once', async (t) => {
   const { store, push, locks, requests, tick, reply } = await setup(t)
   const hit = rule()
-  const rearmed = rule({ waiting: true })
+  const rearmed = rule({ target: 60, waiting: true })
   await store.add(hit)
   await store.add(rearmed)
   await push.toggle()
@@ -265,7 +265,7 @@ test('busy lock, conflict and temporary outage back off, retry latest revision a
   reply.mock.mockImplementationOnce(async () => new Response(null, { status: 503 }))
   await tick(1)
   assert.equal(requests[1].revision, revision + 1)
-  const late = rule()
+  const late = rule({ target: 70 })
   await store.add(late)
   await tick(9999)
   assert.equal(requests.length, 2)
