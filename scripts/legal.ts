@@ -51,7 +51,7 @@ export const legal = [
       ],
       [
         'Who can use it',
-        'You must be at least 18 and allowed to use a service like this where you live. To trade live, that includes buying and selling these tokens, and neither you nor your wallet may be on a sanctions list or in a place under sanctions.',
+        'You must be at least 18 and allowed to use a service like this where you live. To trade live, that includes buying and selling these tokens, and neither you nor your wallet may be on a sanctions list or in a place under sanctions. We block wallets on the US sanctions list.',
       ],
       [
         'Fair use',
@@ -110,7 +110,7 @@ export const legal = [
       ],
       [
         'When you trade live',
-        'Your wallet’s public address goes to our server to read your balances. When you approve an order, our server also receives the signed order, its market, side and size, and passes the signed order on to Jupiter.',
+        'Your wallet’s public address goes to our server to read your balances and to check it against the US sanctions list, which happens on our server. When you approve an order, our server also receives the signed order, its market, side and size, and passes the signed order on to Jupiter.',
         'To make sure no order is sent twice, we store coded fingerprints of it, its public transaction signature and the time. They are deleted automatically after seven days, usually within another day. We don’t store your address or the size, but anyone can look up a signature.',
         'Trades happen on a public blockchain. Anyone can see your address, its balances and every trade, permanently, and nobody can delete them. Your wallet app has its own privacy policy.',
       ],
