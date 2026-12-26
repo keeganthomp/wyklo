@@ -784,7 +784,7 @@ export function attach(
     entry.removeAttribute('aria-expanded')
     entry.removeAttribute('aria-controls')
     entry.setAttribute('aria-label', 'Share')
-    entry.removeAttribute('title')
+    entry.title = 'Share'
     entry.setAttribute('aria-haspopup', 'dialog')
     // Detach the session immediately, but let the outgoing panel finish sliding.
     const exits = panel.getAnimations()

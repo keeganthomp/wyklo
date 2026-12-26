@@ -502,18 +502,28 @@ export function bindTicket(chart: Chart, market: Market) {
     mode.onpointerenter = () => void loadLive().catch(() => {})
   }
   on('wallet', livePortfolio)
+  // The ticket names the money it uses before any order. A market that Live can't trade says so, and
+  // only the person ever changes the mode.
+  function showMode(s = market.symbol) {
+    const only = !paperOnly && !tradable(s)
+    dropdown('mode', only ? 'Paper only' : paper ? 'Paper' : 'Live')
+    mode.disabled = only
+    mode.setAttribute(
+      'aria-label',
+      only
+        ? s + ' is paper only'
+        : paper
+          ? 'Paper trading. Switch to Live'
+          : 'Live trading. Switch to Paper',
+    )
+  }
   function setMode(isPaper: boolean) {
     paper = isPaper
     save('live', !paper)
     live?.stop()
     pendingFill = undefined
     tradePanel.toggleAttribute('data-live', !paper)
-    $('liveMark').hidden = $('mobileLive').hidden = paper
-    dropdown('mode', paper ? 'Paper' : 'Live')
-    mode.setAttribute(
-      'aria-label',
-      paper ? 'Paper trading. Switch to Live' : 'Live trading. Switch to Paper',
-    )
+    showMode()
     // Clear the draft before any live quote can start.
     beforeLevel = undefined
     $('limit').value = ''
@@ -532,6 +542,7 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   // Pick up where the last visit left off, or go straight to a real order from a wallet's own browser.
   function resumeMode(open: boolean) {
+    showMode()
     if (paperOnly || __INSTANT__) return
     if (open || read('live', false)) setMode(false)
     if (open) openOrder(true)
@@ -751,6 +762,7 @@ export function bindTicket(chart: Chart, market: Market) {
     fraction = 0
     $('amount').value = ''
     $('limit').value = limit ? groupDecimal(marketPrice(s)) : ''
+    showMode(s)
   }
   return {
     history,

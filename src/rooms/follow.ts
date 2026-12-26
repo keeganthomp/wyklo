@@ -31,7 +31,8 @@ export function roomView(
   function align() {
     if (!pending || !latest || blocked() || chart.sym !== latest.symbol || chart.frame !== latest.frame)
       return
-    pending = !applyBounds(chart, latest.bounds)
+    // A press stops the chart where it is, so keep at it until the chart has arrived.
+    pending = !applyBounds(chart, latest.bounds) || !!chart.motion
   }
   function toggle(enabled: boolean) {
     if (owner || enabled === following) return

@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import { chartImage } from '../src/chart/chart-image.ts'
 
 test('PNG uses the market and visible drawings only, at the chart’s pixel density', async (t) => {
+  // Whether drawings, and so their prices on the axis, were in what was copied.
+  const shown = []
   const ctx = {
-    drawImage: t.mock.fn(),
+    drawImage: t.mock.fn(() => shown.push(!chart.hidden)),
     fillText: t.mock.fn(),
     fillRect: t.mock.fn(),
     measureText: () => ({ width: 150 }),
@@ -27,6 +29,7 @@ test('PNG uses the market and visible drawings only, at the chart’s pixel dens
     o: { canvas: {} },
     fills: { layer: {} },
     room: { trades: [{}] },
+    paint: t.mock.fn(),
     paintDrawings: t.mock.fn(),
   }
   await chartImage(chart, 'Wyklo')
@@ -35,8 +38,12 @@ test('PNG uses the market and visible drawings only, at the chart’s pixel dens
     ctx.drawImage.mock.calls.map((call) => call.arguments[0]),
     [base],
   )
+  assert.deepEqual(shown, [false])
+  assert.equal(chart.hidden, undefined)
+  assert.equal(chart.paint.mock.callCount(), 2)
   ctx.drawImage.mock.resetCalls()
   const file = await chartImage(chart, 'Wyklo', true)
+  assert.deepEqual(shown.slice(1), [true, true])
   assert.equal(file.name, 'wyklo-SOL-15m.png')
   assert.equal(file.type, 'image/png')
   assert.deepEqual([canvas.width, canvas.height], [800, 728])

@@ -29,11 +29,17 @@ export function chartImage(chart: Chart, brand: string, drawings = false) {
   write(frame, left + pair + 10 * scale, palette.quiet)
   ctx.textAlign = 'right'
   write(brand, out.width - left, palette.ink, 540)
+  // Drawn prices sit on the axis, so leaving the drawings out has to leave those out too.
+  const { hidden } = chart
+  chart.hidden = hidden || !drawings
+  chart.paint()
   ctx.drawImage(base, 0, header)
-  if (drawings && !chart.hidden) {
+  if (!chart.hidden) {
     chart.paintDrawings()
     if (chart.ink) ctx.drawImage(chart.ink.canvas, 0, header)
   }
+  chart.hidden = hidden
+  chart.paint()
   // Where the live chart shows it, clear of the prices.
   ctx.font = `${12 * scale}px Inter, sans-serif`
   ctx.letterSpacing = '0px'

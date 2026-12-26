@@ -521,19 +521,22 @@ h2 {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   gap: clamp(48px, 8vw, 150px);
-  padding: 12svh var(--edge-space) 0;
+  padding: 5svh var(--edge-space) 0;
+  /* The drawing stays level with whichever step is being read. */
+  --step: clamp(320px, 46svh, 480px);
 }
 .figure {
   order: 1;
   position: sticky;
-  top: 0;
-  height: 100svh;
+  top: calc(50svh - var(--step) / 2);
+  height: var(--step);
   display: grid;
   align-items: center;
 }
 .drawing {
   display: block;
   width: 100%;
+  max-height: var(--step);
   overflow: visible;
   fill: none;
   stroke: var(--ink);
@@ -553,13 +556,10 @@ h2 {
   vector-effect: non-scaling-stroke;
 }
 .step {
-  min-height: 82svh;
+  min-height: var(--step);
   display: flex;
   flex-direction: column;
   justify-content: center;
-}
-.step:first-child {
-  min-height: 100svh;
 }
 .step p {
   max-width: 25rem;
@@ -573,7 +573,7 @@ h2 {
   color: var(--quiet);
 }
 #vault {
-  padding: 18svh var(--edge-space) 0;
+  padding: 9svh var(--edge-space) 0;
 }
 #vault p {
   font-size: 1.125rem;
@@ -656,7 +656,7 @@ h2 {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   gap: clamp(48px, 8vw, 150px);
-  padding: 18svh var(--edge-space) 16svh;
+  padding: 9svh var(--edge-space) 10svh;
 }
 details {
   interpolate-size: allow-keywords;
@@ -779,32 +779,28 @@ footer {
     font-size: 1.06rem;
   }
   .story {
+    --step: 38svh;
     display: block;
-    padding-top: 8svh;
+    padding-top: 3svh;
   }
   .figure {
     z-index: 1;
-    height: 46svh;
+    top: 0;
     background: linear-gradient(var(--bg) 86%, #08080900);
   }
   .figure .drawing {
-    max-height: 36svh;
+    max-height: 29svh;
   }
-  .step,
-  .step:first-child {
-    min-height: 50svh;
-    scroll-margin-top: 46svh;
+  .step {
+    scroll-margin-top: var(--step);
     justify-content: flex-start;
-    padding-top: 5svh;
-  }
-  .step:last-child {
-    min-height: 40svh;
+    padding-top: 3svh;
   }
   .step p {
     margin-top: 16px;
   }
   #vault {
-    padding-top: 10svh;
+    padding-top: 5svh;
   }
   #vault p {
     font-size: 1.06rem;
@@ -830,7 +826,7 @@ footer {
   }
   #faq {
     display: block;
-    padding: 12svh var(--edge-space) 10svh;
+    padding: 5svh var(--edge-space) 8svh;
   }
   #faq h2 {
     margin-bottom: 24px;

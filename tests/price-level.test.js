@@ -120,7 +120,10 @@ function page(t) {
   const viewport = { matches: true, addEventListener() {} }
   const wide = Object.assign(new EventTarget(), { matches: false })
   const globals = {
-    document: Object.assign(new EventTarget(), { getElementById: get, querySelector: () => null }),
+    document: Object.assign(new EventTarget(), {
+      getElementById: get,
+      querySelector: () => null,
+    }),
     window: new EventTarget(),
     matchMedia: (query) => (query.includes('1200px') ? wide : viewport),
     Node: { TEXT_NODE: 3 },
@@ -899,6 +902,46 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(get('preset50').getAttribute('aria-pressed'), 'false')
       assert.equal(get('amount').value, '')
       assert.equal(get('submit').disabled, true)
+      assert.equal(network.mock.callCount(), 0)
+    },
+  )
+
+  await t.test(
+    'a paper-only market says so in either mode, and only a tap changes the mode',
+    async (sheet) => {
+      const view = { sym: 'SOL', opts: {}, bars: [] }
+      const source = { symbol: 'SOL', quotes: {}, prepare: async () => {} }
+      const order = bindTicket(view, source)
+      order.resumeMode(false)
+      // What the ticket says, and which mode the ticket is really in.
+      const says = (mark, live) => {
+        assert.equal(get('mode').firstChild.nodeValue, mark)
+        assert.equal(get('tradePanel').hasAttribute('data-live'), live)
+        assert.equal(get('mode').disabled, mark === 'Paper only')
+      }
+      function open(symbol) {
+        order.switchMarket(symbol)
+        view.sym = source.symbol = symbol
+      }
+      says('Paper', false)
+      open('NVDA')
+      says('Paper only', false)
+      open('SOL')
+      says('Paper', false)
+      get('mode').onclick()
+      says('Live', true)
+      for (const symbol of ['NVDA', 'PUMP']) {
+        open(symbol)
+        says('Paper only', true)
+      }
+      get('buyNow').onclick()
+      await sheet.waitFor(() => assert.equal(get('submitLabel').textContent, 'Switch to Paper'))
+      get('submit').onclick()
+      says('Paper only', false)
+      assert.equal(saved.get('wyklo:live'), 'false')
+      get('tradePanel').close()
+      open('SOL')
+      says('Paper', false)
       assert.equal(network.mock.callCount(), 0)
     },
   )

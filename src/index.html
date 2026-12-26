@@ -35,12 +35,12 @@
       <button class="icon" id="settings" title="Settings" aria-label="Settings">
         <i data-i="settings"></i>
       </button>
-      <button id="newRoom" title="Chat and draw together, live" hidden>
-        <i data-i="people"></i>Start a room
-      </button>
-      <button id="share" aria-label="Share" aria-haspopup="dialog">
+      <button id="share" title="Share" aria-label="Share" aria-haspopup="dialog">
         <i data-i="share"></i><span class="share">Share</span><span class="roomLabel">Chat</span>
         <i data-i="people"></i><b id="roomCount"></b>
+      </button>
+      <button id="newRoom" title="Chat and draw together, live" hidden>
+        <i data-i="people"></i>Start a room
       </button>
     </header>
     <main>
@@ -74,7 +74,6 @@
           </div>
           <div class="spacer"></div>
           <div class="orderActions">
-            <small id="liveMark" hidden>Live</small>
             <div id="actions">
               <button class="primary" id="buyNow">Buy</button><button id="sellNow">Sell</button>
             </div>
@@ -309,7 +308,6 @@
     <div id="mobile" role="group" aria-label="Market actions">
       <button id="mobileWatch"><i data-i="star"></i>Watchlist</button>
       <button id="mobileBuy"><i data-i="buy"></i>Buy</button>
-      <small id="mobileLive" hidden>Live</small>
       <button id="mobileSell"><i data-i="sell"></i>Sell</button>
       <button id="mobilePortfolio"><i data-i="pie"></i>Portfolio</button>
     </div>
