@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { createAppServer } from '../server/http.ts'
+import { sanctions } from '../server/sanctions.ts'
 import { marketData } from '../server/market/index.ts'
 import worker from '../dist/server/index.js'
 import { database } from './db.mjs'
@@ -35,6 +36,7 @@ const trading =
   env.LIVE_TRADING === 'true'
     ? {
         claims: sqlClaims(database()),
+        barred: sanctions(),
         JUPITER_API_KEY: env.JUPITER_API_KEY,
         HELIUS_API_KEY: env.HELIUS_API_KEY,
       }

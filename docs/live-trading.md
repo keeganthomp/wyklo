@@ -33,6 +33,10 @@ Only the person's wallet signs an order. Wyklo leaves out Jupiter's market maker
 
 Wyklo refuses a transaction whose message the wallet changed. It relies on Jupiter to build the transaction and on the wallet to show what it does.
 
+## Who can't trade
+
+Wallets on the US Treasury's sanctions list can't read balances or place orders, which Jupiter's [API license](https://developers.jup.ag/docs/legal/sdk-api-license-agreement) asks for. [sanctions.ts](../server/sanctions.ts) keeps the list on the server and refreshes it daily from a public copy, so nobody else learns which wallets are checked. If the copy can't be reached, the last list stays.
+
 ## When an answer goes missing
 
 Every wait goes through [attempt.ts](../src/trading/attempt.ts), which ends in one of four ways. **Canceled**, **silent** and **failed** mean nothing was sent. **Unknown** means it was, and nobody has said how it ended.

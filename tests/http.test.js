@@ -12,7 +12,7 @@ globalThis.__FILES__ = { 'index.html': ['text/html', '<h1>Wyklo</h1>'], 'app.htm
 const { default: worker } = await import('../worker/index.ts')
 delete globalThis.__FILES__
 // A server that takes real orders. Nothing here may reach its order book.
-const trading = { claims: { claim: assert.fail } }
+const trading = { claims: { claim: assert.fail }, barred: () => false }
 
 async function serve(t, app = worker, options, env = {}) {
   const server = createAppServer(app, env, options)
