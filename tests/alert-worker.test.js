@@ -34,13 +34,13 @@ function dispatch(type, event) {
   return pending
 }
 
-test('worker shows only a validated ticker and alert type and syncs app tabs without forwarding data', async (t) => {
+test('worker shows only a validated ticker and target and syncs app tabs without forwarding data', async (t) => {
   const postMessage = t.mock.fn()
   const unrelated = t.mock.fn()
   windows = [
     { url: origin + '/app?frame=15m', postMessage },
-    { url: origin + '/app', postMessage },
-    { url: origin + '/room/something', postMessage: unrelated },
+    { url: origin + '/chart/SOL/15m', postMessage },
+    { url: origin + '/markets/sol', postMessage: unrelated },
     { url: 'https://other.example/app', postMessage: unrelated },
   ]
   const id = crypto.randomUUID()
@@ -59,7 +59,7 @@ test('worker shows only a validated ticker and alert type and syncs app tabs wit
     {
       tag: 'wyklo-' + id,
       icon: '/wyklo-192.png',
-      body: 'SOL reached your estimated proceeds target.',
+      body: 'SOL sale reached your target.',
     },
   ])
   assert.equal(unrelated.mock.callCount(), 0)
@@ -68,14 +68,17 @@ test('worker shows only a validated ticker and alert type and syncs app tabs wit
     [['wyklo:alert-sync'], ['wyklo:alert-sync']],
   )
   assert.equal(opened.length, 0)
-  await dispatch('push', { data: { json: () => ({ ...payload, sale: false }) } })
-  assert.equal(notices.at(-1)[1].body, 'SOL reached your price target.')
+  await dispatch('push', {
+    data: { json: () => ({ id, s: 'SOL', above: true, target: 150, at: payload.at }) },
+  })
+  assert.equal(notices.at(-1)[1].body, 'SOL rose to $150.000')
   await dispatch('push', { data: { json: () => ({ id, at: payload.at, count: 25 }) } })
-  assert.equal(notices.at(-1)[1].body, '25 targets reached. Open Wyklo for details.')
+  assert.equal(notices.at(-1)[1].body, '25 alerts reached their targets.')
   for (const data of [
     { json: () => ({ id, at: payload.at, count: 26 }) },
     null,
     { json: () => ({ ...payload, s: 'private' }) },
+    { json: () => ({ id, s: 'SOL', above: true, target: 'private', at: payload.at }) },
     {
       json: () => {
         throw Error('malformed')

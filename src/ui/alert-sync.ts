@@ -4,7 +4,7 @@ import {
   disablePush,
   enablePush,
   syncPush,
-  PilotFull,
+  ServiceFull,
   PushReset,
   PushConflict,
   onPush,
@@ -82,11 +82,11 @@ export function monitor(store: AlertStore, draw: () => void, onClick?: () => voi
       })
     } catch (error) {
       if (immediate && failures < 2) urgent = true
-      message = errorText(error, 'Background check failed.')
+      message = errorText(error, 'Could not update your alerts. Trying again.')
       const delay =
         error instanceof PushReset
           ? 100
-          : error instanceof PilotFull
+          : error instanceof ServiceFull
             ? 300000
             : Math.min(300000, 5000 * 2 ** failures++)
       retryAfter = Date.now() + delay

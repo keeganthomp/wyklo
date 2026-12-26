@@ -7,13 +7,13 @@ import { type AlertRule, type AlertSync, areRemoteRules, isAlertSync } from '../
 
 const key = storageKey('alert-device')
 const script = '/alert-worker.js'
-const unavailable = 'Background alerts are unavailable on this server.'
-const denied = 'Allow notifications in your browser settings to use background alerts.'
-const expired = 'Turn on background alerts again to reconnect this browser.'
+const unavailable = 'Alerts can’t reach you here when Wyklo is closed.'
+const denied = 'To get alerts when Wyklo is closed, allow its notifications in your browser settings.'
+const expired = 'This browser was disconnected. Turn it on again.'
 const failed = 'Could not reach the alert service. Try again.'
 export class PushReset extends Error {}
 export class PushConflict extends Error {}
-export class PilotFull extends Error {}
+export class ServiceFull extends Error {}
 
 function applicationKey() {
   const encoded = pageSetting('alerts-key')
@@ -21,6 +21,9 @@ function applicationKey() {
   const bytes = fromBase64(encoded.replaceAll('-', '+').replaceAll('_', '/'))
   return bytes[0] === 4 ? bytes : undefined
 }
+
+// Only an app on the Home Screen can get notifications on an iPhone or iPad, which calls itself a Mac.
+const onApple = () => /iPhone|iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1
 
 export function pushSupport() {
   if (typeof document === 'undefined' || !applicationKey()) return unavailable
@@ -30,7 +33,9 @@ export function pushSupport() {
     typeof PushManager === 'undefined' ||
     typeof globalThis.Notification?.requestPermission !== 'function'
   )
-    return 'Use a browser with push support. On iPhone or iPad, add Wyklo to your Home Screen.'
+    return onApple()
+      ? 'To get alerts when Wyklo is closed, add it to your Home Screen from the Share menu and open it there.'
+      : 'This browser can’t show alerts when Wyklo is closed.'
   return Notification.permission === 'denied' ? denied : ''
 }
 
@@ -48,7 +53,7 @@ function device(create = false) {
   } catch {
     // Storage exceptions can include platform details.
   }
-  throw Error('Enable site storage to manage background alerts.')
+  throw Error('Allow Wyklo to store data in this browser, then try again.')
 }
 
 function exclusive(task: () => Promise<void>) {
@@ -137,9 +142,7 @@ async function send(
     throw new PushReset(expired)
   }
   if (res?.status === 429 && res.headers.get('retry-after') === '300')
-    throw new PilotFull(
-      'Background alerts are at capacity. Keep this tab visible. Retrying in five minutes.',
-    )
+    throw new ServiceFull('Too many people are using this right now. Trying again in five minutes.')
   if (res?.status === 429) throw Error('Too many alert updates. Try again shortly.')
   if (!res?.ok) throw Error(failed)
   return res.json().catch(() => undefined)
@@ -163,7 +166,7 @@ export async function syncPush(revision: number, rules: AlertRule[]): Promise<Al
   const push = await channel().catch(() => {
     throw Error('Could not check browser notifications. Try again.')
   })
-  if (device() !== token) throw new PushConflict('Background alerts changed in another tab.')
+  if (device() !== token) throw new PushConflict('Alerts changed in another tab.')
   if (!push || Notification.permission !== 'granted') throw new PushReset(expired)
   const result = await send(token, {
     op: 'sync',
@@ -171,7 +174,7 @@ export async function syncPush(revision: number, rules: AlertRule[]): Promise<Al
     rules: snapshot,
     subscription: push,
   })
-  if (device() !== token) throw new PushConflict('Background alerts changed in another tab.')
+  if (device() !== token) throw new PushConflict('Alerts changed in another tab.')
   if (!isAlertSync(result) || result.revision < revision) throw Error(failed)
   return result
 }

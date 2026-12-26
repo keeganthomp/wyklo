@@ -1,34 +1,48 @@
 import { setTimeout as wait } from 'node:timers/promises'
 import { createServer } from 'node:http'
 import { generateRequestDetails } from 'web-push'
-import { assets, usdc, type Ticker } from '../src/market/assets.ts'
+import { assets, usdc } from '../src/market/assets.ts'
 import { validUntil } from '../src/market/market.ts'
-import { maxRemoteSales, type AlertRule } from '../src/shared/alert.ts'
+import type { AlertRule } from '../src/shared/alert.ts'
 import { getOrder } from '../src/trading/orders.ts'
 import { usdValue } from '../src/trading/units.ts'
 import { isSubscription } from './alert-api.ts'
 import { heliusPrices } from './market/helius.ts'
-import type { alertStore, AlertCandidate, Delivery, Observation } from './alert-store.ts'
+import {
+  active,
+  markKey,
+  needsRecord,
+  type alertStore,
+  type Delivery,
+  type Marks,
+  type Observation,
+} from './alert-store.ts'
 
-type Store = Pick<ReturnType<typeof alertStore>, 'due' | 'record' | 'delivered'>
+type Store = Pick<ReturnType<typeof alertStore>, 'watched' | 'record' | 'delivered' | 'beat'>
+type Sale = Required<Pick<AlertRule, 's' | 'amount'>>
 type Result = Parameters<Store['delivered']>[1]
-const key = (r: AlertRule) => r.s + ':' + (r.amount ?? '')
+
+// Cloud Run stops a check after a minute, so stop starting new work before then.
+const checkMs = 45000
+// Every sale needs its own quote, and Jupiter allows about one every two seconds without a key.
+// Past this many, sales take turns.
+const quotesPerCheck = 6
+const quoteGapMs = 2100
 
 // Read the pools at the newest slot. A failed read leaves every rule armed.
-async function marks(heliusKey: string) {
+async function priceMarks(heliusKey: string) {
   const observedAt = Date.now()
   const deadline = validUntil({ tickTime: observedAt })
   const prices = await heliusPrices(heliusKey)
-  return new Map<Ticker, Observation>(
-    [...prices].map(([symbol, value]) => [symbol, { observedAt, validUntil: deadline, value }]),
+  return new Map<string, Observation>(
+    [...prices].map(([s, value]) => [markKey({ s }), { observedAt, validUntil: deadline, value }]),
   )
 }
 
 // A reference price can never stand in for a quote. Reuse the browser's
 // mint, amount, output and expiry validation without supplying a wallet.
-async function sale(rule: AlertRule, mark: Observation) {
-  const { s: symbol, amount } = rule
-  if (!amount || Date.now() >= mark.validUntil) return
+async function sale({ s: symbol, amount }: Sale, mark: Observation) {
+  if (Date.now() >= mark.validUntil) return
   const { mint, decimals } = assets[symbol]
   const quote = await getOrder({
     symbol,
@@ -47,7 +61,7 @@ async function sale(rule: AlertRule, mark: Observation) {
 }
 
 // Revalidate at the network boundary. Do not follow redirects or include
-// balances, quantities, prices, device tokens or user-provided links.
+// balances, quantities, device tokens or user-provided links.
 export async function deliver({ subscription, message }: Delivery): Promise<Result> {
   if (!isSubscription(subscription)) return 'gone'
   const { id, at } = message
@@ -55,12 +69,7 @@ export async function deliver({ subscription, message }: Delivery): Promise<Resu
   if (ttl <= 0) return 'failed'
   let request
   try {
-    const payload = JSON.stringify(
-      'count' in message
-        ? { id, at, count: message.count }
-        : { id, at, s: message.s, sale: message.sale },
-    )
-    request = generateRequestDetails(subscription, payload, {
+    request = generateRequestDetails(subscription, JSON.stringify(message), {
       TTL: ttl,
       topic: id.replaceAll('-', ''),
       urgency: 'high',
@@ -86,43 +95,12 @@ export async function deliver({ subscription, message }: Delivery): Promise<Resu
   }
 }
 
-// Keep a whole device together for one atomic check. The store orders by next
-// check time so a busy first group moves behind untouched devices next run.
-function batch(queue: AlertCandidate[]) {
-  const group: AlertCandidate[] = []
-  const sizes = new Map<string, AlertRule>()
-  for (const candidate of queue) {
-    const additions = candidate.rules.filter((r) => r.amount && !sizes.has(key(r)))
-    if (sizes.size + new Set(additions.map(key)).size > maxRemoteSales) break
-    for (const rule of additions) sizes.set(key(rule), rule)
-    group.push(candidate)
+async function each<T>(items: Iterable<T>, deadline: number, task: (item: T) => Promise<void>) {
+  const queue = [...items]
+  async function work() {
+    while (queue.length && Date.now() < deadline) await task(queue.shift()!)
   }
-  queue.splice(0, group.length)
-  return { group, sizes }
-}
-
-async function sample(
-  { group, sizes }: ReturnType<typeof batch>,
-  heliusKey: string,
-  pace: () => Promise<void>,
-) {
-  const rules = group.flatMap((device) => device.rules)
-  const values = new Map<string, Observation>()
-  if (!rules.length) return values
-  const prices = await marks(heliusKey).catch(() => undefined)
-  if (!prices) return values
-  for (const rule of rules) {
-    const price = prices.get(rule.s)
-    if (!rule.amount && price) values.set(key(rule), price)
-  }
-  for (const [name, rule] of sizes) {
-    const price = prices.get(rule.s)
-    if (!price) continue
-    await pace()
-    const estimate = await sale(rule, price).catch(() => undefined)
-    if (estimate) values.set(name, estimate)
-  }
-  return values
+  await Promise.all(Array.from({ length: 20 }, work))
 }
 
 export function alertMonitor(
@@ -130,58 +108,55 @@ export function alertMonitor(
   heliusKey: string,
   pause: (ms: number) => Promise<void> = wait,
 ) {
-  let nextRequest = 0
-  // Quotes use Jupiter's keyless budget. Never burst after a slow call.
-  async function pace() {
-    const delay = nextRequest - Date.now()
-    if (delay > 0) await pause(delay)
-    nextRequest = Date.now() + 2100
-  }
+  // When each sale was last priced, so that the one waiting longest goes first.
+  const quotedAt = new Map<string, number>()
   return async () => {
-    const start = Date.now()
-    const queue = (await store.due(12)).slice(0, 12)
-    const deliveries: Delivery[] = []
+    const deadline = Date.now() + checkMs
+    const totals = { browsers: 0, sent: 0, retry: 0, gone: 0, failed: 0 }
     let storageError = false
-    const totals = { checked: 0, unavailable: 0, deferred: 0, sent: 0, retry: 0, gone: 0, failed: 0 }
-    for (let i = 0; i < 3 && queue.length && Date.now() < start + 30000; i++) {
-      const current = batch(queue)
-      const refs = await sample(current, heliusKey, pace)
-      await Promise.all(
-        current.group.map(async (device) => {
-          const observations = new Map<string, Observation>()
-          const now = Date.now()
-          for (const rule of device.rules) {
-            const ref = refs.get(key(rule))
-            if (ref && ref.observedAt <= now && ref.validUntil > now) observations.set(rule.id, ref)
-            else totals.unavailable++
+    const browsers = await store.watched()
+    totals.browsers = browsers.size
+
+    // The event is saved before it is sent, so a crash here can only repeat a notification.
+    async function apply(marks: Marks) {
+      const due = [...browsers].filter(([, state]) => needsRecord(state, marks))
+      await each(due, deadline, async ([device]) => {
+        try {
+          for (const delivery of await store.record(device, marks)) {
+            const result = await deliver(delivery)
+            await store.delivered(delivery, result)
+            totals[result]++
           }
-          try {
-            deliveries.push(...(await store.record(device, observations)))
-            totals.checked++
-          } catch {
-            storageError = true
-          }
-        }),
-      )
-      // Flush before pricing the next group. Unacknowledged deliveries can be
-      // retried after a crash with the same topic and event ID.
-      while (deliveries.length && Date.now() < start + 49000) {
-        await Promise.all(
-          deliveries.splice(0, 6).map(async (item) => {
-            const result = await deliver(item)
-            try {
-              await store.delivered(item, result)
-              totals[result]++
-            } catch {
-              storageError = true
-            }
-          }),
-        )
-      }
+        } catch {
+          storageError = true
+        }
+      })
     }
-    totals.deferred = queue.length
+
+    const sales = new Map<string, Sale>()
+    let watching = false
+    for (const state of browsers.values())
+      for (const rule of active(state)) {
+        watching = true
+        if (rule.amount) sales.set(markKey(rule), { s: rule.s, amount: rule.amount })
+      }
+    const prices = watching ? await priceMarks(heliusKey).catch(() => undefined) : new Map()
+    await apply(prices ?? new Map())
+
+    for (const key of quotedAt.keys()) if (!sales.has(key)) quotedAt.delete(key)
+    const turns = [...sales].sort(([a], [b]) => (quotedAt.get(a) ?? 0) - (quotedAt.get(b) ?? 0))
+    for (const [i, [key, wanted]] of turns.slice(0, quotesPerCheck).entries()) {
+      const mark = prices?.get(markKey({ s: wanted.s }))
+      if (!mark) continue
+      if (i) await pause(quoteGapMs)
+      quotedAt.set(key, Date.now())
+      const estimate = await sale(wanted, mark).catch(() => undefined)
+      if (estimate) await apply(new Map([[key, estimate]]))
+    }
     if (storageError) throw Error('Alert storage unavailable')
-    return { ...totals, pending: deliveries.length }
+    if (!prices) throw Error('Prices unavailable')
+    await store.beat()
+    return { ...totals, sales: sales.size }
   }
 }
 

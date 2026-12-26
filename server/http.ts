@@ -17,7 +17,7 @@ import { marketPath, symbols } from '../src/market/assets.ts'
 import { encodeHistory, firstChart } from '../src/market/feed.ts'
 import { frames, latestCandle } from '../src/market/timeline.ts'
 import { traffic } from '../src/shared/limits.ts'
-import { apiOrigin, siteOrigin } from '../src/shared/hosts.ts'
+import { apiOrigin, isAppPath, siteOrigin } from '../src/shared/hosts.ts'
 
 interface App {
   fetch(request: Request, env: RuntimeEnv, ctx: Lifetime): Promise<Response>
@@ -139,14 +139,16 @@ export function createAppServer(
   const hasRooms = !!rooms
   const liveTrading = !!env.trading
   // Anyone can write in, so take nothing without knowing whose allowance it uses.
-  const hasFeedback = hasRooms && !!feedback && !!(edgeKey || only)
+  const knowsNetwork = !!(edgeKey || only)
+  const hasFeedback = hasRooms && !!feedback && knowsNetwork
+  const hasAlerts = hasRooms && !!alerts && knowsNetwork
   // Rooms charge what they cost to the visitor's network.
   const envFor = (network?: string): RuntimeEnv =>
     rooms ? { ...env, rooms: (body) => rooms(body, network) } : env
   const meta =
     (liveTrading ? '' : '<meta name="wyklo-paper-only" content="true">') +
     (hasRooms ? '<meta name="wyklo-locked-rooms" content="true">' : '') +
-    (hasRooms && alerts ? '<meta name="wyklo-alerts-key" content="' + alerts.key + '">' : '') +
+    (hasAlerts ? '<meta name="wyklo-alerts-key" content="' + alerts.key + '">' : '') +
     (hasFeedback ? '<meta name="wyklo-feedback" content="true">' : '')
   // Limit work before reading a body or compressing a response. Separate API
   // and static budgets keep a room spike from also blocking the chart bundle.
@@ -237,7 +239,7 @@ export function createAppServer(
     if (!hasRooms && path === '/api/room') return stop(403)
     const room = hasRooms && path === '/api/room'
     const alert = path === '/api/alerts'
-    if (alert && !(hasRooms && alerts)) return stop(404)
+    if (alert && !(hasAlerts && network)) return stop(404)
     const note = path === '/api/feedback'
     if (note && !(hasFeedback && network)) return stop(404)
     const order = path === '/api/trade'
@@ -286,7 +288,7 @@ export function createAppServer(
       let response
       try {
         response = alert
-          ? await alerts!.handle(request)
+          ? await alerts!.handle(request, network!)
           : note
             ? await feedback!(request, network!)
             : await ((read && cards?.picture(path, network)) ||
@@ -308,7 +310,7 @@ export function createAppServer(
         !/^(font|image)\//.test(headers.get('content-type') ?? '')
       if (cacheable) res.setHeader('vary', 'Accept-Encoding')
       const zipped = cacheable && acceptsGzip(req.headers['accept-encoding'])
-      const isApp = path === '/app' || path === '/app.html' || /^\/(room|chart)\//.test(path)
+      const isApp = isAppPath(path) || path === '/app.html'
       const isHome = path === '/'
       // The app reads a chart that is past due again. The homepage shows it until then.
       const chart =

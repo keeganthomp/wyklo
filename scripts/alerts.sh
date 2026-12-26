@@ -62,6 +62,8 @@ total() {
     '{ alignmentPeriod: $period, perSeriesAligner: "ALIGN_SUM", crossSeriesReducer: "REDUCE_SUM" }'
 }
 service='resource.type = "cloud_run_revision" AND resource.labels.service_name = "wyklo"'
+# The app, and the private service that watches closed-browser alerts.
+services='resource.type = "cloud_run_revision" AND resource.labels.service_name = one_of("wyklo", "wyklo-alert-monitor")'
 logs="https://console.cloud.google.com/run/detail/us-central1/wyklo/logs?project=$PROJECT"
 
 # One failing region is usually that region's network, so wait for a second.
@@ -72,11 +74,11 @@ policy 'Wyklo is down' \
     "crossSeriesReducer": "REDUCE_COUNT_FALSE", "groupByFields": ["resource.label.host"]
   }' "Visitors in at least two regions cannot load the app or its charts. Check [the server]($logs), then Cloudflare."
 policy 'Wyklo requests are failing' \
-  "$service AND metric.type = \"run.googleapis.com/request_count\" AND metric.labels.response_code_class = \"5xx\"" \
+  "$services AND metric.type = \"run.googleapis.com/request_count\" AND metric.labels.response_code_class = \"5xx\"" \
   4 0s "$(total 300s)" "The server failed five or more requests in five minutes. Check [its logs]($logs)."
 # A price stream that drops once reconnects by itself. An outage keeps logging.
 policy 'Wyklo is logging errors' \
-  "$service AND metric.type = \"logging.googleapis.com/log_entry_count\" AND metric.labels.log = \"run.googleapis.com/stderr\"" \
+  "$services AND metric.type = \"logging.googleapis.com/log_entry_count\" AND metric.labels.log = \"run.googleapis.com/stderr\"" \
   10 0s "$(total 600s)" "More than ten errors in ten minutes, usually because Helius or Birdeye is failing. Check [the logs]($logs)."
 # The server's ordinary log holds one line for each new message and nothing else.
 policy 'Wyklo has new feedback' \

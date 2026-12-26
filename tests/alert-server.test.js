@@ -4,7 +4,10 @@ import { once } from 'node:events'
 import { test } from 'node:test'
 import { createAppServer } from '../server/http.ts'
 import { alertApi, isSubscription } from '../server/alert-api.ts'
+import { alertStore, markKey } from '../server/alert-store.ts'
 import { isAlertSync } from '../src/shared/alert.ts'
+import { closedAlerts } from '../src/shared/limits.ts'
+import { connect, withFirestore } from './firestore.mjs'
 
 const random = (n = 32) => randomBytes(n).toString('base64url')
 const point = () => createECDH('prime256v1').generateKeys().toString('base64url')
@@ -24,7 +27,7 @@ const sync = (...rules) => ({ op: 'sync', revision: 1, rules, subscription: subs
 
 async function serve(t, alerts, env = { rooms: assert.fail }) {
   const app = { fetch: () => new Response('<html><head></head></html>') }
-  const server = createAppServer(app, env, { alerts })
+  const server = createAppServer(app, env, { alerts, network: 'local' })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => server.close())
@@ -167,6 +170,7 @@ test('only browser subscription routes, canonical key material and bounded rule 
           authorization: 'Bearer ' + random(),
         },
       }),
+      'local',
     )
     assert.equal(response.status, 400)
   }
@@ -197,137 +201,185 @@ test('same-device alert traffic is bounded and internal errors stay private', as
   assert.equal((await app.post(sync())).status, 503)
 })
 
-const emulator = process.env.FIRESTORE_EMULATOR_HOST
 const denied = (status) => (e) => e instanceof Response && e.status === status
 
-test('account-free alert storage across Firestore replicas', { skip: !emulator }, async (t) => {
-  const port = /^(?:127\.0\.0\.1|localhost|\[::1\]):([1-9]\d{0,4})$/.exec(emulator)?.[1]
-  assert.ok(port && Number(port) <= 65535, 'Use a disposable loopback Firestore emulator')
-  const { Firestore } = await import('@google-cloud/firestore')
-  const { alertStore } = await import('../server/alert-store.ts')
+test('one network can only add so many browsers, and a storage retry counts once', async () => {
+  const { burst } = closedAlerts.network
+  const api = alertApi(point(), async () => ({
+    async sync(_device, body, admit) {
+      admit()
+      admit()
+      return { revision: body.revision, checkedAt: 0, expiresAt: Date.now(), events: [], ready: [] }
+    },
+  }))
+  const join = async (network) => {
+    const request = new Request('https://example.org/api/alerts', {
+      method: 'POST',
+      body: JSON.stringify(sync(rule())),
+      headers: {
+        origin: 'https://example.org',
+        'Content-Type': 'application/json',
+        authorization: 'Bearer ' + random(),
+      },
+    })
+    return (await api.handle(request, network)).status
+  }
+  for (let i = 0; i < burst; i++) assert.equal(await join('a'), 200)
+  assert.equal(await join('a'), 429)
+  assert.equal(await join('b'), 200)
+})
+
+test('alert storage across servers', withFirestore, async (t) => {
   const projectId = 'demo-alerts-' + randomBytes(5).toString('hex')
-  const db = new Firestore({ projectId })
-  const replica = new Firestore({ projectId })
+  const db = await connect(projectId)
+  const replica = await connect(projectId)
   t.after(() => Promise.all([db.terminate(), replica.terminate()]))
+  let now = Date.now()
   const first = alertStore(db, () => now)
   const second = alertStore(replica, () => now)
   const id = () => randomBytes(32).toString('hex')
-  let now = Date.now()
-  function tick(ms = 60000) {
-    now += ms
-  }
-  const observe = (ruleId, value) =>
-    new Map([[ruleId, { value, observedAt: now, validUntil: now + 8000 }]])
+  const tick = (ms = 60000) => (now += ms)
+  // What the market, or one exact sale, is worth.
+  const at = (value, amount) =>
+    new Map([[markKey({ s: 'SOL', amount }), { value, observedAt: now, validUntil: now + 8000 }]])
+  const both = async (device, marks) =>
+    (await Promise.all([first.record(device, marks), second.record(device, marks)])).flat()
 
-  await t.test(
-    'one event survives competing checks, retries and stale revisions until acknowledged',
-    async () => {
-      const device = id()
-      const r = rule()
-      const original = sync(r)
-      const ref = db.doc('alertDevices/' + device)
-      const empty = await first.sync(device, original)
-      assert.deepEqual(empty, {
-        revision: 1,
-        events: [],
-        ready: [],
-        checkedAt: 0,
-        expiresAt: now + 7 * 86400000,
-      })
-      const version = (await ref.get()).updateTime
-      assert.deepEqual(await second.sync(device, original), empty)
-      assert.ok(version.isEqual((await ref.get()).updateTime))
-      await assert.rejects(second.sync(id(), original), denied(410))
-      const [item] = await first.due(12)
-      const bad = observe(r.id, 101)
-      bad.get(r.id).validUntil = now
-      assert.deepEqual(await first.record(item, bad), [])
-      assert.deepEqual(await first.sync(device, original), empty)
-      tick()
-      const [due] = await first.due(12)
-      const value = observe(r.id, 101)
-      const claims = (await Promise.all([first.record(due, value), second.record(due, value)])).flat()
-      assert.equal(claims.length, 1)
-      const event = { id: r.id, value: 101, at: now }
-      assert.deepEqual(claims[0].message, { id: r.id, at: now, s: 'SOL', sale: false })
-      await first.delivered(claims[0], 'retry')
-      assert.deepEqual(await first.due(12), [])
-      const updated = { ...original, revision: 2 }
-      const state = await second.sync(device, updated)
-      assert.equal(state.checkedAt, now)
-      assert.deepEqual(state.events, [event])
-      assert.deepEqual(await second.sync(device, original), state)
-      tick()
-      const [retry] = await first.due(12)
-      assert.equal(retry.rules.length, 0)
-      const [again] = await second.record(retry, new Map())
-      assert.equal(again.attempt, 2)
-      assert.deepEqual(again.message, claims[0].message)
-      await first.delivered(claims[0], 'gone')
-      await first.delivered(again, 'sent')
-      assert.deepEqual(await first.sync(device, updated), state)
-      tick()
-      assert.deepEqual(await first.due(12), [])
-      const ack = { ...updated, rules: [], revision: 3 }
-      assert.deepEqual((await second.sync(device, ack)).events, [event])
-      assert.deepEqual((await first.sync(device, ack)).events, [])
-      assert.deepEqual((await first.sync(device, updated)).events, [])
-      await second.remove(device)
-      await first.remove(device)
-      await assert.rejects(first.sync(device, original), denied(410))
-      assert.deepEqual(Object.keys((await ref.get()).data()).sort(), ['expiresAt', 'revoked'])
-    },
-  )
+  await t.test('one hit is sent once, retried and kept until the browser has it', async () => {
+    const device = id()
+    const r = rule()
+    const original = sync(r)
+    const ref = db.doc('alertDevices/' + device)
+    const empty = await first.sync(device, original)
+    assert.deepEqual(empty, {
+      revision: 1,
+      events: [],
+      ready: [],
+      checkedAt: 0,
+      expiresAt: now + closedAlerts.days * 86400000,
+    })
+    const version = (await ref.get()).updateTime
+    assert.deepEqual(await second.sync(device, original), empty)
+    // A price that changes nothing, or is too old, writes nothing.
+    const old = at(101)
+    old.get('SOL:').validUntil = now
+    for (const marks of [new Map(), at(99), old]) assert.deepEqual(await first.record(device, marks), [])
+    assert.ok(version.isEqual((await ref.get()).updateTime))
+    // Another browser can't take over this one's subscription.
+    await assert.rejects(second.sync(id(), original), denied(410))
 
-  await t.test(
-    'reset requires an opposite observation and rotation prevents stale writes and acknowledgments',
-    async () => {
-      const device = id()
-      const r = rule({ waiting: true, above: false, amount: '314159' })
-      const original = sync(r)
-      await first.sync(device, original)
-      async function check(value) {
-        const [candidate] = await first.due(12)
-        const deliveries = await second.record(candidate, observe(r.id, value))
-        tick()
-        return deliveries
-      }
-      assert.deepEqual(await check(100), [])
-      assert.deepEqual(await check(90), [])
-      assert.deepEqual((await first.sync(device, original)).ready, [])
-      assert.deepEqual(await check(101), [])
-      assert.deepEqual((await first.sync(device, original)).ready, [r.id])
-      const [stale] = await first.due(12)
-      const replacement = { ...original, subscription: subscription() }
-      await assert.rejects(first.sync(device, replacement), denied(409))
-      replacement.revision++
-      assert.deepEqual((await second.sync(device, replacement)).ready, [r.id])
-      assert.deepEqual(await first.record(stale, observe(r.id, 99)), [])
-      const [delivery] = await check(99)
-      assert.deepEqual(delivery.subscription, replacement.subscription)
-      await first.delivered(delivery, 'gone')
-      await assert.rejects(second.sync(device, replacement), denied(410))
-    },
-  )
+    const [sent, ...rest] = await both(device, at(101))
+    assert.deepEqual(rest, [])
+    const event = { id: r.id, value: 101, at: now }
+    assert.deepEqual(sent.message, { id: r.id, at: now, s: 'SOL', above: true, target: 100 })
+    await first.delivered(sent, 'retry')
+    assert.deepEqual(await both(device, at(101)), [])
+    await second.beat()
+    const updated = { ...original, revision: 2 }
+    const state = await second.sync(device, updated)
+    assert.equal(state.checkedAt, now)
+    assert.deepEqual(state.events, [event])
+    assert.deepEqual(await second.sync(device, original), state)
 
-  await t.test('removal, simultaneous opt-in and expiry never authorize a stale candidate', async () => {
+    tick()
+    const [again, ...none] = await both(device, new Map())
+    assert.deepEqual(none, [])
+    assert.deepEqual(again, { ...sent, attempt: 2 })
+    // A late answer about the first try changes nothing.
+    await first.delivered(sent, 'gone')
+    await first.delivered(again, 'sent')
+    tick()
+    assert.deepEqual(await both(device, new Map()), [])
+    const ack = { ...updated, rules: [], revision: 3 }
+    assert.deepEqual((await second.sync(device, ack)).events, [event])
+    assert.deepEqual((await first.sync(device, ack)).events, [])
+    await second.remove(device)
+    await first.remove(device)
+    await assert.rejects(first.sync(device, original), denied(410))
+    assert.deepEqual(Object.keys((await ref.get()).data()).sort(), ['changed', 'expiresAt', 'revoked'])
+  })
+
+  await t.test('a rearmed alert waits for the other side, even through a new subscription', async () => {
+    const device = id()
+    const amount = '314159'
+    const r = rule({ waiting: true, above: false, amount })
+    const original = sync(r)
+    await first.sync(device, original)
+    assert.deepEqual(await first.record(device, at(90, amount)), [])
+    assert.deepEqual((await first.sync(device, original)).ready, [])
+    // The market's price says nothing about this sale.
+    assert.deepEqual(await first.record(device, at(101)), [])
+    assert.deepEqual((await first.sync(device, original)).ready, [])
+    assert.deepEqual(await second.record(device, at(101, amount)), [])
+    assert.deepEqual((await first.sync(device, original)).ready, [r.id])
+    const replacement = { ...original, subscription: subscription() }
+    await assert.rejects(first.sync(device, replacement), denied(409))
+    replacement.revision++
+    assert.deepEqual((await second.sync(device, replacement)).ready, [r.id])
+    const [delivery] = await first.record(device, at(99, amount))
+    assert.deepEqual(delivery.subscription, replacement.subscription)
+    assert.deepEqual(delivery.message, { id: r.id, at: now, s: 'SOL', sale: true })
+    await first.delivered(delivery, 'gone')
+    await assert.rejects(second.sync(device, replacement), denied(410))
+  })
+
+  await t.test('hits together share one push, and later ones get their own', async () => {
+    const device = id()
+    const amount = '1000'
+    const request = sync(...Array.from({ length: 24 }, () => rule()), rule({ amount }))
+    await first.sync(device, request)
+    const [group, ...rest] = await both(device, at(101))
+    assert.deepEqual(rest, [])
+    assert.deepEqual(group.message, { id: group.message.id, at: now, count: 24 })
+    assert.ok(request.rules.every((r) => r.id !== group.message.id))
+    tick()
+    const sends = await second.record(device, at(100, amount))
+    const last = request.rules.at(-1)
+    assert.deepEqual(
+      sends.map((s) => s.message),
+      [{ id: last.id, at: now, s: 'SOL', sale: true }, group.message],
+    )
+    await first.delivered(sends[0], 'sent')
+    tick()
+    const [final, ...none] = await first.record(device, new Map())
+    assert.deepEqual([final, none], [{ ...group, attempt: 3 }, []])
+    await first.delivered(final, 'retry')
+    tick()
+    assert.deepEqual(await first.record(device, new Map()), [])
+    assert.equal((await second.sync(device, request)).events.length, 25)
+    await second.remove(device)
+  })
+
+  await t.test('memory follows every change', async () => {
+    const [a, b, idle] = [id(), id(), id()]
+    const request = sync(rule())
+    await first.sync(a, request)
+    // It only takes a slot once there is something to watch.
+    await first.sync(idle, sync())
+    const monitor = alertStore(replica, () => now)
+    assert.deepEqual([...(await monitor.watched()).keys()], [a])
+    const more = { ...request, revision: 2, rules: [...request.rules, rule({ target: 200 })] }
+    await first.sync(a, more)
+    await first.sync(b, sync(rule()))
+    const held = await monitor.watched()
+    assert.deepEqual(new Set(held.keys()), new Set([a, b]))
+    assert.equal(held.get(a).rules.length, 2)
+    await first.remove(b)
+    await first.sync(a, { ...more, revision: 3, rules: [] })
+    assert.equal((await monitor.watched()).size, 0)
+  })
+
+  await t.test('visiting keeps a browser for longer, and an old or removed one stays gone', async () => {
     const device = id()
     const original = sync(rule())
-    await second.remove(device)
-    await assert.rejects(first.sync(device, original), denied(410))
-    const active = id()
-    await first.sync(active, original)
-    const [candidate] = await first.due(1)
-    await second.remove(active)
-    assert.deepEqual(await first.record(candidate, observe(candidate.rules[0].id, 100)), [])
-    const expiring = id()
-    const initial = await first.sync(expiring, original)
+    const initial = await first.sync(device, original)
     tick(86400000)
-    const extended = await second.sync(expiring, original)
-    assert.equal(extended.expiresAt, initial.expiresAt + 86400000)
-    tick(7 * 86400000)
-    await assert.rejects(first.sync(expiring, original), denied(410))
-    assert.deepEqual(await first.due(12), [])
+    assert.equal((await second.sync(device, original)).expiresAt, initial.expiresAt + 86400000)
+    assert.ok((await second.watched()).has(device))
+    tick(closedAlerts.days * 86400000)
+    await assert.rejects(first.sync(device, original), denied(410))
+    assert.deepEqual(await first.record(device, at(101)), [])
+    assert.ok(!(await second.watched()).has(device))
     const racing = id()
     await Promise.all([
       first.sync(racing, original).catch((error) => assert.ok(denied(410)(error))),
@@ -336,97 +388,23 @@ test('account-free alert storage across Firestore replicas', { skip: !emulator }
     await assert.rejects(first.sync(racing, original), denied(410))
   })
 
-  await t.test('all 25 hits share one private push, one stable topic and one retry budget', async () => {
+  await t.test('changes for one browser, and browsers in all, are bounded', async () => {
     const device = id()
-    const request = sync(...Array.from({ length: 25 }, (_, i) => rule(i % 2 ? { amount: '1000' } : {})))
-    const marks = new Map(request.rules.map((r) => [r.id, observe(r.id, 101).get(r.id)]))
-    marks.get(request.rules[1].id).observedAt -= 1000
-    await first.sync(device, request)
-    const [initial] = await second.due(12)
-    const batch = (
-      await Promise.all([first.record(initial, marks), second.record(initial, marks)])
-    ).flat()
-    assert.equal(batch.length, 1)
-    const [delivery] = batch
-    const { message } = delivery
-    assert.equal(delivery.attempt, 1)
-    assert.deepEqual(message, { id: message.id, at: now - 1000, count: 25 })
-    assert.match(message.id, /^[0-9a-f-]{36}$/)
-    assert.ok(!marks.has(message.id))
-    const { events } = await second.sync(device, request)
-    assert.deepEqual(
-      events.map((event) => event.id),
-      [...marks.keys()],
-    )
-    const partial = { ...request, rules: request.rules.slice(1), revision: 2 }
-    assert.deepEqual((await first.sync(device, partial)).events, events)
-    assert.deepEqual((await second.sync(device, partial)).events, events.slice(1))
-    tick()
-    const [retry] = await second.due(12)
-    assert.deepEqual(retry.rules, [])
-    const next = await first.record(retry, new Map())
-    assert.deepEqual(next, [{ ...delivery, attempt: 2 }])
-    await first.delivered(delivery, 'gone')
-    await second.delivered(next[0], 'retry')
-    tick()
-    const [final] = await second.due(12)
-    const tries = await first.record(final, new Map())
-    assert.deepEqual(tries, [{ ...delivery, attempt: 3 }])
-    await first.delivered(tries[0], 'retry')
-    tick()
-    assert.deepEqual(await first.due(12), [])
-    assert.deepEqual((await second.sync(device, partial)).events, events.slice(1))
-    await second.remove(device)
-  })
-
-  await t.test('later hits get a different notification while a prior group retries', async () => {
-    const device = id()
-    const request = sync(rule(), rule(), rule({ amount: '200' }))
-    const [a, b, c] = request.rules
-    const marks = new Map([...observe(a.id, 100), ...observe(b.id, 105), ...observe(c.id, 99)])
-    await first.sync(device, request)
-    const [initial] = await second.due(12)
-    const [group] = await first.record(initial, marks)
-    assert.equal(group.message.count, 2)
-    tick()
-    const [next] = await first.due(12)
-    const sends = await second.record(next, observe(c.id, 100))
-    assert.equal(sends.length, 2)
-    assert.deepEqual(sends[0].message, { id: c.id, at: now, s: c.s, sale: true })
-    assert.deepEqual(sends[1], { ...group, attempt: 2 })
-    await Promise.all([first.delivered(sends[0], 'sent'), second.delivered(sends[1], 'sent')])
-    tick()
-    assert.deepEqual(await first.due(12), [])
-    assert.equal((await second.sync(device, request)).events.length, 3)
-    await second.remove(device)
-  })
-
-  await t.test('registration and per-device changes are bounded across replicas', async () => {
-    const firstDevice = id()
     const request = sync(rule())
-    for (let i = 1; i <= 8; i++)
-      await (i % 2 ? first : second).sync(firstDevice, { ...request, revision: i })
-    await assert.rejects(first.sync(firstDevice, { ...request, revision: 9 }), denied(429))
-    for (let i = 1; i < 11; i++) await (i % 2 ? first : second).sync(id(), sync(rule()))
-    const applicants = await Promise.allSettled([
-      first.sync(id(), sync(rule())),
-      second.sync(id(), sync(rule())),
-    ])
-    assert.equal(applicants.filter((result) => result.status === 'fulfilled').length, 1)
-    assert.ok(applicants.some((result) => result.status === 'rejected' && denied(429)(result.reason)))
+    for (let i = 1; i <= 8; i++) await (i % 2 ? first : second).sync(device, { ...request, revision: i })
+    await assert.rejects(first.sync(device, { ...request, revision: 9 }), denied(429))
+    const pool = db.doc('alertLimits/installations')
+    const { members } = (await pool.get()).data()
+    for (let i = Object.keys(members).length; i < closedAlerts.browsers; i++)
+      members[id()] = { endpoint: id(), until: now + 60000 }
+    await pool.update({ members })
     await assert.rejects(second.sync(id(), sync(rule())), denied(429))
-    assert.equal((await first.due(100)).length, 12)
-    const idle = id()
-    const empty = sync()
-    assert.equal((await second.sync(idle, empty)).events.length, 0)
-    assert.equal((await db.doc('alertDevices/' + idle).get()).exists, false)
-    tick()
-    await first.sync(firstDevice, { ...request, revision: 9, rules: [] })
-    const signup = { ...empty, revision: 2, rules: [rule()] }
-    await second.sync(idle, signup)
-    await assert.rejects(first.sync(firstDevice, { ...request, revision: 10 }), denied(429))
-    await second.remove(idle)
-    await first.sync(firstDevice, { ...request, revision: 10 })
-    assert.equal((await second.due(100)).length, 12)
+    tick(2000)
+    await first.sync(device, { ...request, revision: 9, rules: [] })
+    const next = id()
+    await second.sync(next, sync(rule()))
+    await assert.rejects(first.sync(device, { ...request, revision: 10 }), denied(429))
+    await second.remove(next)
+    await first.sync(device, { ...request, revision: 10 })
   })
 })
