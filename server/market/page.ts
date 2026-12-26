@@ -19,6 +19,8 @@ const clock = new Intl.DateTimeFormat('en-GB', {
 })
 const date = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 
+export const asOf = (updated: number) => `As of ${clock.format(updated)} UTC`
+
 const round = (value: number) => String(Math.round(value * 10) / 10)
 // Two paths, however many candles there are. The browser needs no chart code to show them.
 function candlePaths(bars: Candle[], step: number, half: number, scale: (price: number) => number) {

@@ -12,6 +12,7 @@ import { sha256 } from './hash.ts'
 import type { History } from './market/history.ts'
 import { marketRoutes, type MarketData } from './market/routes.ts'
 import { drawHome, marketQuote } from './market/page.ts'
+import { previews, withPreview } from './market/preview.ts'
 import { marketPath, symbols } from '../src/market/assets.ts'
 import { encodeHistory, firstChart } from '../src/market/feed.ts'
 import { frames, latestCandle } from '../src/market/timeline.ts'
@@ -114,6 +115,9 @@ export function createAppServer(
 ) {
   const always = Object.entries(security(connect))
   const serveMarket = market && marketRoutes(market)
+  const cards =
+    market &&
+    previews(market, (path) => worker.fetch(new Request(siteOrigin + path), {}, { waitUntil: () => {} }))
   const edge = edgeKey ? sha256(edgeKey) : undefined
   // The page still stands without its figures, so never hold it up for a slow provider.
   async function quote(path: string) {
@@ -180,7 +184,7 @@ export function createAppServer(
   let activeOrders = 0
   // Only successful static paths can populate this cache. The app page also carries the
   // first chart, so it is made again whenever that changes.
-  const compressed = new Map<string, { origin: string; body: Buffer; chart?: History }>()
+  const compressed = new Map<string, { origin: string; body: Buffer; chart?: History; card?: string }>()
   const timeouts = { headersTimeout: 10000, requestTimeout: 15000, connectionsCheckingInterval: 1000 }
   return createServer(timeouts, async (req, res) => {
     for (const [key, value] of always) res.setHeader(key, value)
@@ -285,7 +289,8 @@ export function createAppServer(
           ? await alerts!.handle(request)
           : note
             ? await feedback!(request, network!)
-            : await worker.fetch(request, envFor(network), ctx)
+            : await ((read && cards?.picture(path, network)) ||
+                worker.fetch(request, envFor(network), ctx))
       } finally {
         while (tasks.length) await Promise.all(tasks.splice(0))
       }
@@ -312,8 +317,10 @@ export function createAppServer(
           : isApp
             ? market?.history.held(firstChart.symbol, firstChart.frame, true)
             : undefined
+      const card = cacheable ? cards?.offer(path, network) : undefined
       const entry = zipped ? compressed.get(path) : undefined
-      let body = entry?.origin === origin && entry.chart === chart ? entry.body : undefined
+      const kept = entry?.origin === origin && entry.chart === chart && entry.card === card
+      let body = kept ? entry.body : undefined
       let encoded = !!body
       if (!body) {
         if (isApp || chart) {
@@ -330,14 +337,15 @@ export function createAppServer(
                 `<script type="application/json" id="firstChart">${encodeHistory(chart)}</script></body>`,
               )
           else if (origin === siteOrigin) page = page.replace('href="/api/', `href="${apiOrigin}/api/`)
-          body = Buffer.from(page)
+          body = Buffer.from(card ? withPreview(page, card) : page)
         } else if (quoted.has(path) && response.status === 200) {
           const figures = await quote(path)
-          body = Buffer.from((await response.text()).replace('<!--quote-->', () => figures))
+          const page = (await response.text()).replace('<!--quote-->', () => figures)
+          body = Buffer.from(card ? withPreview(page, card) : page)
         } else body = Buffer.from(await response.arrayBuffer())
         if (zipped && body.length >= 1024) {
           body = await compress(body)
-          if (!quoted.has(path)) compressed.set(path, { origin, body, chart })
+          if (!quoted.has(path)) compressed.set(path, { origin, body, chart, card })
           encoded = true
         }
       }
