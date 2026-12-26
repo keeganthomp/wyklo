@@ -57,9 +57,10 @@ async function slide(panel: HTMLElement, timing: typeof rise, change: () => void
   change()
   const distance = from - panel.getBoundingClientRect().top
   if (distance && !reducedMotion()) {
+    // Safari can paint once before the slide starts. The fill holds the panel in place until then.
     const motion = panel.animate(
       { translate: [`0 ${distance}px`, '0 0'] },
-      { ...timing, composite: 'add' },
+      { ...timing, composite: 'add', fill: 'backwards' },
     )
     slides.set(panel, motion)
     panel.classList.add('sliding')

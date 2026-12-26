@@ -93,6 +93,7 @@ test('the caret hides while the panel slides and is drawn again where it lands',
   viewport.height = 365
   listeners.resize()
   assert.equal(moves[0].frames.translate[0], '0 492px', 'starts from where the panel was')
+  assert.equal(moves[0].options.fill, 'backwards', 'never flashes at its new place first')
   assert.ok(classes.has('sliding'))
   assert.deepEqual(field.selected, [])
   listeners.scroll()
