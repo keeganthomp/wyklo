@@ -75,7 +75,7 @@ export function showTogether(chart: Chart, plot: HTMLElement) {
   const preview = document.createElement('div')
   preview.id = 'together'
   preview.ariaHidden = 'true'
-  preview.innerHTML = `<small>Preview of a room</small><i></i><i></i><i class="box"></i><svg class="ring"><path/></svg>${cursor('Friend')}${cursor('You')}`
+  preview.innerHTML = `<i></i><i></i><i class="box"></i><svg class="ring"><path/></svg>${cursor('Friend')}${cursor('You')}`
   const [highs, lows, box] = preview.querySelectorAll('i')
   const circle = preview.querySelector<SVGElement>('.ring')!
   const shapes = { highs, lows, box, ring: circle }
