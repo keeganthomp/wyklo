@@ -79,7 +79,7 @@ const guides = [
     slug: 'paper-trading',
     label: 'Paper trading',
     caption: 'Practice with simulated dollars',
-    title: 'How to paper trade crypto',
+    title: 'How to paper trade',
     updated: '2026-12-26',
     description:
       'Paper trading means buying and selling at market prices with simulated money. Wyklo starts you with $10,000 in practice dollars, with no account or wallet.',
@@ -147,18 +147,18 @@ const pages = [
   {
     slug: '',
     label: 'More chart. Less noise.',
-    caption: 'Open source charts and crypto trading',
-    title: 'Wyklo — Open source crypto charts and trading',
+    caption: 'Open source charting platform',
+    title: 'Wyklo — Open source charting platform',
     description:
-      'Free, open source charts for SOL, BTC, ETH and onchain stocks. Draw, use indicators, practice on paper, trade crypto from your own wallet and share a live chart. No account.',
+      'Fast, minimal charts with indicators, drawing tools and alerts. Practice on paper, trade from your own wallet and chart live with friends. Free, with no account.',
   },
   {
     slug: 'app',
-    label: 'Live crypto charts',
-    caption: 'SOL, BTC, ETH and more in dollars',
-    title: 'Live SOL, BTC and ETH charts in USD | Wyklo',
+    label: 'Open a live chart',
+    caption: 'Indicators, drawing tools and alerts',
+    title: 'Live charts in your browser | Wyklo',
     description:
-      'Open a live crypto chart in your browser. Add indicators, draw levels, set alerts, practice on paper or trade from your own wallet. No account required.',
+      'Open a live chart in your browser. Add indicators, draw levels, set alerts, practice on paper or trade from your own wallet. No account required.',
   },
   ...guides,
   ...legal,
@@ -410,7 +410,7 @@ Sitemap: ${origin}/sitemap.xml
     'text/plain',
     `# Wyklo
 
-> Wyklo is a free, open source charting app that runs in the browser. It is for people who want to follow crypto and stocks, practice trades with simulated dollars, trade crypto from their own wallet or look at a live chart with friends. It is in beta.
+> Wyklo is a free, open source charting platform that runs in the browser. It is for people who want to follow markets, practice trades with simulated dollars, trade from their own wallet or look at a live chart with friends. It is in beta.
 
 ## What it does
 
@@ -419,7 +419,7 @@ Sitemap: ${origin}/sitemap.xml
 - Indicators: ${indicators}
 - Drawing tools: ${tools}
 - Paper trading: market and limit orders with $10,000 in simulated dollars, saved in the browser.
-- Live trading: market orders in crypto from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. Stocks and limit orders are paper only.
+- Live trading: market orders from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. Stocks and limit orders are paper only.
 - Price alerts: each fires once, and Wyklo must be open in a visible tab.
 - Chart rooms: up to ${roomSize.people} people follow one chart, chat and draw for up to ${roomTime.hours} hours. Anyone can start a room, and anyone with the link can join.
 

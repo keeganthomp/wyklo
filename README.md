@@ -1,14 +1,14 @@
 # Wyklo
 
-Fast, minimal charts for Solana markets, with trading from your own wallet and shared chart rooms. Open source and in beta.
+An open source charting platform. Fast, minimal charts, trading from your own wallet and shared chart rooms. In beta.
 
 **[wyklo.com](https://wyklo.com)** · [Open the app](https://wyklo.com/app)
 
 [![A 15-minute candlestick chart in Wyklo](docs/app.png)](https://wyklo.com/app)
 
-- **Charts.** Crypto and onchain stocks, seven intervals, indicators and drawing tools, on a plain Canvas 2D engine with no UI framework.
+- **Charts.** Seven intervals, indicators and drawing tools, on a plain Canvas 2D engine with no UI framework.
 - **Paper trading.** Market and limit orders with simulated dollars. No account and no wallet.
-- **Live trading.** Buy and sell crypto from your own Solana wallet. You approve each trade, and Wyklo never holds your money.
+- **Live trading.** Buy and sell from your own Solana wallet. You approve each trade, and Wyklo never holds your money. Stocks are paper only.
 - **Chart rooms.** Share a link to chat, draw and follow the same chart together.
 - **Alerts.** Price targets that fire while a tab is open.
 

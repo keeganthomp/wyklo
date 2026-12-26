@@ -185,6 +185,20 @@ test('public copy says markets without naming a chain', async () => {
     assert.doesNotMatch(page, /solana\s+(market|chart)/i)
 })
 
+test('titles and link previews present a charting platform, not a crypto one', async () => {
+  for (const path of [
+    '/',
+    '/app',
+    '/charts',
+    '/paper-trading',
+    '/chart-rooms',
+    ...listed.map(marketPath),
+  ]) {
+    const [head] = (await (await get(path)).text()).split('</head>')
+    assert.doesNotMatch(head, /crypto/i, path)
+  }
+})
+
 test('every invite has a distinct static preview without reading room state or reflecting inputs', async () => {
   const images = new Set()
   for (const symbol of symbols)
