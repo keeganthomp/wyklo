@@ -4,7 +4,7 @@ Chart together. An open source charting platform where you send a link, see each
 
 **[wyklo.com](https://wyklo.com)** · [Open the app](https://wyklo.com/app)
 
-[![A 15-minute candlestick chart in Wyklo](docs/app.png)](https://wyklo.com/app)
+[![Two people drawing on the same live chart in Wyklo](docs/app.png)](https://wyklo.com/app)
 
 - **Chart rooms.** Send a link to chat and draw on the same live chart. Nobody needs an account.
 - **Charts.** Seven intervals, indicators and drawing tools, on a plain Canvas 2D engine with no UI framework.
