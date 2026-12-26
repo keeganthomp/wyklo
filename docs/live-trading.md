@@ -1,6 +1,6 @@
 # Live trading
 
-How people trade real money from their own wallet, and how an order is signed, sent and followed. It is off on wyklo.com, and on only for a server started with `LIVE_TRADING=true`. Without it the app has no Live option at all.
+How people trade real money from their own wallet, and how an order is signed, sent and followed. It is on at wyklo.com, and off for any server not started with `LIVE_TRADING=true`. Without it the app has no Live option at all.
 
 ## What people see
 

@@ -11,7 +11,7 @@ Fast, minimal charts for Solana markets, with paper trading and shared chart roo
 - **Chart rooms.** Share a link to chat, draw and follow the same chart together.
 - **Alerts.** Price targets that fire while a tab is open.
 
-wyklo.com trades on paper only. [Live trading](docs/live-trading.md) from your own wallet is built and off by default: you approve each trade, and Wyklo never holds your money. A [trading vault](programs/vault), written and proven in Lean, is a prototype on devnet.
+[Live trading](docs/live-trading.md) works from your own wallet: you approve each trade, and Wyklo never holds your money. It is on at wyklo.com and off by default in the code. A [trading vault](programs/vault), written and proven in Lean, is a prototype on devnet.
 
 ## Develop
 
