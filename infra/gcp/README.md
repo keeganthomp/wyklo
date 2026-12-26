@@ -77,7 +77,7 @@ Messages sent from the app land in the Firestore collection `feedback`, each wit
 1. Enable TTL on `expiresAt` for the Firestore collection `orders`. Claims are kept for seven days.
 2. Create a Jupiter API key and store it in Secret Manager. Give the runtime account access to that secret only.
 3. Update the service with `LIVE_TRADING=true` and `JUPITER_API_KEY` pinned to a numeric version, in one step. The server refuses to start with one and not the other, or without `EDGE_KEY`.
-4. Check the terms, privacy and risk pages in [legal.ts](../../scripts/legal.ts) first. They say real trading is off.
+4. The terms, privacy and risk pages in [legal.ts](../../scripts/legal.ts) describe wyklo.com with live trading on. Change them for a service that keeps it off.
 
 Later releases keep the setting and check it. To switch it off, set `LIVE_TRADING=false` and remove the key in one step. Orders already sent still land.
 

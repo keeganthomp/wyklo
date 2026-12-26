@@ -1,4 +1,4 @@
-import { assets, listed, nameParts } from '../src/market/assets.ts'
+import { assets, listed, nameParts, tradable } from '../src/market/assets.ts'
 import { repository, siteOrigin } from '../src/shared/hosts.ts'
 import { roomTime } from '../src/shared/limits.ts'
 
@@ -12,6 +12,7 @@ const contact = `Email ${link('mailto:' + email, email)}. Report security proble
 
 const names = new Intl.ListFormat('en-GB', { type: 'conjunction' })
 const wrapped = listed.filter((s) => !assets[s].stock && nameParts(s)[1])
+const live = listed.filter(tradable)
 const issuers = new Set(listed.filter((s) => assets[s].stock).map((s) => nameParts(s)[1]))
 
 // What wyklo.com does today, in plain words. Change these pages in the same pull request as anything
@@ -22,9 +23,9 @@ export const legal = [
     label: 'Terms',
     caption: 'The rules for using Wyklo',
     title: 'Terms of use',
-    updated: '2026-12-24',
+    updated: '2026-12-26',
     description:
-      'The rules for using wyklo.com. It is a free beta with charts and simulated trading, not financial advice, and it comes without guarantees.',
+      'The rules for using wyklo.com, a free beta with charts, paper trading and trading from your own wallet. It is not financial advice and comes without guarantees.',
     sections: [
       [
         'Agreement',
@@ -32,11 +33,17 @@ export const legal = [
       ],
       [
         'What Wyklo is',
-        'Wyklo shows prices and charts for crypto and for tokens that track stocks, and lets you practice trades with simulated dollars, set price alerts and share a chart in a room. It is free, has no accounts and is in beta, so it can change, break or stop at any time.',
+        'Wyklo shows prices and charts for crypto and for tokens that track stocks, and lets you practice trades with simulated dollars, trade some markets from your own wallet, set price alerts and share a chart in a room. It is free, has no accounts and is in beta, so it can change, break or stop at any time.',
       ],
       [
-        'No real trading',
-        `You can’t buy, sell, deposit or withdraw anything on ${site}. Paper balances, trades and profits are pretend. They have no cash value and can’t be exchanged for anything. We are not a broker, an exchange or a wallet, and we never hold your money.`,
+        'Paper trading',
+        'Paper balances, trades and profits are pretend. They have no cash value and can’t be exchanged for anything.',
+      ],
+      [
+        'Live trading',
+        'Live trades use real money from your own wallet. Wyklo prepares each order with a price from Jupiter, an exchange service, and nothing is sent until you approve it in your wallet. Check what the wallet shows you first. An order that has been sent can’t be canceled or undone, by you or by us.',
+        'We are not a broker, an exchange or a wallet. We never hold your money, and never see your recovery phrase or private key. You are responsible for your wallet, for each order you approve and for any tax you owe.',
+        'Wyklo adds no fee of its own. Jupiter’s fee is part of the price you see. Your wallet also pays the network fee and, the first time it holds a token, sometimes a small account cost. We may limit or switch off live trading at any time.',
       ],
       [
         'Not financial advice',
@@ -44,7 +51,7 @@ export const legal = [
       ],
       [
         'Who can use it',
-        'You must be at least 18 and allowed to use a service like this where you live.',
+        'You must be at least 18 and allowed to use a service like this where you live. To trade live, that includes buying and selling these tokens, and neither you nor your wallet may be on a sanctions list or in a place under sanctions.',
       ],
       [
         'Fair use',
@@ -56,11 +63,11 @@ export const legal = [
       ],
       [
         'The open source code',
-        `The code is under the ${link('/license.txt', 'MIT license')}, which decides what you can do with it. These terms don’t limit that license. Other people can run their own copies, which may trade real money. We don’t run those copies and aren’t responsible for them.`,
+        `The code is under the ${link('/license.txt', 'MIT license')}, which decides what you can do with it. These terms don’t limit that license. Other people can run their own copies. We don’t run those copies and aren’t responsible for them.`,
       ],
       [
         'Other services',
-        'Prices, charts and hosting depend on other companies, named on the privacy page. They can be wrong, slow or unavailable, and we don’t control them.',
+        'Prices, charts, live orders and hosting depend on other companies, named on the privacy page. They can be wrong, slow or unavailable, and we don’t control them.',
       ],
       [
         'No guarantees',
@@ -68,7 +75,7 @@ export const legal = [
       ],
       [
         'Limits on our responsibility',
-        'As far as the law allows, we aren’t liable for trading losses, lost profits, lost data, missed or late alerts, or any indirect loss that comes from using Wyklo or being unable to use it. Some places don’t allow limits like these. Nothing here removes rights or responsibilities that the law says can’t be removed.',
+        'As far as the law allows, we aren’t liable for trading losses, failed or delayed orders, lost profits, lost data, missed or late alerts, or any indirect loss that comes from using Wyklo or being unable to use it. Some places don’t allow limits like these. Nothing here removes rights or responsibilities that the law says can’t be removed.',
       ],
       [
         'Ending and changing',
@@ -86,19 +93,26 @@ export const legal = [
     label: 'Privacy',
     caption: 'What stays in your browser and what doesn’t',
     title: 'Privacy',
-    updated: '2026-12-25',
+    updated: '2026-12-26',
     description:
       'What wyklo.com stores, what leaves your browser and who receives it. No accounts, no ads and no tracking cookies. Most of your data stays on your device.',
     sections: [
       [
         'The short version',
-        'Wyklo has no accounts and shows no ads. We don’t sell your data or follow you around the web. Your paper trades, drawings and alerts stay in your browser. Our server stores what you write only in a chart room, which lasts up to ' +
-          `${roomTime.hours} hours, or when you send us feedback. ` +
+        'Wyklo has no accounts and shows no ads. We don’t sell your data or follow you around the web. Your paper trades, drawings and alerts stay in your browser. Our server keeps something about you only in a chart room, which lasts up to ' +
+          `${roomTime.hours} hours, when you send us feedback or when you trade live. ` +
           `Here, “we” means ${operator}, the individual who runs the site. You can check how it works in the ${code}.`,
       ],
       [
         'What stays in your browser',
-        'Your paper balance, trades and limit orders, drawings on your own charts, watchlist, alerts and their history, chart settings and the last name you used in a room. We can’t see or recover them. Clear this site’s data in your browser to delete them.',
+        'Your paper balance, trades and limit orders, drawings on your own charts, watchlist, alerts and their history, chart settings and the last name you used in a room. We can’t see or recover them.',
+        'If you trade live, your browser also keeps your wallet’s address, what your holdings cost and a note of your latest order, so it is never sent twice. Clear this site’s data in your browser to delete all of this.',
+      ],
+      [
+        'When you trade live',
+        'Your wallet’s public address goes to our server to read your balances. When you approve an order, our server also receives the signed order, its market, side and size, and passes the signed order on to Jupiter.',
+        'To make sure no order is sent twice, we store coded fingerprints of it, its public transaction signature and the time. They are deleted automatically after seven days, usually within another day. We don’t store your address or the size, but anyone can look up a signature.',
+        'Trades happen on a public blockchain. Anyone can see your address, its balances and every trade, permanently, and nobody can delete them. Your wallet app has its own privacy policy.',
       ],
       [
         'What we store for a chart room',
@@ -123,9 +137,9 @@ export const legal = [
       ],
       [
         'Who else receives data',
-        'Google Cloud, in the United States, runs our server and stores chart rooms and feedback. Cloudflare carries traffic to the site, protects it, and provides the analytics and room connections described above.',
-        'Jupiter estimates order prices. When you enter an amount on a paper market order, or set an alert on what a sale would bring, your browser asks Jupiter directly. Jupiter receives your IP address, the two tokens and the amount.',
-        'Helius and Birdeye supply market data to our server. Your browser never contacts them, and we send them nothing about you.',
+        'Google Cloud, in the United States, runs our server and stores chart rooms, feedback and the live order records described above. Cloudflare carries traffic to the site, protects it, and provides the analytics and room connections described above.',
+        'Jupiter estimates order prices. When you enter an amount on a paper market order, or set an alert on what a sale would bring, your browser asks Jupiter directly. Jupiter receives your IP address, the two tokens and the amount. With a wallet connected for live trading, it also receives your public address, and the signed order once you approve it.',
+        'Helius and Birdeye supply market data to our server. Your browser never contacts them. If you trade live, our server asks Helius for your wallet’s balances and how your order ended, so Helius receives your public address and the transaction signature. Otherwise we send them nothing about you.',
         `Each handles data under its own policy: ${link('https://cloud.google.com/terms/cloud-privacy-notice', 'Google Cloud')}, ${link('https://www.cloudflare.com/privacypolicy/', 'Cloudflare')} and ${link('https://developers.jup.ag/docs/legal/privacy-policy', 'Jupiter')}. They may process it outside your country. We may also share data if the law requires it.`,
       ],
       [
@@ -145,13 +159,23 @@ export const legal = [
     label: 'Risks',
     caption: 'What to know before relying on a chart',
     title: 'Risks',
-    updated: '2026-12-24',
+    updated: '2026-12-26',
     description:
-      'Crypto can lose all its value, prices can be late or wrong, and paper results are not real results. Read this before you rely on anything in Wyklo.',
+      'Crypto can lose all its value, live trades can’t be undone, prices can be late or wrong, and paper results are not real results. Read this before you rely on anything in Wyklo.',
     sections: [
       [
         'Crypto is risky',
         'Prices can move sharply in minutes, at any hour, and a token can lose all its value. Smaller tokens can be hard to sell at the price shown. Never put in money you can’t afford to lose.',
+      ],
+      [
+        'Live trades are final',
+        `Live trading uses real money, for ${names.format(live)}. Once you approve an order and it is sent, nobody can cancel or reverse it. Wyklo is in beta, and a mistake in its code, in Jupiter’s or in your wallet could cost you money. Start small.`,
+        'The price can move while you approve. An order carries the least it may return, which can be less than the estimate, and it fails if the market can’t meet that. A failed order can still cost the network fee. Large orders and thinly traded tokens move the price against you.',
+        'Sometimes an answer goes missing after an order is sent. Check your wallet’s activity before you try again. Wyklo’s cost and profit figures cover only orders placed in the same browser, so don’t use them for tax.',
+      ],
+      [
+        'Your wallet is yours to protect',
+        `Anyone with your recovery phrase or private key can take everything, and nobody can get it back. Check that you are on ${site} before you connect, and read each request before you approve it.`,
       ],
       [
         'Prices can be late or wrong',
@@ -181,10 +205,6 @@ export const legal = [
       [
         'Your paper account can disappear',
         'It lives only in this browser. Clearing site data, private browsing or a new device means starting again, and we can’t restore it.',
-      ],
-      [
-        'Real trading is off',
-        `${site} can’t trade real money today. We’ll update these pages before that changes. Someone else’s copy of Wyklo may trade real money, with risks of its own, including mistakes in the code and transactions that can’t be undone.`,
       ],
       [
         'Not advice',
