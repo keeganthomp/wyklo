@@ -1,6 +1,6 @@
 import { fromBase64 } from '../src/shared/bytes.ts'
 import { isObject } from '../src/shared/checks.ts'
-import { missingPage } from '../src/shared/hosts.ts'
+import { chartAddress, missingPage } from '../src/shared/hosts.ts'
 import type { RuntimeEnv, Lifetime } from './env.ts'
 import { isJson, readJson } from './json.ts'
 import { trade } from './trading.ts'
@@ -50,7 +50,10 @@ export default {
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 })
     // An image's address carries its version. See `versioned` in scripts/discovery.ts.
     const path = url.pathname.replace(/\.[0-9a-f]{8}(\.(?:svg|png|jpg))$/, '$1')
-    const key = path === '/' ? 'index.html' : path === '/app' ? 'app.html' : path.slice(1)
+    // The app reads what someone shared from the address. The page is the same for all of them.
+    const chart = chartAddress(path)
+    const known = chart?.page ?? path
+    const key = known === '/' ? 'index.html' : known === '/app' ? 'app.html' : known.slice(1)
     // Only known pages redirect, so the target can never leave this site.
     const bare = key.slice(0, -1)
     if (key.endsWith('/') && (bare === 'app' || Object.hasOwn(files, bare)))
@@ -79,7 +82,8 @@ export default {
       headers: {
         'content-type': type,
         'cache-control': cache,
-        ...(invite ? { 'x-robots-tag': 'noindex' } : {}),
+        // Nothing people make belongs in search results.
+        ...(invite || chart?.snapshot ? { 'x-robots-tag': 'noindex' } : {}),
         'referrer-policy': 'no-referrer',
       },
     })

@@ -1,6 +1,7 @@
 // What a room request must look like, how often one is allowed and how it is refused.
 // The room store and the access check follow these.
-import { isTicker } from '../src/market/assets.ts'
+import { randomUUID } from 'node:crypto'
+import { isTicker, type Ticker } from '../src/market/assets.ts'
 import { dayMs, isFrame } from '../src/market/timeline.ts'
 import { shape, type Line } from '../src/rooms/protocol.ts'
 import { roomDrawings, roomSize, roomText } from '../src/shared/limits.ts'
@@ -45,6 +46,14 @@ export function stroke(input: unknown) {
   const label = plain(line.text).trim()
   check(label)
   return { ...line, text: label }
+}
+// The drawings already on a chart when its owner starts a room.
+export function firstLines(input: unknown, author: string, symbol: Ticker): Line[] {
+  if (input === undefined) return []
+  check(Array.isArray(input) && input.length <= roomDrawings.room.count)
+  const lines = input.map((line) => ({ ...stroke(line), id: author, uid: randomUUID(), symbol }))
+  checkSpace(lines, author, author)
+  return lines
 }
 export function checkSpace(lines: Line[], author: string, host: string) {
   const used = {

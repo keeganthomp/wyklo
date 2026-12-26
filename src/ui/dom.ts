@@ -20,6 +20,7 @@ type ButtonId =
   | 'amountInfo'
   | 'share'
   | 'newRoom'
+  | 'sharedRoom'
   | 'startRoom'
   | 'saveImage'
   | 'imageAction'

@@ -1,6 +1,6 @@
 import { reducedMotionQuery } from '../shared/motion.ts'
 import { palette } from '../shared/palette.ts'
-import type { Drawing, Point } from '../chart/drawings.ts'
+import { sample, type Drawing, type Point } from '../chart/drawings.ts'
 import type { Chart } from '../chart/chart.ts'
 import { type Room, type Cursor, point, shape } from './protocol.ts'
 import { playback } from './playback.ts'
@@ -205,14 +205,6 @@ export function pointers(chart: Chart, room: Room) {
   }
 }
 // Keep the entire gesture visible on the wire, with exact endpoints.
-export function sample(points: Point[], limit: number) {
-  return points.length <= limit
-    ? points
-    : Array.from(
-        { length: limit },
-        (_, i) => points[Math.round((i * (points.length - 1)) / (limit - 1))],
-      )
-}
 export function position(chart: Chart) {
   if (!chart.cursor || !chart.timeAt || !chart.bars.length) return null
   const [x, y] = chart.cursor

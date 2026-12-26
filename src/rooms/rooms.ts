@@ -1,8 +1,8 @@
 import { HttpError } from '../shared/api.ts'
 import { roomSize, roomText } from '../shared/limits.ts'
 import { ease, reducedMotion } from '../shared/motion.ts'
-import { hasShareSheet, roomLink } from './invite.ts'
-import { sameStroke, type Drawing } from '../chart/drawings.ts'
+import { hasShareSheet, openShareSheet, roomLink } from './invite.ts'
+import { sameStroke, sample, type Drawing } from '../chart/drawings.ts'
 import type { Ticker } from '../market/assets.ts'
 import type { Frame } from '../market/timeline.ts'
 import type { Chart } from '../chart/chart.ts'
@@ -27,7 +27,7 @@ import { icon } from '../ui/icons.ts'
 import { qrCode } from '../ui/qr.ts'
 import { roomTrades } from './room-trades.ts'
 import { links } from './links.ts'
-import { pointers, position, sample } from './pointers.ts'
+import { pointers, position } from './pointers.ts'
 import { pinnedLocation, describe, fragment } from '../chart/location.ts'
 import { messageBody, preview } from './level.ts'
 import { roomView, blocked } from './follow.ts'
@@ -940,19 +940,10 @@ export function attach(
       input.select()
     }
   }
-  async function openShareSheet() {
-    try {
-      await navigator.share({ url: link() })
-    } catch (e) {
-      // Closing the sheet is a choice. Anything else still needs a way to send the link.
-      return e instanceof Error && e.name === 'AbortError'
-    }
-    return true
-  }
   on('copyLink', () => copyLink())
   on('sendInvite', async () => {
     if (!shareSheet) return copyLink(undefined, $('sendInvite'))
-    if (!(await openShareSheet())) copyLink()
+    if (!(await openShareSheet(link()))) copyLink()
   })
   on('roomImage', saveImage)
   const input = $('message')
@@ -1076,5 +1067,5 @@ export function attach(
   wake()
   if (copied) copyLink(copied)
   // A slow start can outlast the tap that browsers ask for. The invite button is right there.
-  else if (created) openShareSheet()
+  else if (created) openShareSheet(link())
 }

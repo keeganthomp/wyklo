@@ -1,15 +1,16 @@
 import type { RoomContext } from '../rooms/rooms.ts'
 import type { Joined, RequestRoom, Update } from '../rooms/protocol.ts'
-import { describe, chartLink, pinnedLocation } from '../chart/location.ts'
+import { sample } from '../chart/drawings.ts'
+import { shareChart } from '../chart/location.ts'
 import { saveChart } from './export.ts'
 import { $, on, pageSetting } from './dom.ts'
 import { dialog, item, modal, close, notify } from './dialogs.ts'
 import { icon } from './icons.ts'
-import { roomText } from '../shared/limits.ts'
+import { roomDrawings, roomText } from '../shared/limits.ts'
 import { read, save } from '../shared/storage.ts'
 import { forgetSeat, hostSeat, tabSeat } from '../rooms/seat.ts'
 import { HttpError, post } from '../shared/api.ts'
-import { hasShareSheet, roomLink } from '../rooms/invite.ts'
+import { hasShareSheet, openShareSheet, roomLink } from '../rooms/invite.ts'
 import { hashTarget, roomHash } from '../shared/hosts.ts'
 
 const signedLink = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.\d{13}\.[\w-]{43}$/
@@ -72,6 +73,16 @@ function saveImage(chart: RoomContext['chart'], event: MouseEvent) {
     })
 }
 
+// A room starts with the drawings on screen. Hidden ones stay private, and past what one request
+// may hold, so do the oldest.
+function visibleLines({ hidden, drawings }: RoomContext['chart']) {
+  const lines = hidden
+    ? []
+    : drawings.map(({ kind, points, text }) => ({ kind, points: sample(points, 1024), text }))
+  while (JSON.stringify(lines).length > 50_000 || lines.length > roomDrawings.room.count) lines.shift()
+  return lines
+}
+
 interface Entry {
   name: string
   // A retry must reuse the same seat, especially for the host.
@@ -85,7 +96,9 @@ interface Entry {
 }
 async function enter(context: RoomContext, { name, secret, room, returning, prompt, link }: Entry) {
   const { chart } = context
-  const data = room ? { op: 'join', room } : { op: 'create', symbol: chart.sym, frame: chart.frame }
+  const data = room
+    ? { op: 'join', room }
+    : { op: 'create', symbol: chart.sym, frame: chart.frame, lines: visibleLines(chart) }
   const [start, { attach }] = await Promise.all([send<Joined>({ ...data, name, secret }), loadRoom()])
   const key = room || start.room
   const seatToken = start.seatToken
@@ -168,8 +181,9 @@ export async function open(context: RoomContext) {
   const room = invite()
   if (room === undefined) {
     const last = hasRooms() ? await hostSeat() : undefined
-    const target = pinnedLocation(chart) ?? { symbol: chart.sym, frame: chart.frame }
-    const url = location.origin + chartLink(target)
+    const { link, note } = shareChart(chart)
+    const url = location.origin + link
+    const sheet = hasShareSheet()
     modal(
       'Share chart',
       (last
@@ -178,12 +192,13 @@ export async function open(context: RoomContext) {
         (hasRooms()
           ? item('Start a room', 'Chat and draw together, live', 'id="startRoom"', icon('people'))
           : '') +
-        item('Copy chart link', describe(target), 'id="copyChart"', icon('link')) +
+        item(sheet ? 'Send chart link' : 'Copy chart link', note, 'id="copyChart"', icon('link')) +
         '<div id="manualCopy" hidden><label class="field"><input id="chartURL" aria-label="Chart link" readonly></label></div>' +
         item('Save chart image', 'PNG', 'id="saveImage"', icon('download')),
     )
     on('copyChart', async () => {
       const field = $('chartURL') as HTMLInputElement
+      if (sheet && (await openShareSheet(url))) return close()
       try {
         await navigator.clipboard.writeText(url)
       } catch {

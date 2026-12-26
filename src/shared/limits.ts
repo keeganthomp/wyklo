@@ -116,6 +116,8 @@ export const traffic = {
   openAlerts: 16,
   openOrders: 128,
   priceStreams: 900,
+  // Link previews with someone's drawings on them. Past this, they show the plain chart.
+  sharedPictures: { burst: 20, everyMs: 500 },
   pageBytesPerSecond: 4 * 1024 * 1024,
   pageBurstSeconds: 2,
 } satisfies Record<string, Allowance | number>
