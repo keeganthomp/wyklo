@@ -6,7 +6,8 @@
 }
 /* A skeleton is a bar the height of the digits it stands for, on a line as tall as theirs. */
 .blank,
-.summary:has(#feed[data-state='connecting']) :is(#price, #change, #stats span):empty::before,
+.summary:has(#feed:is([data-state='connecting'], [data-state='snapshot']))
+  :is(#price, #change, #stats span):empty::before,
 .watchrow:not(.labels) > :nth-child(n + 3):empty::before,
 #matches [data-symbol] > :last-child > :empty::before {
   content: '';
@@ -25,7 +26,8 @@
   --digits: 5ch;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .summary:has(#feed[data-state='connecting']) :is(#price, #change, #stats span):empty::before,
+  .summary:has(#feed:is([data-state='connecting'], [data-state='snapshot']))
+    :is(#price, #change, #stats span):empty::before,
   .watchrow:not(.labels) > :nth-child(n + 3):empty::before,
   .spark:not([data-v])::before,
   #matches [data-symbol] > :last-child > :empty::before,
