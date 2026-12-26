@@ -105,7 +105,8 @@ export async function signOrder({ wallet, account }: Connection, quote: Signable
   const transaction = fromBase64(quote.transaction)
   const before = decoder.decode(transaction)
   const signer = account.address as keyof typeof before.signatures
-  if (before.signatures[signer] !== null) throw new Stopped('failed', 'Unexpected signer.')
+  if (before.signatures[signer] !== null || Object.keys(before.signatures).length > 1)
+    throw new Stopped('failed', 'Unexpected signer.')
   const [signed] = await wallet.features[signing].signTransaction({
     account,
     chain: mainnet,
@@ -117,7 +118,5 @@ export async function signOrder({ wallet, account }: Connection, quote: Signable
     throw new Stopped('failed', 'The wallet changed the order.')
   if (Date.now() >= quote.signBy) throw expired()
   if (!connected()) throw changedWallet()
-  // A market maker pays for some orders, and only signs once it has this one.
-  const signature = Object.values(after.signatures)[0] ? getSignatureFromTransaction(after) : undefined
-  return { bytes, signature }
+  return { bytes, signature: getSignatureFromTransaction(after) }
 }

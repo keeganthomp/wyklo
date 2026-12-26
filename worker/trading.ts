@@ -153,21 +153,22 @@ async function signed(body: Input) {
     ['verify'],
   )
   const sig = tx.signatures[taker as keyof typeof tx.signatures]
+  // The wallet pays for its own order, so its signature is the only one, and names the transaction.
   requireInput(
     sig &&
+      Object.keys(tx.signatures).length === 1 &&
       (await crypto.subtle.verify('Ed25519', key, new Uint8Array(sig), new Uint8Array(tx.messageBytes))),
   )
   const [id, request, message, fingerprint] = await Promise.all(
     [intent, requestId, tx.messageBytes, JSON.stringify([taker, symbol, buy, cents])].map(hash),
   )
-  const payer = Object.values(tx.signatures)[0]
   return {
     id,
     request,
     message,
     fingerprint,
     started: body.started,
-    signature: payer && encode.decode(payer),
+    signature: encode.decode(sig),
   }
 }
 
@@ -207,11 +208,8 @@ async function settle(
   }
   const { signature, code } = result
   if (result.status !== 'Success' || code !== 0)
-    return refused.includes(code!)
-      ? refuse()
-      : { status: 'Unconfirmed', signature: signature || undefined }
-  if (!signature || (record.signature && signature !== record.signature))
-    throw new Response(null, { status: 502 })
+    return refused.includes(code!) ? refuse() : { status: 'Unconfirmed' }
+  if (signature !== record.signature) throw new Response(null, { status: 502 })
   await claims.complete(record.id, signature)
   const { totalInputAmount, totalOutputAmount, inputAmountResult, outputAmountResult } = result
   return {

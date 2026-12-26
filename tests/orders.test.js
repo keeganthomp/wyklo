@@ -36,6 +36,7 @@ const firm = {
   ...buyQuote,
   swapMode: 'ExactIn',
   taker: account.address,
+  signatureFeePayer: account.address,
   requestId: 'fixture',
   transaction: btoa(String.fromCharCode(...wire)),
   otherAmountThreshold: '199000',
@@ -84,7 +85,12 @@ test('anonymous preview requests only the pair and exact input, and returns doll
     const [inputMint, outputMint, amount] = isBuy
       ? [usdc, assets.BTC.mint, '100000000']
       : [assets.SOL.mint, usdc, '2000000000']
-    assert.deepEqual(Object.fromEntries(params), { inputMint, outputMint, amount })
+    assert.deepEqual(Object.fromEntries(params), {
+      inputMint,
+      outputMint,
+      amount,
+      excludeRouters: 'jupiterz',
+    })
     return Response.json({
       inputMint,
       outputMint,
@@ -118,6 +124,7 @@ test('binding review rejects wrong pair, signer, amount, expired price and missi
     { otherAmountThreshold: '200000' },
     { taker: 'different' },
     { transaction: '' },
+    { signatureFeePayer: 'sponsor' },
     { swapMode: 'ExactOut' },
   ]) {
     response = Response.json({ ...firm, ...bad })
@@ -154,6 +161,10 @@ test('changed wallet, unsigned, expired or modified messages fail closed', async
   const silent = wallet(() => assert.fail('unexpected signing prompt'))
   await assert.rejects(signOrder(silent, { ...q, signBy: 0 }), /expired/)
   await assert.rejects(signOrder(silent, { ...q, taker: 'other' }), /wallet changed/)
+  const shared = emptyMessage(new Uint8Array(32), undefined, [new Uint8Array(32).fill(1)])
+  shared[1] = 2
+  const both = btoa(String.fromCharCode(...shared, ...new Uint8Array(128)))
+  await assert.rejects(signOrder(silent, { ...q, transaction: both }), /Unexpected signer/)
   const answer = (signedTransaction) =>
     signOrder(
       wallet(() => [{ signedTransaction }]),
@@ -176,6 +187,8 @@ test('mock wallet review to execution sends only the matched signed order once',
       const { searchParams } = new URL(url)
       assert.equal(searchParams.get('taker'), account.address)
       assert.equal(searchParams.get('maxSupportedTransactionVersion'), '1')
+      assert.equal(searchParams.get('broadcastFeeType'), 'maxCap')
+      assert.equal(searchParams.get('priorityFeeLamports'), '200000')
       return Response.json(firm)
     }
     assert.equal(url, '/api/trade')
@@ -399,15 +412,14 @@ test('paper reservation dust cannot block spending the available balance or crea
   assert.deepEqual(a, before)
 })
 
-test('fill price uses both quoted legs and subtracts only user-paid network costs once', () => {
+test('fill price uses both quoted legs and subtracts network costs once', () => {
   const q = {
     taker: account.address,
     value: 99,
     feeBps: 100,
     signatureFeeLamports: 5000,
     prioritizationFeeLamports: 95000,
-    rentFeeLamports: 2000000,
-    rentFeePayer: 'sponsor',
+    rentFeeLamports: 0,
   }
   const paid = estimate(order, q, 100)
   assert.equal(paid.fill, 50000 * (100 / 99))
@@ -419,16 +431,9 @@ test('fill price uses both quoted legs and subtracts only user-paid network cost
   assert.equal(exit.fill, 49.5)
   assert.equal(exit.net, paid.net)
   assert.equal(exit.input, 100)
-  const sponsored = estimate(order, {
-    ...q,
-    signatureFeePayer: 'sponsor',
-    prioritizationFeePayer: 'sponsor',
-  })
-  assert.equal(sponsored.network, 0)
-  assert.equal(sponsored.difference, -1)
   for (const partial of [
     { ...q, taker: undefined },
-    { ...q, rentFeePayer: undefined, rentFeeLamports: undefined },
+    { ...q, rentFeeLamports: undefined },
     { ...q, signatureFeeLamports: -1 },
   ]) {
     const fees = estimate(order, partial, 100)

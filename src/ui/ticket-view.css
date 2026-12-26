@@ -38,24 +38,54 @@
   width: auto;
   margin-inline: -12px;
 }
-/* While an order is on its way, everything else on the ticket waits for it. */
-#tradePanel :is(#keypad, .orderOptions, #presets, #mode) {
+/* An order on its way needs only its amount and where it stands. The rest fades out in place. */
+#tradePanel :is(#mode, #orderOptions, #presets, #credit, #keypad, #amountInfo .i) {
   transition: opacity var(--base);
 }
-#tradePanel[data-busy] :is(#keypad, .orderOptions, #presets, #mode) {
-  opacity: 0.35;
-  pointer-events: none;
+#tradePanel[data-placing] :is(#mode, #orderOptions, #presets, #credit, #keypad, #amountInfo .i) {
+  opacity: 0;
 }
-#tradePanel[data-busy] #amountLabel {
-  pointer-events: none;
+#amountBlock,
+#amountHint {
+  transition:
+    transform 420ms var(--ease),
+    --shade 420ms;
 }
-#submit {
-  position: relative;
-  overflow: hidden;
+#tradePanel[data-placing] #amountBlock {
+  transform: translateY(var(--middle));
+}
+/* Half the arrow's room, now that it is gone. */
+#tradePanel[data-placing] #amountHint {
+  transform: translateX(9px);
+}
+/* The button becomes a line of text. One light passes over it and the amount for as long as it takes.
+   It always hangs there, and shows only once the shade around it comes down. */
+@property --shade {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+#amountBlock,
+#submitLabel {
+  --edge-shade: rgb(0 0 0 / var(--shade));
+  mask: linear-gradient(100deg, var(--edge-shade) 43%, #000 50%, var(--edge-shade) 57%) 100% 0 / 300%
+    100%;
+  animation: glint 1.8s linear infinite paused;
+}
+#submitLabel {
+  width: 100%;
+  transition: --shade 420ms;
+}
+#tradePanel:has(#submit[aria-busy='true']) :is(#amountBlock, #submitLabel) {
+  animation-play-state: running;
+}
+#submit[aria-busy='true'] #submitLabel,
+#tradePanel[data-placing]:has(#submit[aria-busy='true']) #amountBlock {
+  --shade: 0.4;
 }
 #tradePanel.paper #submit[aria-busy='true'] {
   color: var(--ink);
-  background: var(--press);
+  background: transparent;
   pointer-events: none;
 }
 #tradePanel.paper #submit.done {
@@ -63,24 +93,15 @@
   background: var(--up);
   pointer-events: none;
 }
-/* A slow sweep says it is working without counting down to anything. */
-#submit[aria-busy='true']::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, var(--press), transparent);
-  animation: sweep 1.4s ease-in-out infinite;
-}
-@keyframes sweep {
-  from {
-    transform: translateX(-100%);
-  }
+@keyframes glint {
   to {
-    transform: translateX(100%);
+    mask-position: 0 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #submit::before {
+  #amountBlock,
+  #submitLabel {
+    mask: none;
     animation: none;
   }
 }
@@ -89,7 +110,6 @@
   --amount-height: 145px;
   --terms-height: 44px;
   --side-ink: var(--up);
-  --side-tint: var(--quiet);
 }
 #tradePanel.paper #ticket {
   row-gap: clamp(5px, calc(4dvh - 19px), 14px);
@@ -135,9 +155,8 @@
 }
 #tradePanel.paper:has(#side button:last-child.active) {
   --side-ink: var(--down);
-  --side-tint: var(--quiet);
 }
-#tradePanel.paper .orderOptions {
+#tradePanel.paper #orderOptions {
   gap: 10px;
 }
 #tradePanel.paper #paperTypes {
@@ -391,8 +410,7 @@
   background: var(--tint);
 }
 #tradePanel.paper #presets button.active {
-  color: var(--side-ink);
-  background: var(--side-tint);
+  background: var(--press);
 }
 #tradePanel.paper :disabled {
   cursor: default;
@@ -484,7 +502,7 @@
     --amount-size: 35px;
     --amount-height: 81px;
   }
-  #tradePanel.paper.touch .orderOptions {
+  #tradePanel.paper.touch #orderOptions {
     gap: 4px;
   }
   #tradePanel.paper.touch #side button {

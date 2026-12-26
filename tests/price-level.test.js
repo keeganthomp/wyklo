@@ -179,7 +179,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   saved.delete('wyklo:account')
   // Remembering the mode is the one thing that switching it may save.
   const written = () => [...saved.keys()].filter((key) => key !== 'wyklo:live').length
-  const { default: pricing } = await import('../src/trading/size.ts')
+  const { default: pricing } = await import('../src/ui/pricing.ts')
   const sale = {
     expires: Date.now() + 5000,
     value: 99,
@@ -295,7 +295,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
 
       get('side-0').onclick()
       get('mode').onclick()
-      await sheet.waitFor(() => assert.equal(get('submit').textContent, 'Connect wallet'))
+      await sheet.waitFor(() => assert.equal(get('submitLabel').textContent, 'Connect wallet'))
       assert.equal(get('unitEstimate').textContent, '')
       assert.match(get('amountHint').textContent, /stays in your wallet/)
       // Nothing is priced for a wallet that isn't there.

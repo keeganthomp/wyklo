@@ -71,11 +71,7 @@ function finish(address: string, entry: PendingOrder) {
 }
 
 function matches(entry: PendingOrder, signature?: string) {
-  return (
-    typeof signature === 'string' &&
-    !!signature.trim() &&
-    (!entry.signature || entry.signature === signature)
-  )
+  return typeof signature === 'string' && !!signature.trim() && entry.signature === signature
 }
 
 function checkExpiry(expires: number) {
@@ -86,7 +82,7 @@ function checkExpiry(expires: number) {
 
 export function submitOnce(
   q: Submission,
-  sign: () => Promise<{ signature?: string; bytes: Uint8Array }>,
+  sign: () => Promise<{ signature: string; bytes: Uint8Array }>,
   send: (bytes: Uint8Array) => Promise<Result>,
 ) {
   return exclusive(q.taker, async (last): Promise<Receipt> => {
@@ -116,12 +112,8 @@ export function submitOnce(
         result.status === 'Repeated' ? 'You just placed this same order.' : 'The order was turned down.',
       )
     }
-    if (result.status === 'Unconfirmed') {
-      // A market maker's signature is only known now. It makes the order easy to look up.
-      if (!entry.signature && result.signature) save(q.taker, { ...entry, signature: result.signature })
+    if (result.status === 'Unconfirmed' || !matches(entry, result.signature))
       throw new Stopped('unknown')
-    }
-    if (!matches(entry, result.signature)) throw new Stopped('unknown')
     try {
       finish(q.taker, entry)
     } catch {

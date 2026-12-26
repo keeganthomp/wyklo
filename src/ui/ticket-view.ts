@@ -86,7 +86,7 @@ function summary(draft: Draft, saved: boolean) {
   setText($('get'), money(error ? undefined : remaining))
 }
 
-export function paperTicket(preset: (pct: number) => void) {
+export function ticketView(preset: (pct: number) => void) {
   const presets = [...$('presets').querySelectorAll('button')].map((button) => {
     const pct = button.textContent === 'Max' ? 100 : parseInt(button.textContent)
     button.onclick = () => preset(pct)
@@ -134,9 +134,15 @@ export function paperTicket(preset: (pct: number) => void) {
     }
     const submit = $('submit')
     submit.disabled = face ? !!face.disabled : !!error
-    submit.setAttribute('aria-busy', String(!!face?.busy))
+    const caption = $('submitLabel')
+    const next = face?.label ?? (buy ? 'Buy ' : 'Sell ') + symbol + (draft.isLimit ? ' · Limit' : '')
+    // Each step of an order fades into the next.
+    const step = face?.busy || face?.done || submit.ariaBusy === 'true'
+    if (step && caption.textContent !== next && !reducedMotion())
+      caption.animate([{ opacity: 0 }, {}], { duration: 260, easing: ease })
+    setText(caption, next)
+    submit.ariaBusy = String(!!face?.busy)
     submit.classList.toggle('done', !!face?.done)
-    setText(submit, face?.label ?? (buy ? 'Buy ' : 'Sell ') + symbol + (draft.isLimit ? ' · Limit' : ''))
     summary(draft, saved)
   }
 }

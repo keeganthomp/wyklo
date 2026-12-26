@@ -17,9 +17,13 @@ Live takes market orders in USDC on SOL and tokens of the original Solana token 
 
 The browser asks Jupiter's [`/order`](https://developers.jup.ag/docs/swap/order-and-execute) for the pair and size while someone types. With a wallet connected it sends the public address too, and the answer comes with an unsigned transaction. A tap uses that answer if it is under six seconds old and matches the order exactly, and otherwise asks again. If the new price is clearly worse than both the one on screen and the market, nothing reaches the wallet and the ticket says so. A trade that would lose more than 1% to the market says so on the button first.
 
-The wallet has until the transaction expires to answer, at most 45 seconds. Market makers set a shorter deadline of their own, in `expireAt`. The transaction holds the least that may come back, so a slow approval can't end in a worse trade.
+The wallet has until the transaction expires to answer, at most 45 seconds. Some prices have a shorter deadline of their own, in `expireAt`. The transaction holds the least that may come back, so a slow approval can't end in a worse trade.
 
-Wyklo asks for version 1 transactions when the wallet can sign them. Jupiter still answers with version 0 on some routes, including most SOL orders, and every wallet can sign those.
+Wyklo asks for version 1 transactions when the wallet can sign them. Jupiter still answers with version 0 on some routes, and every wallet can sign those.
+
+## One signer
+
+Only the person's wallet signs an order. Wyklo leaves out Jupiter's market makers and refuses an order that anyone else pays for, because both need a second signature. That takes longer, and wallets [warn about it](https://docs.phantom.com/developer-powertools/domain-and-transaction-warnings). So a wallet needs a little SOL for the network fee, and Wyklo caps the priority part at 0.0002 SOL.
 
 ## Never twice
 

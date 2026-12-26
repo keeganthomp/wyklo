@@ -59,7 +59,13 @@ test('one read of prices and one anonymous fixed-size quote serve multiple devic
     assert.equal(JSON.parse(options.body).method, 'getMultipleAccounts')
   assert.equal(
     calls[1].url,
-    'https://api.jup.ag/swap/v2/order?inputMint=' + mint + '&outputMint=' + usdc + '&amount=' + b.amount,
+    'https://api.jup.ag/swap/v2/order?inputMint=' +
+      mint +
+      '&outputMint=' +
+      usdc +
+      '&amount=' +
+      b.amount +
+      '&excludeRouters=jupiterz',
   )
   const { value, ...times } = observed[0].refs.get(a.id)
   assert.equal(value.toFixed(6), '101.250000')

@@ -119,17 +119,6 @@ test('a refused or repeated order leaves nothing to follow up', async () => {
   }
 })
 
-test('a market maker’s signature is kept as soon as it is known', async (t) => {
-  const unsigned = () => ({ bytes: new Uint8Array() })
-  await assert.rejects(
-    run(() => ({ status: 'Unconfirmed', signature: 'maker' }), unsigned),
-    { reason: 'unknown' },
-  )
-  assert.equal(previous(q.taker).signature, 'maker')
-  answers(t, ({ signature }) => ({ state: 'confirmed', signature }))
-  assert.equal(await checkOrder(q.taker, q.requestId), 'confirmed')
-})
-
 test('canceled or expired approval allows safe retry. Storage failure blocks dispatch', async () => {
   const rejected = () => {
     throw Error('rejected')

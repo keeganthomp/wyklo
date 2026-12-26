@@ -1,6 +1,6 @@
 @import './shared/base.css';
 @import './chart/loader.css';
-@import './ui/paper-ticket.css';
+@import './ui/ticket-view.css';
 @import './ui/paper-chart.css';
 @import './ui/alerts.css';
 :root {
@@ -904,12 +904,12 @@ h2 {
   margin-top: 24px;
   gap: 12px;
 }
-.orderOptions {
+#orderOptions {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.orderOptions .switch {
+#orderOptions .switch {
   flex: 1;
 }
 #mode {
@@ -2421,7 +2421,7 @@ dialog[open][inert]::backdrop {
   .touch #presets {
     gap: 3px;
   }
-  .orderOptions {
+  #orderOptions {
     gap: 4px;
   }
   .touch #ticket label {
