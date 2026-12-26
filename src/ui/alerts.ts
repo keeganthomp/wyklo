@@ -135,6 +135,7 @@ function renderDelivery() {
   const configured = !!pageSetting('alerts-key')
   control.hidden = push === 'off' && (!configured || !!reason)
   control.disabled = requesting
+  control.ariaBusy = String(requesting)
   setText(
     control,
     requesting ? 'Please wait…' : push === 'on' ? 'Turn off' : push === 'removing' ? 'Retry' : 'Turn on',
@@ -310,6 +311,7 @@ function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'a
     let mark = latest()
     if (sale && mark === undefined && target > 0) {
       action.disabled = true
+      action.ariaBusy = 'true'
       setText(action, 'Refreshing…')
       try {
         const { saleValue } = await import('../trading/orders.ts')
@@ -318,6 +320,7 @@ function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'a
         // A failed quote leaves the form intact for retry.
       } finally {
         action.disabled = false
+        action.ariaBusy = null
         setText(action, 'Create alert')
       }
       if (!visible() || $('target') !== input || target !== val(decimalText(input))) return

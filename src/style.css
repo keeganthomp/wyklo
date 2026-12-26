@@ -3,6 +3,7 @@
 @import './ui/ticket-view.css';
 @import './ui/paper-chart.css';
 @import './ui/alerts.css';
+@import './ui/shimmer.css';
 :root {
   --head: 56px;
   --foot: 0px;
@@ -280,14 +281,6 @@ main {
   content: '–';
   color: var(--gray);
 }
-.summary:has(#feed[data-state='connecting']) :is(#price, #stats span):empty::before {
-  /* Hold the line's height so nothing moves when the price arrives. */
-  content: '\a0';
-  display: inline-block;
-  width: 4em;
-  border-radius: var(--r2);
-  background: var(--hair);
-}
 /* Nothing shows a guess or shifts while the saved market loads. Values show as soon as they arrive. */
 #pair:empty {
   min-width: 48px;
@@ -297,11 +290,6 @@ main {
 }
 #pair:empty ~ #star {
   opacity: 0;
-}
-@keyframes breathe {
-  to {
-    opacity: 0.35;
-  }
 }
 @media (min-width: 941px) and (min-height: 481px) {
   #instrument {
@@ -440,7 +428,7 @@ dialog {
   border-radius: var(--r2);
 }
 #tools button:disabled,
-#content .lineitem:disabled {
+#content .lineitem:disabled:not([aria-busy='true']) {
   opacity: 0.42;
   pointer-events: none;
 }
@@ -868,10 +856,8 @@ h2 {
 .spark::before {
   content: '';
   position: absolute;
-  inset: 14px 20%;
-  border-radius: var(--r1);
-  background: var(--tint);
-  transition: opacity var(--fast);
+  inset: 15px 0;
+  background: var(--press);
 }
 .spark svg {
   width: 100%;
@@ -1400,13 +1386,6 @@ dialog[data-view='chart'] #content button {
 #pendingHoldings {
   display: grid;
   gap: inherit;
-}
-/* A bar the height of the digits it stands for, on a line as tall as theirs. */
-.blank {
-  display: inline-block;
-  height: 0.75em;
-  border-radius: var(--r1);
-  background: var(--press);
 }
 #content a.between {
   text-decoration: none;
@@ -2609,7 +2588,7 @@ dialog[open][inert]::backdrop {
 #enterRoom .i {
   width: 17px;
 }
-:is(#enterRoom, #feedbackForm) :disabled {
+#feedbackForm :disabled:not([aria-busy='true']) {
   opacity: 0.65;
 }
 #capture {
@@ -3020,9 +2999,6 @@ dialog[open][inert]::backdrop {
 #roomStatus {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-#roomStatus.writing {
-  animation: breathe 0.9s ease-in-out infinite alternate;
 }
 #latestAuthor {
   color: var(--gray);

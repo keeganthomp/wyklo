@@ -91,6 +91,7 @@ export async function open(context: RoomContext) {
     const hint = button.querySelector('small')!
     if (button.disabled) return
     button.disabled = true
+    button.ariaBusy = 'true'
     hint.textContent = 'Starting…'
     const link = hasShareSheet() ? undefined : copyLater()
     try {
@@ -98,6 +99,7 @@ export async function open(context: RoomContext) {
     } catch (e) {
       if (!button.isConnected || dialog.inert) return
       button.disabled = false
+      button.ariaBusy = null
       hint.setAttribute('role', 'alert')
       hint.textContent = failure(e)
     } finally {
@@ -206,6 +208,7 @@ export async function open(context: RoomContext) {
     if (button.disabled) return
     error.hidden = true
     button.disabled = true
+    button.ariaBusy = 'true'
     button.textContent = 'Joining…'
     input.readOnly = true
     try {
@@ -218,6 +221,7 @@ export async function open(context: RoomContext) {
       input.readOnly = button.disabled = false
       error.hidden = false
       error.textContent = failure(e)
+      button.ariaBusy = null
       button.textContent = 'Try again'
     }
   }

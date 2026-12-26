@@ -158,6 +158,7 @@ function scrollBack() {
   const state = chart.start <= 0 ? market.olderState : undefined
   const status = $('older')
   if (status.hidden === !!state) status.hidden = !state
+  status.classList.toggle('waiting', state === 'loading')
   if (state)
     setText(status, state === 'loading' ? 'Loading older candles…' : 'Older candles unavailable')
 }

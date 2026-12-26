@@ -1,0 +1,60 @@
+/* Whatever is on its way waits under the same slow light: skeletons, orders, wallets, rooms and the chart. */
+@property --shade {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+/* A skeleton is a bar the height of the digits it stands for, on a line as tall as theirs. */
+.blank,
+.summary:has(#feed[data-state='connecting']) :is(#price, #change, #stats span):empty::before,
+.watchrow:not(.labels) > :nth-child(n + 3):empty::before,
+#matches [data-symbol] > :last-child > :empty::before {
+  content: '';
+  display: inline-block;
+  width: var(--digits, 7ch);
+  height: 0.75em;
+  border-radius: var(--r1);
+  background: var(--press);
+}
+#price {
+  --digits: 8ch;
+}
+#change,
+.watchrow > :last-child,
+#matches small {
+  --digits: 5ch;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .summary:has(#feed[data-state='connecting']) :is(#price, #change, #stats span):empty::before,
+  .watchrow:not(.labels) > :nth-child(n + 3):empty::before,
+  .spark:not([data-v])::before,
+  #matches [data-symbol] > :last-child > :empty::before,
+  .chart-loader::after,
+  [aria-busy='true']:not(#submit),
+  .waiting,
+  #amountBlock,
+  #submitLabel {
+    --shade: 0.65;
+    --edge-shade: rgb(0 0 0 / var(--shade));
+    mask: linear-gradient(100deg, var(--edge-shade) 37%, #000 50%, var(--edge-shade) 63%) 100% 0 / 300%
+      100%;
+    animation: glint 2.8s linear infinite;
+  }
+  /* The chart has no skeleton to shade, so only the light shows. */
+  .chart-loader::after {
+    --shade: 0;
+  }
+  /* The amount and the button keep the light ready, and it fades in once there is an order to wait for. */
+  #tradePanel:not(:has(#submit[aria-busy='true'])) :is(#amountBlock, #submitLabel) {
+    --shade: 1;
+    animation-play-state: paused;
+  }
+  #tradePanel:not([data-placing]) #amountBlock {
+    --shade: 1;
+  }
+}
+@keyframes glint {
+  to {
+    mask-position: 0 0;
+  }
+}

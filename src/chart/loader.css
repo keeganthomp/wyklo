@@ -1,5 +1,5 @@
 /* The time axis holds its place from the first paint, and the chart draws its grid as soon as it can.
-   A faint light crosses the pane when history takes a moment. Quick loads finish before it starts. */
+   The light in shimmer.css crosses the pane when history takes a moment. */
 .chart-loader {
   position: absolute;
   inset: 0;
@@ -16,16 +16,6 @@
     content: '';
     position: absolute;
     inset: 0 0 31px;
-    background: linear-gradient(90deg, transparent, var(--tint), transparent);
-    opacity: 0.6;
-    animation: sweep 2.4s ease-in-out 300ms infinite backwards;
-  }
-  @keyframes sweep {
-    from {
-      transform: translateX(-100%);
-    }
-    to {
-      transform: translateX(100%);
-    }
+    background: var(--tint);
   }
 }
