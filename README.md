@@ -10,7 +10,7 @@ Chart together. An open source charting platform where you send a link, see each
 - **Charts.** Seven intervals, indicators and drawing tools, on a plain Canvas 2D engine with no UI framework.
 - **Paper trading.** Market and limit orders with simulated dollars. No account and no wallet.
 - **Live trading.** Buy and sell from your own Solana wallet. You approve each trade, and Wyklo never holds your money. Stocks are paper only.
-- **Alerts.** Price targets that fire while a tab is open.
+- **Alerts.** Price targets that can notify you even when Wyklo is closed.
 
 [Live trading](docs/live-trading.md) is on at wyklo.com and off by default in the code. A [trading vault](programs/vault), written and proven in Lean, is a prototype on devnet.
 
