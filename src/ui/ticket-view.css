@@ -56,12 +56,15 @@
 #tradePanel[data-placing] #amountHint {
   transform: translateX(9px);
 }
-/* The button becomes a line of text, with a light passing over it for as long as it takes. */
+/* The button becomes a line of text. One light passes over it and the amount for as long as it takes. */
 #tradePanel.paper #submit[aria-busy='true'] {
   color: var(--ink);
   background: none;
   pointer-events: none;
-  mask: linear-gradient(100deg, #0008 35%, #000 50%, #0008 65%) 100% 0 / 300% 100%;
+}
+#submit[aria-busy='true'],
+#tradePanel[data-placing]:has(#submit[aria-busy='true']) #amountBlock {
+  mask: linear-gradient(100deg, #0006 38%, #000 50%, #0006 62%) 100% 0 / 300% 100%;
   animation: glint 1.8s linear infinite;
 }
 #tradePanel.paper #submit.done {
@@ -75,7 +78,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #tradePanel.paper #submit[aria-busy='true'] {
+  #submit[aria-busy='true'],
+  #tradePanel[data-placing]:has(#submit[aria-busy='true']) #amountBlock {
     mask: none;
     animation: none;
   }
