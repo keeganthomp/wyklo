@@ -63,8 +63,6 @@ export function bindTicket(chart: Chart, market: Market) {
   const opening = { label: 'Opening', hint: promise, busy: true }
   let buy = true
   let limit = false
-  // Real money can't trade every market. On the others it steps aside for paper, and comes back after.
-  let wantsLive = false
   let paper = true
   let layer: ReturnType<typeof paperChart> | undefined
   let layerState: 'idle' | 'loading' | 'failed' = 'idle'
@@ -120,8 +118,8 @@ export function bindTicket(chart: Chart, market: Market) {
         pendingFill = undefined
       })
   }
-  function syncOrders(s = market.symbol) {
-    syncLayer(s)
+  function syncOrders() {
+    syncLayer()
     loadLayer()
     const count = account.orders.length
     for (const id of ['openOrders', 'orders']) {
@@ -239,7 +237,6 @@ export function bindTicket(chart: Chart, market: Market) {
     (live ??= (await import('./live-ticket.ts')).liveTicket({
       mark: (s) => (s === 'USD' ? 1 : fresh(quote(s))),
       changed() {
-        syncMode()
         if (paper) return
         fillsChanged()
         if (tradePanel.open) keepQuoting(ticket())
@@ -247,6 +244,7 @@ export function bindTicket(chart: Chart, market: Market) {
       clear: resetAmount,
       filled,
       showFill,
+      paper: () => setMode(true),
     }))
   const solPrice = () => fresh(quote('SOL'))
   function buildOrder() {
@@ -287,7 +285,7 @@ export function bindTicket(chart: Chart, market: Market) {
   function updateQuote() {
     if (
       !pricing ||
-      (!paper && (!live || live.busy())) ||
+      (!paper && (!live || live.busy() || !tradable(market.symbol))) ||
       !tradePanel.open ||
       tradePanel.inert ||
       dialog.open ||
@@ -468,7 +466,7 @@ export function bindTicket(chart: Chart, market: Market) {
     const field = $('amount')
     try {
       if (!paper) {
-        if (!live?.press() || currentDraft().error) return
+        if (!live?.press(market.symbol) || currentDraft().error) return
         const order = buildOrder()
         const shown = preview
         return void live.place(order, clearQuote(true), shown)
@@ -500,64 +498,58 @@ export function bindTicket(chart: Chart, market: Market) {
   if (__INSTANT__) mode.onclick = () => openInstant(buy)
   else if (paperOnly) mode.outerHTML = '<small id="mode">Paper</small>'
   else {
-    mode.onclick = () => setMode(paper)
+    mode.onclick = () => setMode(!paper)
     mode.onpointerenter = () => void loadLive().catch(() => {})
   }
   on('wallet', livePortfolio)
-  // One answer to what Buy and Sell use here, said the same way beside them and in the ticket.
-  function syncMode(s = market.symbol) {
-    // An order already on its way keeps the ticket until it ends.
-    const isPaper = !wantsLive || !(tradable(s) || live?.busy())
-    const only = isPaper && !paperOnly && !tradable(s)
-    const name = only ? 'Paper only' : isPaper ? 'Paper' : 'Live'
+  // What Buy and Sell use here, said the same way beside them and in the ticket. A market that Live
+  // can't trade says so, and only the person ever changes the mode.
+  function showMode(s = market.symbol) {
+    const only = !paperOnly && !tradable(s)
+    const name = only ? 'Paper only' : paper ? 'Paper' : 'Live'
     for (const mark of document.querySelectorAll('.modeMark')) {
       setText(mark, name)
-      mark.toggleAttribute('data-live', !isPaper)
+      mark.toggleAttribute('data-live', name === 'Live')
     }
     dropdown('mode', name)
     mode.disabled = only
     mode.setAttribute(
       'aria-label',
       only
-        ? s + ' trades on paper only'
-        : isPaper
+        ? s + ' is paper only'
+        : paper
           ? 'Paper trading. Switch to Live'
           : 'Live trading. Switch to Paper',
     )
-    if (isPaper === paper) return
+  }
+  function setMode(isPaper: boolean) {
     paper = isPaper
+    save('live', !paper)
+    live?.stop()
     pendingFill = undefined
     tradePanel.toggleAttribute('data-live', !paper)
+    showMode()
     // Clear the draft before any live quote can start.
     beforeLevel = undefined
     $('limit').value = ''
     if (limit) orderType('market')
-    syncOrders(s)
+    syncOrders()
     fillsChanged()
     resetAmount()
-  }
-  function setMode(isLive: boolean) {
-    wantsLive = isLive
-    save('live', isLive)
-    live?.stop()
-    syncMode()
-    if (isLive)
+    if (!paper)
       Promise.all([loadLive(), loadPrices()])
-        .then(() => {
-          syncMode()
-          resumeQuote()
-        })
+        .then(resumeQuote)
         .catch(() => {
-          setMode(false)
+          setMode(true)
           toast('Could not load live trading. Reload to try again.')
         })
     if (tradePanel.open) focusAmount()
   }
   // Pick up where the last visit left off, or go straight to a real order from a wallet's own browser.
   function resumeMode(open: boolean) {
-    syncMode()
+    showMode()
     if (paperOnly || __INSTANT__) return
-    if (open || read('live', false)) setMode(true)
+    if (open || read('live', false)) setMode(false)
     if (open) openOrder(true)
   }
   async function livePortfolio() {
@@ -775,7 +767,7 @@ export function bindTicket(chart: Chart, market: Market) {
     fraction = 0
     $('amount').value = ''
     $('limit').value = limit ? groupDecimal(marketPrice(s)) : ''
-    syncMode(s)
+    showMode(s)
   }
   return {
     history,

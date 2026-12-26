@@ -956,7 +956,7 @@ button#mode {
 #mode .i {
   width: 14px;
 }
-/* Nothing to switch to on a market that only trades on paper. */
+/* Live isn't a choice on a market that only trades on paper. */
 #mode:disabled {
   opacity: 1;
 }

@@ -907,38 +907,44 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     },
   )
 
-  await t.test('real money steps aside on a paper-only market and comes back after', () => {
-    get('tradePanel').close()
-    const view = { sym: 'SOL', opts: {}, bars: [] }
-    const source = { symbol: 'SOL', quotes: {}, prepare: async () => {} }
-    const order = bindTicket(view, source)
-    order.resumeMode(false)
-    const says = (mark, live) => {
-      assert.equal(get('modeMark').textContent, mark)
-      assert.equal(get('modeMark').hasAttribute('data-live'), live)
-      assert.equal(get('tradePanel').hasAttribute('data-live'), live)
-      assert.equal(get('mode').disabled, mark === 'Paper only')
-    }
-    function open(symbol) {
-      order.switchMarket(symbol)
-      view.sym = source.symbol = symbol
-    }
-    says('Paper', false)
-    open('NVDA')
-    says('Paper only', false)
-    open('SOL')
-    get('mode').onclick()
-    says('Live', true)
-    for (const symbol of ['NVDA', 'PUMP']) {
-      open(symbol)
+  await t.test(
+    'a paper-only market says so in either mode, and only a tap changes the mode',
+    async (sheet) => {
+      const view = { sym: 'SOL', opts: {}, bars: [] }
+      const source = { symbol: 'SOL', quotes: {}, prepare: async () => {} }
+      const order = bindTicket(view, source)
+      order.resumeMode(false)
+      // What the label says, and which mode the ticket is really in.
+      const says = (mark, live) => {
+        assert.equal(get('modeMark').textContent, mark)
+        assert.equal(get('modeMark').hasAttribute('data-live'), mark === 'Live')
+        assert.equal(get('tradePanel').hasAttribute('data-live'), live)
+        assert.equal(get('mode').disabled, mark === 'Paper only')
+      }
+      function open(symbol) {
+        order.switchMarket(symbol)
+        view.sym = source.symbol = symbol
+      }
+      says('Paper', false)
+      open('NVDA')
       says('Paper only', false)
-      assert.equal(saved.get('wyklo:live'), 'true')
-    }
-    open('SOL')
-    says('Live', true)
-    get('mode').onclick()
-    says('Paper', false)
-    assert.equal(saved.get('wyklo:live'), 'false')
-    assert.equal(network.mock.callCount(), 0)
-  })
+      open('SOL')
+      says('Paper', false)
+      get('mode').onclick()
+      says('Live', true)
+      for (const symbol of ['NVDA', 'PUMP']) {
+        open(symbol)
+        says('Paper only', true)
+      }
+      get('buyNow').onclick()
+      await sheet.waitFor(() => assert.equal(get('submitLabel').textContent, 'Switch to Paper'))
+      get('submit').onclick()
+      says('Paper only', false)
+      assert.equal(saved.get('wyklo:live'), 'false')
+      get('tradePanel').close()
+      open('SOL')
+      says('Paper', false)
+      assert.equal(network.mock.callCount(), 0)
+    },
+  )
 })
