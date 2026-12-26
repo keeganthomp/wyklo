@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { displayName } from '../server/room-rules.ts'
+import { checkSpace, displayName, message, stroke } from '../server/room-rules.ts'
 import { roomBudget } from '../server/room-spending.ts'
-import { roomSize, roomSpending, roomText, roomTime } from '../src/shared/limits.ts'
+import { roomDrawings, roomSize, roomSpending, roomText, roomTime } from '../src/shared/limits.ts'
 
 const throttled = (error) => error instanceof Response && error.status === 429
 const { networkPerDay, serverPerDay, keptForOpenRooms, perRead } = roomSpending
@@ -24,6 +24,41 @@ test('a guest cannot pass as the host, copy a name or hide characters in one', (
   assert.ok(displayName('ﷺ'.repeat(roomText.name)).length <= roomText.name)
   for (const bad of ['', '  ', 7, undefined, 'x'.repeat(roomText.name + 1)])
     assert.throws(() => displayName(bad), Response)
+})
+
+test('text on the chart cannot hide characters or stack marks, and chat keeps its lines', () => {
+  const text = (value) => stroke({ kind: 'text', points: [[1, 2]], text: value }).text
+  assert.equal(text(' Buy\u202e here '), 'Buy here')
+  assert.equal(text('a' + '\u0336'.repeat(60)).length, 3)
+  for (const bad of ['\u200b', '', 7]) assert.throws(() => text(bad), Response)
+  assert.equal(message(' one\ntwo 👩‍🚀\u0000 '), 'one\ntwo 👩‍🚀')
+  for (const bad of ['\u0001', undefined, 'x'.repeat(roomText.message + 1)])
+    assert.throws(() => message(bad), Response)
+})
+
+test('guests share less room than the host has, and each has a part of it', () => {
+  const lines = (id, n) =>
+    Array.from({ length: n }, () => ({ id, kind: 'horizontal', points: [[1, 2]] }))
+  const { person, guests, room } = roomDrawings
+  const refused = (error) => error instanceof Response && error.status === 409
+  checkSpace(lines('a', person.count), 'a', 'host')
+  assert.throws(() => checkSpace(lines('a', person.count + 1), 'a', 'host'), refused)
+  const crowd = [...lines('a', person.count), ...lines('b', guests.count - person.count)]
+  checkSpace(crowd, 'b', 'host')
+  assert.throws(() => checkSpace([...crowd, ...lines('c', 1)], 'c', 'host'), refused)
+  const rest = room.count - guests.count
+  checkSpace([...crowd, ...lines('host', rest)], 'host', 'host')
+  assert.throws(() => checkSpace([...crowd, ...lines('host', rest + 1)], 'host', 'host'), refused)
+})
+
+test('a room full of drawings still holds the longest chat anyone could send', () => {
+  const worst = '"'.repeat(roomText.message)
+  assert.equal(message(worst), worst)
+  const id = 'a'.repeat(32)
+  const uid = crypto.randomUUID()
+  const line = { id, name: '"'.repeat(roomText.name), text: worst, at: Date.now(), uid }
+  const chat = JSON.stringify(Array(roomSize.messages).fill(line)).length
+  assert.ok(chat + roomDrawings.room.bytes + 1000 < roomSize.boardBytes)
 })
 
 test('one network runs out long before the server does, and earns its share back', (t) => {

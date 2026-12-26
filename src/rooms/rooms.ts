@@ -31,6 +31,7 @@ import { pointers, position, sample } from './pointers.ts'
 import { pinnedLocation, describe, fragment } from '../chart/location.ts'
 import { messageBody, preview } from './level.ts'
 import { roomView, blocked } from './follow.ts'
+import { forgetSeat, takeSeat } from './seat.ts'
 import { syncDelay } from './sync.ts'
 import { roomSheet } from './sheet.ts'
 
@@ -93,7 +94,6 @@ export function attach(
     view,
     lines,
   }
-  sessionStorage.setItem('room:' + key, secret)
   const panel = document.createElement('aside')
   // A new session can start before the previous panel has finished leaving.
   $('roomPanel')?.remove()
@@ -110,19 +110,19 @@ export function attach(
         <button class="icon" id="hideRoom" aria-label="Hide room" title="Hide room">${icon('x')}</button></div>
       <div id="roomOptions" hidden>
       <div class="roomLinks">
-        <button id="copyLink">${icon('link')}<span>Copy link</span></button>
+        <button id="copyLink">${icon('link')}<span>Copy invite link</span></button>
         <button id="roomImage" aria-label="Save chart image">${icon('download')}Save image</button>
       </div>
       <input id="shareURL" readonly aria-label="Room link" hidden>
       <div id="roster" role="region" aria-label="Participants" tabindex="0"></div>
-      ${owner ? '<button id="roomOpen" class="between" role="switch" aria-checked="true">Let new people join<span class="toggle"></span></button>' : ''}
+      ${owner ? '<button id="roomOpen" class="between" role="switch" aria-checked="true">Let new people join<span class="toggle"></span></button><button id="roomDraw" class="between" role="switch" aria-checked="true">Let new people draw<span class="toggle"></span></button>' : ''}
       <div class="between roomActions"><button id="sharing" aria-haspopup="dialog">Share my trades</button><button id="leaveRoom">${owner ? 'End room' : 'Leave room'}</button></div>
       </div>
       <button id="roomLatest"><span id="latestAuthor"></span> <span id="latestText">${emptyChat}</span></button>
       <div id="invite" hidden>
         <div id="inviteCode"></div>
-        <p>Scan to join from a phone, or send the link.</p>
-        <button id="sendInvite" class="primary">${shareSheet ? icon('share') + 'Send invite' : icon('link') + '<span>Copy link</span>'}</button>
+        <p>Scan to join from a phone, or send the link. Anyone with it can join.</p>
+        <button id="sendInvite" class="primary">${shareSheet ? icon('share') + 'Send invite' : icon('link') + '<span>Copy invite link</span>'}</button>
       </div>
       <div id="messages" role="log" aria-label="Room chat" tabindex="0"><small>${emptyChat}</small></div>
       <button id="newMessages" aria-controls="messages" hidden>New messages ${icon('down')}</button>
@@ -157,6 +157,7 @@ export function attach(
   const lastPulse = new Map<string, number>()
   const lifecycle = new AbortController()
   const { signal } = lifecycle
+  takeSeat(key, secret, owner, signal)
   const sheet = roomSheet(panel, signal)
   const overlay = pointers(chart, room)
   const views = roomView(
@@ -260,17 +261,24 @@ export function attach(
     locked = next
     updateStatus()
   }
+  let viewOnly = false
+  function setRules(data: Pick<Update, 'locked' | 'viewOnly'>) {
+    if (data.locked !== undefined) setLocked(data.locked)
+    if (data.viewOnly === undefined) return
+    viewOnly = data.viewOnly
+    if (owner) $('roomDraw').setAttribute('aria-checked', String(!viewOnly))
+  }
   function roster(people: Peer[], payload?: Sync) {
     markers.received(people, payload)
     if (owner && peopleKey) for (const p of people) if (!person(p.id, room)) notify(p.name + ' joined')
     room.people = people
     const me = person(room.me, room)
     if (room.allowed !== !!me?.draw) {
-      const granted = room.allowed === false
+      const changed = room.allowed !== undefined
       room.allowed = !!me?.draw
       tools(false)
       $('draw').hidden = !room.allowed
-      if (granted) notify('You can draw now')
+      if (changed) notify(room.allowed ? 'You can draw now' : 'The host turned off drawing for you')
       $('t-trash').hidden = !owner
     }
     const next = people.map((p) => p.id + p.draw).join()
@@ -509,7 +517,7 @@ export function attach(
         if (stopped) return
         apply(data)
         if (data.people) roster(data.people)
-        if (data.locked !== undefined) setLocked(data.locked)
+        setRules(data)
         direct.send({ refresh: true })
         wake(30)
       })
@@ -712,7 +720,7 @@ export function attach(
       if (!data.people) throw Error('Invalid roster')
       errors = 0
       roster(data.people, payload)
-      setLocked(!!data.locked)
+      setRules(data)
       if (payload.trades || (owner && data.revision > revision && room.people.some(relayed)))
         direct.send({ refresh: true })
       apply(data)
@@ -761,7 +769,7 @@ export function attach(
     direct.close()
     overlay.close()
     if (!canRejoin) {
-      sessionStorage.removeItem('room:' + key)
+      forgetSeat(key)
       history.replaceState(null, '', '/app')
     }
     chart.setRoom(null)
@@ -884,12 +892,18 @@ export function attach(
     // They still have the link, so say what keeps them out.
     explain('New people can’t join until you turn that back on in room settings.')
   }
-  if (owner)
+  if (owner) {
     on('roomOpen', () => {
       const next = !locked
       setLocked(next)
       mutate('lock', { locked: next })
     })
+    on('roomDraw', () => {
+      const allow = viewOnly
+      setRules({ viewOnly: !allow })
+      mutate('access', { allow })
+    })
+  }
   on('roster', (e) => {
     const b = (e.target as Element).closest('button')
     if (!b) return
@@ -916,7 +930,7 @@ export function attach(
       if (copying) notify('Room link copied. Send it to anyone.')
       input.hidden = true
       setText(label, 'Copied')
-      setTimeout(() => setText(label, 'Copy link'), 1800)
+      setTimeout(() => setText(label, 'Copy invite link'), 1800)
     } catch {
       if (stopped) return
       if (panel.inert) toggle(true)
@@ -1055,7 +1069,7 @@ export function attach(
   chart.setRoom(room)
   roster(room.people)
   apply(start)
-  setLocked(!!start.locked)
+  setRules(start)
   toggle(true)
   direct.sync(room.people)
   views.viewport()

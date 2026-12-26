@@ -148,6 +148,25 @@ test('one network with the link cannot use up the way in for everyone else', asy
   await join('198.51.100.7')
 })
 
+test('one network cannot flood a room with drawings by taking more seats', async (t) => {
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const { first, create } = setup()
+  const { room } = await create()
+  async function seat(from) {
+    const secret = uuid()
+    const { seatToken } = await first({ op: 'join', room, secret }, from)
+    return () => first({ op: 'add', room, secret, seatToken }, from)
+  }
+  const [a, b, c] = await Promise.all([seat(network), seat(network), seat(network)])
+  const each = roomRates.draw.burst / 3
+  for (const draw of [a, b, c]) for (let i = 0; i < each; i++) await draw()
+  await assert.rejects(a(), throttled(1))
+  await (
+    await seat('198.51.100.7')
+  )()
+})
+
 test('Paper sheds excess mutations per signed seat before storage and keeps sync independent', async (t) => {
   const start = Date.now()
   let now = start

@@ -126,8 +126,12 @@ test('retries keep the same room identity and only expired links clear it', asyn
   location.hash = invite
   await open(context)
   await submit()
-  assert.equal(get('dialog').open, false)
-  assert.equal(get('toast').textContent, 'Room ended')
+  // It says so, and offers a room of their own.
+  assert.equal(get('title').textContent, 'Room closed')
+  assert.equal(get('roomNote').textContent, 'Room ended')
+  assert.match(get('content').innerHTML, /Start your own room/)
+  const { dialog } = await import('../src/ui/dialogs.ts')
+  dialog.close()
   assert.equal(location.hash, '')
 })
 
@@ -173,7 +177,7 @@ for (const host of [true, false]) {
     if (host) {
       assert.match(form, /Copy chart link/)
       assert.match(form, /Save chart image/)
-      assert.match(form, /Chart together/)
+      assert.match(form, /Start a room/)
       assert.equal(requests.length, 0)
       await get('copyChart').onclick()
       assert.equal(get('chartURL').value, 'https://example.test/chart/SOL/15m')
@@ -251,8 +255,10 @@ test('rooms reject unsigned links and clear expired signed invites', async (t) =
   await open({ chart: {} })
   await get('enterRoom').onsubmit({ preventDefault() {} })
   assert.equal(expired.mock.callCount(), 1)
-  assert.equal(get('toast').textContent, 'Invite expired')
+  assert.equal(get('roomNote').textContent, 'Invite expired')
   assert.equal(location.hash, '')
+  const { dialog } = await import('../src/ui/dialogs.ts')
+  dialog.close()
 })
 
 function chatRows(get) {

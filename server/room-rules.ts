@@ -2,7 +2,8 @@
 // The room store and the access check follow these.
 import { isTicker } from '../src/market/assets.ts'
 import { dayMs, isFrame } from '../src/market/timeline.ts'
-import { roomSize, roomText } from '../src/shared/limits.ts'
+import { shape, type Line } from '../src/rooms/protocol.ts'
+import { roomDrawings, roomSize, roomText } from '../src/shared/limits.ts'
 
 export type Input = Record<string, unknown>
 
@@ -10,7 +11,8 @@ export const expired = 'This room has ended or the link has expired.'
 export const outsider = 'Join the room first.'
 export const hostOnly = 'Only the host can do that.'
 export const denied = 'The host controls drawing access.'
-export const full = 'Room full. Clear a few drawings first.'
+export const full = 'The room is full of drawings. Remove a few first.'
+const ownFull = 'That’s all the drawings one person can add. Remove a few first.'
 export const removed = 'The host removed you from this room.'
 export const closed = 'The host closed this room to new people.'
 export const chartChanged = 'The chart changed. Try again.'
@@ -30,13 +32,46 @@ export function text(value: unknown, max: number) {
   check(typeof value === 'string' && value.trim() && value.length <= max)
   return value.trim()
 }
+// Without hidden characters, or marks stacked over what is around them.
+const plain = (value: string) => value.replace(/\p{C}/gu, '').replace(/(\p{M}{2})\p{M}+/gu, '$1')
+// Some characters take six times their size to store, so a few messages of them could fill a room.
+export const message = (value: unknown) =>
+  text(typeof value === 'string' ? value.replace(/[^\P{Cc}\n]|\p{Cs}/gu, '') : value, roomText.message)
+// A drawing as it is stored.
+export function stroke(input: unknown) {
+  const line = shape(input)
+  check(line)
+  if (line.text === undefined) return line
+  const label = plain(line.text).trim()
+  check(label)
+  return { ...line, text: label }
+}
+export function checkSpace(lines: Line[], author: string, host: string) {
+  const used = {
+    room: { count: 0, bytes: 0 },
+    guests: { count: 0, bytes: 0 },
+    person: { count: 0, bytes: 0 },
+  }
+  for (const line of lines) {
+    const bytes = JSON.stringify(line).length
+    for (const share of [used.room, line.id !== host && used.guests, line.id === author && used.person])
+      if (share) {
+        share.count++
+        share.bytes += bytes
+      }
+  }
+  const over = (who: keyof typeof used) =>
+    used[who].count > roomDrawings[who].count || used[who].bytes > roomDrawings[who].bytes
+  check(!over('room'), full, 409)
+  if (author === host) return
+  check(!over('person'), ownFull, 409)
+  check(!over('guests'), full, 409)
+}
 // A name others can trust at a glance. Nobody can pass as the host, copy a name already in the
 // room, hide characters in one or stack marks over the chat.
 export function displayName(value: unknown, others: string[] = [], host = false) {
-  const tidy = text(value, roomText.name)
-    .normalize('NFKC')
-    .replace(/[\p{C}·]/gu, '')
-    .replace(/(\p{M}{2})\p{M}+/gu, '$1')
+  const tidy = plain(text(value, roomText.name).normalize('NFKC'))
+    .replaceAll('·', '')
     .replace(/\s+/g, ' ')
     .trim()
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
