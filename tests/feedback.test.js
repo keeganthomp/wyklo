@@ -76,7 +76,7 @@ test('the server takes feedback only from its own pages and known networks', asy
   assert.equal(await open.send(undefined, 'PUT'), 405)
   for (const closed of [
     await serve({ rooms: assert.fail }),
-    await serve({ DB: {} }, { network: 'local' }),
+    await serve({}, { network: 'local' }),
     await serve({ rooms: assert.fail }, { network: 'local', feedback: undefined }),
   ]) {
     assert.ok(!closed.offered)

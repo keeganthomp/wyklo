@@ -1,9 +1,11 @@
 // node scripts/smoke-paper.mjs SERVICE_ORIGIN [SECOND_REVISION_ORIGIN]
+// Set LIVE_TRADING=true for a service that takes real orders. The check never sends one.
 // Use WYKLO_EDGE_KEY for a deployed service, and WYKLO_ID_TOKEN if it is private. Never pass credentials in argv.
 import assert from 'node:assert/strict'
 
 const token = process.env.WYKLO_ID_TOKEN
 const edgeKey = process.env.WYKLO_EDGE_KEY
+const live = process.env.LIVE_TRADING === 'true'
 const credential = /^[A-Za-z0-9_-]{43}$/
 const uuid = () => crypto.randomUUID()
 const market = { symbol: 'SOL', frame: '15m' }
@@ -44,15 +46,16 @@ async function request(origin, path, status = 200, data, anonymous = false) {
 
 async function checkSite(origin) {
   const guarded = [
-    ['/api/trade', {}],
-    ['/api/room', { op: 'join', room: uuid(), secret: uuid(), name: 'Guest' }],
+    // A server that takes orders turns down an empty one. Any other refuses them all.
+    ['/api/trade', {}, live ? 400 : 403],
+    ['/api/room', { op: 'join', room: uuid(), secret: uuid(), name: 'Guest' }, 403],
   ]
   // Before publication Cloud Run itself rejects anonymous calls. Also check the
   // application guard behind IAM so an unsigned room call cannot pass staging.
   if (token) {
     await (await request(origin, '/app', [200, 403], undefined, true)).body?.cancel()
-    for (const [path, body] of guarded)
-      await (await request(origin, path, 403, body, true)).body?.cancel()
+    for (const [path, body, status] of guarded)
+      await (await request(origin, path, [403, status], body, true)).body?.cancel()
   }
   for (const path of ['/', '/app']) {
     const response = await request(origin, path)
@@ -63,7 +66,7 @@ async function checkSite(origin) {
     const html = await response.text()
     if (path === '/') assert.ok(html.includes('href="/app"'))
     else {
-      assert.ok(html.includes('<meta name="wyklo-paper-only" content="true">'))
+      assert.equal(html.includes('<meta name="wyklo-paper-only" content="true">'), !live)
       assert.ok(html.includes('<meta name="wyklo-locked-rooms" content="true">'))
       assert.ok(html.includes('id="workspace"') && html.includes('id="share"'))
     }
@@ -74,7 +77,8 @@ async function checkSite(origin) {
     assert.match(js.headers.get('content-type'), /javascript/)
     assert.ok((await js.text()).length > 0)
   }
-  for (const [path, body] of guarded) await (await request(origin, path, 403, body)).body?.cancel()
+  for (const [path, body, status] of guarded)
+    await (await request(origin, path, status, body)).body?.cancel()
   const { bars } = await (await request(origin, '/api/candles/SOL/15m')).json()
   assert.ok(bars.length > 80)
   const prices = await request(origin, '/api/prices')

@@ -70,6 +70,17 @@ The checks stay within the free million runs a month. Google plans to charge for
 
 Messages sent from the app land in the Firestore collection `feedback`, each with its text and time. Read and delete them in the [console](https://console.cloud.google.com/firestore). They never appear in the logs. `feedback` in [limits.ts](../../src/shared/limits.ts) sets how many one network and one server accept. Like rooms, feedback needs `EDGE_KEY`, and the app hides the form without it. The same words are kept once. These limits bound a flood from many networks at once, but it can use up the shared allowance until that refills.
 
+### Real orders
+
+[Live trading](../../docs/live-trading.md) is off unless the service says otherwise. To switch it on:
+
+1. Enable TTL on `expiresAt` for the Firestore collection `orders`. Claims are kept for seven days.
+2. Create a Jupiter API key and store it in Secret Manager. Give the runtime account access to that secret only.
+3. Update the service with `LIVE_TRADING=true` and `JUPITER_API_KEY` pinned to a numeric version, in one step. The server refuses to start with one and not the other, or without `EDGE_KEY`.
+4. Check the terms, privacy and risk pages in [legal.ts](../../scripts/legal.ts) first. They say real trading is off.
+
+Later releases keep the setting and check it. To switch it off, set `LIVE_TRADING=false` and remove the key in one step. Orders already sent still land.
+
 ### Keyless delivery
 
 Use a separate release service account. Grant Artifact Registry Writer on the release repository, Service Account User on the runtime account, and Cloud Run Invoker on this service. Grant a custom role on this service with `run.services.get`, `run.services.update`, `run.revisions.get`, `run.revisions.list` and `run.operations.get`. The release account needs no project administration, direct database grants or IAM policy writes.
@@ -78,7 +89,7 @@ Create a dedicated Workload Identity pool using the GitHub Actions OIDC issuer. 
 
 Restrict the GitHub `production` environment to the `main` branch. Store `GCP_PROJECT`, `GCP_RELEASE_ACCOUNT`, `GCP_WORKLOAD_PROVIDER` (full resource name), `GCP_SERVICE_URL` and `WYKLO_EDGE_KEY` in its secrets. Set the repository variable `WYKLO_PAPER_CD` to `enabled` only after testing the initial private revision. Forks and pull requests skip release. CI runs the Firestore emulator on loopback with a disposable project. To reproduce locally, start that emulator and set `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765` for `npm run check`.
 
-After both checks pass, CD builds before cloud authentication. The release script checks service limits, ingress, Invoker IAM enforcement, the six standard environment variables, including `EDGE_KEY`, plus the optional `RELAY_KEY` and public key from the [alert pilot](../../docs/alert-monitor.md), the pinned secret versions and traffic tags. If settings have drifted, inspect the service before retrying. Only the current candidate may have a tag during staging.
+After both checks pass, CD builds before cloud authentication. The release script checks service limits, ingress, Invoker IAM enforcement, the six standard environment variables, including `EDGE_KEY`, plus the optional `RELAY_KEY`, the `JUPITER_API_KEY` that [real orders](#real-orders) need and the public key from the [alert pilot](../../docs/alert-monitor.md), the pinned secret versions and traffic tags. If settings have drifted, inspect the service before retrying. Only the current candidate may have a tag during staging.
 
 Each release keeps one instance warm at service level, about $10/month at [list price](https://cloud.google.com/run/pricing) with request-based CPU. To scale to zero again, change `--min` in the release script.
 

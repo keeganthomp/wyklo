@@ -28,6 +28,7 @@ const buyQuote = {
   outAmount: '199999',
 }
 const account = { address: '1'.repeat(32) }
+const taker = { address: account.address, signsV1: true }
 // Never transmit a transaction in tests.
 const message = emptyMessage(new Uint8Array(32))
 const wire = Uint8Array.from([...message, ...new Uint8Array(64)])
@@ -40,9 +41,11 @@ const firm = {
   otherAmountThreshold: '199000',
 }
 const wallet = (signTransaction) => ({
-  accounts: [account],
-  features: { [signing]: { signTransaction } },
+  account,
+  wallet: { accounts: [account], features: { [signing]: { signTransaction } } },
 })
+// A provider's own deadline, in Unix seconds.
+const seconds = (at) => String(at / 1000)
 
 test('both sides accept dollars and round down with different decimals', () => {
   assert.equal(order.amount, '100000000')
@@ -99,7 +102,7 @@ test('anonymous preview requests only the pair and exact input, and returns doll
 test('binding review rejects wrong pair, signer, amount, expired price and missing protection', async (t) => {
   // Isolate the 429 cooldown from real-time tests.
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2025, 0, 1) })
-  const get = () => getOrder(order, signal, account.address)
+  const get = () => getOrder(order, signal, taker)
   let response
   t.mock.method(globalThis, 'fetch', async () => response)
   for (const bad of [
@@ -110,7 +113,7 @@ test('binding review rejects wrong pair, signer, amount, expired price and missi
     { outAmount: '0' },
     { errorCode: 1 },
     { expireAt: 'invalid' },
-    { expireAt: '2020-01-01T00:00:00Z' },
+    { expireAt: '1577836800' },
     { otherAmountThreshold: '0' },
     { otherAmountThreshold: '200000' },
     { taker: 'different' },
@@ -147,29 +150,20 @@ test('edits cancel queued previews and mode changes discard in-flight responses'
 })
 
 test('changed wallet, unsigned, expired or modified messages fail closed', async () => {
-  const q = { ...firm, expires: Date.now() + 15000 }
-  const reject = wallet(() => assert.fail('unexpected signing prompt'))
-  await assert.rejects(signOrder(reject, account, { ...q, expires: 0 }), /expired/)
-  await assert.rejects(signOrder(reject, account, { ...q, taker: 'other' }), /changed/)
-  await assert.rejects(
+  const q = { ...firm, signBy: Date.now() + 15000 }
+  const silent = wallet(() => assert.fail('unexpected signing prompt'))
+  await assert.rejects(signOrder(silent, { ...q, signBy: 0 }), /expired/)
+  await assert.rejects(signOrder(silent, { ...q, taker: 'other' }), /wallet changed/)
+  const answer = (signedTransaction) =>
     signOrder(
-      wallet(() => [{ signedTransaction: wire }]),
-      account,
+      wallet(() => [{ signedTransaction }]),
       q,
-    ),
-    /changed/,
-  )
+    )
+  await assert.rejects(answer(wire), /changed the order/)
   const changed = wire.slice()
   changed[message.length] = 1
   changed[blockhashAt] = 1
-  await assert.rejects(
-    signOrder(
-      wallet(() => [{ signedTransaction: changed }]),
-      account,
-      q,
-    ),
-    /changed/,
-  )
+  await assert.rejects(answer(changed), /changed the order/)
 })
 
 test('mock wallet review to execution sends only the matched signed order once', async (t) => {
@@ -190,21 +184,38 @@ test('mock wallet review to execution sends only the matched signed order once',
     assert.equal(atob(body.signedTransaction).charCodeAt(message.length), 1)
     return Response.json({ status: 'Success', code: 0, signature: 'fixture' })
   })
-  const q = await getOrder(order, signal, account.address)
+  const q = await getOrder(order, signal, taker)
   assert.equal(sign.mock.callCount(), 0)
-  const { bytes, signature } = await signOrder(wallet(sign), account, q)
+  const { bytes, signature } = await signOrder(wallet(sign), q)
   assert.match(signature, /^[1-9A-HJ-NP-Za-km-z]{64,88}$/)
   assert.equal((await execute(q, bytes, order)).status, 'Success')
   assert.equal(sign.mock.callCount(), 1)
   assert.equal(fetch.mock.callCount(), 2)
 })
 
-test('unknown execution status never resubmits or reports success', async (t) => {
-  const send = t.mock.method(globalThis, 'fetch', async () =>
-    Response.json({ status: 'Failed', code: -1 }),
+test('only an answer given before the order is read counts as a refusal', async (t) => {
+  let status
+  const send = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status }))
+  for (status of [400, 403, 429])
+    assert.deepEqual(await execute(firm, wire, order), { status: 'Refused' })
+  for (status of [500, 502, 503]) await assert.rejects(execute(firm, wire, order))
+  assert.equal(send.mock.callCount(), 6)
+})
+
+test('a market maker sets its deadline in seconds, and the wallet gets most of that time', async (t) => {
+  quoteClock(t)
+  const now = Date.now()
+  let reply = { ...firm, expireAt: seconds(now + 40_000) }
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(reply))
+  assert.equal((await getOrder(order, signal, taker)).signBy, now + 35_000)
+  // Without one, the transaction itself lasts about a minute.
+  reply = firm
+  const older = { ...taker, signsV1: false }
+  assert.equal((await getOrder(order, signal, older)).signBy, now + 45_000)
+  const versions = fetch.mock.calls.map(({ arguments: [url] }) =>
+    new URL(url).searchParams.get('maxSupportedTransactionVersion'),
   )
-  await assert.rejects(execute(firm, wire, order))
-  assert.equal(send.mock.callCount(), 1)
+  assert.deepEqual(versions, ['1', null])
 })
 
 test('a connected wallet can take a matching in-flight order once without a second request', async (t) => {
@@ -215,13 +226,13 @@ test('a connected wallet can take a matching in-flight order once without a seco
   const stop = watchQuote(
     () => order,
     show,
-    () => account.address,
+    () => taker,
   )
   t.mock.timers.tick(5000)
   const candidate = stop(true)
   assert.ok(candidate?.taker)
   assert.equal(stop(true), undefined)
-  const review = reviewOrder(candidate, order, signal, account.address)
+  const review = reviewOrder(candidate, order, signal, taker)
   pending.resolve(Response.json(firm))
   const q = await review
   assert.equal(q.transaction, firm.transaction)
@@ -237,21 +248,21 @@ test('review measures only quote time and ignores provider-supplied telemetry', 
     now += 42
     return Response.json({ ...firm, quoteMs: -123, reused: true })
   })
-  const q = await reviewOrder(undefined, order, signal, account.address)
+  const q = await reviewOrder(undefined, order, signal, taker)
   assert.equal(q.quoteMs, 42)
   assert.equal(q.reused, false)
 })
 
 test('recheck wallet, dollar amount, mint, units and freshness before accepting a prepared order', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(firm))
-  const prepared = prepareOrder(order, signal, account.address)
+  const prepared = prepareOrder(order, signal, taker)
   const q = await prepared.result
-  const review = (candidate) => reviewOrder(candidate, order, signal, account.address)
+  const review = (candidate) => reviewOrder(candidate, order, signal, taker)
   await review({ ...prepared })
   assert.equal(fetch.mock.callCount(), 1)
   for (const changed of [
     { taker: undefined },
-    { taker: 'other' },
+    { taker: { ...taker } },
     { started: performance.now() - 6000 },
     { requested: Date.now() - 6000 },
     { started: performance.now() + 60000 },
@@ -274,12 +285,12 @@ test('recheck wallet, dollar amount, mint, units and freshness before accepting 
 test('reuse lasts up to refresh, reprices proceeds, and never extends a provider deadline', async (t) => {
   quoteClock(t)
   const now = Date.now()
-  const expireAt = new Date(now + 9000).toISOString()
+  const expireAt = seconds(now + 9000)
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ ...firm, expireAt }))
-  const prepared = prepareOrder({ ...order, validUntil: now + 12000 }, signal, account.address)
+  const prepared = prepareOrder({ ...order, validUntil: now + 12000 }, signal, taker)
   const current = { ...order, mark: 51000, validUntil: now + 11000 }
   t.mock.timers.tick(5999)
-  const review = () => reviewOrder(prepared, current, signal, account.address)
+  const review = () => reviewOrder(prepared, current, signal, taker)
   const first = review()
   await assert.rejects(review(), /already reviewed/)
   const q = await first
@@ -294,8 +305,8 @@ test('stale in-flight price refreshes once, stale dollar inputs fail before any 
   quoteClock(t)
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(firm))
   function review(input) {
-    const prepared = prepareOrder(order, signal, account.address)
-    const result = reviewOrder(prepared, input, signal, account.address)
+    const prepared = prepareOrder(order, signal, taker)
+    const result = reviewOrder(prepared, input, signal, taker)
     t.mock.timers.tick(6000)
     return result
   }
@@ -307,19 +318,16 @@ test('stale in-flight price refreshes once, stale dollar inputs fail before any 
   assert.equal(fetch.mock.callCount(), 2)
   await assert.rejects(review({ ...order, validUntil }), /expired/)
   assert.equal(fetch.mock.callCount(), 3)
-  await assert.rejects(
-    reviewOrder(undefined, { ...order, validUntil }, signal, account.address),
-    /expired/,
-  )
+  await assert.rejects(reviewOrder(undefined, { ...order, validUntil }, signal, taker), /expired/)
   assert.equal(fetch.mock.callCount(), 3)
 })
 
 test('provider quotes with only the signing buffer left are never offered for approval', async (t) => {
   quoteClock(t)
-  const expireAt = new Date(Date.now() + 3000).toISOString()
+  const expireAt = seconds(Date.now() + 3000)
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ ...firm, expireAt }))
-  const prepared = prepareOrder(order, signal, account.address)
-  await assert.rejects(reviewOrder(prepared, order, signal, account.address), /expired/)
+  const prepared = prepareOrder(order, signal, taker)
+  await assert.rejects(reviewOrder(prepared, order, signal, taker), /expired/)
   assert.equal(fetch.mock.callCount(), 2)
 })
 
@@ -332,16 +340,16 @@ test('closing review cancels the adopted request and a dropped preview never sil
       new Promise((_, reject) => request.addEventListener('abort', () => reject(request.reason))),
   )
   const controller = new AbortController()
-  const prepared = prepareOrder(order, signal, account.address)
-  const review = reviewOrder(prepared, order, controller.signal, account.address)
+  const prepared = prepareOrder(order, signal, taker)
+  const review = reviewOrder(prepared, order, controller.signal, taker)
   controller.abort()
   await assert.rejects(review, { name: 'AbortError' })
   assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true)
   fetch.mock.mockImplementation(async () => {
     throw new TypeError('Connection lost')
   })
-  const dropped = prepareOrder(order, signal, account.address)
-  await assert.rejects(reviewOrder(dropped, order, signal, account.address), /Connection lost/)
+  const dropped = prepareOrder(order, signal, taker)
+  await assert.rejects(reviewOrder(dropped, order, signal, taker), /Connection lost/)
   assert.equal(fetch.mock.callCount(), 2)
 })
 
@@ -460,6 +468,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve))
 let start = Date.now()
 function quoteClock(t) {
   start += 120000
+  start -= start % 1000
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
 }
 test('edits bypass the old cooldown and late results cannot replace the active size', async (t) => {
@@ -515,16 +524,16 @@ test('a slow refresh clears a guide at the dollar feed deadline and never reuses
 
 test('a wallet change while pricing discards the preview and prevents handoff', async (t) => {
   quoteClock(t)
-  let address = account.address
+  let current = taker
   t.mock.method(globalThis, 'fetch', async () => Response.json(firm))
   const show = t.mock.fn()
   const stop = watchQuote(
     () => order,
     show,
-    () => address,
+    () => current,
   )
   t.mock.timers.tick(160)
-  address = 'other'
+  current = { ...taker, address: 'other' }
   await flush()
   assert.equal(show.mock.calls[0].arguments[0], null)
   assert.equal(stop(true), undefined)

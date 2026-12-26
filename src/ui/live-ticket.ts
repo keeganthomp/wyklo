@@ -1,7 +1,6 @@
 import { getWallets } from '@wallet-standard/app'
 import type { Trade } from '../rooms/protocol.ts'
 import type { Balances, Order, Receipt } from '../trading/contracts.ts'
-import type { Draft, Face } from './paper-ticket.ts'
 import { type Ticker, tradable } from '../market/assets.ts'
 import { money, quantity } from '../shared/format.ts'
 import { keys } from '../shared/keys.ts'
@@ -16,6 +15,7 @@ import { type TradingWallet, walletLink } from '../trading/wallet.ts'
 import { close, dialog, dismiss, item, modal, notify, tradePanel } from './dialogs.ts'
 import { $, on, rows, touchQuery } from './dom.ts'
 import { holdingRows, updateHoldings } from './holdings.ts'
+import { type Draft, type Face, promise } from './paper-ticket.ts'
 
 type Phase = 'idle' | 'connecting' | 'wallet' | 'sent' | 'done' | 'checking' | 'unsure'
 
@@ -32,7 +32,6 @@ interface Ticket {
 const feeReserve = 10_000_000n
 // A trade that loses more than this to the market says so before it can be placed.
 const fairShare = 0.99
-const promise = 'Your money stays in your wallet'
 const short = (address: string) => address.slice(0, 4) + '…' + address.slice(-4)
 const side = (buy: boolean, done = false) =>
   done ? (buy ? 'Bought ' : 'Sold ') : buy ? 'Buying ' : 'Selling '
@@ -167,8 +166,6 @@ export function liveTicket(ticket: Ticket) {
     const { symbol, buy, dollars } = order
     const least = Math.min(shown?.value ?? Infinity, dollars * fairShare) * 0.995
     cancel = new AbortController()
-    // Trying again puts the estimate back in place of what went wrong.
-    if (problem) go('idle')
     agreedTo = $('amountHint').textContent
     go('wallet', 'Approve in your wallet')
     try {
@@ -325,6 +322,8 @@ export function liveTicket(ticket: Ticket) {
     // The one button. True once all that is left is to place the order.
     press() {
       if (busy()) return false
+      // Trying again puts the estimate back in place of what went wrong.
+      if (problem) go('idle')
       if (phase === 'unsure') void follow(undefined, true)
       else if (!address()) choose()
       else if (unreadable) void refresh()

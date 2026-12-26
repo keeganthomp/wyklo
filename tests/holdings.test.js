@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fresh } from '../src/market/market.ts'
-import { usdc } from '../src/market/assets.ts'
 import { positions } from '../src/trading/positions.ts'
 import { holdingRows, paperHoldings, updateHoldings } from '../src/ui/holdings.ts'
 
@@ -44,9 +43,8 @@ test('paper and wallet snapshots reprice in place, expire and recover without re
   assert.equal(nodes.portfolioLabel.textContent, 'Estimated value')
   assert.equal(nodes.portfolioTotal.textContent, '$110.00')
 
-  const info = { mint: usdc, tokenAmount: { amount: '10000000' } }
   const book = { SOL: { atoms: '2000000000', cost: 90, realized: 0 } }
-  const live = positions(2e9, [{ account: { data: { parsed: { info } } } }], book, mark)
+  const live = positions({ SOL: '2000000000', USD: '10000000' }, book, mark)
   assert.match(holdingRows(live), /Cost \/ Open P&L/)
   updateHoldings(live)
   assert.equal(nodes.portfolioTotal.textContent, '$109.90')

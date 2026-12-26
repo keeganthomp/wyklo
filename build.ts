@@ -1,7 +1,6 @@
 import { discover } from './scripts/discovery.ts'
 import { firstChart, historyPath } from './src/market/feed.ts'
-import { renderIcons } from './src/ui/icons.ts'
-import { renderShell } from './scripts/shell.ts'
+import { renderHome, renderShell } from './scripts/shell.ts'
 import { gzipSync } from 'node:zlib'
 import { build } from 'esbuild'
 import { basename } from 'node:path'
@@ -99,8 +98,7 @@ const later = Object.keys(app.metafile.outputs)
   .join(' ')
 include(
   'index.html',
-  renderIcons(await readFile('src/home/index.html', 'utf8'))
-    .replace(/<!--instant-->.*?<!--\/instant-->/s, (section) => (instant ? section : ''))
+  renderHome(await readFile('src/home/index.html', 'utf8'), instant)
     .replace(/<link rel="stylesheet"[^>]+>/, () => inline('home/home.css'))
     .replace('home.ts', asset('home/home.ts')),
 )

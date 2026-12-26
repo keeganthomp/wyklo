@@ -1,25 +1,50 @@
 # Live trading
 
-How orders that use real money are signed, sent and recovered. It is off on wyklo.com, and on only for a server started with `LIVE_TRADING=true`.
+How people trade real money from their own wallet, and how an order is signed, sent and followed. It is off on wyklo.com, and on only for a server started with `LIVE_TRADING=true`. Without it the app has no Live option at all.
 
-## Execution safeguards
+## What people see
 
-1. The browser locks the wallet across tabs and stores a pending record before dispatch. It includes an opaque intent ID, request ID, time, operation and public signature when available. A canceled wallet request can safely return to review.
-2. The Worker verifies the wallet signature on the exact message. One conditional database insert protects the intent, provider request and message with separate unique constraints. Only the winner dispatches. The Worker stores hashes, timestamps and the successful transaction's public signature. Successful traffic periodically removes entries over seven days old.
-3. An additional fingerprint covers wallet, action, symbol, side, cents, target and cancellation ID. Matching requests are blocked for three seconds after completion, while an overlapping review is stale, or for up to three minutes if no response arrived. This heuristic can block intentional repeat orders. It cannot recognize every independently re-entered order. An exactly-once fill is not guaranteed.
-4. The Worker continues processing a submitted request on disconnect within host lifetime limits. While the recovery dialog is open it checks the original receipt and finalized Solana signature with backoff. Reopen Live → Check previous order after a reload. If the result remains unknown, verify it independently in your wallet. Explicit acknowledgment is available after three minutes and only closes the previous ticket. Wyklo never automatically signs a replacement.
+1. Tap **Paper** in the ticket to switch to **Live**. Wyklo remembers the choice.
+2. Tap **Connect wallet**. Any wallet that follows the [Wallet Standard](https://github.com/wallet-standard/wallet-standard) works. With one installed it opens right away, and with more Wyklo lists them. On a phone, where wallets are apps, Wyklo opens inside the wallet instead. The next visit connects without asking.
+3. Enter dollars and tap **Buy** or **Sell**. The ticket already holds a price for that size, so the wallet opens at once.
+4. Approve in the wallet. The button follows the order and ends on what was bought or sold.
 
-## Live controls
+One button does everything, and always names the next step. [live-ticket.ts](../src/ui/live-ticket.ts) holds its states. Closing the ticket cancels, unless the order is already on its way.
 
-- **Quick trade** is opt-in under Live → Market. Enter a whole-dollar budget from $1 to $10,000 for ten minutes in this tab. Each eligible tap skips the Wyklo review and calls the connected wallet. The wallet controls its own confirmation prompt. This is a local interaction limit on requested order value, excluding network costs. Changing wallet or switching to paper clears it. Unknown submissions consume budget. The standard review handles amounts outside the cap, stale quotes and prices outside quick trade tolerances.
-- **Price trigger** uses [Jupiter Trigger V2](https://developers.jup.ag/docs/trigger). Buy below or sell above a USD threshold with a $10 minimum, seven-day expiry and 0.5% configured slippage. Approval moves the specified input into a custodial vault managed by Privy. Jupiter monitors the order after the browser closes. Execution price and completion are not guaranteed. Live portfolio lists the first 100 active orders filtered to supported single triggers and provides a signed cancellation flow. A deposit confirmation is never counted as a market fill.
-- **Live portfolio** reads native SOL and supported SPL holdings from Solana. USD values use recent marks. A local weighted-average ledger covers market trades with confirmed receipts in this browser. Open P&L and cost appear only when tracked quantities match. Transfers, outside activity, trigger fills, missing receipts and network fees can leave this estimate incomplete. It is not a tax record.
-- **Execution stats** keeps the last 100 samples per metric in tab memory. Market orders show p50 and p95. Quote covers the original request through validation. Review wait includes waiting for a prepared quote. Signing includes wallet interaction. Submission measures server checks and the durable claim. Confirmation covers Jupiter’s combined broadcast and confirmation call. Signed to receipt measures the full client round trip including transport. Stage timings only cover completed stages, and lost responses do not contribute successful receipt times. Slippage compares receipt value at review prices to the quote. Unconfirmed includes submission outcomes still unknown at response time. Reconciliation failures are measured separately. Wyklo does not upload these measurements.
+Live takes market orders in USDC on SOL and tokens of the original Solana token program. Stocks and Token-2022 tokens stay on paper: see `tradable` in [assets.ts](../src/market/assets.ts). Limits stay on paper too, because Jupiter's would move the money into a vault someone else controls. Selling all of a wallet's SOL leaves 0.01 behind for network fees.
 
-Run `node scripts/bench-routing.ts 24` from Node for an unsigned USDC to SOL comparison. Optionally inject `JUPITER_API_KEY` through the server environment. Keep server keys out of source, browser assets and command arguments. The Worker uses its runtime secret for execution and triggers. Browser previews remain direct and keyless.
+## Prices
 
-Each round rotates request order across standard and [Fast Mode](https://developers.jup.ag/docs/swap/advanced/reduce-latency) builds with an ephemeral public address and a separate indicative order without a taker. Sizes cycle through 10, 100 and 1,000 USDC in six-round blocks. Results report round-trip p50 and p95, error counts and any upstream timing header. Sequential output differences include market movement. No transaction is signed or sent. Build times exclude client assembly and landing.
+The browser asks Jupiter's [`/order`](https://developers.jup.ag/docs/swap/order-and-execute) for the pair and size while someone types. With a wallet connected it sends the public address too, and the answer comes with an unsigned transaction. A tap uses that answer if it is under six seconds old and matches the order exactly, and otherwise asks again. If the new price is clearly worse than both the one on screen and the market, nothing reaches the wallet and the ticket says so. A trade that would lose more than 1% to the market says so on the button first.
+
+The wallet has until the transaction expires to answer, at most 45 seconds. Market makers set a shorter deadline of their own, in `expireAt`. The transaction holds the least that may come back, so a slow approval can't end in a worse trade.
+
+Wyklo asks for version 1 transactions when the wallet can sign them. Jupiter still answers with version 0 on some routes, including most SOL orders, and every wallet can sign those.
+
+## Never twice
+
+1. The browser locks the wallet across tabs and records the order before sending it: an opaque ID, the time and the public signature, never the signed bytes.
+2. The server checks the wallet's signature on the exact message, then claims the order in one atomic write. The intent, Jupiter's request and the message can each be claimed once, so only one copy is ever sent. [Firestore](../server/claims.ts) and [SQL](../worker/claims.ts) keep the same promise. A claim holds hashes, times and the public signature, for seven days.
+3. The same wallet, market, side and amount can't be ordered again until the first one ends, or for three minutes if nobody knows how it ended. This can also stop someone who meant to repeat an order that quickly.
+
+Wyklo refuses a transaction whose message the wallet changed. It relies on Jupiter to build the transaction and on the wallet to show what it does.
+
+## When an answer goes missing
+
+Every wait goes through [attempt.ts](../src/trading/attempt.ts), which ends in one of four ways. **Canceled**, **silent** and **failed** mean nothing was sent. **Unknown** means it was, and nobody has said how it ended.
+
+After an unknown, the ticket keeps asking the server, also after a reload. The server answers from its claim, or from Solana's finalized record of the signature. An order counts as failed only if Solana finalized an error, or if its transaction can no longer land. If three minutes pass without an answer, the ticket asks the person to look at their wallet's activity. Wyklo never signs or sends a replacement.
+
+## The wallet's portfolio
+
+Portfolio shows the connected wallet's USDC and tradable tokens at recent prices. Cost and open P&L come from orders placed in this browser, and appear only while the amounts match. Transfers and trades made elsewhere hide them. It is not a tax record.
+
+## Switch it on
+
+Follow [the Google Cloud guide](../infra/gcp/README.md#real-orders). The server needs its own Jupiter key and refuses to start live without one.
+
+Run `node scripts/bench-routing.ts 24` for an unsigned comparison of Jupiter's routes. It takes `JUPITER_API_KEY` from the environment, and signs and sends nothing.
 
 ## Instant trading
 
-[Instant trading](../src/instant) is an unfinished panel for trading without a wallet popup per order. Builds leave it out unless you run `npm run build -- --instant`. It runs on practice money, and the cents of an amount pick how it ends: `.01` is declined in the wallet, `.02` fails and `.03` loses the connection after sending. It can also [trade a real vault on devnet](../infra/kora/README.md#try-the-app-on-devnet) with test money.
+[Instant trading](../src/instant) is an unfinished panel for trading without a wallet popup per order. Builds leave it out, along with its section on the homepage, unless you run `npm run build -- --instant`. It runs on practice money, and the cents of an amount pick how it ends: `.01` is declined in the wallet, `.02` fails and `.03` loses the connection after sending. It can also [trade a real vault on devnet](../infra/kora/README.md#try-the-app-on-devnet) with test money.

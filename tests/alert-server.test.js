@@ -61,7 +61,7 @@ test('only configured Paper exposes the validated public key and the private dev
       calls.push([device])
     },
   }))
-  for (const app of [await serve(t), await serve(t, api, { DB: {} })]) {
+  for (const app of [await serve(t), await serve(t, api, {})]) {
     assert.doesNotMatch(await app.page(), /wyklo-alerts-key/)
     assert.equal((await app.post(sync())).status, 404)
   }

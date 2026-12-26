@@ -4,7 +4,6 @@ import { randomBytes } from 'node:crypto'
 import { test } from 'node:test'
 import { createAppServer } from '../server/http.ts'
 import { paperRooms } from '../server/room-access.ts'
-import { database } from './db.mjs'
 import { demoMarket } from './demo-market.mjs'
 
 const html = '<!doctype html><html><head></head><body>' + 'x'.repeat(2048) + '</body></html>'
@@ -12,8 +11,10 @@ const paper = html.replace('<head>', '<head><meta name="wyklo-paper-only" conten
 globalThis.__FILES__ = { 'index.html': ['text/html', '<h1>Wyklo</h1>'], 'app.html': ['text/html', html] }
 const { default: worker } = await import('../worker/index.ts')
 delete globalThis.__FILES__
+// A server that takes real orders. Nothing here may reach its order book.
+const trading = { claims: { claim: assert.fail } }
 
-async function serve(t, app = worker, options, env = { DB: database() }) {
+async function serve(t, app = worker, options, env = {}) {
   const server = createAppServer(app, env, options)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -90,7 +91,7 @@ test('the preview serves protected compressed static assets and has no rooms or 
 })
 
 test('both APIs reject foreign origins, malformed JSON and oversized chunked UTF-8', async (t) => {
-  const live = await serve(t, worker, { liveTrading: true })
+  const live = await serve(t, worker, {}, { trading })
   assert.equal(await (await fetch(live + '/app')).text(), html)
   const paperOnly = await serve(t, worker, {}, { rooms: assert.fail })
   for (const [base, path] of [
@@ -123,7 +124,7 @@ test('internal errors, client addresses and sensitive headers stay private', asy
       throw Error('internal diagnostic')
     },
   }
-  const live = await serve(t, app, { liveTrading: true })
+  const live = await serve(t, app, {}, { trading })
   const paperOnly = await serve(t, app, {}, { rooms: assert.fail })
   for (const [base, path] of [
     [paperOnly, '/api/room'],
@@ -142,7 +143,7 @@ test('internal errors, client addresses and sensitive headers stay private', asy
   const shared = { 'content-type': 'application/json' }
   assert.deepEqual(calls, [
     { path: '/api/room', headers: { ...shared, origin: paperOnly } },
-    { path: '/api/trade', headers: { ...shared, origin: live, authorization: 'Bearer fixture' } },
+    { path: '/api/trade', headers: { ...shared, origin: live } },
   ])
 })
 
@@ -239,7 +240,7 @@ test('public charts reject unauthorized room and trade calls before storage', as
       async close() {},
     }
   })
-  const server = createAppServer(worker, env, { liveTrading: true, network: 'local' })
+  const server = createAppServer(worker, env, { network: 'local' })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => server.close())
@@ -279,6 +280,25 @@ test('public charts reject unauthorized room and trade calls before storage', as
   assert.ok(responses.some((r) => r.status === 429))
   assert.equal(calls.length, 1)
   assert.equal((await fetch(base + '/app')).status, 200)
+})
+
+test('one server can host rooms and take orders, and one network cannot use up either', async (t) => {
+  const edgeKey = 'k'.repeat(43)
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const base = await serve(t, worker, { edgeKey }, { rooms: async () => ({}), trading })
+  const from = (address) => ({ 'x-wyklo-edge': edgeKey, 'cf-connecting-ip': address, origin: base })
+  const page = await (await fetch(base + '/app', { headers: from('192.0.2.1') })).text()
+  assert.match(page, /wyklo-locked-rooms/)
+  assert.doesNotMatch(page, /wyklo-paper-only/)
+  // An empty order is refused before anything is claimed.
+  const send = async (address, path = '/api/trade') =>
+    (await post(base + path, '{}', from(address))).status
+  const replies = await Promise.all(Array.from({ length: 80 }, () => send('192.0.2.1')))
+  assert.equal(replies.filter((status) => status === 400).length, 60)
+  assert.equal(replies.filter((status) => status === 429).length, 20)
+  assert.equal(await send('192.0.2.2'), 400)
+  assert.equal(await send('192.0.2.1', '/api/room'), 200)
 })
 
 test('other sites can embed link previews but not pages', async (t) => {

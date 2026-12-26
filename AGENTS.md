@@ -41,7 +41,7 @@ Candles and volume need a visible “Data by Birdeye” wherever they appear, in
 - Take colors, type sizes, corners and motion from the tokens in [base.css](src/shared/base.css), [palette.ts](src/shared/palette.ts) and the top of [style.css](src/style.css). Respect reduced motion.
 - Interface copy is short and plain. Say "markets", not "Solana markets".
 - Always include screenshots in a pull request that changes the interface. Show before and after, on desktop and phone sizes when both change. Use Paper mode, and keep room links and wallet details out of the picture.
-- Never leave someone waiting. Send anything that needs a wallet or the chain through [attempt.ts](src/instant/attempt.ts), say whether money moved, and offer a next step.
+- Never leave someone waiting. Send anything that needs a wallet or the chain through [attempt.ts](src/trading/attempt.ts), say whether money moved, and offer a next step.
 - Validate anything from a wallet, provider, room guest or saved storage before using it.
 
 ## Safety

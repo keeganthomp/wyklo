@@ -5,6 +5,8 @@ import { money, number, price, quantity } from '../shared/format.ts'
 import { $, active, setText } from './dom.ts'
 
 export type Draft = ReturnType<typeof paperDraft>
+// Said before a wallet is there, and while the Live ticket loads.
+export const promise = 'Your money stays in your wallet'
 // What real money puts on the button, and under the amount when it has something to say.
 export interface Face {
   label: string
@@ -109,7 +111,9 @@ export function paperTicket(preset: (pct: number) => void) {
     }
     const waiting = draft.empty
     const suffix = draft.isLimit ? (draft.resting ? ' at limit' : ' at market') : ''
-    setText(hint, waiting ? '' : error || '≈ ' + quantity(symbol, draft.quantity) + suffix)
+    // A wallet that isn't there yet has no size to talk about.
+    const quiet = waiting || (error && face?.hint)
+    setText(hint, quiet ? '' : error || '≈ ' + quantity(symbol, draft.quantity) + suffix)
     const info = $('amountHint')
     const funds = buy ? money(available) : quantity(symbol, available)
     const crossing = draft.isLimit && !draft.resting

@@ -21,7 +21,7 @@ import {
 } from '../trading/paper.ts'
 import { paperDraft } from '../trading/draft.ts'
 import { manageLimit } from './manage-limit.ts'
-import { paperTicket, rollAmount } from './paper-ticket.ts'
+import { paperTicket, rollAmount, promise } from './paper-ticket.ts'
 import { holdingRows, paperHoldings, updateHoldings } from './holdings.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
 import { orderKeypad } from './keypad.ts'
@@ -60,7 +60,7 @@ export function bindTicket(chart: Chart, market: Market) {
   let account = readAccount()
   // Until the wallet has loaded.
   const empty = { ...newAccount(), funds: {} }
-  const opening = { label: 'Opening', busy: true }
+  const opening = { label: 'Opening', hint: promise, busy: true }
   let buy = true
   let limit = false
   let paper = true

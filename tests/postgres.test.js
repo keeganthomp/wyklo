@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import { Pool } from 'pg'
 import { postgres } from '../server/postgres.ts'
-import { claim } from '../worker/trading.ts'
+import { sqlClaims } from '../worker/claims.ts'
 
 const connectionString = process.env.WYKLO_TEST_DATABASE_URL
 const uuid = () => crypto.randomUUID()
@@ -39,6 +39,7 @@ test('PostgreSQL storage', { skip: !connectionString }, async (t) => {
   })
   t.after(() => pool.end())
   const db = postgres(pool)
+  const { claim } = sqlClaims(db)
 
   await t.test('runtime cannot create objects or rewrite ownership and order identity', async () => {
     assert.equal((await pool.query('SELECT current_user')).rows[0].current_user, role)
@@ -67,21 +68,21 @@ test('PostgreSQL storage', { skip: !connectionString }, async (t) => {
       })
       const fingerprint = uuid()
       const orders = Array.from({ length: 24 }, () => order(fingerprint))
-      const accepted = await Promise.all(orders.map((item) => claim(db, item, now)))
+      const accepted = await Promise.all(orders.map((item) => claim(item, now)))
       assert.ok(pool.totalCount > 1)
       assert.equal(accepted.filter(Boolean).length, 1)
       const winner = orders[accepted.indexOf(true)]
       for (const key of ['id', 'message', 'request']) {
-        assert.equal(await claim(db, { ...order(), [key]: winner[key] }, now), false)
+        assert.equal(await claim({ ...order(), [key]: winner[key] }, now), false)
       }
-      assert.equal(await claim(db, order(), now), true)
-      assert.equal(await claim(db, order(fingerprint), now + 4000), false)
+      assert.equal(await claim(order(), now), true)
+      assert.equal(await claim(order(fingerprint), now + 4000), false)
       await db
         .prepare('UPDATE intents SET completed=? WHERE id=?')
         .bind(now + 10, winner.id)
         .run()
-      assert.equal(await claim(db, order(fingerprint), now + 4000), false)
-      assert.equal(await claim(db, { ...order(fingerprint), started: now + 4000 }, now + 4000), true)
+      assert.equal(await claim(order(fingerprint), now + 4000), false)
+      assert.equal(await claim({ ...order(fingerprint), started: now + 4000 }, now + 4000), true)
     },
   )
 
