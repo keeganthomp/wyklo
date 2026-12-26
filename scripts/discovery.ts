@@ -119,7 +119,7 @@ const guides = [
     sections: [
       [
         'How do I share one candle?',
-        'Tap a candle, open Share and choose Copy chart link. The link includes the market, interval, candle time and pinned price, and its preview names the market. Skip the tap to share just the market and interval.',
+        'Tap a candle, open Share and choose Copy chart link. The link includes the market, interval, candle time and pinned price, and its preview shows the candles and price. Skip the tap to share just the market and interval.',
       ],
       [
         'How do I invite someone?',
@@ -135,7 +135,7 @@ const guides = [
       ],
       [
         'What does the room invitation reveal?',
-        'The preview shows the market and interval when the link was copied. It leaves out names, messages, drawings and trades. Treat the full link as an invitation, including when you paste it into a messaging app.',
+        'The preview shows the market’s candles and price, and the interval when the link was copied. It leaves out names, messages, drawings and trades. Treat the full link as an invitation, including when you paste it into a messaging app.',
       ],
       [
         'What stays private in the room?',

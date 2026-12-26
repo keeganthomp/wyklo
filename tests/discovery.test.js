@@ -109,7 +109,14 @@ test('the load balancer lets every page, file and chart through', async () => {
   const charts = listed.flatMap((symbol) =>
     frameKeys.flatMap((frame) => [historyPath(symbol, frame), historyPath(symbol, frame, 1234)]),
   )
-  for (const path of [...pages, ...charts, '/app', '/favicon.ico', '/api/prices'])
+  for (const path of [
+    ...pages,
+    ...charts,
+    '/app',
+    '/favicon.ico',
+    '/wyklo-home.0123abcd.jpg',
+    '/api/prices',
+  ])
     assert.match(path, allowed)
   for (const path of ['/.env', '/api/trade', '/markets/', '/room/', '/api/candles/SOL/1D/x'])
     assert.doesNotMatch(path, allowed)
