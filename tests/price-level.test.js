@@ -179,7 +179,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   saved.delete('wyklo:account')
   // Remembering the mode is the one thing that switching it may save.
   const written = () => [...saved.keys()].filter((key) => key !== 'wyklo:live').length
-  const { default: pricing } = await import('../src/trading/size.ts')
+  const { default: pricing } = await import('../src/ui/pricing.ts')
   const sale = {
     expires: Date.now() + 5000,
     value: 99,

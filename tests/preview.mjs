@@ -7,6 +7,8 @@ import { sqlClaims } from '../worker/claims.ts'
 import { demoMarket } from './demo-market.mjs'
 
 const { env } = process
+// The Worker bundle checks for a secure page before it uses cryptography.
+globalThis.isSecureContext = true
 const real = env.HELIUS_API_KEY && env.BIRDEYE_API_KEY
 const market = real ? marketData(env) : demoMarket()
 const host = env.HOST || '127.0.0.1'

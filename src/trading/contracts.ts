@@ -27,8 +27,7 @@ export interface Order extends Ticket {
   validUntil?: number
 }
 
-type Fee = 'signatureFee' | 'prioritizationFee' | 'rentFee'
-type Fees = Partial<Record<`${Fee}Payer`, string> & Record<`${Fee}Lamports`, number>>
+type Fees = Partial<Record<`${'signature' | 'prioritization' | 'rent'}FeeLamports`, number>>
 export interface Quote extends Fees {
   value: number
   // When the price on screen is too old to act on.
@@ -38,6 +37,7 @@ export interface Quote extends Fees {
   requested: number
   outAmount: string
   taker?: string
+  signatureFeePayer?: string
   transaction?: string
   transactionVersion?: number
   requestId?: string
@@ -70,7 +70,7 @@ export type Result =
   // Jupiter turned it down and nothing was sent.
   | { status: 'Refused' }
   // It may still land. Solana has the answer.
-  | { status: 'Unconfirmed'; signature?: string }
+  | { status: 'Unconfirmed' }
 export interface OrderState {
   state: 'confirmed' | 'failed' | 'pending' | 'missing'
   signature?: string

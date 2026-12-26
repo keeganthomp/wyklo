@@ -86,7 +86,7 @@ function summary(draft: Draft, saved: boolean) {
   setText($('get'), money(error ? undefined : remaining))
 }
 
-export function paperTicket(preset: (pct: number) => void) {
+export function ticketView(preset: (pct: number) => void) {
   const presets = [...$('presets').querySelectorAll('button')].map((button) => {
     const pct = button.textContent === 'Max' ? 100 : parseInt(button.textContent)
     button.onclick = () => preset(pct)

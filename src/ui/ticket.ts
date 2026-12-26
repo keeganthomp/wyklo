@@ -1,6 +1,6 @@
 import type { instantPanel } from '../instant/panel.ts'
 import type { liveTicket } from './live-ticket.ts'
-import type Pricing from '../trading/size.ts'
+import type Pricing from './pricing.ts'
 import type Alerts from './alerts.ts'
 import type { paperChart } from './paper-chart.ts'
 import type { Chart } from '../chart/chart.ts'
@@ -21,7 +21,7 @@ import {
 } from '../trading/paper.ts'
 import { paperDraft } from '../trading/draft.ts'
 import { manageLimit } from './manage-limit.ts'
-import { paperTicket, rollAmount, promise } from './paper-ticket.ts'
+import { ticketView, rollAmount, promise } from './ticket-view.ts'
 import { holdingRows, paperHoldings, updateHoldings } from './holdings.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
 import { orderKeypad } from './keypad.ts'
@@ -224,7 +224,7 @@ export function bindTicket(chart: Chart, market: Market) {
   for (const id of ['sellNow', 'mobileSell']) on(id, () => openSide(false))
   let live: ReturnType<typeof liveTicket> | undefined
   let pricing: typeof Pricing | undefined
-  const loadPrices = async () => (pricing ??= (await import('../trading/size.ts')).default)
+  const loadPrices = async () => (pricing ??= (await import('./pricing.ts')).default)
   const loadLive = async () =>
     (live ??= (await import('./live-ticket.ts')).liveTicket({
       mark: (s) => (s === 'USD' ? 1 : fresh(quote(s))),
@@ -251,7 +251,7 @@ export function bindTicket(chart: Chart, market: Market) {
             )
     return pricing.marketOrder(market, market.symbol, buy, decimalText($('amount')), fixed)
   }
-  const showDraft = paperTicket(preset)
+  const showDraft = ticketView(preset)
   const details = $('paperDetails')
   on('amountInfo', () => showPanel(details))
   function closeDetails() {

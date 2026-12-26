@@ -1,9 +1,9 @@
 import type { Chart } from '../chart/chart.ts'
-import { type Estimate, marketOrder, watchQuote } from './orders.ts'
+import { type Estimate, marketOrder, watchQuote } from '../trading/orders.ts'
 import { assets } from '../market/assets.ts'
-import { $, moveY, setText } from '../ui/dom.ts'
+import { $, moveY, setText } from './dom.ts'
 import { money, price, clamp, val, levelInput } from '../shared/format.ts'
-import { holdingUnits } from './units.ts'
+import { holdingUnits } from '../trading/units.ts'
 
 const guide = $('fillGuide')
 const difference = $('difference')

@@ -38,49 +38,45 @@
   width: auto;
   margin-inline: -12px;
 }
-/* While an order is on its way, everything else on the ticket waits for it. */
-#tradePanel :is(#keypad, .orderOptions, #presets, #mode) {
+/* An order on its way needs only its amount and where it stands. The rest fades out in place. */
+#tradePanel :is(#mode, #orderOptions, #presets, #credit, #keypad, #amountInfo .i) {
   transition: opacity var(--base);
 }
-#tradePanel[data-busy] :is(#keypad, .orderOptions, #presets, #mode) {
-  opacity: 0.35;
-  pointer-events: none;
+#tradePanel[data-placing] :is(#mode, #orderOptions, #presets, #credit, #keypad, #amountInfo .i) {
+  opacity: 0;
 }
-#tradePanel[data-busy] #amountLabel {
-  pointer-events: none;
+#amountBlock,
+#amountHint {
+  transition: transform 420ms var(--ease);
 }
-#submit {
-  position: relative;
-  overflow: hidden;
+#tradePanel[data-placing] #amountBlock {
+  transform: translateY(var(--middle));
 }
+/* Half the arrow's room, now that it is gone. */
+#tradePanel[data-placing] #amountHint {
+  transform: translateX(9px);
+}
+/* The button becomes a line of text, with a light passing over it for as long as it takes. */
 #tradePanel.paper #submit[aria-busy='true'] {
   color: var(--ink);
-  background: var(--press);
+  background: none;
   pointer-events: none;
+  mask: linear-gradient(100deg, #0008 35%, #000 50%, #0008 65%) 100% 0 / 300% 100%;
+  animation: glint 1.8s linear infinite;
 }
 #tradePanel.paper #submit.done {
   color: var(--bg);
   background: var(--up);
   pointer-events: none;
 }
-/* A slow sweep says it is working without counting down to anything. */
-#submit[aria-busy='true']::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, var(--press), transparent);
-  animation: sweep 1.4s ease-in-out infinite;
-}
-@keyframes sweep {
-  from {
-    transform: translateX(-100%);
-  }
+@keyframes glint {
   to {
-    transform: translateX(100%);
+    mask-position: 0 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #submit::before {
+  #tradePanel.paper #submit[aria-busy='true'] {
+    mask: none;
     animation: none;
   }
 }
@@ -89,7 +85,6 @@
   --amount-height: 145px;
   --terms-height: 44px;
   --side-ink: var(--up);
-  --side-tint: var(--quiet);
 }
 #tradePanel.paper #ticket {
   row-gap: clamp(5px, calc(4dvh - 19px), 14px);
@@ -135,9 +130,8 @@
 }
 #tradePanel.paper:has(#side button:last-child.active) {
   --side-ink: var(--down);
-  --side-tint: var(--quiet);
 }
-#tradePanel.paper .orderOptions {
+#tradePanel.paper #orderOptions {
   gap: 10px;
 }
 #tradePanel.paper #paperTypes {
@@ -391,8 +385,7 @@
   background: var(--tint);
 }
 #tradePanel.paper #presets button.active {
-  color: var(--side-ink);
-  background: var(--side-tint);
+  background: var(--press);
 }
 #tradePanel.paper :disabled {
   cursor: default;
@@ -484,7 +477,7 @@
     --amount-size: 35px;
     --amount-height: 81px;
   }
-  #tradePanel.paper.touch .orderOptions {
+  #tradePanel.paper.touch #orderOptions {
     gap: 4px;
   }
   #tradePanel.paper.touch #side button {

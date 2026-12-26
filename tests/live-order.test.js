@@ -83,6 +83,7 @@ const quote = {
   ...order,
   transaction: unsigned,
   taker: account.address,
+  signatureFeePayer: account.address,
   requestId: 'request-1',
   swapMode: 'ExactIn',
   inAmount: order.amount,
@@ -101,8 +102,9 @@ async function setup(t, approval, dispatch = async () => receipt) {
   )
   const cancel = new AbortController()
   const sent = t.mock.fn()
+  const asking = t.mock.fn()
   const place = (agreed = () => true) =>
-    placeOrder(link.current, order, undefined, { agreed, sent, cancel: cancel.signal })
+    placeOrder(link.current, order, undefined, { agreed, asking, sent, cancel: cancel.signal })
   return { wallet, link, send: send.mock, sent: sent.mock, cancel, place }
 }
 

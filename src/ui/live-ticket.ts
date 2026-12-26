@@ -15,7 +15,7 @@ import { type TradingWallet, walletLink } from '../trading/wallet.ts'
 import { close, dialog, dismiss, item, modal, notify, tradePanel } from './dialogs.ts'
 import { $, on, rows, touchQuery } from './dom.ts'
 import { holdingRows, updateHoldings } from './holdings.ts'
-import { type Draft, type Face, promise } from './paper-ticket.ts'
+import { type Draft, type Face, promise } from './ticket-view.ts'
 
 type Phase = 'idle' | 'connecting' | 'wallet' | 'sent' | 'done' | 'checking' | 'unsure'
 
@@ -40,6 +40,27 @@ const reasons = {
   canceled: 'Canceled. Nothing was sent.',
   silent: 'No answer from your wallet. Nothing was sent.',
   failed: 'That didn’t go through. Nothing was sent.',
+}
+
+const controls = ['mode', 'orderOptions', 'amountBlock', 'presets', 'keypad'].map((id) => $(id))
+// While an order is on its way, only its amount and where it stands stay on screen, in the middle.
+function settle(busy: boolean, ordering: boolean) {
+  const waited = controls[0].inert
+  for (const el of controls) el.inert = busy
+  const placing = busy && ordering
+  if (placing && !tradePanel.hasAttribute('data-placing')) {
+    const block = $('amountBlock').getBoundingClientRect()
+    const from = $('orderTitle').getBoundingClientRect().bottom
+    const to = $('submit').getBoundingClientRect().top
+    tradePanel.style.setProperty(
+      '--middle',
+      Math.round((from + to - block.top - block.bottom) / 2) + 'px',
+    )
+  }
+  tradePanel.toggleAttribute('data-placing', placing)
+  // Typing carries on where it was.
+  const amount = $('amount')
+  if (waited && !busy && tradePanel.open && !amount.readOnly) amount.focus({ preventScroll: true })
 }
 
 // What the order ticket shows and does when it trades from the person's own wallet.
@@ -68,7 +89,7 @@ export function liveTicket(ticket: Ticket) {
     phase = next
     label = text
     problem = issue
-    tradePanel.toggleAttribute('data-busy', busy())
+    settle(busy(), next !== 'connecting' && !!$('amount').value)
     ticket.changed()
   }
 
@@ -154,7 +175,7 @@ export function liveTicket(ticket: Ticket) {
     }
     go('done', text)
     await wait(1100)
-    dismiss(tradePanel)
+    await dismiss(tradePanel)
     go('idle')
     ticket.clear()
   }
@@ -167,10 +188,11 @@ export function liveTicket(ticket: Ticket) {
     const least = Math.min(shown?.value ?? Infinity, dollars * fairShare) * 0.995
     cancel = new AbortController()
     agreedTo = $('amountHint').textContent
-    go('wallet', 'Approve in your wallet')
+    go('wallet', 'Getting your price')
     try {
       const receipt = await placeOrder(current, order, prepared, {
         agreed: (q) => q.value >= least && proceeds(order, q.otherAmountThreshold) >= least * 0.97,
+        asking: () => go('wallet', 'Approve in your wallet'),
         sent: () => go('sent', side(buy) + symbol),
         cancel: cancel.signal,
       })

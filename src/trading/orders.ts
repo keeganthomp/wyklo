@@ -11,6 +11,8 @@ const refreshLeadMs = 2000
 // Solana forgets a transaction about a minute after it was made. Leave time to send it.
 const approvalMs = 45000
 const sendingMs = 5000
+// A cent or two. Jupiter's own choice can cost ten times that on a small SOL order.
+const maxPriorityFee = '200000'
 // Charts, quotes and fills all price assets in USDC, so one USDC counts as a dollar.
 export function liveOrder(
   symbol: Ticker,
@@ -66,9 +68,7 @@ export function estimate(order: Order, q: Quote, solPrice?: number) {
   const fill = mark * (buy ? input / q.value : q.value / input)
   if (!(fill > 0 && Number.isFinite(fill))) throw Error('Invalid fill estimate')
   const fees = (['signatureFee', 'prioritizationFee', 'rentFee'] as const).reduce((sum, key) => {
-    const payer = q[`${key}Payer`]
     const cost = q[`${key}Lamports`]
-    if (payer && payer !== q.taker) return sum
     return sum + (cost !== undefined && Number.isSafeInteger(cost) && cost >= 0 ? cost : NaN)
   }, 0)
   const network = q.taker
@@ -84,9 +84,12 @@ export function estimate(order: Order, q: Quote, solPrice?: number) {
 
 export async function getOrder(order: Order, signal?: AbortSignal, taker?: Taker) {
   const { inputMint, outputMint, amount } = order
-  const params = new URLSearchParams({ inputMint, outputMint, amount })
+  // A market maker has to sign after the wallet does. That is slower, and wallets warn about it.
+  const params = new URLSearchParams({ inputMint, outputMint, amount, excludeRouters: 'jupiterz' })
   if (taker) {
     params.set('taker', taker.address)
+    params.set('broadcastFeeType', 'maxCap')
+    params.set('priorityFeeLamports', maxPriorityFee)
     // Some of Jupiter's routes still answer with version 0, which every wallet can sign.
     if (taker.signsV1) params.set('maxSupportedTransactionVersion', '1')
   }
@@ -106,14 +109,13 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: Taker
   const q: Quote & {
     expireAt?: string
     errorCode?: number
-    router?: string
     error?: string
     inputMint: string
     outputMint: string
     inAmount: string
     swapMode?: string
   } = await res.json()
-  // A market maker's price has a deadline of its own, in seconds.
+  // Some prices have a deadline of their own, in seconds.
   const deadline = q.expireAt === undefined ? Infinity : Number(q.expireAt) * 1000
   const expires = Math.min(start + (taker ? 15000 : previewLifetimeMs), deadline)
   const signBy = Math.min(start + approvalMs, deadline - sendingMs)
@@ -126,8 +128,9 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: Taker
       ? q.otherAmountThreshold
       : undefined
   if (q.errorCode === 1) throw Error('Not enough in your wallet.')
-  // JupiterZ numbers its errors differently. Its 2 is a missing token account.
-  if (q.errorCode === 2 && q.router !== 'jupiterz') throw Error('Add a little SOL for the network fee.')
+  // Jupiter pays for some wallets that are low on SOL, but then it has to sign too.
+  if (q.errorCode === 2 || (taker && q.transaction && q.signatureFeePayer !== taker.address))
+    throw Error('Add a little SOL for the network fee.')
   if (
     q.inputMint !== inputMint ||
     q.outputMint !== outputMint ||

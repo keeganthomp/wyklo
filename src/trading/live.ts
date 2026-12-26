@@ -22,6 +22,8 @@ function inTime<T>(answer: Promise<T>, { signBy }: Signable, signal: AbortSignal
 interface Steps {
   // Whether this fresh price is one the person has agreed to.
   agreed(quote: ReviewedOrder): boolean
+  // The wallet is about to open.
+  asking(): void
   sent(): void
   cancel: AbortSignal
 }
@@ -31,7 +33,7 @@ export function placeOrder(
   { taker, ...connection }: Connection & { taker: Taker },
   order: Order,
   prepared: PreparedOrder | undefined,
-  { agreed, sent, cancel }: Steps,
+  { agreed, asking, sent, cancel }: Steps,
 ): Promise<Receipt> {
   const started = Date.now()
   return attempt(
@@ -53,6 +55,7 @@ export function placeOrder(
       const receipt = await submitOnce(
         submission,
         async () => {
+          asking()
           const signed = await inTime(signOrder(connection, submission), submission, step.signal)
           step.signal.throwIfAborted()
           return signed

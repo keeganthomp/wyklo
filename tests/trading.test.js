@@ -19,10 +19,11 @@ async function fixture() {
   const { publicKey, privateKey } = await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])
   const pub = new Uint8Array(await crypto.subtle.exportKey('raw', publicKey))
   const taker = getBase58Decoder().decode(pub)
-  return async () => {
+  return async (cosigned = false) => {
     const msg = emptyMessage(pub, random(), Array.from({ length: 63 }, random))
+    if (cosigned) msg[1] = 2
     const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', privateKey, msg))
-    const wire = Uint8Array.from([...msg, ...sig])
+    const wire = Uint8Array.from([...msg, ...sig, ...(cosigned ? new Uint8Array(64) : [])])
     return {
       signature: getBase58Decoder().decode(sig),
       body: {
@@ -76,14 +77,16 @@ test('lost response cannot be replayed by intent, message or request, even with 
   assert.equal(post.mock.callCount(), 1)
 })
 
-test('unsigned payloads, untradable markets and unknown calls fail before network', async (t) => {
+test('unsigned or shared payloads, untradable markets and unknown calls fail before network', async (t) => {
   const env = trading()
-  const { body } = await single()
+  const create = await fixture()
+  const { body } = await create()
   const wire = Buffer.from(body.signedTransaction, 'base64')
   wire[1] ^= 1
   t.mock.method(globalThis, 'fetch', () => assert.fail())
   for (const bad of [
     { ...body, signedTransaction: Buffer.from(wire).toString('base64') },
+    (await create(true)).body,
     { ...body, symbol: 'NVDA' },
     { ...body, symbol: 'PUMP' },
     { ...body, cents: 0 },
@@ -115,9 +118,9 @@ test('only a clear refusal frees an order to be placed again', async (t) => {
     assert.deepEqual(await state(env, body), { state: 'missing' })
   }
   // It may have been sent, so the same order has to wait until someone knows.
-  reply = () => Response.json({ status: 'Failed', code: -1000, signature: 'unknown' })
+  reply = () => Response.json({ status: 'Failed', code: -1000 })
   const { body } = await create()
-  assert.deepEqual(await trade(env, body), { status: 'Unconfirmed', signature: 'unknown' })
+  assert.deepEqual(await trade(env, body), { status: 'Unconfirmed' })
   assert.deepEqual(await state(env, body), { state: 'pending' })
   assert.deepEqual(await trade(env, (await create()).body), { status: 'Repeated' })
   // A receipt for some other transaction is no receipt.
