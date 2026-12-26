@@ -912,16 +912,6 @@ h2 {
 .orderOptions .switch {
   flex: 1;
 }
-#kind {
-  height: 40px;
-  min-width: 86px;
-  gap: 4px;
-  font-size: var(--body);
-  color: var(--ink);
-}
-#kind .i {
-  color: var(--gray);
-}
 #mode {
   margin-left: auto;
   flex: none;
@@ -1218,37 +1208,6 @@ dialog[data-view='chart'] #content button {
 }
 #content .positive {
   color: var(--up);
-}
-#content .receipt {
-  display: grid;
-  gap: 14px;
-}
-.receipt .between > :first-child {
-  color: var(--gray);
-}
-.receipt .primary:disabled {
-  opacity: 0.55;
-  cursor: wait;
-}
-#content .receipt a,
-#content .receipt .lineitem {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 46px;
-  border-radius: var(--r2);
-  background: var(--tint);
-  text-decoration: none;
-  font-weight: 500;
-}
-.receipt .wallet {
-  justify-self: start;
-  font-size: var(--body);
-  color: var(--gray);
-}
-.receipt h2 {
-  font-size: var(--figure);
-  letter-spacing: -0.04em;
 }
 
 #dialog[open] {
@@ -1599,11 +1558,6 @@ dialog[data-view='chart'] #content button {
     translate: 2px;
     opacity: 1;
   }
-}
-#liveHint {
-  font-size: var(--body);
-  color: var(--gray);
-  line-height: 1.55;
 }
 
 .switch:before {
@@ -2470,11 +2424,6 @@ dialog[open][inert]::backdrop {
   .orderOptions {
     gap: 4px;
   }
-  .touch #kind {
-    min-width: 60px;
-    font-size: var(--small);
-    gap: 1px;
-  }
   .touch #ticket label {
     font-size: var(--tiny);
     gap: 4px;
@@ -2501,7 +2450,7 @@ dialog[open][inert]::backdrop {
   .touch #keypad {
     grid-area: 2 / 2 / 4 / 3;
   }
-  .touch :is(#liveHint, #orderError, #submit) {
+  .touch :is(#orderError, #submit) {
     grid-column: 1;
   }
 }
@@ -3674,9 +3623,6 @@ dialog[open][inert]::backdrop {
   #content .lineitem:hover,
   #content .lineitem.active {
     background: var(--tint);
-  }
-  #content .receipt :is(a, .lineitem):hover {
-    background: var(--press);
   }
   #content summary:hover,
   #reset:hover {

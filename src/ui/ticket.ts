@@ -1,14 +1,14 @@
 import type { instantPanel } from '../instant/panel.ts'
-import type Live from '../trading/live.ts'
+import type { liveTicket } from './live-ticket.ts'
 import type Pricing from '../trading/size.ts'
 import type Alerts from './alerts.ts'
 import type { paperChart } from './paper-chart.ts'
 import type { Chart } from '../chart/chart.ts'
 import type { Estimate } from '../trading/orders.ts'
 import type { Trade } from '../rooms/protocol.ts'
-import { assetName, assets, dollarCents, type Ticker } from '../market/assets.ts'
+import { assetName, assets, type Ticker } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
-import { money, levelInput, number, price, val, errorText } from '../shared/format.ts'
+import { money, levelInput, number, price, errorText } from '../shared/format.ts'
 import { orderPrefix, read, save, storageKey } from '../shared/storage.ts'
 import {
   type PaperOrder,
@@ -31,7 +31,6 @@ import {
   watchPanel,
   showPanel,
   mobileSheetQuery,
-  choice,
   confirmAction,
   modal,
   dismiss,
@@ -59,6 +58,9 @@ export function bindTicket(chart: Chart, market: Market) {
   const quote = (s: Ticker) => market.quotes[s]
   const readAccount = () => read('account', newAccount(), isPaperAccount)
   let account = readAccount()
+  // Until the wallet has loaded.
+  const empty = { ...newAccount(), funds: {} }
+  const opening = { label: 'Opening', busy: true }
   let buy = true
   let limit = false
   let paper = true
@@ -160,11 +162,11 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   function orderAt(level: number, isBuy: boolean, shared = false) {
     if (tradePanel.open || dialog.open || watchPanel.open) return
+    if (!paper) return notify('Limit orders are only in Paper for now')
     const text = chartLevel(level)
     if (!text) return
     restoreTicket()
     if (!shared && level === chart.pinned?.[1]) beforeLevel = { limit, target: $('limit').value, paper }
-    live?.stopQuick()
     orderType('limit', text)
     openOrder(isBuy)
   }
@@ -201,12 +203,15 @@ export function bindTicket(chart: Chart, market: Market) {
       loadPrices()
         .then(resumeQuote)
         .catch(() => toast('Estimates unavailable. Try again.'))
-    else if (!paper) resumeQuote()
+    if (!paper) {
+      live?.forget()
+      void live?.refresh()
+    }
     focusAmount()
   }
   function openSide(isBuy: boolean) {
     if (tradePanel.open || dialog.open || watchPanel.open) return
-    const level = chart.pinned?.[1]
+    const level = paper ? chart.pinned?.[1] : undefined
     if (level !== undefined) return orderAt(level, isBuy)
     restoreTicket()
     if (paper) {
@@ -217,42 +222,33 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   for (const id of ['buyNow', 'mobileBuy']) on(id, () => openSide(true))
   for (const id of ['sellNow', 'mobileSell']) on(id, () => openSide(false))
-  let live: typeof Live | undefined
-  let discardReview: (() => void) | undefined
-  let recovery: ReturnType<(typeof Live)['outstanding']>
+  let live: ReturnType<typeof liveTicket> | undefined
   let pricing: typeof Pricing | undefined
   const loadPrices = async () => (pricing ??= (await import('../trading/size.ts')).default)
-  async function loadTrading() {
-    try {
-      const [trading] = await Promise.all([import('../trading/live.ts'), loadPrices()])
-      live = trading.default
-      return live
-    } catch {
-      return toast('Could not load live trading. Refresh and try again.')
-    }
-  }
-  function livePortfolio() {
-    live?.portfolio({
-      inPaper: paper,
-      paper: () => {
-        setMode(true)
-        paperPortfolio()
-      },
-      changed: fillsChanged,
+  const loadLive = async () =>
+    (live ??= (await import('./live-ticket.ts')).liveTicket({
       mark: (s) => (s === 'USD' ? 1 : fresh(quote(s))),
-    })
-  }
+      changed() {
+        if (paper) return
+        fillsChanged()
+        if (tradePanel.open) keepQuoting(ticket())
+      },
+      clear: resetAmount,
+      filled,
+    }))
   const solPrice = () => fresh(quote('SOL'))
   function buildOrder() {
     if (!pricing) throw Error('Estimates unavailable. Try again.')
     const fixed =
-      paper && fraction && !buy
-        ? pricing.holdingUnits(
-            market.symbol,
-            available(account, market.symbol) * fraction,
-            quote(market.symbol)?.shares,
-          )
-        : undefined
+      !fraction || buy
+        ? undefined
+        : !paper
+          ? live?.sellable(market.symbol, fraction)
+          : pricing.holdingUnits(
+              market.symbol,
+              available(account, market.symbol) * fraction,
+              quote(market.symbol)?.shares,
+            )
     return pricing.marketOrder(market, market.symbol, buy, decimalText($('amount')), fixed)
   }
   const showDraft = paperTicket(preset)
@@ -264,16 +260,18 @@ export function bindTicket(chart: Chart, market: Market) {
   let fraction = 0
   let stopQuote: ReturnType<(typeof Pricing)['watchQuote']> | undefined
   let preview: Estimate | null | undefined
+  let trouble = ''
   function clearQuote(handoff = false) {
     const prepared = stopQuote?.(handoff)
     stopQuote = preview = undefined
+    trouble = ''
     pricing?.hide()
     return prepared
   }
   function updateQuote() {
     if (
       !pricing ||
-      (!paper && !live) ||
+      (!paper && (!live || live.busy())) ||
       !tradePanel.open ||
       tradePanel.inert ||
       dialog.open ||
@@ -282,17 +280,23 @@ export function bindTicket(chart: Chart, market: Market) {
       return
     const watch = pricing.watchQuote(
       buildOrder,
-      (q) => {
+      (q, problem = '') => {
         if (watch !== stopQuote) return
         preview = q
+        trouble = problem
         ticket()
         if (!paper || pricing?.current(q)) pricing?.display(chart, q, buy)
         else pricing?.hide()
       },
-      paper ? undefined : live?.connectedAddress,
+      paper ? undefined : live?.taker,
       solPrice,
     )
     stopQuote = watch
+  }
+  // A fresh price or balance can make a draft valid without another keystroke.
+  function keepQuoting(dollars: number) {
+    if (!dollars && stopQuote) clearQuote()
+    if (dollars && !stopQuote) updateQuote()
   }
   // The native close event can run after the next tap. Restore just once,
   // before a new draft can inherit a level from a dismissed ticket.
@@ -315,9 +319,7 @@ export function bindTicket(chart: Chart, market: Market) {
     restoreTicket()
   })
   function resumeQuote() {
-    if (!tradePanel.open) return
-    recovery = paper ? undefined : live?.outstanding()
-    refreshTicket()
+    if (tradePanel.open) refreshTicket()
   }
   window.addEventListener('storage', (e) => {
     // Wake up an idle tab when another tab adds the first alert.
@@ -329,13 +331,9 @@ export function bindTicket(chart: Chart, market: Market) {
       if (paper && tradePanel.open) refreshTicket()
       if (paper) refreshOrders()
     }
-    if (e.key?.startsWith(orderPrefix) && !paper && tradePanel.open) {
-      resetAmount()
-      resumeQuote()
-    }
+    if (e.key?.startsWith(orderPrefix) && !paper) void live?.refresh()
   })
   dialog.addEventListener('close', () => {
-    discardReview = undefined
     if (!dialog.open) editing = undefined
     resumeQuote()
   })
@@ -346,11 +344,11 @@ export function bindTicket(chart: Chart, market: Market) {
     const pinned = mobile.matches ? undefined : preview
     const saved = !pinned && mark && fresh(mark) === undefined
     const value = pinned?.order.mark ?? mark?.price
-    const suffix = saved ? ' · Saved' : paper ? '' : ' · ' + market.symbol
+    const suffix = saved ? ' · Saved' : ''
     setText($('orderPrice'), price(market.symbol, value) + suffix)
   }
   function currentDraft() {
-    return paperDraft(account, {
+    return paperDraft(paper ? account : (live?.account() ?? empty), {
       symbol: market.symbol,
       buy,
       fraction,
@@ -363,40 +361,13 @@ export function bindTicket(chart: Chart, market: Market) {
   function ticket() {
     setText($('orderTitle'), assetName(market.symbol))
     updatePrice()
-    if (paper) {
-      const order = currentDraft()
-      showDraft(order, fresh(quote(market.symbol)) === undefined)
-      return order.error ? 0 : order.dollars
-    }
-    const action = (buy ? 'Buy ' : 'Sell ') + market.symbol
-    const loading = !live
-    $('submit').disabled = loading
-    const dollars = val(decimalText($('amount')))
-    const session = !limit && live?.quick()
-    const fast = session && dollars > 0 && dollars <= session.remaining
-    setText(
-      $('liveHint'),
-      recovery
-        ? 'Previous order unconfirmed. Check it before trading.'
-        : limit && live
-          ? '$' + live.minTrigger + ' minimum · 7 days. Funds move to a custodial vault.'
-          : session
-            ? 'Quick trade · ' + money(session.remaining) + ' left · Wallet may prompt.'
-            : 'Real funds. Check price and fees before signing.',
-    )
-    setText(
-      $('submit'),
-      loading
-        ? 'Loading…'
-        : recovery
-          ? 'Check previous order'
-          : limit
-            ? 'Review price trigger'
-            : fast
-              ? action + ' · ' + money(dollars)
-              : 'Review ' + market.symbol + (buy ? ' purchase' : ' sale'),
-    )
-    return dollars
+    const order = currentDraft()
+    const face = paper ? undefined : (live?.face(order, preview, trouble) ?? opening)
+    showDraft(order, fresh(quote(market.symbol)) === undefined, face)
+    const wallet = $('wallet')
+    wallet.hidden = paper || !live?.wallet()
+    if (!wallet.hidden) setText(wallet.querySelector('span')!, live!.wallet())
+    return order.error ? 0 : order.dollars
   }
   function preset(pct: number) {
     closeDetails()
@@ -407,8 +378,9 @@ export function bindTicket(chart: Chart, market: Market) {
   function editAmount(part = 0) {
     const previous = $('amountLabel').dataset.value
     fraction = part
+    live?.forget()
     refreshTicket()
-    if (paper && previous) rollAmount(previous, $('amount').value || '0')
+    if (previous) rollAmount(previous, $('amount').value || '0')
   }
   function focusAmount() {
     if (!$('amount').readOnly) $('amount').focus({ preventScroll: true })
@@ -434,17 +406,9 @@ export function bindTicket(chart: Chart, market: Market) {
     clearQuote()
     $('orderError').hidden = true
     const dollars = ticket()
-    $('orderTotal').hidden = !paper && (limit || !!recovery)
-    if (limit && paper && tradePanel.open && !tradePanel.inert)
+    if (limit && tradePanel.open && !tradePanel.inert)
       pricing?.limitGuide(chart, buy, decimalText($('limit')))
-    if (limit || recovery) return
-    if (!paper) {
-      $('estimateRow').hidden = $('difference').hidden = false
-      $('minimumRow').hidden = buy
-      setText($('fillLabel'), 'Est. fill')
-      setText($('receiveLabel'), buy ? 'Est. value' : 'Est. proceeds')
-      pricing?.display(chart, undefined, buy, !!dollars)
-    }
+    if (limit) return
     if (dollars) updateQuote()
   }
   function marketPrice(s: Ticker) {
@@ -452,62 +416,21 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   function orderType(value: string, target?: string) {
     limit = value === 'limit'
-    const label = limit ? (paper ? 'Limit' : 'Price trigger') : 'Market'
-    $('limitLabel').firstChild!.textContent = paper ? 'Limit price' : 'Target'
-    dropdown('kind', label)
-    $('kind').setAttribute('aria-label', label + ' order type')
     active($('paperMarket'), !limit)
     active($('paperLimit'), limit)
     $('limitLabel').hidden = !limit
     selectField($(limit ? 'limit' : 'amount'), true)
-    if (limit) $('limit').value = groupDecimal(target ?? (paper ? marketPrice(market.symbol) : ''))
+    if (limit) $('limit').value = groupDecimal(target ?? marketPrice(market.symbol))
     refreshTicket()
   }
   on('paperMarket', () => {
-    if (!paper) return
     if (limit) orderType('market')
     focusAmount()
   })
   on('paperLimit', () => {
-    if (!paper) return
     if (!limit) orderType('limit', $('limit').value || undefined)
     const field = $('limit')
     if (!field.readOnly) field.select()
-  })
-  on('kind', () => {
-    if (paper) return
-    choice(
-      'Order type',
-      [
-        ['market', 'Market', 'Buy or sell at the current price.', !limit],
-        ['limit', 'Price trigger', 'Buy below or sell above a target. Runs with the app closed.', limit],
-        ...(live
-          ? ([
-              [
-                'quick',
-                live.quick() ? 'Turn off quick trade' : 'Quick trade',
-                'Market orders with a 10-minute spending cap.',
-              ],
-              ['portfolio', 'Live portfolio', 'Balances, triggers and execution stats.'],
-            ] as const)
-          : []),
-      ],
-      (k) => {
-        if (k === 'portfolio') return livePortfolio()
-        if (k === 'quick' && live) {
-          if (live.quick()) live.stopQuick()
-          else {
-            orderType('market')
-            resetAmount()
-            return live.quickSetup(fillsChanged)
-          }
-        } else if (limit !== (k === 'limit')) {
-          live?.stopQuick()
-          orderType(k)
-        }
-        close()
-      },
-    )
   })
   bindDecimal($('amount'), editAmount)
   bindDecimal($('limit'), refreshTicket)
@@ -534,46 +457,13 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   on('submit', () => {
     if (!tradePanel.open || tradePanel.inert || dialog.open || details.open) return
-    let field = $('amount')
+    const field = $('amount')
     try {
       if (!paper) {
-        if (!live) return
-        if (assets[market.symbol].token2022)
-          throw Error('Live trading doesn’t cover ' + market.symbol + ' yet. Use Paper.')
-        const text = limit ? decimalText($('limit')) : ''
-        const target = val(text)
-        const dollars = recovery ? 0 : Number(dollarCents(decimalText(field))) / 100
-        if (limit && !recovery) {
-          const order = buildOrder()
-          if (dollars >= live.minTrigger) field = $('limit')
-          live.triggerTarget({ ...order, target }, text)
-        }
-        const fast = !recovery && !limit && dollars <= (live.quick()?.remaining ?? 0)
-        const draft = {
-          symbol: market.symbol,
-          buy,
-          dollars,
-          prepared: clearQuote(true),
-          recovery,
-          target,
-          fast,
-        }
-        if (recovery) resetAmount()
-        const room = chart.room || null
-        const discard = live.openReview(draft, {
-          build: buildOrder,
-          solPrice,
-          clear: () => {
-            if (!paper) {
-              resetAmount()
-              resumeQuote()
-            }
-          },
-          filled: (trade) => filled(trade, room),
-          changed: fillsChanged,
-        })
-        discardReview = discard || undefined
-        return
+        if (!live?.press() || currentDraft().error) return
+        const order = buildOrder()
+        const shown = preview
+        return void live.place(order, clearQuote(true), shown)
       }
       if (preview && !pricing?.current(preview)) {
         refreshTicket()
@@ -603,53 +493,52 @@ export function bindTicket(chart: Chart, market: Market) {
   else if (paperOnly) mode.outerHTML = '<small id="mode">Paper</small>'
   else {
     mode.onclick = () => setMode(!paper)
-    mode.onpointerenter = () => {
-      if (!live) loadTrading()
-    }
+    mode.onpointerenter = () => void loadLive().catch(() => {})
   }
+  on('wallet', livePortfolio)
   function setMode(isPaper: boolean) {
     paper = isPaper
-    tradePanel.classList.toggle('paper', paper)
-    if (paper) {
-      $('orderTotal').prepend($('limitLabel'))
-      $('orders').before($('breakdown'))
-    } else {
-      $('orderTotal').prepend($('breakdown'))
-      $('amountBlock').before($('limitLabel'))
-      setText($('unitEstimate'), '')
-      setText($('amountHint'), '')
-    }
-    $('amount').placeholder = paper ? '0' : '0.00'
-    syncOrders()
-    recovery = undefined
-    fillsChanged()
+    save('live', !paper)
+    live?.stop()
+    tradePanel.toggleAttribute('data-live', !paper)
     dropdown('mode', paper ? 'Paper' : 'Live')
     mode.setAttribute(
       'aria-label',
       paper ? 'Paper trading. Switch to Live' : 'Live trading. Switch to Paper',
     )
-    live?.stopQuick()
-    for (const id of ['avail', 'presets']) $(id).hidden = !paper
-    $('liveHint').hidden = paper
     // Clear the draft before any live quote can start.
+    beforeLevel = undefined
     $('limit').value = ''
+    if (limit) orderType('market')
+    syncOrders()
+    fillsChanged()
     resetAmount()
-    const level = chart.pinned?.[1]
-    if (limit && beforeLevel && level !== undefined) {
-      orderType('limit', chartLevel(level))
-      selectField($('amount'))
-    } else if (limit) orderType('market')
-    if (!paper) loadTrading().then(resumeQuote)
-    focusAmount()
+    if (!paper)
+      Promise.all([loadLive(), loadPrices()])
+        .then(resumeQuote)
+        .catch(() => {
+          setMode(true)
+          toast('Could not load live trading. Reload to try again.')
+        })
+    if (tradePanel.open) focusAmount()
+  }
+  // Pick up where the last visit left off, or go straight to a real order from a wallet's own browser.
+  function resumeMode(open: boolean) {
+    if (paperOnly || __INSTANT__) return
+    if (open || read('live', false)) setMode(false)
+    if (open) openOrder(true)
+  }
+  async function livePortfolio() {
+    try {
+      const wallet = await loadLive()
+      if (!paper && !dialog.open) wallet.portfolio()
+    } catch {
+      notify('Your wallet isn’t available. Reload to try again.')
+    }
   }
   let orderDate: Intl.DateTimeFormat
   function portfolio() {
-    if (!paper) {
-      if (live) return livePortfolio()
-      return loadTrading().then((module) => {
-        if (module && !paper && !dialog.open) livePortfolio()
-      })
-    }
+    if (!paper) return void livePortfolio()
     paperPortfolio()
   }
   const side = (o: PaperOrder) => (o.buy ? 'Buy ' : 'Sell ') + o.symbol
@@ -722,7 +611,7 @@ export function bindTicket(chart: Chart, market: Market) {
     modal(
       'Paper portfolio',
       `
-    <div class="between"><p id="portfolioLabel"></p>${paperOnly ? '' : '<button class="minor" id="openLive">View live balances</button>'}</div>
+    <div class="between"><p id="portfolioLabel"></p></div>
     <div class="total"><h2 id="portfolioTotal"></h2></div>
     ${holdingRows(holdings)}
     ${account.orders.length ? '<h3>Open orders</h3>' + page.html : ''}
@@ -738,11 +627,6 @@ export function bindTicket(chart: Chart, market: Market) {
       'portfolio',
     )
     updateHoldings(holdings)
-    const switcher = $('openLive')
-    if (switcher)
-      switcher.onclick = async () => {
-        if ((await loadTrading()) && switcher.isConnected && !dialog.inert) livePortfolio()
-      }
     page.bind()
     // Under a long history the guide opens below the fold, so follow it as it grows.
     const guide = $('paperGuide') as HTMLDetailsElement
@@ -855,7 +739,7 @@ export function bindTicket(chart: Chart, market: Market) {
     pendingFill = undefined
     syncLayer(s)
     beforeLevel = undefined
-    discardReview?.()
+    live?.stop()
     clearQuote()
     fraction = 0
     $('amount').value = ''
@@ -863,6 +747,7 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   return {
     history,
+    resumeMode,
     alertAt,
     orderAt,
     sharedDraft(level: number) {
@@ -876,18 +761,14 @@ export function bindTicket(chart: Chart, market: Market) {
       alerts?.poll(market)
       layer?.updatePrice(fresh(quote(market.symbol)))
       if (!tradePanel.open) return
-      if (paper && preview) return updatePrice()
+      if (preview) return updatePrice()
       const dollars = ticket()
-      // A fresh price can make a draft valid without another keystroke.
-      if (paper && !limit) {
-        if (!dollars && stopQuote) clearQuote()
-        if (dollars && !stopQuote) updateQuote()
-      }
+      if (!limit) keepQuoting(dollars)
     },
     paint() {
       if (layer) layer.paint()
       else loadLayer()
-      if (preview || (paper && limit && tradePanel.open)) pricing?.project(chart)
+      if (preview || (limit && tradePanel.open)) pricing?.project(chart)
     },
   }
 }

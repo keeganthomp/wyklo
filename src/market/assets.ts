@@ -13,7 +13,7 @@ interface Asset {
   // The first day its chart shows, when the trades before it were too few to set a real price.
   since?: string
   // Made by Solana's newer token program. Only these can change how much one token counts for,
-  // which is how a stock pays a dividend or splits. Live trading doesn't cover them yet.
+  // which is how a stock pays a dividend or splits.
   token2022?: true
   // No longer offered. Its price still runs, so anyone who holds it can sell.
   retired?: true
@@ -318,6 +318,9 @@ export type Currency = Ticker | 'USD'
 export const symbols = keys(assets)
 export const listed = symbols.filter((s) => !assets[s].retired)
 // A token that stands for something else says who issues it: "Bitcoin · Portal WBTC" or "NVIDIA · xStocks".
+// Real money trades crypto only. Stock tokens aren't offered everywhere, and the newer token program
+// needs its own handling.
+export const tradable = (symbol: Ticker) => !assets[symbol].stock && !assets[symbol].token2022
 export const nameParts = (symbol: Ticker) => assets[symbol].name.split(' · ')
 export const assetName = (symbol: Ticker) => nameParts(symbol)[0]
 export const marketPath = (symbol: Ticker) => '/markets/' + symbol.toLowerCase()

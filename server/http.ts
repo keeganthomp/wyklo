@@ -33,7 +33,8 @@ const security = (connect: string[]) => ({
     // Cloudflare adds its cookie-free analytics script to pages it serves.
     "script-src 'self' https://static.cloudflareinsights.com",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' blob:",
+    // Wallets draw their own icons, and send them as data.
+    "img-src 'self' blob: data:",
     `connect-src 'self' ${[apiOrigin, 'https://api.jup.ag', ...connect].join(' ')}`,
     "base-uri 'none'",
     "object-src 'none'",
@@ -73,7 +74,7 @@ function requestFrom(req: IncomingMessage, url: URL) {
     const value = req.headers[key]
     if (typeof value === 'string') headers.set(key, value)
   }
-  if ((url.pathname === '/api/trade' || url.pathname === '/api/alerts') && req.headers.authorization)
+  if (url.pathname === '/api/alerts' && req.headers.authorization)
     headers.set('authorization', req.headers.authorization)
   const init: RequestInit & { duplex: 'half' } = { method: req.method, headers, duplex: 'half' }
   if (req.method === 'POST')
@@ -93,7 +94,6 @@ export function createAppServer(
   worker: App,
   env: RuntimeEnv,
   {
-    liveTrading: requested = false,
     edgeKey,
     network: only,
     alerts,
@@ -101,7 +101,6 @@ export function createAppServer(
     market,
     connect = [],
   }: {
-    liveTrading?: boolean
     // Only Cloudflare and the release check know this. Anyone else has gone around it.
     edgeKey?: string
     // Without an edge every visitor looks alike. Naming them lets one machine test rooms.
@@ -132,21 +131,22 @@ export function createAppServer(
     const late = wait(homeWaitMs, kept, { ref: false })
     return Promise.race([history.read(symbol, frame).catch(() => kept), late])
   }
-  const liveTrading = requested && !('rooms' in env)
-  const hasRooms = 'rooms' in env
+  const { rooms } = env
+  const hasRooms = !!rooms
+  const liveTrading = !!env.trading
   // Anyone can write in, so take nothing without knowing whose allowance it uses.
   const hasFeedback = hasRooms && !!feedback && !!(edgeKey || only)
   // Rooms charge what they cost to the visitor's network.
   const envFor = (network?: string): RuntimeEnv =>
-    'rooms' in env ? { rooms: (body) => env.rooms(body, network) } : env
+    rooms ? { ...env, rooms: (body) => rooms(body, network) } : env
   const meta =
-    '<meta name="wyklo-paper-only" content="true">' +
+    (liveTrading ? '' : '<meta name="wyklo-paper-only" content="true">') +
     (hasRooms ? '<meta name="wyklo-locked-rooms" content="true">' : '') +
     (hasRooms && alerts ? '<meta name="wyklo-alerts-key" content="' + alerts.key + '">' : '') +
     (hasFeedback ? '<meta name="wyklo-feedback" content="true">' : '')
   // Limit work before reading a body or compressing a response. Separate API
   // and static budgets keep a room spike from also blocking the chart bundle.
-  const paid = { rooms: 0, alerts: 0, pages: 0 }
+  const paid = { rooms: 0, alerts: 0, orders: 0, pages: 0 }
   let downloaded = 0
   function admit(pool: keyof typeof paid) {
     const now = Date.now()
@@ -171,11 +171,13 @@ export function createAppServer(
   // One network cannot spend everyone's allowance.
   const takeRoom = allowances(4096)
   const takePage = allowances(4096)
+  const takeOrder = allowances(4096)
   const visiting = occupancy()
   // Keep headroom for chart loads, even when rooms are waiting on slow request
   // bodies or storage.
   let activeRooms = 0
   let activeAlerts = 0
+  let activeOrders = 0
   // Only successful static paths can populate this cache. The app page also carries the
   // first chart, so it is made again whenever that changes.
   const compressed = new Map<string, { origin: string; body: Buffer; chart?: History }>()
@@ -234,7 +236,17 @@ export function createAppServer(
     if (alert && !(hasRooms && alerts)) return stop(404)
     const note = path === '/api/feedback'
     if (note && !(hasFeedback && network)) return stop(404)
-    if (room || alert || note) {
+    const order = path === '/api/trade'
+    if (order) {
+      if (req.headers.origin !== origin) return stop(403)
+      if (req.method !== 'POST') return stop(405)
+      if (
+        activeOrders >= traffic.openOrders ||
+        (network && takeOrder(network, traffic.networkOrders) > 0) ||
+        !admit('orders')
+      )
+        return stop(429)
+    } else if (room || alert || note) {
       if (req.headers.origin !== origin) return stop(403)
       if (req.method !== 'POST') return stop(405)
       if (
@@ -265,6 +277,7 @@ export function createAppServer(
     const leave = room || alert || note ? visiting.enter(network ?? '') : undefined
     if (room || note) activeRooms++
     if (alert) activeAlerts++
+    if (order) activeOrders++
     try {
       let response
       try {
@@ -305,7 +318,7 @@ export function createAppServer(
       if (!body) {
         if (isApp || chart) {
           let page = await response.text()
-          if (isApp && !liveTrading) page = page.replace('<head>', '<head>' + meta)
+          if (isApp && meta) page = page.replace('<head>', '<head>' + meta)
           if (isHome && chart) page = drawHome(page, chart)
           // Send a new visitor's first chart along if it is ready. Otherwise the early request
           // for it must match the URL the script asks for.
@@ -344,6 +357,7 @@ export function createAppServer(
       leave?.()
       if (room || note) activeRooms--
       if (alert) activeAlerts--
+      if (order) activeOrders--
     }
   })
 }

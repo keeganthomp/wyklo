@@ -1,7 +1,7 @@
 import type { Ticker } from '../market/assets.ts'
 import { dayMs } from '../market/timeline.ts'
-import { Stopped, wait } from './attempt.ts'
-import { testMoney, type Account, type Step, type Vault } from './vault.ts'
+import { Stopped, wait, type Step } from '../trading/attempt.ts'
+import { testMoney, type Account, type Vault } from './vault.ts'
 
 const week = 7 * dayMs
 

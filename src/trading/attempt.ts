@@ -1,5 +1,11 @@
-import { declined } from '../trading/contracts.ts'
-import type { Step } from './vault.ts'
+import { declined } from './contracts.ts'
+
+export interface Step {
+  // Once aborted, a signature that arrives late must be thrown away, never sent.
+  signal: AbortSignal
+  // Call this just before sending. From then on the outcome can be unknown.
+  sent(): void
+}
 
 type Reason = 'canceled' | 'silent' | 'failed' | 'unknown'
 

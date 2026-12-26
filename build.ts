@@ -100,6 +100,7 @@ const later = Object.keys(app.metafile.outputs)
 include(
   'index.html',
   renderIcons(await readFile('src/home/index.html', 'utf8'))
+    .replace(/<!--instant-->.*?<!--\/instant-->/s, (section) => (instant ? section : ''))
     .replace(/<link rel="stylesheet"[^>]+>/, () => inline('home/home.css'))
     .replace('home.ts', asset('home/home.ts')),
 )

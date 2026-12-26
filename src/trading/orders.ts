@@ -1,11 +1,16 @@
 import { spendUnits, usdValue } from './units.ts'
 import { type Market, fresh, validUntil } from '../market/market.ts'
 import { type Order, type Quote, quoteHeadroomMs } from './contracts.ts'
+import type { Taker } from './wallet.ts'
+import { errorText } from '../shared/format.ts'
 import { type Ticker, assets, isTicker, usdc, dollarCents, validUnits } from '../market/assets.ts'
 
 const api = 'https://api.jup.ag/swap/v2/'
 const previewLifetimeMs = 8000
 const refreshLeadMs = 2000
+// Solana forgets a transaction about a minute after it was made. Leave time to send it.
+const approvalMs = 45000
+const sendingMs = 5000
 // Charts, quotes and fills all price assets in USDC, so one USDC counts as a dollar.
 export function liveOrder(
   symbol: Ticker,
@@ -77,13 +82,13 @@ export function estimate(order: Order, q: Quote, solPrice?: number) {
   return { input, fill, network, net, difference: net - input }
 }
 
-export async function getOrder(order: Order, signal?: AbortSignal, taker?: string) {
+export async function getOrder(order: Order, signal?: AbortSignal, taker?: Taker) {
   const { inputMint, outputMint, amount } = order
   const params = new URLSearchParams({ inputMint, outputMint, amount })
   if (taker) {
-    params.set('taker', taker)
-    // Without this Jupiter always answers with version 0. Some of its routes still do.
-    params.set('maxSupportedTransactionVersion', '1')
+    params.set('taker', taker.address)
+    // Some of Jupiter's routes still answer with version 0, which every wallet can sign.
+    if (taker.signsV1) params.set('maxSupportedTransactionVersion', '1')
   }
   const start = Date.now()
   const timeout = AbortSignal.timeout(taker ? 7000 : 3000)
@@ -108,10 +113,10 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: strin
     inAmount: string
     swapMode?: string
   } = await res.json()
-  const expires = Math.min(
-    start + (taker ? 15000 : previewLifetimeMs),
-    q.expireAt ? Date.parse(q.expireAt) : Infinity,
-  )
+  // A market maker's price has a deadline of its own, in seconds.
+  const deadline = q.expireAt === undefined ? Infinity : Number(q.expireAt) * 1000
+  const expires = Math.min(start + (taker ? 15000 : previewLifetimeMs), deadline)
+  const signBy = Math.min(start + approvalMs, deadline - sendingMs)
   // Indicative prices may omit protection. Never infer a floor from the expected output.
   const threshold =
     q.swapMode === 'ExactIn' &&
@@ -120,10 +125,9 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: strin
     BigInt(q.otherAmountThreshold) <= BigInt(q.outAmount)
       ? q.otherAmountThreshold
       : undefined
-  if (q.errorCode === 1) throw Error('Check your available balance.')
+  if (q.errorCode === 1) throw Error('Not enough in your wallet.')
   // JupiterZ numbers its errors differently. Its 2 is a missing token account.
-  if (q.errorCode === 2 && q.router !== 'jupiterz')
-    throw Error('Your wallet needs funds for network fees.')
+  if (q.errorCode === 2 && q.router !== 'jupiterz') throw Error('Add a little SOL for the network fee.')
   if (
     q.inputMint !== inputMint ||
     q.outputMint !== outputMint ||
@@ -134,7 +138,7 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: strin
     !validUnits(q.outAmount) ||
     !(expires > Date.now()) ||
     (taker &&
-      (q.taker !== taker ||
+      (q.taker !== taker.address ||
         typeof q.transaction !== 'string' ||
         !q.transaction ||
         typeof q.requestId !== 'string' ||
@@ -148,19 +152,18 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: strin
   return {
     ...q,
     otherAmountThreshold: threshold,
-    taker,
+    taker: taker?.address,
     requested: start,
-    op: undefined,
-    token: undefined,
     value,
     expires,
+    signBy,
     quoteMs,
   }
 }
 
 // Retain the preview's exact inputs and both clocks across the handoff.
 // A suspended tab or a wall-clock adjustment must not extend the reuse window.
-export function prepareOrder(order: Order, signal?: AbortSignal, taker?: string) {
+export function prepareOrder(order: Order, signal?: AbortSignal, taker?: Taker) {
   const requested = Date.now()
   requests.push(requested)
   const controller = new AbortController()
@@ -176,13 +179,12 @@ export function prepareOrder(order: Order, signal?: AbortSignal, taker?: string)
   }
 }
 
-function reusable(prepared: PreparedOrder, order: Order, taker: string) {
+function reusable(prepared: PreparedOrder, order: Order, taker: Taker) {
   const old = prepared.order
   const now = Date.now()
   const age = performance.now() - prepared.started
   const limit = previewLifetimeMs - refreshLeadMs
   return (
-    taker &&
     prepared.taker === taker &&
     old.symbol === order.symbol &&
     old.buy === order.buy &&
@@ -206,7 +208,7 @@ export async function reviewOrder(
   prepared: PreparedOrder | undefined,
   order: Order,
   signal: AbortSignal,
-  taker: string,
+  taker: Taker,
 ) {
   signal.throwIfAborted()
   const deadline = order.validUntil ?? Infinity
@@ -223,7 +225,7 @@ export async function reviewOrder(
         requireFresh(deadline)
         const expires = Math.min(q.expires, deadline, prepared.order.validUntil ?? Infinity)
         if (
-          q.taker === taker &&
+          q.taker === taker.address &&
           expires > Date.now() + quoteHeadroomMs &&
           reusable(prepared, order, taker)
         )
@@ -249,6 +251,7 @@ function waitForSlot(now: number) {
   return Math.max(retryAt - now, requests.length >= 12 ? requests[0] + 60000 - now : 0)
 }
 export type PreparedOrder = ReturnType<typeof prepareOrder>
+export type ReviewedOrder = Awaited<ReturnType<typeof reviewOrder>>
 export type Estimate = ReturnType<typeof estimate> & {
   order: Order
   value: number
@@ -257,8 +260,8 @@ export type Estimate = ReturnType<typeof estimate> & {
 }
 export function watchQuote(
   build: () => Order,
-  show: (quote: Estimate | null) => void,
-  getTaker?: () => string | undefined,
+  show: (quote: Estimate | null, problem?: string) => void,
+  getTaker?: () => Taker | undefined,
   solPrice?: () => number | undefined,
 ) {
   let prepared: PreparedOrder | undefined
@@ -267,10 +270,10 @@ export function watchQuote(
   const controller = new AbortController()
   const { signal } = controller
   let timer = setTimeout(refresh, 160)
-  function publish(quote: Estimate | null) {
+  function publish(quote: Estimate | null, problem?: string) {
     clearTimeout(expiry)
     if (quote) expiry = setTimeout(() => publish(null), quote.expires - Date.now())
-    show(quote)
+    show(quote, problem)
   }
   async function refresh() {
     if (stopped) return
@@ -291,10 +294,10 @@ export function watchQuote(
       const minimum = q.otherAmountThreshold ? proceeds(order, q.otherAmountThreshold) : undefined
       publish({ ...estimate(order, q, solPrice?.()), order, value: q.value, expires, minimum })
       delay = Math.max(1000, expires - Date.now() - refreshLeadMs)
-    } catch {
+    } catch (e) {
       if (stopped) return
       prepared = undefined
-      publish(null)
+      publish(null, errorText(e, ''))
     }
     if (!stopped) timer = setTimeout(refresh, delay)
   }

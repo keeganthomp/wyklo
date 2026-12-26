@@ -1,6 +1,7 @@
-import { type Submission, type Result, isAddress, recoveryWindowMs } from './contracts.ts'
+import { type Submission, type Result, type Receipt, isAddress, recoveryWindowMs } from './contracts.ts'
+import { Stopped } from './attempt.ts'
 import { orderPrefix } from '../shared/storage.ts'
-import { api, rpc } from './execution.ts'
+import { readOrder } from './execution.ts'
 
 // One active submission per wallet, shared by every tab on this origin.
 // Never persist signed bytes. Even a crash between recording and sending fails closed.
@@ -10,12 +11,12 @@ export interface PendingOrder {
   closed?: number
   signature?: string
   intent?: string
-  op?: Submission['op'] | 'market'
+  lastValidBlockHeight?: number
 }
 const key = (address: string) => orderPrefix + address
-export class OrderBlocked extends Error {}
-const blocked = () => new OrderBlocked('Enable site storage in a supported browser to trade live.')
-const busy = () => new OrderBlocked('Another order is in progress. Check your wallet.')
+const blocked = () =>
+  new Stopped('failed', 'Allow this site to store data, so orders are never sent twice.')
+const busy = () => new Stopped('failed', 'Another order is still going through.')
 export function previous(address: string): PendingOrder | undefined {
   try {
     const raw = localStorage.getItem(key(address))
@@ -79,44 +80,48 @@ function matches(entry: PendingOrder, signature?: string) {
 
 function checkExpiry(expires: number) {
   const now = Date.now()
-  if (!Number.isSafeInteger(expires) || expires <= now) throw Error('Price expired. Nothing sent.')
+  if (!Number.isSafeInteger(expires) || expires <= now) throw new Stopped('failed', 'The price expired.')
   return now
 }
 
 export function submitOnce(
   q: Submission,
-  started: number,
-  sign: () => Promise<{ signature?: string; bytes: Uint8Array } | undefined>,
+  sign: () => Promise<{ signature?: string; bytes: Uint8Array }>,
   send: (bytes: Uint8Array) => Promise<Result>,
 ) {
-  return exclusive(q.taker, async (last) => {
+  return exclusive(q.taker, async (last): Promise<Receipt> => {
     if (last && !last.closed) throw busy()
     if (
       last &&
       (last.id === q.requestId ||
         (last.intent && last.intent === q.intent) ||
-        (last.closed ?? 0) >= started)
+        (last.closed ?? 0) >= q.started)
     )
-      throw new OrderBlocked('Another order completed. Start a new ticket.')
-    checkExpiry(q.expires)
+      throw new Stopped('failed', 'Another order just finished. Check it first.')
+    checkExpiry(q.signBy)
     const signed = await sign()
-    if (!signed) return
     const entry = {
       id: q.requestId,
-      at: checkExpiry(q.expires),
+      at: checkExpiry(q.signBy),
       signature: signed.signature,
       intent: q.intent,
-      op: q.op,
+      lastValidBlockHeight: q.lastValidBlockHeight,
     }
     save(q.taker, entry)
     const result = await send(signed.bytes)
-    if (result.blocked) {
+    if (result.status === 'Repeated' || result.status === 'Refused') {
       finish(q.taker, entry)
-      throw new OrderBlocked(
-        'Similar order already submitted. Check your wallet before starting another.',
+      throw new Stopped(
+        'failed',
+        result.status === 'Repeated' ? 'You just placed this same order.' : 'The order was turned down.',
       )
     }
-    if (!matches(entry, result.signature)) throw Error('Unexpected receipt')
+    if (result.status === 'Unconfirmed') {
+      // A market maker's signature is only known now. It makes the order easy to look up.
+      if (!entry.signature && result.signature) save(q.taker, { ...entry, signature: result.signature })
+      throw new Stopped('unknown')
+    }
+    if (!matches(entry, result.signature)) throw new Stopped('unknown')
     try {
       finish(q.taker, entry)
     } catch {
@@ -126,35 +131,28 @@ export function submitOnce(
   })
 }
 
-export const canDismiss = (entry: PendingOrder) => Date.now() - entry.at >= recoveryWindowMs
+export const overdue = (entry: PendingOrder) => Date.now() - entry.at >= recoveryWindowMs
+// Look up an order that was sent. Undefined means nobody knows yet.
 export function checkOrder(address: string, id: string, reviewed = false) {
-  return exclusive<'changed' | 'reviewed' | 'confirmed' | 'failed' | 'deposited' | undefined>(
-    address,
-    async (entry) => {
-      if (!entry || entry.closed || entry.id !== id) return 'changed'
-      if (reviewed && canDismiss(entry)) {
-        finish(address, entry)
-        return 'reviewed'
-      }
-      if (entry.intent) {
-        const status = await api<{ confirmed: boolean; signature?: string }>({
-          op: 'status',
-          intent: entry.intent,
-        }).catch(() => null)
-        if (status?.confirmed === true && matches(entry, status.signature)) {
-          finish(address, entry)
-          return 'confirmed'
-        }
-      }
-      if (!entry.signature) return
-      const status = (await rpc('getSignatureStatuses', { signature: entry.signature })).value?.[0]
-      if (status?.confirmationStatus !== 'finalized' || status.err === undefined) return
+  return exclusive<'closed' | 'confirmed' | 'failed' | undefined>(address, async (entry) => {
+    if (!entry || entry.closed || entry.id !== id) return 'closed'
+    if (reviewed && overdue(entry)) {
       finish(address, entry)
-      return status.err !== null
-        ? 'failed'
-        : entry.op && entry.op !== 'market'
-          ? 'deposited'
-          : 'confirmed'
-    },
-  )
+      return 'closed'
+    }
+    const { intent, signature, lastValidBlockHeight } = entry
+    if (!intent) return undefined
+    const late = overdue(entry)
+    const order = await readOrder({ intent, signature, lastValidBlockHeight })
+    if (order.state === 'confirmed' && matches(entry, order.signature)) {
+      finish(address, entry)
+      return 'confirmed'
+    }
+    // An order the server has no record of after this long never reached it, and can't any more.
+    if (order.state === 'failed' || (order.state === 'missing' && late)) {
+      finish(address, entry)
+      return 'failed'
+    }
+    return undefined
+  })
 }

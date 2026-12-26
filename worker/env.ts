@@ -1,8 +1,8 @@
 import type { ExecutionContext } from '@cloudflare/workers-types'
-import type { Database } from './database.ts'
+import type { Claims } from './claims.ts'
 
-export interface Env {
-  DB: Database
+export interface Trading {
+  claims: Claims
   HELIUS_API_KEY?: string
   JUPITER_API_KEY?: string
 }
@@ -10,10 +10,9 @@ export interface Env {
 export const rpcUrl = (key?: string) =>
   key ? 'https://mainnet.helius-rpc.com/?api-key=' + key : 'https://api.mainnet-beta.solana.com'
 
-// The Paper-only server has no trade database or provider credentials.
-export type RuntimeEnv =
-  | Env
-  | {
-      rooms(body: Record<string, unknown>, network?: string): Promise<unknown>
-    }
+// What a server offers. Requests for anything else are refused.
+export interface RuntimeEnv {
+  rooms?(body: Record<string, unknown>, network?: string): Promise<unknown>
+  trading?: Trading
+}
 export type Lifetime = Pick<ExecutionContext, 'waitUntil'>
