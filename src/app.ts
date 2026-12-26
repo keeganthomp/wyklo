@@ -50,6 +50,7 @@ import {
   toast,
 } from './ui/dialogs.ts'
 import { openFeedback } from './ui/feedback.ts'
+import { followKeyboard } from './ui/keyboard.ts'
 import { bindLevels } from './ui/levels.ts'
 import { bindTicket } from './ui/ticket.ts'
 import { anticipate, bindWatchlist } from './ui/watchlist.ts'
@@ -140,7 +141,7 @@ const chart: Chart = new Chart(settings, {
       'Add text',
       '<label class="field"><input id="annotation" maxlength="80" placeholder="Chart note"></label><button id="add" class="primary">Add to chart</button>',
     )
-    $('annotation').focus()
+    $('annotation').focus({ preventScroll: true })
     on('add', () => {
       const text = $('annotation').value.trim()
       if (text) done(text)
@@ -560,6 +561,7 @@ on('feed', () => {
 const hasFeedback = !!pageSetting('feedback')
 $('feedback').hidden = !hasFeedback
 on('feedback', openFeedback)
+followKeyboard()
 on('settings', () => {
   choice(
     'Settings',
