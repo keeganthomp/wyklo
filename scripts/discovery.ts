@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { studies } from '../src/chart/indicators.ts'
 import { drawingModes } from '../src/chart/drawings.ts'
 import {
+  assetName,
   assets,
   listed,
   marketPath,
@@ -10,6 +11,7 @@ import {
   tradable,
   type Ticker,
 } from '../src/market/assets.ts'
+import { chartPath } from '../src/chart/location.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 import { missingPage, repository, siteOrigin } from '../src/shared/hosts.ts'
@@ -79,7 +81,7 @@ const guides = [
     slug: 'paper-trading',
     label: 'Paper trading',
     caption: 'Practice with simulated dollars',
-    title: 'How to paper trade crypto',
+    title: 'How to paper trade',
     updated: '2026-12-26',
     description:
       'Paper trading means buying and selling at market prices with simulated money. Wyklo starts you with $10,000 in practice dollars, with no account or wallet.',
@@ -110,14 +112,14 @@ const guides = [
     slug: 'chart-rooms',
     label: 'Chart rooms',
     caption: 'Follow, chat and draw together',
-    title: 'How to share a live chart',
-    updated: '2026-12-25',
+    title: 'How to share a live chart with friends',
+    updated: '2026-12-26',
     description:
       'A Wyklo chart room lets people follow one market, chat and draw together in real time. Anyone with the invite link can join without an account.',
     sections: [
       [
         'How do I share one candle?',
-        'Tap a candle, open Share and choose Copy chart link. The link includes the market, interval, candle time and pinned price. Skip the tap to share just the market and interval.',
+        'Tap a candle, open Share and choose Copy chart link. The link includes the market, interval, candle time and pinned price, and its preview names the market. Skip the tap to share just the market and interval.',
       ],
       [
         'How do I invite someone?',
@@ -147,18 +149,18 @@ const pages = [
   {
     slug: '',
     label: 'More chart. Less noise.',
-    caption: 'Open source charts and crypto trading',
-    title: 'Wyklo — Open source crypto charts and trading',
+    caption: 'Open source charting platform',
+    title: 'Wyklo — Open source charting platform',
     description:
-      'Free, open source charts for SOL, BTC, ETH and onchain stocks. Draw, use indicators, practice on paper, trade crypto from your own wallet and share a live chart. No account.',
+      'Fast, minimal charts with indicators, drawing tools and alerts. Practice on paper, trade from your own wallet and chart live with friends. Free, with no account.',
   },
   {
     slug: 'app',
-    label: 'Live crypto charts',
-    caption: 'SOL, BTC, ETH and more in dollars',
-    title: 'Live SOL, BTC and ETH charts in USD | Wyklo',
+    label: 'Open a live chart',
+    caption: 'Indicators, drawing tools and alerts',
+    title: 'Live charts in your browser | Wyklo',
     description:
-      'Open a live crypto chart in your browser. Add indicators, draw levels, set alerts, practice on paper or trade from your own wallet. No account required.',
+      'Open a live chart in your browser. Add indicators, draw levels, set alerts, practice on paper or trade from your own wallet. No account required.',
   },
   ...guides,
   ...legal,
@@ -267,7 +269,7 @@ export function discover(
     description: string,
     image: string,
     alt: string,
-    room = false,
+    { room = false, canonical = path } = {},
   ) {
     const url = origin + path
     const src = origin + '/' + image
@@ -313,20 +315,22 @@ export function discover(
       robots: room ? 'noindex,follow' : 'max-image-preview:large',
     }
     return (
-      `${identity(title)}<link rel="canonical" href="${url}"><link rel="alternate" type="text/plain" href="/llms.txt" title="Wyklo for AI agents">` +
+      `${identity(title)}<link rel="canonical" href="${origin + canonical}"><link rel="alternate" type="text/plain" href="/llms.txt" title="Wyklo for AI agents">` +
       Object.entries(tags)
         .map(
           ([key, value]) =>
             `<meta ${key.startsWith('og:') ? 'property' : 'name'}="${key}" content="${value}">`,
         )
         .join('') +
-      (room
+      (room || canonical !== path
         ? ''
         : `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }, null, 1).replaceAll('<', '\\u003c')}</script>`)
     )
   }
+  const cards = new Map<string, string>()
   for (const page of marketPages) {
     const image = addCard(page.slug.replace('/', '-') + '.jpg', page.label, 'charts', page.caption)
+    cards.set(page.slug, image)
     const head = metadata(
       '/' + page.slug,
       page.title,
@@ -342,6 +346,7 @@ export function discover(
     const style = slug || 'home'
     const image = addCard('wyklo-' + style + '.jpg', label, style, caption)
     const head = metadata('/' + slug, title, description, image, 'Wyklo — ' + label)
+    cards.set(slug, image)
     if ('sections' in page) {
       const drawing = drawings[slug]
       const art = drawing
@@ -367,6 +372,25 @@ export function discover(
     }
   }
   files[missingPage] = ['text/html', layout(identity('Page not found | Wyklo'), missing, 'hero missing')]
+  // A shared chart opens the app but previews as its market. Search engines are sent to the market's page.
+  for (const symbol of symbols) {
+    const page = marketPath(symbol).slice(1)
+    const canonical = cards.has(page) ? page : 'app'
+    for (const frame of frameKeys) {
+      const path = chartPath(symbol, frame)
+      files[path.slice(1)] = [
+        'text/html',
+        metadata(
+          path,
+          `${symbol}/USD · ${frame} chart | Wyklo`,
+          `Open this live ${symbol} chart to add indicators, draw levels or chart together with friends. Free, with no account.`,
+          cards.get(canonical)!,
+          assetName(symbol) + ' price chart on Wyklo',
+          { canonical: '/' + canonical },
+        ),
+      ]
+    }
+  }
   // The preview set is bounded by the market catalog. No room state enters the build.
   for (const symbol of symbols)
     for (const frame of frameKeys) {
@@ -383,15 +407,15 @@ export function discover(
         metadata(
           path,
           label + ' — Wyklo chart room',
-          'Join the live chart, follow shared drawings and chat with the room.',
+          `You’re invited to a live ${symbol} chart. Follow along, chat and draw together. No account needed.`,
           image,
           label + ' chart room on Wyklo',
-          true,
+          { room: true },
         ),
       ]
     }
   files['robots.txt'] = [
-    'text/plain',
+    'text/plain; charset=utf-8',
     `User-agent: *
 Allow: /
 Disallow: /api/
@@ -407,10 +431,10 @@ Sitemap: ${origin}/sitemap.xml
   const links = (entries: { slug: string; title: string; description: string }[]) =>
     entries.map((p) => `- [${p.title}](${origin}/${p.slug}): ${p.description}`).join('\n')
   files['llms.txt'] = [
-    'text/plain',
+    'text/plain; charset=utf-8',
     `# Wyklo
 
-> Wyklo is a free, open source charting app that runs in the browser. It is for people who want to follow crypto and stocks, practice trades with simulated dollars, trade crypto from their own wallet or look at a live chart with friends. It is in beta.
+> Wyklo is a free, open source charting platform that runs in the browser. It is for people who want to follow markets, practice trades with simulated dollars, trade from their own wallet or look at a live chart with friends. It is in beta.
 
 ## What it does
 
@@ -419,9 +443,9 @@ Sitemap: ${origin}/sitemap.xml
 - Indicators: ${indicators}
 - Drawing tools: ${tools}
 - Paper trading: market and limit orders with $10,000 in simulated dollars, saved in the browser.
-- Live trading: market orders in crypto from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. Stocks and limit orders are paper only.
+- Live trading: market orders from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. Stocks and limit orders are paper only.
 - Price alerts: each fires once, and Wyklo must be open in a visible tab.
-- Chart rooms: up to ${roomSize.people} people follow one chart, chat and draw for up to ${roomTime.hours} hours. Anyone can start a room, and anyone with the link can join.
+- Chart rooms: up to ${roomSize.people} people follow one chart, chat and draw for up to ${roomTime.hours} hours. Anyone can start a room at ${origin}/app?share, and anyone with the link can join without an account.
 
 ## What it does not do
 
@@ -430,7 +454,7 @@ Sitemap: ${origin}/sitemap.xml
 
 ## Link to a chart
 
-Use \`${origin}/app#chart=SYMBOL:INTERVAL\` to open one market. For example, ${origin}/app#chart=${symbols[0]}:4h opens ${symbols[0]} with four-hour candles. The app needs JavaScript. The pages below do not.
+Use \`${origin}/chart/SYMBOL/INTERVAL\` to open one market. For example, ${origin}${chartPath(symbols[0], '4h')} opens ${symbols[0]} with four-hour candles. The app needs JavaScript. The pages below do not.
 
 ## Use Wyklo
 

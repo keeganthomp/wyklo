@@ -13,5 +13,13 @@ export const roomHash = '#room='
 export const hashTarget = (prefix: string) =>
   location.hash.startsWith(prefix) ? location.hash.slice(prefix.length) : undefined
 
+// A chart's address holds its market and interval. A pinned candle comes after the hash.
+export const linkedChart = () =>
+  hashTarget(chartHash) ??
+  location.pathname
+    .match(/^\/chart\/(\w+)\/(\w+)$/)
+    ?.slice(1)
+    .join(':')
+
 // The build writes this page, and the server sends it for any address it doesn't know.
 export const missingPage = '404.html'

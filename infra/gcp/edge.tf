@@ -47,7 +47,7 @@ resource "google_compute_security_policy" "edge" {
       }
       static = {
         priority   = 300
-        expression = "(request.method == 'GET' || request.method == 'HEAD') && request.path.matches('^/(?:app|charts|paper-trading|chart-rooms|terms|privacy|risks|markets/[a-z0-9]+|room/[A-Z0-9]+/[0-9]+[mhDW]|[a-zA-Z0-9_-]+[.](?:js|css|woff2|svg|txt|html|jpg|png|xml|ico|webmanifest)|api/prices|api/candles/[A-Z0-9]+/[0-9]+[mhDW](?:/[0-9]+)?)?$')"
+        expression = "(request.method == 'GET' || request.method == 'HEAD') && request.path.matches('^/(?:app|charts|paper-trading|chart-rooms|terms|privacy|risks|markets/[a-z0-9]+|(?:room|chart)/[A-Z0-9]+/[0-9]+[mhDW]|[a-zA-Z0-9_-]+[.](?:js|css|woff2|svg|txt|html|jpg|png|xml|ico|webmanifest)|api/prices|api/candles/[A-Z0-9]+/[0-9]+[mhDW](?:/[0-9]+)?)?$')"
         requests   = 600
         seconds    = 60
       }

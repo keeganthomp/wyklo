@@ -11,7 +11,7 @@ const files: Record<string, [string, string]> = {}
 const types: Record<string, string> = {
   webmanifest: 'application/manifest+json',
   woff2: 'font/woff2',
-  txt: 'text/plain',
+  txt: 'text/plain; charset=utf-8',
   svg: 'image/svg+xml',
   js: 'text/javascript',
   css: 'text/css',

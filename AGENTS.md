@@ -1,6 +1,6 @@
 # Working on Wyklo
 
-Wyklo is a chart-first Solana trading app. The browser client is strict TypeScript with Canvas 2D and no UI framework. A Node server supplies prices, history and chart rooms. [docs](docs) covers behavior in full. [SECURITY.md](SECURITY.md) covers credentials and releases.
+Wyklo is an open source charting platform. Its markets and trades settle on Solana. The browser client is strict TypeScript with Canvas 2D and no UI framework. A Node server supplies prices, history and chart rooms. [docs](docs) covers behavior in full. [SECURITY.md](SECURITY.md) covers credentials and releases.
 
 ## Commands
 
@@ -39,7 +39,7 @@ Candles and volume need a visible “Data by Birdeye” wherever they appear, in
 - Look for the shared helper first: [checks.ts](src/shared/checks.ts) validates, [api.ts](src/shared/api.ts) calls our server, [storage.ts](src/shared/storage.ts) names what a browser saves, [format.ts](src/shared/format.ts) formats, [dom.ts](src/ui/dom.ts) reaches the page and [atomic.ts](server/atomic.ts) writes to Firestore.
 - Comments explain why, and use `//`. The code should already say what.
 - Take colors, type sizes, corners and motion from the tokens in [base.css](src/shared/base.css), [palette.ts](src/shared/palette.ts) and the top of [style.css](src/style.css). Respect reduced motion.
-- Interface copy is short and plain. Say "markets", not "Solana markets".
+- Interface copy is short and plain. Say "markets", not "Solana markets". Wyklo is a charting platform, never a crypto one, so titles, previews and headlines don't say "crypto". Name it only where the fact matters, such as risks.
 - Always include screenshots in a pull request that changes the interface. Show before and after, on desktop and phone sizes when both change. Use Paper mode, and keep room links and wallet details out of the picture.
 - Never leave someone waiting. Send anything that needs a wallet or the chain through [attempt.ts](src/trading/attempt.ts), say whether money moved, and offer a next step.
 - Validate anything from a wallet, provider, room guest or saved storage before using it.

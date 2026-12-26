@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { discover } from '../scripts/discovery.ts'
 import { renderHome } from '../scripts/shell.ts'
 import { studies } from '../src/chart/indicators.ts'
-import { parseChart } from '../src/chart/location.ts'
+import { chartLink, parseChart } from '../src/chart/location.ts'
 import { assets, listed, marketPath, symbols } from '../src/market/assets.ts'
 import { historyPath } from '../src/market/feed.ts'
 import { frameKeys } from '../src/market/timeline.ts'
@@ -146,8 +146,8 @@ test('a reader without JavaScript gets the full list of markets and tools from t
   assert.doesNotMatch(built['index.html'][1], /<!--/)
   // Many agents only see the text and links in the body, never the head.
   assert.match(built['index.html'][1].split('<body>')[1], /<a href="\/llms\.txt"/)
-  const [, link] = guide.match(/For example, \S+#chart=(\S+)/)
-  assert.ok(parseChart(link))
+  const [, symbol, frame] = guide.match(/For example, \S+\/chart\/(\w+)\/(\w+)/)
+  assert.ok(parseChart(symbol + ':' + frame))
 })
 
 test('an unknown address answers 404 with a page that leads back to the charts', async () => {
@@ -183,6 +183,42 @@ test('public copy says markets without naming a chain', async () => {
   const home = await readFile('src/home/index.html', 'utf8')
   for (const [, page] of [['', home], ...Object.values(files)])
     assert.doesNotMatch(page, /solana\s+(market|chart)/i)
+})
+
+test('titles and link previews present a charting platform, not a crypto one', async () => {
+  for (const path of [
+    '/',
+    '/app',
+    '/charts',
+    '/paper-trading',
+    '/chart-rooms',
+    ...listed.map(marketPath),
+  ]) {
+    const [head] = (await (await get(path)).text()).split('</head>')
+    assert.doesNotMatch(head, /crypto/i, path)
+  }
+})
+
+test('a shared chart opens the app and previews as its market', async () => {
+  for (const symbol of symbols)
+    for (const frame of frameKeys) {
+      const path = chartLink({ symbol, frame })
+      const html = await (await get(path)).text()
+      assert.ok(html.includes('src="/app.js"'))
+      assert.ok(html.includes(`<title>${symbol}/USD · ${frame} chart | Wyklo</title>`))
+      assert.ok(html.includes(`property="og:url" content="${origin + path}"`))
+      const home = listed.includes(symbol) ? marketPath(symbol) : '/app'
+      assert.ok(html.includes(`rel="canonical" href="${origin + home}"`))
+      const image = new URL(html.match(/property="og:image" content="([^"]+)"/)[1])
+      assert.equal((await get(image.pathname)).headers.get('content-type'), 'image/jpeg')
+    }
+  for (const path of ['/chart/SOL/2m', '/chart/UNKNOWN/15m', '/chart/SOL'])
+    assert.equal((await get(path)).status, 404)
+})
+
+test('text files say they are UTF-8, so agents read every character', async () => {
+  for (const path of ['/llms.txt', '/robots.txt'])
+    assert.equal((await get(path)).headers.get('content-type'), 'text/plain; charset=utf-8')
 })
 
 test('every invite has a distinct static preview without reading room state or reflecting inputs', async () => {
