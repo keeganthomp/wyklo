@@ -12,7 +12,6 @@ import {
   type Ticker,
 } from '../src/market/assets.ts'
 import { chartPath } from '../src/chart/location.ts'
-import { firstChart } from '../src/market/feed.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 import { missingPage, repository, siteOrigin } from '../src/shared/hosts.ts'
@@ -368,7 +367,6 @@ export function discover(
       file[1] = file[1]
         .replace('<!-- discovery -->', slug ? '<!--meta-->' + head + '<!--/meta-->' : head)
         .replace('<!-- footer -->', footer)
-        .replace('<!-- token -->', nameParts(firstChart.symbol)[1])
         .replace('<!-- markets -->', marketLinks)
         .replace('<!-- paper only -->', list.format(paperOnly))
         .replace('<!-- indicators -->', indicators)

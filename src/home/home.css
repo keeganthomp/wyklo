@@ -247,7 +247,6 @@ h2 {
   }
 }
 #quote,
-#hint,
 #legend,
 #plot .dataCredit {
   position: absolute;
@@ -272,19 +271,12 @@ h2 {
 #quote span:first-child {
   color: var(--gray);
 }
-#quote small {
-  margin-left: -4px;
-  font-size: 12px;
-  letter-spacing: 0;
-  color: var(--quiet);
-}
 .positive {
   color: var(--up);
 }
 .negative {
   color: var(--down);
 }
-#hint,
 #legend,
 #plot .dataCredit {
   top: 26px;
@@ -293,14 +285,6 @@ h2 {
   letter-spacing: 0;
   color: var(--quiet);
 }
-#hint {
-  transition: opacity 0.3s ease-out;
-}
-#plot.touched #hint {
-  opacity: 0;
-}
-/* Both take the same line. */
-#plot:has(.reading) #hint,
 #legend:not(.reading) {
   visibility: hidden;
 }
@@ -349,17 +333,6 @@ h2 {
 }
 #together.gone {
   opacity: 0;
-}
-#together small {
-  position: absolute;
-  top: 26px;
-  left: var(--edge-space);
-  font-size: 12px;
-  line-height: 21px;
-  color: var(--quiet);
-}
-#plot:has(#together) #hint {
-  visibility: hidden;
 }
 #together i {
   position: absolute;
@@ -841,11 +814,9 @@ footer {
     grid-template-rows: clamp(190px, 100svh - 404px, 260px) auto auto;
   }
 }
+/* The credit must stay in sight, and there is no room for it beside a candle's prices. */
 @media (max-width: 374px) {
-  #hint {
-    display: none;
-  }
-  #plot .dataCredit {
+  #plot:has(.reading) .dataCredit {
     top: 42px;
     left: var(--edge-space);
     right: auto;
@@ -865,7 +836,6 @@ footer {
   #snapshot p {
     animation: arrive 0.3s 0.12s ease-out backwards;
   }
-  #together small,
   #together .who {
     animation: arrive 0.5s 0.1s ease-out backwards;
   }
