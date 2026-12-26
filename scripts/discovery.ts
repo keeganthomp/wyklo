@@ -1,7 +1,15 @@
 import { createHash } from 'node:crypto'
 import { studies } from '../src/chart/indicators.ts'
 import { drawingModes } from '../src/chart/drawings.ts'
-import { assets, listed, marketPath, nameParts, symbols, type Ticker } from '../src/market/assets.ts'
+import {
+  assets,
+  listed,
+  marketPath,
+  nameParts,
+  symbols,
+  tradable,
+  type Ticker,
+} from '../src/market/assets.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 import { missingPage, repository, siteOrigin } from '../src/shared/hosts.ts'
@@ -72,7 +80,7 @@ const guides = [
     label: 'Paper trading',
     caption: 'Practice with simulated dollars',
     title: 'How to paper trade crypto',
-    updated: '2026-12-23',
+    updated: '2026-12-26',
     description:
       'Paper trading means buying and selling at market prices with simulated money. Wyklo starts you with $10,000 in practice dollars, with no account or wallet.',
     sections: [
@@ -139,10 +147,10 @@ const pages = [
   {
     slug: '',
     label: 'More chart. Less noise.',
-    caption: 'Open source charts and paper trading',
-    title: 'Wyklo — Open source crypto charts and paper trading',
+    caption: 'Open source charts and crypto trading',
+    title: 'Wyklo — Open source crypto charts and trading',
     description:
-      'Free, open source charts for SOL, BTC, ETH and onchain stocks. Draw, use indicators, practice with simulated dollars and share a live chart. No account required.',
+      'Free, open source charts for SOL, BTC, ETH and onchain stocks. Draw, use indicators, practice on paper, trade crypto from your own wallet and share a live chart. No account.',
   },
   {
     slug: 'app',
@@ -150,7 +158,7 @@ const pages = [
     caption: 'SOL, BTC, ETH and more in dollars',
     title: 'Live SOL, BTC and ETH charts in USD | Wyklo',
     description:
-      'Open a live crypto chart in your browser. Add indicators, draw levels, set alerts and practice trades with simulated dollars. No account required.',
+      'Open a live crypto chart in your browser. Add indicators, draw levels, set alerts, practice on paper or trade from your own wallet. No account required.',
   },
   ...guides,
   ...legal,
@@ -181,7 +189,7 @@ const marketPages = listed.map((symbol) => {
     caption: name + ' price chart',
     title,
     description,
-    body: `<h1>${name} price chart</h1><!--quote--><a class="start" href="/app#chart=${symbol}:15m">Open live chart</a><h2>Which ${symbol} is this?</h2><p>${token} The token address is <code>${assets[symbol].mint}</code>${copyButton}</p><h2>Where does the price come from?</h2><p>The live price follows one of the deepest ${symbol} trading pools on Solana. Candles and volume combine trades from every pool.${stock ? ' Older candles are adjusted for dividends and splits.' : ''} Prices are in USDC, counted as one dollar.</p><h2>Can I practice trading ${symbol}?</h2><p>Yes. <a href="/paper-trading">Paper trading</a> gives you $10,000 in simulated dollars, with no account or wallet.</p><h2>Other markets</h2><p class="others">${others.join('')}</p>`,
+    body: `<h1>${name} price chart</h1><!--quote--><a class="start" href="/app#chart=${symbol}:15m">Open live chart</a><h2>Which ${symbol} is this?</h2><p>${token} The token address is <code>${assets[symbol].mint}</code>${copyButton}</p><h2>Where does the price come from?</h2><p>The live price follows one of the deepest ${symbol} trading pools on Solana. Candles and volume combine trades from every pool.${stock ? ' Older candles are adjusted for dividends and splits.' : ''} Prices are in USDC, counted as one dollar.</p><h2>Can I trade ${symbol} here?</h2><p>${tradable(symbol) ? 'Yes' : 'On paper'}. <a href="/paper-trading">Paper trading</a> gives you $10,000 in simulated dollars, with no account or wallet.${tradable(symbol) ? ` When you’re ready, switch to Live in the app and trade ${symbol} with real money from your own Solana wallet.` : ''}</p><h2>Other markets</h2><p class="others">${others.join('')}</p>`,
   }
 })
 
@@ -402,7 +410,7 @@ Sitemap: ${origin}/sitemap.xml
     'text/plain',
     `# Wyklo
 
-> Wyklo is a free, open source charting app that runs in the browser. It is for people who want to follow crypto and stocks, practice trades with simulated dollars or look at a live chart with friends. It is in beta.
+> Wyklo is a free, open source charting app that runs in the browser. It is for people who want to follow crypto and stocks, practice trades with simulated dollars, trade crypto from their own wallet or look at a live chart with friends. It is in beta.
 
 ## What it does
 
@@ -411,7 +419,7 @@ Sitemap: ${origin}/sitemap.xml
 - Indicators: ${indicators}
 - Drawing tools: ${tools}
 - Paper trading: market and limit orders with $10,000 in simulated dollars, saved in the browser.
-- Live trading: market orders in crypto from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. Stocks are paper only.
+- Live trading: market orders in crypto from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. Stocks and limit orders are paper only.
 - Price alerts: each fires once, and Wyklo must be open in a visible tab.
 - Chart rooms: up to ${roomSize.people} people follow one chart, chat and draw for up to ${roomTime.hours} hours. Anyone can start a room, and anyone with the link can join.
 
