@@ -142,7 +142,8 @@ test('a brush preview projects only appended points until the axes change', (t) 
 })
 
 test('final direct previews bridge confirmation without entering the chart or bypassing access', async (t) => {
-  const { pointers, sample } = await import('../src/rooms/pointers.ts')
+  const { pointers } = await import('../src/rooms/pointers.ts')
+  const { sample } = await import('../src/chart/drawings.ts')
   const queue = new Map()
   let id = 0
   const reduced = { matches: true }

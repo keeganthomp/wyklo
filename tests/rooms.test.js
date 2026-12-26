@@ -48,6 +48,19 @@ test(
     assert.ok((await late('add', add())).revision)
   },
 )
+test('a room starts with the drawings its host already had', withFirestore, async (t) => {
+  const { create, client } = await rooms(t)
+  const { room, hostId } = await create({ lines: [trend, { ...trend, uid: 'x', id: 'someone' }] })
+  const { board } = await client(room)('join')
+  assert.equal(board.lines.length, 2)
+  for (const line of board.lines) {
+    assert.deepEqual([line.id, line.symbol, line.points], [hostId, 'SOL', trend.points])
+    assert.match(line.uid, /^[\da-f-]{36}$/)
+  }
+  await assert.rejects(create({ lines: 'none' }), denied(400))
+  await assert.rejects(create({ lines: [{ kind: 'trend', points: [[1, 2]] }] }), denied(400))
+  await assert.rejects(create({ lines: Array.from({ length: 251 }, () => trend) }), denied(400))
+})
 test('a host who comes back is still the host', withFirestore, async (t) => {
   const { create } = await rooms(t)
   const { host, hostId } = await create()

@@ -194,7 +194,7 @@ export function bindControls(chart: Chart) {
   }
   // These sit on the chart but keep their own clicks.
   const onControl = ({ target }: Event) =>
-    target === chart.latest || !!(target as Element).closest?.('.dataCredit')
+    target === chart.latest || !!(target as Element).closest?.('.dataCredit, #sharedChart')
   function pos(e: MouseEvent): Pixel {
     if (e.target === el || (e.target as HTMLElement).id === 'overlay') return [e.offsetX, e.offsetY]
     const r = el.getBoundingClientRect()

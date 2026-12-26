@@ -7,6 +7,7 @@ import type { RoomContext } from './rooms/rooms.ts'
 import { Chart } from './chart/chart.ts'
 import { fullTime } from './chart/time-axis.ts'
 import { chartOptions, chartStyles, defaults } from './chart/options.ts'
+import type { Look, Snapshot } from './chart/snapshot.ts'
 import { icon } from './ui/icons.ts'
 import {
   daySeconds,
@@ -19,7 +20,7 @@ import {
 } from './market/timeline.ts'
 import { studies } from './chart/indicators.ts'
 import { price, compact } from './shared/format.ts'
-import { linkedChart, roomHash } from './shared/hosts.ts'
+import { chartAddress, linkedChart, roomHash } from './shared/hosts.ts'
 import { keys } from './shared/keys.ts'
 import { read, save } from './shared/storage.ts'
 import {
@@ -97,6 +98,8 @@ let dirty = false
 let selectionStart: number | undefined
 let revealShared: (() => boolean) | undefined
 let automatic: boolean | undefined
+// This person's own look, kept aside while a shared chart is open.
+let ownLook: Look | undefined
 const chart: Chart = new Chart(settings, {
   trades() {
     const shared = chart.room?.trades || []
@@ -122,6 +125,7 @@ const chart: Chart = new Chart(settings, {
   history(canUndo, canRedo) {
     $('t-undo').disabled = !canUndo
     $('t-redo').disabled = !canRedo
+    if (ownLook) remember()
   },
   reach: (time) => market.reach(time),
   custom: () => {
@@ -184,7 +188,7 @@ function schedule() {
       revealShared = undefined
     else if (!market.pending.has(market.key)) {
       revealShared = undefined
-      toast('This candle is outside the available history.')
+      toast('That time is outside the available history.')
     }
   }
   if (dirty) return
@@ -287,6 +291,7 @@ function select(
   range = period
   selectionStart = performance.now()
   const switched = s !== symbol
+  if (!chart.room && (switched || following)) leaveShared()
 
   symbol = s
   frame = f
@@ -322,15 +327,53 @@ function paintControls() {
   dropdown('type', chartStyles[settings.type])
   watchlist.updateStar()
   active($('log'), settings.log)
+  remember()
+}
+function remember() {
   clearTimeout(preferenceTimer)
   preferenceTimer = setTimeout(() => {
-    save('options', settings)
-    if (!chart.room) {
-      save('symbol', symbol)
-      save('frame', frame)
-    }
+    save('options', { ...settings, ...ownLook })
+    if (chart.room) return
+    if (ownLook) return void keepShared()
+    save('symbol', symbol)
+    save('frame', frame)
   }, 200)
 }
+// A shared chart lives in its address, so a reload keeps whatever this person added to it.
+async function keepShared() {
+  const { shareChart } = await loadLinks()
+  if (ownLook && !chart.room && chart.bars.length && !chart.awaitingProjection && !revealShared)
+    history.replaceState(history.state, '', shareChart(chart).link)
+}
+function openShared({ look, lines, view }: Snapshot) {
+  ownLook = { type: settings.type, log: settings.log, enabled: settings.enabled }
+  Object.assign(settings, look)
+  chart.share(lines)
+  if (view)
+    revealShared = () => {
+      const [oldest] = market.bars[0]
+      // Older candles may still be on their way. Show what there is once they aren't.
+      if (oldest > view.from && (oldest >= view.to || market.pending.has(market.key))) return false
+      chart.open(view)
+      return true
+    }
+  $('sharedChart').hidden = false
+  paintControls()
+  schedule()
+}
+function leaveShared() {
+  if (!ownLook) return
+  Object.assign(settings, ownLook)
+  ownLook = revealShared = undefined
+  chart.share()
+  $('sharedChart').hidden = true
+  if (chartAddress(location.pathname)) history.replaceState(history.state, '', '/app')
+}
+on('ownChart', () => {
+  leaveShared()
+  $('chartTab').click()
+  schedule()
+})
 function buttons<K extends Frame | Period>(
   id: string,
   entries: K[],
@@ -634,14 +677,18 @@ document.addEventListener('keydown', (e) => {
     else $(commands[k]).click()
   }
 })
+const loadLinks = () => import('./chart/location.ts')
 async function openChartLink() {
   const token = linkedChart()
-  const links = await import('./chart/location.ts').catch(() => null)
+  const text = chartAddress(location.pathname)?.snapshot
+  const links = await loadLinks().catch(() => null)
   if (chart.room || token !== linkedChart()) return false
   if (!links) return notify('Chart link unavailable. Reload to retry.')
   const target = links.parseChart(token!)
+  const shared = text && target ? links.readSnapshot(target.symbol, text) : undefined
+  const address = location.pathname
   history.replaceState(history.state, '', '/app')
-  if (!target) return notify('Invalid chart link.')
+  if (!target || (text && !shared)) return notify('Invalid chart link.')
   if (
     tradePanel.open ||
     dialog.open ||
@@ -650,8 +697,14 @@ async function openChartLink() {
     chart.selection?.moving
   )
     return notify('Finish your current action before opening a chart link.')
-  revealShared = 'time' in target ? () => links.revealLocation(chart, target, false) : undefined
-  select(target.symbol, target.frame, undefined, '', true, 'time' in target ? target.time : undefined)
+  const pin = 'time' in target ? target : undefined
+  select(target.symbol, target.frame, undefined, '', true, pin?.time ?? shared?.view?.from)
+  if (shared) {
+    openShared(shared)
+    history.replaceState(history.state, '', address)
+  }
+  // A pinned candle says exactly where to look.
+  if (pin) revealShared = () => links.revealLocation(chart, pin, false)
   return true
 }
 const sent = sentChart()
@@ -698,14 +751,22 @@ for (const button of [share, newRoom]) {
   button.addEventListener('focus', warmShare, { once: true })
 }
 newRoom.hidden = !pageSetting('locked-rooms')
-newRoom.onclick = async () => {
+async function openRoom({ currentTarget }: MouseEvent) {
   try {
     const { startRoom } = await loadShare()
-    await startRoom(roomContext, newRoom, (text, failed) => failed && notify(text))
+    await startRoom(
+      roomContext,
+      currentTarget as HTMLButtonElement,
+      (text, failed) => failed && notify(text),
+    )
   } catch {
     toast('Rooms unavailable. Try again.')
   }
 }
+newRoom.onclick = openRoom
+// The header has no room for this on a phone.
+$('sharedRoom').hidden = newRoom.hidden
+$('sharedRoom').onclick = openRoom
 function handleInvite() {
   if (chart.room) {
     history.replaceState(null, '', roomHash + chart.room.key)

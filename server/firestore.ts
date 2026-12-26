@@ -19,6 +19,7 @@ import {
   denied,
   displayName,
   expired,
+  firstLines,
   full,
   hostOnly,
   message,
@@ -292,7 +293,8 @@ export function firestoreRooms(db: Firestore) {
     const id = sha256(secret).toString('hex').slice(0, 32)
     if (op === 'create') {
       const ref = db.collection('rooms').doc(randomUUID())
-      const board = { ...view(body), lines: [], messages: [] }
+      const market = view(body)
+      const board = { ...market, lines: firstLines(body.lines, id, market.symbol), messages: [] }
       const name = displayName(body.name, [], true)
       const now = Date.now()
       // The SDK serializes Date to a Timestamp, also used for TTL on every child.

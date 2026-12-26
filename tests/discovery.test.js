@@ -117,6 +117,8 @@ test('the load balancer lets every page, file and chart through', async () => {
     '/favicon.ico',
     '/wyklo-home.0123abcd.jpg',
     '/api/prices',
+    '/chart/SOL/1h/candles_slow~tqg3bd_72a5',
+    '/chart/SOL/1h/candles_slow~tqg3bd_72a5.0123abcd.jpg',
   ])
     assert.match(path, allowed)
   for (const path of ['/.env', '/api/trade', '/markets/', '/room/', '/api/candles/SOL/1D/x'])
@@ -223,6 +225,9 @@ test('a shared chart opens the app and previews as its market', async () => {
       const image = new URL(html.match(/property="og:image" content="([^"]+)"/)[1])
       assert.equal((await get(image.pathname)).headers.get('content-type'), 'image/jpeg')
     }
+  const shared = await get('/chart/SOL/1h/candles_slow~tqg3bd_72a5')
+  assert.equal(shared.headers.get('x-robots-tag'), 'noindex')
+  assert.equal(await shared.text(), await (await get('/chart/SOL/1h')).text())
   for (const path of ['/chart/SOL/2m', '/chart/UNKNOWN/15m', '/chart/SOL'])
     assert.equal((await get(path)).status, 404)
 })

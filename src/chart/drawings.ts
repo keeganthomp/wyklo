@@ -40,6 +40,16 @@ export function sameStroke(a: Stroke, b: Stroke) {
   )
 }
 
+// Evenly spaced points, with both ends.
+export function sample(points: Point[], limit: number) {
+  return points.length <= limit
+    ? points
+    : Array.from(
+        { length: limit },
+        (_, i) => points[Math.round((i * (points.length - 1)) / (limit - 1))],
+      )
+}
+
 // Allow for stroke width and antialiasing. Check label bounds separately for annotated shapes.
 export function outside(chart: Chart, x: number, y: number, a: number, b: number) {
   return (

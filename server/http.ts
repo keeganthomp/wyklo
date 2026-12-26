@@ -17,7 +17,7 @@ import { marketPath, symbols } from '../src/market/assets.ts'
 import { encodeHistory, firstChart } from '../src/market/feed.ts'
 import { frames, latestCandle } from '../src/market/timeline.ts'
 import { traffic } from '../src/shared/limits.ts'
-import { apiOrigin, isAppPath, siteOrigin } from '../src/shared/hosts.ts'
+import { apiOrigin, chartAddress, isAppPath, siteOrigin } from '../src/shared/hosts.ts'
 
 interface App {
   fetch(request: Request, env: RuntimeEnv, ctx: Lifetime): Promise<Response>
@@ -299,9 +299,9 @@ export function createAppServer(
       if (!req.complete) res.shouldKeepAlive = false
       if (res.destroyed) return
       const headers = response.headers
+      const isImage = headers.get('content-type')?.startsWith('image/')
       // Chat apps and sites embed link previews from their own pages.
-      if (headers.get('content-type')?.startsWith('image/'))
-        res.setHeader('cross-origin-resource-policy', 'cross-origin')
+      if (isImage) res.setHeader('cross-origin-resource-policy', 'cross-origin')
       const cacheable =
         read &&
         response.status === 200 &&
@@ -310,7 +310,7 @@ export function createAppServer(
         !/^(font|image)\//.test(headers.get('content-type') ?? '')
       if (cacheable) res.setHeader('vary', 'Accept-Encoding')
       const zipped = cacheable && acceptsGzip(req.headers['accept-encoding'])
-      const isApp = isAppPath(path) || path === '/app.html'
+      const isApp = !isImage && (isAppPath(path) || path === '/app.html')
       const isHome = path === '/'
       // The app reads a chart that is past due again. The homepage shows it until then.
       const chart =
@@ -347,7 +347,9 @@ export function createAppServer(
         } else body = Buffer.from(await response.arrayBuffer())
         if (zipped && body.length >= 1024) {
           body = await compress(body)
-          if (!quoted.has(path)) compressed.set(path, { origin, body, chart, card })
+          // Every shared chart has its own address, so keeping them would never end.
+          if (!quoted.has(path) && !chartAddress(path)?.snapshot)
+            compressed.set(path, { origin, body, chart, card })
           encoded = true
         }
       }
