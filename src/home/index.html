@@ -12,7 +12,17 @@
   <body>
     <header>
       <a class="brand" href="/">Wyklo</a>
-      <a class="open" href="/app">Open app</a>
+      <nav aria-label="Wyklo">
+        <a class="source" href="https://github.com/keeganthomp/wyklo" aria-label="Open source on GitHub">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"
+            />
+          </svg>
+          <span>Open source</span>
+        </a>
+        <a class="open" href="/app">Open app</a>
+      </nav>
     </header>
     <main>
       <section class="hero charted">
@@ -21,7 +31,9 @@
             <div id="snapshot" aria-hidden="true"></div>
             <canvas id="base" aria-hidden="true"></canvas>
             <canvas id="overlay" aria-hidden="true"></canvas>
-            <p id="quote"><span>BTC</span><b id="price"></b><span id="change"></span></p>
+            <p id="quote">
+              <span>BTC</span><small><!-- token --></small><b id="price"></b><span id="change"></span>
+            </p>
             <p id="hint" aria-hidden="true">Drag to look back</p>
             <div id="legend"></div>
             <!-- data credit -->
@@ -29,26 +41,22 @@
           </div>
           <canvas id="strands" aria-hidden="true"></canvas>
         </div>
-        <h1>More chart.<br />Less noise.</h1>
+        <h1>Chart<br />together.</h1>
         <div class="intro">
-          <p>A quiet place to follow markets, trade from your own wallet and share what you see.</p>
+          <p>
+            Send a link. See each other’s cursors and draw on the same live chart. No&nbsp;account
+            needed.
+          </p>
           <div class="actions">
-            <a class="start" href="/app">Start charting</a>
-            <a
-              class="source"
-              href="https://github.com/keeganthomp/wyklo"
-              aria-label="Open source on GitHub"
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path
-                  d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"
-                />
-              </svg>
-              Open source
-            </a>
+            <a class="start" href="/app">Open chart</a>
+            <a class="second" href="/app?share">Start a room</a>
           </div>
         </div>
       </section>
+      <p class="also">
+        Follow BTC, SOL, NVDA and more. Practice with $10,000 in simulated dollars, or trade from your
+        own wallet.
+      </p>
       <section class="story" aria-label="Features">
         <div class="figure" aria-hidden="true">
           <svg class="drawing" viewBox="0 0 600 420">
@@ -58,8 +66,16 @@
           </svg>
         </div>
         <div class="steps">
-          <article class="step active" id="charts">
-            <h2>Find the level.</h2>
+          <article class="step active" id="rooms">
+            <h2>Talk it through.</h2>
+            <p>
+              Share a room with up to 12 people. Chat, point at a candle and draw a level while the price
+              moves. The host picks the market.
+            </p>
+            <a class="more" href="/app?share">Start a room</a>
+          </article>
+          <article class="step" id="charts">
+            <h2>More chart. Less noise.</h2>
             <p>
               Draw straight on the chart and let each line snap to the candle. Tools stay out of sight
               until you need them.
@@ -71,14 +87,6 @@
               Start on paper with simulated dollars. When you’re ready, switch to Live and trade from
               your own wallet. You approve each trade.
             </p>
-          </article>
-          <article class="step" id="rooms">
-            <h2>Chart together.</h2>
-            <p>
-              Send a link and a friend is on your chart, cursor and all. Talk it through and draw
-              together. Nobody needs an account.
-            </p>
-            <a class="more" href="/app?share">Start a room</a>
           </article>
         </div>
       </section>
@@ -116,10 +124,21 @@
           <details>
             <summary>What is Wyklo?</summary>
             <p>
-              Wyklo is a free, open source charting platform for people who want to follow markets, trade
-              from their own wallet or look at a chart with friends. It runs in your browser and is in
-              beta. The code is on <a href="https://github.com/keeganthomp/wyklo">GitHub</a> under the
-              MIT license. AI agents can read <a href="/llms.txt">a full summary with chart links</a>.
+              Wyklo is a free, open source charting platform where people look at the same live chart
+              together. You can also follow markets on your own, practice with simulated dollars and
+              trade from your own wallet. It runs in your browser and is in beta. The code is on
+              <a href="https://github.com/keeganthomp/wyklo">GitHub</a> under the MIT license. AI agents
+              can read <a href="/llms.txt">a full summary with chart links</a>.
+            </p>
+          </details>
+          <details>
+            <summary>Can I chart with friends?</summary>
+            <p>
+              Yes. Open a chart, choose Start a room and send the link. Anyone with it can join a live
+              <a href="/chart-rooms">chart room</a> without an account, up to 12 people for 24 hours. You
+              see each other’s cursors, chat and draw. The host picks the market and can turn drawing off
+              for anyone. Each person chooses whether to share their trade markers. Balances and order
+              sizes stay private.
             </p>
           </details>
           <details>
@@ -159,16 +178,6 @@
               Yes, from your own Solana wallet. Paper comes first, and you switch to Live in the ticket.
               You approve each trade in your wallet, and Wyklo never holds your money. Stocks are paper
               only.
-            </p>
-          </details>
-          <details>
-            <summary>Can I chart with friends?</summary>
-            <p>
-              Yes. Open a chart, choose Start a room and send the link. Anyone with it can join a live
-              <a href="/chart-rooms">chart room</a> without an account, up to 12 people for 24 hours. You
-              see each other’s cursors, chat and draw. The host picks the market and can turn drawing off
-              for anyone. Each person chooses whether to share their trade markers. Balances and order
-              sizes stay private.
             </p>
           </details>
         </div>

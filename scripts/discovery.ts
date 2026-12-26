@@ -12,6 +12,7 @@ import {
   type Ticker,
 } from '../src/market/assets.ts'
 import { chartPath } from '../src/chart/location.ts'
+import { firstChart } from '../src/market/feed.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
 import { missingPage, repository, siteOrigin } from '../src/shared/hosts.ts'
@@ -148,11 +149,11 @@ const guides = [
 const pages = [
   {
     slug: '',
-    label: 'More chart. Less noise.',
+    label: 'Chart together.',
     caption: 'Open source charting platform',
-    title: 'Wyklo — Open source charting platform',
+    title: 'Wyklo — Chart together, live',
     description:
-      'Fast, minimal charts with indicators, drawing tools and alerts. Practice on paper, trade from your own wallet and chart live with friends. Free, with no account.',
+      'An open source charting platform. Send a link, see each other’s cursors and draw on the same live chart. Practice on paper or trade from your own wallet. Free, with no account.',
   },
   {
     slug: 'app',
@@ -365,6 +366,7 @@ export function discover(
       file[1] = file[1]
         .replace('<!-- discovery -->', slug ? '<!--meta-->' + head + '<!--/meta-->' : head)
         .replace('<!-- footer -->', footer)
+        .replace('<!-- token -->', nameParts(firstChart.symbol)[1])
         .replace('<!-- markets -->', marketLinks)
         .replace('<!-- indicators -->', indicators)
         .replace('<!-- drawing tools -->', tools)
@@ -435,7 +437,7 @@ Sitemap: ${origin}/sitemap.xml
     'text/plain; charset=utf-8',
     `# Wyklo
 
-> Wyklo is a free, open source charting platform that runs in the browser. It is for people who want to follow markets, practice trades with simulated dollars, trade from their own wallet or look at a live chart with friends. It is in beta.
+> Wyklo is a free, open source charting platform that runs in the browser. People share a link to look at the same live chart, see each other’s cursors and draw together. They can also follow markets alone, practice trades with simulated dollars or trade from their own wallet. It is in beta.
 
 ## What it does
 
