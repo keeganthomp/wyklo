@@ -62,7 +62,7 @@ If a usage check fails, the server gives no new passes until one succeeds, and l
 - **Down:** the app or a chart's candles fail from two regions. Google asks every minute from six places, through Cloudflare, so the checks keep working once `EDGE_KEY` is set.
 - **Failing requests:** five or more 5xx responses in five minutes.
 - **Logged errors:** more than ten in ten minutes, which usually means Helius or Birdeye is failing.
-- **Closed-browser alerts:** failures in their private service count towards the two rules above.
+- **Closed-browser alerts:** no check has passed for ten minutes, whether checks are failing or not running. It stays quiet if they were never set up.
 - **New feedback:** someone wrote in from the app. A busy hour still sends one email.
 
 The checks stay within the free million runs a month. Google plans to charge for alert rules [no sooner than September 2027](https://cloud.google.com/products/observability/pricing). Errors that only happen in a visitor's browser are not covered. The checks run on Google Cloud too, so a wide Google outage could delay an alert.
