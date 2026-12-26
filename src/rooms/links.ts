@@ -47,8 +47,10 @@ export function links(
 ) {
   const peers = new Map<string, PeerLink>()
   const owner = host === me
+  // A channel still says it is open after its connection drops, as when a phone changes network.
+  // The server carries motion until the link returns or a new one replaces it.
   const open = (p?: PeerLink): p is PeerLink & { channel: RTCDataChannel } =>
-    p?.channel?.readyState === 'open'
+    p?.channel?.readyState === 'open' && !['disconnected', 'failed'].includes(p.pc.connectionState)
   const pending = new Map<string, Packet>()
   let timer: number | undefined
   let sequence = 0
@@ -241,6 +243,7 @@ export function links(
         }
       }
     }
+    pc.onconnectionstatechange = wake
     pc.ondatachannel = (e) => {
       if (owner && !p.channel) attach(e.channel)
       else e.channel.close()
