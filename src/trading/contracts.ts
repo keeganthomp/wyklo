@@ -42,6 +42,8 @@ export interface Quote extends Fees {
   transactionVersion?: number
   requestId?: string
   otherAmountThreshold?: string
+  // Already taken out of what comes back, in hundredths of a percent.
+  feeBps?: number
   lastValidBlockHeight?: number
 }
 export interface Signable {

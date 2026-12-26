@@ -193,6 +193,15 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   assert.equal(get('get').textContent, '$99.00')
   assert.equal(get('minimum').textContent, '$98.01')
   assert.match(get('difference').textContent, /After costs \$98.99/)
+  // Costs show only when the quote names them, and a purchase says how much of the asset comes back.
+  assert.equal(get('network').textContent, '$0.01')
+  assert.equal(get('swapFeeRow').hidden, true)
+  const purchase = { ...sale, network: NaN, feeBps: 10, order: { mark: 0.00001 } }
+  pricing.display(chart, purchase, true)
+  assert.equal(get('minimum').textContent, '9,801,000 BONK')
+  assert.equal(get('swapFee').textContent, '0.1%')
+  assert.equal(get('swapFeeRow').hidden, false)
+  assert.equal(get('networkRow').hidden, true)
   pricing.display(chart, { ...sale, expires: 0 }, false)
   assert.equal(get('get').textContent, '—')
   assert.equal(get('minimum').textContent, '—')

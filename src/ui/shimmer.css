@@ -21,7 +21,7 @@
   --digits: 8ch;
 }
 #change,
-.watchrow > :last-child,
+.watchrow > :nth-child(4),
 #matches small {
   --digits: 5ch;
 }

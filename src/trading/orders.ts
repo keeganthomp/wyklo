@@ -260,6 +260,7 @@ export type Estimate = ReturnType<typeof estimate> & {
   value: number
   expires: number
   minimum?: number
+  feeBps?: number
 }
 export function watchQuote(
   build: () => Order,
@@ -295,7 +296,14 @@ export function watchQuote(
       const expires = Math.min(q.expires, q.requested + previewLifetimeMs, order.validUntil ?? Infinity)
       if (expires <= Date.now() || prepared.taker !== getTaker?.()) throw Error('Price expired')
       const minimum = q.otherAmountThreshold ? proceeds(order, q.otherAmountThreshold) : undefined
-      publish({ ...estimate(order, q, solPrice?.()), order, value: q.value, expires, minimum })
+      publish({
+        ...estimate(order, q, solPrice?.()),
+        order,
+        value: q.value,
+        expires,
+        minimum,
+        feeBps: q.feeBps,
+      })
       delay = Math.max(1000, expires - Date.now() - refreshLeadMs)
     } catch (e) {
       if (stopped) return

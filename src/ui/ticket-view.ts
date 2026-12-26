@@ -66,10 +66,11 @@ export function rollAmount(from: string, to: string) {
 function summary(draft: Draft, saved: boolean) {
   const { buy, isLimit, symbol, quoted, mark, error } = draft
   $('estimateRow').hidden = isLimit
-  $('minimumRow').hidden = isLimit || buy
+  $('minimumRow').hidden = isLimit
   $('difference').hidden = !quoted
   setText($('fillLabel'), quoted ? 'Est. fill' : saved ? 'Saved price' : 'Market price')
   setText($('receiveLabel'), isLimit && buy ? 'Remaining' : buy ? 'Est. value' : 'Est. proceeds')
+  if (!quoted) $('swapFeeRow').hidden = $('networkRow').hidden = true
   if (quoted) return // The quote owns the fill, minimum and proceeds rows.
   if (!isLimit) setText($('fillPrice'), price(symbol, mark))
   setText($('minimum'), '—')
