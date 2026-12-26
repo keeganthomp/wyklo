@@ -120,7 +120,11 @@ function page(t) {
   const viewport = { matches: true, addEventListener() {} }
   const wide = Object.assign(new EventTarget(), { matches: false })
   const globals = {
-    document: Object.assign(new EventTarget(), { getElementById: get, querySelector: () => null }),
+    document: Object.assign(new EventTarget(), {
+      getElementById: get,
+      querySelector: () => null,
+      querySelectorAll: (selector) => (selector === '.modeMark' ? [get('modeMark')] : []),
+    }),
     window: new EventTarget(),
     matchMedia: (query) => (query.includes('1200px') ? wide : viewport),
     Node: { TEXT_NODE: 3 },
@@ -902,4 +906,39 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(network.mock.callCount(), 0)
     },
   )
+
+  await t.test('real money steps aside on a paper-only market and comes back after', () => {
+    get('tradePanel').close()
+    const view = { sym: 'SOL', opts: {}, bars: [] }
+    const source = { symbol: 'SOL', quotes: {}, prepare: async () => {} }
+    const order = bindTicket(view, source)
+    order.resumeMode(false)
+    const says = (mark, live) => {
+      assert.equal(get('modeMark').textContent, mark)
+      assert.equal(get('modeMark').hasAttribute('data-live'), live)
+      assert.equal(get('tradePanel').hasAttribute('data-live'), live)
+      assert.equal(get('mode').disabled, mark === 'Paper only')
+    }
+    function open(symbol) {
+      order.switchMarket(symbol)
+      view.sym = source.symbol = symbol
+    }
+    says('Paper', false)
+    open('NVDA')
+    says('Paper only', false)
+    open('SOL')
+    get('mode').onclick()
+    says('Live', true)
+    for (const symbol of ['NVDA', 'PUMP']) {
+      open(symbol)
+      says('Paper only', false)
+      assert.equal(saved.get('wyklo:live'), 'true')
+    }
+    open('SOL')
+    says('Live', true)
+    get('mode').onclick()
+    says('Paper', false)
+    assert.equal(saved.get('wyklo:live'), 'false')
+    assert.equal(network.mock.callCount(), 0)
+  })
 })

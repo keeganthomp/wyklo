@@ -1,7 +1,7 @@
 import { getWallets } from '@wallet-standard/app'
 import type { Trade } from '../rooms/protocol.ts'
 import type { Balances, Order, Receipt } from '../trading/contracts.ts'
-import { type Ticker, tradable } from '../market/assets.ts'
+import type { Ticker } from '../market/assets.ts'
 import { money, size } from '../shared/format.ts'
 import { HttpError } from '../shared/api.ts'
 import { keys } from '../shared/keys.ts'
@@ -30,8 +30,6 @@ interface Ticket {
   filled(trade: Trade): void
   // Mark it on the chart, or say so when there is no room to.
   showFill(fill: Fill, message: string): void
-  // Carry on with practice money.
-  paper(): void
 }
 interface Done {
   trade: Trade
@@ -155,8 +153,6 @@ export function liveTicket(ticket: Ticket) {
     if (phase === 'connecting') return { label, hint: promise, busy: true }
     if (phase === 'done') return { label, hint: agreedTo, done: true }
     if (phase !== 'idle') return { label, hint: agreedTo, busy: true }
-    if (!tradable(symbol))
-      return { label: 'Switch to Paper', hint: symbol + ' is only in Paper for now' }
     if (!address()) return { label: 'Connect wallet', hint: problem || promise }
     if (trouble === 'unreadable') return { label: 'Try again', hint: 'Couldn’t read your balance' }
     if (trouble)
@@ -424,12 +420,11 @@ export function liveTicket(ticket: Ticket) {
     history: () => (fills.get(address() ?? '') ?? []).map(({ trade }) => trade),
     wallet: () => (address() ? short(address()!) : ''),
     // The one button. True once all that is left is to place the order.
-    press(symbol: Ticker) {
+    press() {
       if (busy()) return false
       // Trying again puts the estimate back in place of what went wrong.
       if (problem) go('idle')
       if (phase === 'unsure') void follow(undefined, true)
-      else if (!tradable(symbol)) ticket.paper()
       else if (!address()) choose()
       else if (trouble === 'unreadable') void refresh()
       else return true

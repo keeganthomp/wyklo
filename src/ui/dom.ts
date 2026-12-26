@@ -25,6 +25,7 @@ type ButtonId =
   | 'imageAction'
   | 'roomImage'
   | 'proceedsAlert'
+  | 'mode'
 type ElementFor<K> = K extends InputId
   ? HTMLInputElement
   : K extends ButtonId

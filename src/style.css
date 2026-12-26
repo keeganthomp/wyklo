@@ -257,16 +257,23 @@ main {
   white-space: nowrap;
 }
 #priceNote,
-#liveMark,
-#mobileLive {
+.modeMark {
   color: var(--gray);
   font-size: var(--small);
 }
-#mobileLive {
+/* What Buy and Sell use right now. Real money stands out. */
+.modeMark[data-live] {
+  color: var(--ink);
+}
+#mobile .modeMark {
   position: absolute;
-  top: 16px;
+  top: 24px;
   left: 50%;
-  translate: -50%;
+  translate: -50% -50%;
+  /* Two words stack, so they fit between the icons on any phone. */
+  width: min-content;
+  line-height: 1.15;
+  text-align: center;
 }
 #quote {
   gap: 12px;
@@ -948,6 +955,13 @@ button#mode {
 }
 #mode .i {
   width: 14px;
+}
+/* Nothing to switch to on a market that only trades on paper. */
+#mode:disabled {
+  opacity: 1;
+}
+#mode:disabled .i {
+  display: none;
 }
 #ticket .sectionhead > :first-child {
   min-width: 0;

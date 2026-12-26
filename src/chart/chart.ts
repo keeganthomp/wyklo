@@ -26,6 +26,7 @@ import type { ChartRoom, Trade } from '../rooms/protocol.ts'
 import { type Study, type Series, type SeriesKey, createSeries, studies } from './indicators.ts'
 import { bindControls, candleWidths, clampScale, snapTarget } from './controls.ts'
 import { markers } from './markers.ts'
+import { badgeHeight, placeLevels } from './level-labels.ts'
 import { fullTime, timeLabels } from './time-axis.ts'
 import { reducedMotion } from '../shared/motion.ts'
 import { read, saveLater, storageKey } from '../shared/storage.ts'
@@ -112,15 +113,22 @@ function block(
 ) {
   c.fillStyle = color
   c.beginPath()
-  c.roundRect(x, y - 11, w, 22, 4)
+  c.roundRect(x, y - badgeHeight / 2, w, badgeHeight, 4)
   c.fill()
   label(c, text, x + w / 2, y + 0.5, tone, 'center')
 }
 // Only mask the axis on the overlay. The base (including exported images) always
 // keeps its original prices, and neither price line moves when the two cross.
-function clearLabelSpace(o: Context, left: number, width: number, y: number, labels: number[]) {
+function clearLabelSpace(
+  o: Context,
+  left: number,
+  width: number,
+  y: number,
+  labels: number[],
+  badges: number,
+) {
   for (let i = 0; i < labels.length; i++) {
-    const half = i === 0 ? 12 : 8 // current price badge, then plain tick labels
+    const half = i < badges ? 12 : 8 // the current price and drawn levels, then plain tick labels
     const gap = Math.abs(y - labels[i]) - half - 12
     if (gap < 8) {
       o.fillStyle = bg
@@ -213,6 +221,10 @@ export class Chart {
   declare panelValues: (string[] | null)[]
   declare lastPrice: string
   private axisLabels?: number[]
+  private axisBadges?: number
+  // The drawn prices on the axis, and which of them sit above the live one.
+  private levels?: number[]
+  private levelSides?: Map<number, boolean>
   private timeLabels?: number[]
   private axisChars = 0
   declare legendKey: number | null
@@ -398,6 +410,7 @@ export class Chart {
   }
   // Glide back to the view the chart opened with.
   home() {
+    this.room?.detach?.()
     if (!this.bars.length || !this.W || this.awaitingProjection) return this.reset()
     this.release()
     this.moveTo(0, this.usualCount, 1, 0)
@@ -758,6 +771,14 @@ export class Chart {
     const labels = (this.axisLabels ??= [])
     labels.length = 1
     labels[0] = badge ?? NaN
+    this.levels = this.drawnLevels()
+    const lines = this.levels
+      .map((at) => ({ at, y: y(at) }))
+      .filter((row) => row.y >= 0 && row.y < bottom)
+    const levels = placeLevels(lines, bottom, badge, (this.levelSides ??= new Map()))
+    for (const level of levels) labels.push(this.align(level.y))
+    const badges = (this.axisBadges = labels.length)
+    const clear = (py: number) => labels.every((at, i) => i >= badges || !(Math.abs(py - at) <= 20))
     const low = value(bottom)
     const high = value(0)
     const gap = small ? 60 : 68
@@ -786,7 +807,7 @@ export class Chart {
         // Zooming out can put empty space below zero. A price never goes there.
         if (at <= 0 || py < 10 || py > bottom - 8) continue
         if (opts.grid) this.across(c, py, W, grid)
-        if (badge === undefined || Math.abs(py - badge) > 20) mark(at, py)
+        if (clear(py)) mark(at, py)
       }
     }
     this.timeLabels = this.paintTimes(W, H, first, last, dx, x, (i) => bars[i][0])
@@ -881,6 +902,7 @@ export class Chart {
     for (const k of ['bands', 'sma', 'slow', 'fast', 'vwap'] as const)
       if (ind[k]) series(ind[k], studies[k][1], k === 'bands' ? 1 : 1.3)
     c.restore()
+    levels.forEach(({ at }, i) => block(c, price(sym, at), W, labels[i + 1], raise, ink, axis - 2))
     const py = currentY
     const col = direction(newest)
     if (badge !== undefined) {
@@ -1051,7 +1073,7 @@ export class Chart {
           const value = price(sym, pin?.[1] ?? hit?.point[1] ?? this.value(py))
           let y = clamp(py, 12, this.bottom - 12)
           if (hit && px > W - 51) y = clamp(y + (y < 40 ? 22 : -22), 12, this.bottom - 12)
-          if (this.axisLabels) clearLabelSpace(o, W, w - W, y, this.axisLabels)
+          if (this.axisLabels) clearLabelSpace(o, W, w - W, y, this.axisLabels, this.axisBadges ?? 1)
           if (hit) {
             const width = w - W + 42
             block(o, hit.level + '  ' + value, w - width, y, ink, bg, width)
@@ -1211,11 +1233,23 @@ export class Chart {
       this.hover()
     }
     this.historyChanged()
+    const { levels = [] } = this
+    const next = this.drawnLevels()
+    if (next.length !== levels.length || next.some((at, i) => at !== levels[i])) this.render()
     if (this.inkFrame) return
     this.inkFrame = requestAnimationFrame(() => {
       this.inkFrame = 0
       this.paintDrawings()
     })
+  }
+  // Every horizontal line keeps its price on the axis. One being dragged shows it at the cursor instead.
+  private drawnLevels() {
+    if (this.hidden || !this.drawings?.length) return []
+    const held = this.selection?.moving ? this.selection.line : undefined
+    const levels = this.drawings
+      .filter((d) => d.kind === 'horizontal' && !(held && sameStroke(d, held)))
+      .map((d) => d.points[0][1])
+    return [...new Set(levels)].sort((a, b) => b - a)
   }
   paintDrawings() {
     if (this.inkFrame) {
@@ -1365,6 +1399,8 @@ export class Chart {
     this.preview = null
     if (changed) this.events.tool(k)
     this.hover()
+    // Catch up with a host who moved while this hand was busy.
+    this.room?.viewport?.()
   }
   add(obj: Drawing) {
     if (this.room) this.room.edit('add', obj)

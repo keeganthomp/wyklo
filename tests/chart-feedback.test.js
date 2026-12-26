@@ -1521,3 +1521,55 @@ test('a pinned price stays visible when history rolls or auto-scaling moves it b
   chart.unpin()
   assert.ok(!chart.o.getImageData(0, 0, chart.w, chart.h).data.some(Boolean))
 })
+
+test('drawing, selecting and pinning keep a guest with the host, and moving the chart does not', (t) => {
+  const { chart, el, flush, pointer } = editableChart(t, 'mouse')
+  const detach = t.mock.fn()
+  chart.room = { detach, viewport() {}, redraw() {}, move() {}, allowed: true, me: 'me', edit() {} }
+  chart.drawings = chart.drawings.map((line) => ({ ...line, id: 'me' }))
+  function drag(from, to) {
+    el.onpointerdown(pointer(...from))
+    el.onpointermove(pointer(...to))
+    el.onpointerup(pointer(...to))
+    flush()
+  }
+  for (const tool of ['trend', 'horizontal', 'rect']) {
+    chart.setTool(tool)
+    drag([200, 150], [320, 180])
+  }
+  chart.setTool('cross')
+  drag([69, 72], [140, 125])
+  chart.setTool('cross')
+  drag([400, 200], [400, 200])
+  assert.ok(chart.pinned)
+  assert.equal(detach.mock.callCount(), 0)
+  chart.setTool('cross')
+  drag([300, 250], [360, 250])
+  assert.ok(chart.offset > 0)
+  const moved = detach.mock.callCount()
+  assert.ok(moved > 0)
+  drag([chart.W + 10, 200], [chart.W + 10, 240])
+  assert.ok(detach.mock.callCount() > moved)
+})
+
+test('a horizontal line keeps its price on the axis without covering the live one', () => {
+  const { chart, context } = renderedChart()
+  chart.ink = context()
+  const last = chart.bars.at(-1)[4]
+  const price = chart.value(chart.y(last) - 60)
+  const axis = (y) => Array.from(chart.c.getImageData(chart.W + 3, Math.round(y), 1, 1).data)
+  const at = chart.y(price)
+  assert.deepEqual(axis(at), rgba(palette.bg))
+  chart.drawings = [{ kind: 'horizontal', points: [[0, price]] }]
+  chart.paint()
+  assert.deepEqual(axis(at), rgba(palette.raise))
+  chart.hidden = true
+  chart.paint()
+  assert.deepEqual(axis(at), rgba(palette.bg))
+  chart.hidden = false
+  const live = axis(chart.y(last))
+  chart.drawings = [{ kind: 'horizontal', points: [[0, last]] }]
+  chart.paint()
+  assert.deepEqual(axis(chart.y(last)), live)
+  assert.deepEqual(axis(chart.y(last) + 22), rgba(palette.raise))
+})

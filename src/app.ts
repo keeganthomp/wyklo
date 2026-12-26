@@ -1,6 +1,6 @@
 import { showChange, showPrice } from './shared/motion.ts'
 import type { Tool } from './chart/drawings.ts'
-import { assetName, assets, isTicker, type Ticker } from './market/assets.ts'
+import { assetName, assets, isTicker, nameParts, type Ticker } from './market/assets.ts'
 import { firstChart, sentChart } from './market/feed.ts'
 import { Market, fresh, windowStart } from './market/market.ts'
 import type { RoomContext } from './rooms/rooms.ts'
@@ -32,7 +32,6 @@ import {
   dropdown,
   toggle,
   pageSetting,
-  noteFor,
   paperOnly,
   touchQuery,
 } from './ui/dom.ts'
@@ -294,7 +293,7 @@ function select(
   dropdown('pair', s)
   $('pair').setAttribute('aria-label', s + ' · Select market')
   $('pair').title = assetName(s)
-  setText($('priceNote'), noteFor(s))
+  setText($('priceNote'), nameParts(s)[1] ?? '')
   if (switched) {
     ticket.switchMarket(s)
     summaryKey = ''
@@ -384,7 +383,6 @@ buttons(
 on('return', () => chart.goLatest())
 on('chartTab', () => {
   revealShared = undefined
-  chart.room?.detach?.()
   range = ''
   chart.home()
   paintControls()
@@ -538,7 +536,6 @@ on('settings', () => {
     (k) => {
       if (k === 'default') {
         revealShared = undefined
-        chart.room?.detach?.()
         Object.assign(settings, defaults)
         chart.home()
         range = ''

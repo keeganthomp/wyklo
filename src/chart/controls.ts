@@ -95,7 +95,6 @@ function inspectKey(chart: Chart, e: KeyboardEvent) {
   )
     return
   e.preventDefault()
-  chart.room?.detach?.()
   const { bars, pinned, sym, cursor } = chart
   let i = pinned
     ? candleIndex(bars, pinned[0])
@@ -124,6 +123,7 @@ function inspectKey(chart: Chart, e: KeyboardEvent) {
   // Keep the cursor visible at either edge without disturbing manual zoom.
   const x = chart.x(i)
   if (x < 0 || x >= chart.W) {
+    chart.room?.detach?.()
     const target = x < 0 ? chart.dx : chart.W - chart.dx
     const max = bars.length - chart.visible
     chart.offset = clamp(max - i - 0.5 + target / chart.dx, 0, max)
@@ -293,7 +293,6 @@ export function bindControls(chart: Chart) {
   el.onpointerdown = (e) => {
     if (!chart.bars.length || !chart.x || chart.awaitingProjection) return
     if (onControl(e) || touches.size >= 2 || e.button > 0) return
-    chart.room?.detach?.()
     chart.stopMotion()
     const p = pos(e)
     drawingClick = chart.tool !== 'cross'
@@ -420,8 +419,11 @@ export function bindControls(chart: Chart) {
         panX,
         pan,
       } = drag
-      if (x >= chart.W) chart.scale = clampScale(scale * Math.exp((y - p[1]) * 0.006))
-      else if (y >= chart.H && (!drag.touch || chart.inPage)) {
+      // Only moving the chart leaves the host's view. Drawing, pinning and reading stay with it.
+      if (x >= chart.W) {
+        chart.room?.detach?.()
+        chart.scale = clampScale(scale * Math.exp((y - p[1]) * 0.006))
+      } else if (y >= chart.H && (!drag.touch || chart.inPage)) {
         chart.zoom(Math.exp((panX - p[0]) * 0.005))
         drag.panX = p[0]
         return
@@ -433,6 +435,7 @@ export function bindControls(chart: Chart) {
           if (!drag.touch && !hoverFrame) hoverFrame = requestAnimationFrame(refresh)
           return
         }
+        chart.room?.detach?.()
         chart.offset = next
         if (chart.scale !== 1) chart.panY = pan + (p[1] - y) / chart.priceHeight
       }
@@ -473,6 +476,7 @@ export function bindControls(chart: Chart) {
         if (Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) > (drag.touch ? 5 : 2))
           drag.selection.moving = true
         chart.finishEdit(point(p))
+        chart.room?.viewport?.()
       }
       chart.cursor = chart.touching ? null : p
       refresh()
