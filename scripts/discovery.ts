@@ -123,7 +123,7 @@ const guides = [
       ],
       [
         'How do I invite someone?',
-        `Open Share and choose Chart together. On a computer, Wyklo copies the link and shows a code to scan with a phone. On a phone, pick who to send it to. A room holds ${roomSize.people} people and lasts up to ${roomTime.hours} hours. The host can end it early.`,
+        `Choose Start a room. On a phone it’s under Share. On a computer, Wyklo copies the link and shows a code to scan with a phone. On a phone, pick who to send it to. A room holds ${roomSize.people} people and lasts up to ${roomTime.hours} hours. The host can end it early.`,
       ],
       [
         'How do I see what the host sees?',
@@ -131,7 +131,7 @@ const guides = [
       ],
       [
         'Who can draw?',
-        'The host sets the market and interval. Guests can follow along and chat right away. The host can give individual guests drawing access and switch them back to view only.',
+        'Everyone in the room, right away. The host sets the market and interval, and can turn drawing off for anyone.',
       ],
       [
         'What does the room invitation reveal?',

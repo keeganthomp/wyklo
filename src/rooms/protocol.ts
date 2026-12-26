@@ -125,6 +125,8 @@ export interface Update {
   delta?: { op: 'chat'; item: Message } | { op: 'add'; item: Line }
   deltas?: NonNullable<Update['delta']>[]
   locked?: boolean
+  // Whoever joins next can't draw until the host lets them.
+  viewOnly?: boolean
   relay?: Relay | null
 }
 export interface Joined extends Update {

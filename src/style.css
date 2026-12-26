@@ -2532,6 +2532,27 @@ dialog[open][inert]::backdrop {
 }
 
 /* Shared charts */
+#newRoom {
+  flex: none;
+  height: 32px;
+  padding: 0 8px;
+  gap: 6px;
+  margin-left: 8px;
+  color: var(--ink);
+}
+#newRoom .i {
+  width: 16px;
+  height: 16px;
+}
+/* Share offers a room where the bar is short, and an open room takes its place. */
+#newRoom:has(~ #share.joined) {
+  display: none;
+}
+@media (max-width: 1100px) {
+  #newRoom {
+    display: none;
+  }
+}
 #share {
   flex: none;
   position: relative;
@@ -3168,7 +3189,8 @@ dialog[open][inert]::backdrop {
 .roomActions button {
   min-height: 36px;
 }
-#roomOpen {
+#roomOpen,
+#roomDraw {
   flex: none;
   min-height: var(--seat-height);
   padding: 0;
@@ -3212,7 +3234,7 @@ dialog[open][inert]::backdrop {
     height: calc(344px + var(--host-row, 0px));
   }
   #roomPanel:has(#roomOpen) {
-    --host-row: 64px;
+    --host-row: 76px;
   }
   #roomPanel:not([data-size='full']) #roomOptions:not([hidden]) ~ * {
     display: none;
@@ -3234,7 +3256,9 @@ dialog[open][inert]::backdrop {
     font-size: var(--body);
   }
   /* The preview line gives way to the invite, which shrinks to its button. */
-  #roomPanel[data-size='peek']:not(.typing):has(#invite:not([hidden])):not(:has(#messages p)) {
+  #roomPanel[data-size='peek']:not(.typing):has(#roomOptions[hidden]):has(#invite:not([hidden])):not(
+      :has(#messages p)
+    ) {
     height: 172px;
     gap: 8px;
     & #roomLatest {

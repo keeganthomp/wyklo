@@ -5,10 +5,16 @@
 export const roomSize = {
   people: 12,
   messages: 80,
-  drawings: 250,
   boardBytes: 240_000,
   // Each person's newest shared trades.
   trades: 16,
+}
+// Anyone with the link can draw, so nobody may fill the room alone. One person has a share,
+// guests together leave some for the host, and drawings together leave some for the chat.
+export const roomDrawings = {
+  person: { count: 100, bytes: 80_000 },
+  guests: { count: 200, bytes: 120_000 },
+  room: { count: 250, bytes: 145_000 },
 }
 export const roomText = { name: 24, message: 500 }
 export const roomTime = {
@@ -30,6 +36,8 @@ export const roomRates = {
   // For each room.
   join: { burst: 20, everyMs: 1000 },
   all: { burst: 180, everyMs: 5.5 },
+  // Drawing in one room, for each network, however many seats it takes there.
+  draw: { burst: 36, everyMs: 100 },
   // For each person.
   sync: { burst: 6, everyMs: 75 },
   chat: { burst: 4, everyMs: 1000 },

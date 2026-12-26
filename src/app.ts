@@ -3,6 +3,7 @@ import type { Tool } from './chart/drawings.ts'
 import { assetName, assets, isTicker, type Ticker } from './market/assets.ts'
 import { firstChart, sentChart } from './market/feed.ts'
 import { Market, fresh, windowStart } from './market/market.ts'
+import type { RoomContext } from './rooms/rooms.ts'
 import { Chart } from './chart/chart.ts'
 import { fullTime } from './chart/time-axis.ts'
 import { chartOptions, chartStyles, defaults } from './chart/options.ts'
@@ -668,19 +669,21 @@ ticket.resumeMode(straightToLive)
 setInterval(clock, 1000)
 
 const share = $('share')
+const newRoom = $('newRoom')
 const loadShare = () => import('./ui/share.ts')
+const roomContext: RoomContext = {
+  chart,
+  draft: ticket.sharedDraft,
+  select: (s, f) => select(s, f, undefined, '', true),
+  tools: drawingTools,
+}
 async function openShare() {
   if (chart.room) return chart.room.toggle()
   if (share.disabled) return
   share.disabled = true
   try {
     const { open } = await loadShare()
-    await open({
-      chart,
-      draft: ticket.sharedDraft,
-      select: (s, f) => select(s, f, undefined, '', true),
-      tools: drawingTools,
-    })
+    await open(roomContext)
   } catch {
     toast('Sharing unavailable. Try again.')
   } finally {
@@ -689,8 +692,19 @@ async function openShare() {
 }
 share.onclick = openShare
 const warmShare = () => loadShare().catch(() => {})
-share.addEventListener('pointerenter', warmShare, { once: true })
-share.addEventListener('focus', warmShare, { once: true })
+for (const button of [share, newRoom]) {
+  button.addEventListener('pointerenter', warmShare, { once: true })
+  button.addEventListener('focus', warmShare, { once: true })
+}
+newRoom.hidden = !pageSetting('locked-rooms')
+newRoom.onclick = async () => {
+  try {
+    const { startRoom } = await loadShare()
+    await startRoom(roomContext, newRoom, (text, failed) => failed && notify(text))
+  } catch {
+    toast('Rooms unavailable. Try again.')
+  }
+}
 function handleInvite() {
   if (chart.room) {
     history.replaceState(null, '', roomHash + chart.room.key)

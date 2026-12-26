@@ -52,11 +52,12 @@ test('Firestore room storage', withFirestore, async (t) => {
     await assert.rejects(other('sync'), denied(403))
     const joined = await other('join', { name: 'Host' })
     assert.notEqual(joined.id, hostId)
-    assert.equal(joined.people.find((p) => p.id === joined.id).draw, 0)
+    assert.equal(joined.people.find((p) => p.id === joined.id).draw, 1)
     assert.deepEqual(
       joined.people.map((peer) => peer.name),
       ['Host', 'Guest', 'Guest 2'],
     )
+    await host('access', { peer: id, allow: false })
     for (const op of ['access', 'end', 'view', 'add', 'clear', 'undo'])
       await assert.rejects(guest(op, { ...stroke(), ...market, peer: id, allow: true }), denied(403))
     await host('access', { peer: id, allow: true })
@@ -89,6 +90,7 @@ test('Firestore room storage', withFirestore, async (t) => {
     await assert.rejects(right('sync'), denied(403))
     const joined = await right('join', { name: 'Bob' })
     assert.deepEqual(joined.board, { ...market, lines: [], messages: [] })
+    await b.host('access', { peer: joined.id, allow: false })
     await assert.rejects(right('add', stroke()), denied(403))
     await right('leave')
     const resumed = await a.client(secret, second)('sync')
@@ -409,6 +411,7 @@ test('Firestore room storage', withFirestore, async (t) => {
       await host('answer', { peer: id, offer: 'offer', sdp: 'answer' })
       assert.equal((await peer(guest)).answer, 'answer')
       assert.equal((await peer(observer)).answer, null)
+      await host('access', { peer: id, allow: false })
       const cursor = { p: [1, 80], symbol: 'SOL' }
       await guest('sync', { cursor: { ...cursor, line: trend(), extra: 'private' } })
       assert.deepEqual(JSON.parse((await peer(host)).cursor), cursor)

@@ -18,6 +18,8 @@ type ButtonId =
   | 'balance'
   | 'amountInfo'
   | 'share'
+  | 'newRoom'
+  | 'startRoom'
   | 'saveImage'
   | 'imageAction'
   | 'roomImage'

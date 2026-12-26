@@ -35,6 +35,13 @@ function sprite(name: string, dpr: number) {
   return { image, width, dpr }
 }
 
+// Keep the end of a drawing on the cursor that holds it, which plays a moment behind.
+function follow(line: Drawing, newest: Point, shown: Point): Drawing {
+  const end = line.points.at(-1)!
+  if (end[0] !== newest[0] || end[1] !== newest[1]) return line
+  return { ...line, points: [...line.points.slice(0, -1), shown] }
+}
+
 // Separate surface keeps remote cursors off both the candle and local crosshair paths.
 export function pointers(chart: Chart, room: Room) {
   const layer = document.createElement('canvas')
@@ -114,15 +121,17 @@ export function pointers(chart: Chart, room: Room) {
       const alpha = Math.min(1, (3200 - now + s.at) / 400)
       nextExpiry = Math.min(nextExpiry, s.at + (alpha < 1 ? 3210 : 2810))
       if (alpha < 1 && !reduced.matches) redraw()
+      // A brush stroke arrives whole, so its tip and the cursor both show the newest sample.
+      const newest = s.track.latest()
       const { p, moving } =
-        s.line || reduced.matches ? { p: s.track.latest(), moving: false } : s.track.at(now)
+        s.line?.kind === 'brush' || reduced.matches ? { p: newest, moving: false } : s.track.at(now)
       if (moving) redraw()
       const x = tx(p[0])
       const py = y(p[1])
       if (!Number.isFinite(x + py)) continue
       if (user.draw && s.line && !chart.hidden) {
         preview = true
-        chart.draw(c, s.line)
+        chart.draw(c, follow(s.line, newest, p))
       }
       if (x < 0 || x > W || py < 0 || py > bottom) continue
       if (s.sprite?.dpr !== dpr) s.sprite = sprite(user.name, dpr)
@@ -165,17 +174,15 @@ export function pointers(chart: Chart, room: Room) {
     const uid = cursor.line?.uid
     if (data.line && typeof uid === 'string' && /^[a-f0-9-]{36}$/.test(uid)) {
       data.line.uid = uid
-      states.delete(id)
       if (!chart.drawings.some((l) => l.uid === uid))
         finishing.set(id, { line: data.line, symbol: chart.sym, until: at + 1600 })
-      redraw()
-      return data
     }
     const state = states.get(id)
     const { p, symbol, line, t } = data
     const track = state?.symbol === symbol ? state.track : playback()
     track.push(p, at, t)
-    states.set(id, { symbol, line, track, at, sprite: state?.sprite })
+    // The finished drawing takes over from the one in hand, and the cursor stays.
+    states.set(id, { symbol, line: line?.uid ? undefined : line, track, at, sprite: state?.sprite })
     redraw()
     return data
   }

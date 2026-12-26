@@ -20,8 +20,65 @@ async function setup(t) {
   const { host: admin, hostId: host, ...rest } = await pair()
   return { admin, host, ...rest }
 }
+test(
+  'everyone draws until the host stops someone, and coming back as someone new changes nothing',
+  withFirestore,
+  async (t) => {
+    const { create, client } = await rooms(t)
+    const { room, host } = await create()
+    const guest = client(room)
+    const { id, viewOnly } = await guest('join')
+    assert.equal(viewOnly, false)
+    assert.equal((await guest('add', add())).revision, 2)
+    await assert.rejects(guest('access', { allow: false }), denied())
+    assert.equal((await host('access', { peer: id, allow: false })).viewOnly, true)
+    await assert.rejects(guest('add', add()), denied())
+    // A new tab, or leaving and joining again, is a new seat.
+    await assert.rejects(async () => {
+      const again = client(room)
+      await again('join')
+      await again('add', add())
+    }, denied())
+    await guest('leave')
+    assert.equal((await guest('join')).viewOnly, true)
+    await assert.rejects(guest('add', add()), denied())
+    assert.equal((await host('access', { allow: true })).viewOnly, false)
+    const late = client(room)
+    await late('join')
+    assert.ok((await late('add', add())).revision)
+  },
+)
+test('a host who comes back is still the host', withFirestore, async (t) => {
+  const { create } = await rooms(t)
+  const { host, hostId } = await create()
+  const back = await host('join', { name: 'Guest' })
+  assert.equal(back.host, back.id)
+  assert.equal(back.id, hostId)
+  assert.equal(back.people[0].name, 'Host')
+})
+test('guests cannot fill a room so full that the host or the chat stops', withFirestore, async (t) => {
+  const { create, client } = await rooms(t)
+  const { room, host } = await create()
+  // The longest stroke a browser may send.
+  const points = Array.from({ length: 1024 }, (_, i) => [1766700000.123456 + i, 49327.123456789 + i])
+  const heavy = () => ({ symbol: 'SOL', line: { kind: 'brush', points }, uid: uuid() })
+  let refused = 0
+  for (let n = 0; n < 4; n++) {
+    const guest = client(room)
+    await guest('join')
+    for (let i = 0; i < 4; i++) {
+      await guest('add', heavy()).catch((e) => (assert.equal(e.status, 409), refused++))
+    }
+  }
+  assert.ok(refused > 8)
+  const chatter = client(room)
+  await chatter('join')
+  assert.ok((await chatter('chat', { text: 'Still here' })).revision)
+  assert.ok((await host('add', add())).revision)
+})
 test('only the host can grant, revoke, change markets or end a room', withFirestore, async (t) => {
   const { admin, guest, id } = await setup(t)
+  await admin('access', { peer: id, allow: false })
   for (const op of ['access', 'end', 'view', 'add', 'clear', 'undo'])
     await assert.rejects(guest(op, { ...add(), peer: id, allow: true }), denied())
   await guest('chat', { text: 'hello' })
@@ -65,18 +122,19 @@ test('invalid drawings rejected, signaling isolated from other guests', withFire
   assert.equal((await person(guest)).answer, 'answer')
   assert.equal((await person(admin)).answer, null)
 })
-test('a fresh tab is a viewer even with the same display name', withFirestore, async (t) => {
+test('a fresh tab is a guest even with the same display name', withFirestore, async (t) => {
   const { create, client } = await rooms(t)
   const { room, hostId } = await create({ name: 'host' })
   const guest = await client(room)('join', { name: 'host' })
   assert.notEqual(guest.id, hostId)
-  assert.equal(guest.people.find((p) => p.id === guest.id).draw, 0)
+  assert.equal(guest.people.find((p) => p.id === guest.id).draw, 1)
 })
 test(
   'relay drops preview strokes for viewers and accepts coordinates only',
   withFirestore,
   async (t) => {
     const { admin, guest, id } = await setup(t)
+    await admin('access', { peer: id, allow: false })
     await guest('sync', { cursor: { p: [2, 7], symbol: 'SOL', line: trend, privateFields: 'private' } })
     const { people } = await admin('sync')
     assert.deepEqual(JSON.parse(people.find((p) => p.id === id).cursor), { p: [2, 7], symbol: 'SOL' })
@@ -105,19 +163,15 @@ test(
     assert.deepEqual(JSON.parse(peer(await guest('sync'), host).cursor), cursor)
   },
 )
-test(
-  'leaving removes drawing access and stops further updates for that session',
-  withFirestore,
-  async (t) => {
-    const { admin, guest, id } = await setup(t)
-    await admin('access', { peer: id, allow: true })
-    await guest('leave')
-    await assert.rejects(guest('sync'), denied())
-    await assert.rejects(guest('add', add()), denied())
-    await guest('join', { name: 'B' })
-    await assert.rejects(guest('add', add()), denied())
-  },
-)
+test('leaving stops drawing and further updates for that session', withFirestore, async (t) => {
+  const { admin, guest, id } = await setup(t)
+  await admin('access', { peer: id, allow: false })
+  await guest('leave')
+  await assert.rejects(guest('sync'), denied())
+  await assert.rejects(guest('add', add()), denied())
+  await guest('join', { name: 'B' })
+  await assert.rejects(guest('add', add()), denied())
+})
 test(
   'delta sync returns only the last change and recovers missed revisions',
   withFirestore,

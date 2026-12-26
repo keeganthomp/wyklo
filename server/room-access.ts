@@ -94,6 +94,7 @@ export function signedRooms(rooms: Store, signingKey: string) {
       // A denied request must not spend another member's room capacity.
       const kind = kinds[op]
       take(kind + ':' + sha256(proof).toString('hex'), roomRates[kind])
+      if (kind === 'edit') take('draw:' + id + network, roomRates.draw)
     }
     take(id, roomRates.all)
     const result = await rooms({ ...data, room: id }, network)

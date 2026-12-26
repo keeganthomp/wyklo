@@ -105,7 +105,7 @@ export const legal = [
       ],
       [
         'What stays in your browser',
-        'Your paper balance, trades and limit orders, drawings on your own charts, watchlist, alerts and their history, chart settings and the last name you used in a room. We can’t see or recover them.',
+        'Your paper balance, trades and limit orders, drawings on your own charts, watchlist, alerts and their history, chart settings, the last name you used in a room and the key to the last room you started. We can’t see or recover them.',
         'If you trade live, your browser also keeps your wallet’s address, what your holdings cost and a note of your latest order, so it is never sent twice. Clear this site’s data in your browser to delete all of this.',
       ],
       [

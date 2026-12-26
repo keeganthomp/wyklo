@@ -145,6 +145,7 @@ test('final direct previews bridge confirmation without entering the chart or by
   const { pointers, sample } = await import('../src/rooms/pointers.ts')
   const queue = new Map()
   let id = 0
+  const reduced = { matches: true }
   Object.assign(globalThis, {
     requestAnimationFrame: (cb) => {
       queue.set(++id, cb)
@@ -153,7 +154,7 @@ test('final direct previews bridge confirmation without entering the chart or by
     cancelAnimationFrame: (k) => queue.delete(k),
     document: { createElement: () => Object.assign(createCanvas(100, 100), { remove() {} }) },
     devicePixelRatio: 1,
-    matchMedia: () => ({ matches: true }),
+    matchMedia: () => reduced,
   })
   t.after(() => {
     overlay.close()
@@ -192,4 +193,25 @@ test('final direct previews bridge confirmation without entering the chart or by
   overlay.reconcile()
   overlay.redraw(true)
   assert.equal(chart.draw.mock.callCount(), 1)
+  // A line in someone's hand moves with their cursor, and letting go keeps the cursor on screen.
+  reduced.matches = false
+  const drag = (x, extra) => {
+    const held = {
+      kind: 'trend',
+      points: [
+        [0, 0],
+        [x, 9],
+      ],
+      ...extra,
+    }
+    overlay.receive('b', { p: [x, 9], symbol: 'SOL', line: held, t: performance.now() + x })
+    overlay.redraw(true)
+    return chart.draw.mock.calls.at(-1).arguments[1].points
+  }
+  drag(20)
+  const [start, end] = drag(60)
+  assert.deepEqual(start, [0, 0])
+  assert.ok(end[0] < 60, String(end))
+  assert.deepEqual(drag(80, { uid: crypto.randomUUID() }).at(-1), [80, 9])
+  assert.equal(overlay.count(), 1)
 })
