@@ -18,7 +18,7 @@ With the chart focused, press Left or Right to step between candles, Up or Down 
 
 Drag a mobile sheet down by its handle or header. A quick downward flick or a longer pull dismisses it. Short, slow pulls return it to its open position. The body scrolls independently.
 
-Pin a price to open **Buy** (B), **Sell** (S) or **Alert** (A) at that price. You can also press A on a selected horizontal line or endpoint to set an alert. Alerts wait for a fresh market price. Price-based order drafts start with a blank amount in the current mode, with a Paper limit or Live price trigger. They turn off Quick trade and never submit an order.
+Pin a price to open **Buy** (B), **Sell** (S) or **Alert** (A) at that price. You can also press A on a selected horizontal line or endpoint to set an alert. Alerts wait for a fresh market price. Buy and Sell open a Paper limit at that price with a blank amount, and never submit an order. In Live, limits aren’t available and the ticket trades at the market.
 
 ## Data and execution
 

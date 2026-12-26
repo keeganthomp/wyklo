@@ -33,7 +33,7 @@ Prices are in USDC, which counts as one dollar, matching how swaps settle. A pri
 ## Builds
 
 - `npm run build` makes the client and the Worker. The local preview serves that build. The Worker gets its rooms and order claims from the server that runs it, and has no price stream or history of its own.
-- `npm run build:cloud` makes the Node service, which shares the client and request handlers with the Worker. The low-cost Paper deployment uses Firestore for chart rooms and disables real orders. The separate PostgreSQL deployment uses private Cloud SQL with IAM authentication for the order ledger, and has no chart rooms. Both are in the [Cloud Run guide](../infra/gcp/README.md).
+- `npm run build:cloud` makes the Node service, which shares the client and request handlers with the Worker. The low-cost deployment uses Firestore for chart rooms, and for order claims where [live trading](live-trading.md) is on. The separate PostgreSQL deployment keeps order claims in private Cloud SQL with IAM authentication, and has no chart rooms. Both are in the [Cloud Run guide](../infra/gcp/README.md).
 
 ## Language choices
 

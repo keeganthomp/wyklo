@@ -94,7 +94,7 @@ const guides = [
       ],
       [
         'What changes in Live mode?',
-        'wyklo.com is paper trading only today. A copy of Wyklo with Live turned on trades real money: you connect a Solana wallet, review the estimate for your order size and sign in your wallet. Orders settle in USDC. Fees apply.',
+        'wyklo.com is paper trading only today. A copy of Wyklo with Live turned on trades real money: you connect a Solana wallet, enter an amount and approve each trade in the wallet. Your money stays there, and Wyklo never holds it. Orders settle in USDC. Fees apply.',
       ],
     ],
   },
@@ -416,7 +416,7 @@ Sitemap: ${origin}/sitemap.xml
 
 ## What it does not do
 
-- wyklo.com does not trade real money. The code supports live orders through a Solana wallet for people who run their own copy.
+- wyklo.com does not trade real money. The code supports live orders from a person’s own Solana wallet, approved one by one, for people who run their own copy. Wyklo never holds the money.
 - It has no accounts, so nothing syncs between devices.
 - It covers stocks only as tokens on Solana. It does not cover forex, run custom indicators or offer a public data API.
 
