@@ -10,10 +10,28 @@ function phone(t, { touch = true } = {}) {
   const styles = {}
   const moves = []
   const panel = {
-    classList: { add: (c) => classes.add(c), remove: (...c) => c.forEach((x) => classes.delete(x)) },
-    style: { setProperty: (name, value) => (styles[name] = value) },
-    contains: () => true,
-    getAnimations: () => moves,
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c),
+    },
+    style: {
+      setProperty: (name, value) => (styles[name] = value),
+      removeProperty: (name) => delete styles[name],
+    },
+    contains: (el) => el === field,
+    // It rests at 500 and types at 8. A slide in progress shows at 300.
+    getBoundingClientRect: () => ({
+      top: moves.at(-1)?.running ? 300 : classes.has('typing') ? 8 : 500,
+    }),
+    animate(frames, options) {
+      const { promise, resolve, reject } = Promise.withResolvers()
+      const move = { frames, options, running: true, finished: promise }
+      move.land = () => ((move.running = false), resolve())
+      move.cancel = () => ((move.running = false), reject(Error('canceled')))
+      moves.push(move)
+      return move
+    },
   }
   const field = {
     value: 'gm',
@@ -66,36 +84,41 @@ test('typing stays on when iOS shrinks innerHeight with the keyboard', (t) => {
   assert.equal(styles['--covered'], '369px')
   viewport.height = 734
   listeners.resize()
-  assert.equal(classes.size, 0)
+  assert.ok(!classes.has('typing'))
 })
 
 test('the caret hides while the panel slides and is drawn again where it lands', async (t) => {
-  const { listeners, classes, moves, page, field, viewport } = phone(t)
-  const land = Promise.withResolvers()
-  moves.push({ finished: land.promise })
+  const { listeners, classes, styles, moves, page, field, viewport } = phone(t)
   page.activeElement = field
   viewport.height = 365
   listeners.resize()
+  assert.equal(moves[0].frames.translate[0], '0 492px', 'starts from where the panel was')
   assert.ok(classes.has('sliding'))
   assert.deepEqual(field.selected, [])
-  moves.length = 0
-  land.resolve()
+  listeners.scroll()
+  assert.equal(moves.length, 1, 'a repeated event leaves the slide alone')
+  moves[0].land()
   await new Promise(setImmediate)
   assert.ok(classes.has('typing') && !classes.has('sliding'))
+  assert.ok(!('--slide-in' in styles))
   assert.deepEqual(field.selected, [[1, 1]])
 })
 
-test('closing the keyboard mid-slide never leaves the caret hidden', async (t) => {
+test('closing the keyboard mid-slide turns back from there and never leaves the caret hidden', async (t) => {
   const { listeners, classes, moves, page, field, viewport } = phone(t)
-  moves.push({ finished: Promise.resolve() })
   page.activeElement = field
   viewport.height = 365
   listeners.resize()
   page.activeElement = null
+  viewport.height = 734
   listeners.focusout()
-  assert.equal(classes.size, 0)
+  assert.equal(moves[1].frames.translate[0], '0 -200px')
+  await new Promise(setImmediate)
+  assert.ok(classes.has('sliding'), 'the canceled slide does not end the new one')
+  moves[1].land()
   await new Promise(setImmediate)
   assert.equal(classes.size, 0)
+  assert.deepEqual(field.selected, [])
 })
 
 test('a first tap focuses the field without scrolling, and later taps stay native', (t) => {

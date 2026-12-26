@@ -1769,7 +1769,6 @@ dialog[open] {
   opacity: 1;
   transition:
     transform var(--in),
-    translate var(--slide-in),
     opacity var(--base) ease-out;
 }
 dialog[open]::backdrop {
@@ -3275,7 +3274,6 @@ dialog[open][inert]::backdrop {
     width: min(calc(100vw - 20px), 400px);
     transition:
       transform var(--slide-in),
-      translate var(--slide-in),
       opacity var(--base),
       height var(--slide-in);
   }
@@ -3507,7 +3505,7 @@ dialog[open][inert]::backdrop {
     max-height: 72dvh;
   }
 }
-/* A phone keyboard lifts the panel being typed in. Only `translate` moves it, so the slide stays smooth. */
+/* A phone keyboard lifts the panel being typed in. keyboard.ts slides it there. */
 #dialog.typing,
 #roomPanel.typing {
   --room: calc(var(--visible) - max(8px, env(safe-area-inset-top)) - 8px);

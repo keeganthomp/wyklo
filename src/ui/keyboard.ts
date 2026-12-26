@@ -1,3 +1,4 @@
+import { reducedMotion } from '../shared/motion.ts'
 import { hasKeyboard } from './dom.ts'
 
 // The keyboard covers the page without resizing it, and iOS may pan the page as well.
@@ -12,6 +13,12 @@ type Field = HTMLInputElement | HTMLTextAreaElement
 const panels = '#dialog, #roomPanel'
 const fieldOf = (target: Element | null) => target?.closest<Field>('input, textarea')
 
+const slides = new WeakMap<HTMLElement, Animation>()
+let fitted = ''
+// Close to the keyboard's own motion, so the two travel together.
+const rise = { duration: 300, easing: 'cubic-bezier(0.3, 0.8, 0.3, 1)' }
+const fall = { duration: 250, easing: 'cubic-bezier(0.5, 1, 0.1, 1)' }
+
 function fitKeyboard() {
   const viewport = window.visualViewport
   const field = fieldOf(document.activeElement)
@@ -19,27 +26,51 @@ function fitKeyboard() {
     field && viewport
       ? keyboardFit(document.documentElement.clientHeight, viewport.height, viewport.offsetTop)
       : undefined
+  // iOS repeats itself while the keyboard moves. Only a real change restarts the slide.
+  const same = fitted === (fitted = JSON.stringify(fit ?? ''))
   for (const panel of document.querySelectorAll<HTMLElement>(panels)) {
-    if (!fit || !field || !panel.contains(field)) {
-      panel.classList.remove('typing', 'sliding')
-      continue
-    }
-    for (const [name, size] of Object.entries(fit)) panel.style.setProperty('--' + name, size + 'px')
-    panel.classList.add('typing')
-    followCaret(panel, field)
+    if (fit && field && panel.contains(field)) {
+      if (same && panel.classList.contains('typing')) continue
+      slide(
+        panel,
+        rise,
+        () => {
+          for (const [name, size] of Object.entries(fit))
+            panel.style.setProperty('--' + name, size + 'px')
+          panel.classList.add('typing')
+        },
+        field,
+      )
+    } else if (panel.classList.contains('typing'))
+      slide(panel, fall, () => panel.classList.remove('typing'))
   }
 }
 
-// iOS draws the caret itself, so it trails a panel that slides. Hide it on the way,
-// then set the selection again so it is drawn inside the field.
-async function followCaret(panel: HTMLElement, field: Field) {
-  const moves = panel.getAnimations()
-  if (!moves.length) return
-  panel.classList.add('sliding')
-  await Promise.allSettled(moves.map((move) => move.finished))
-  if (panel.getAnimations().length) return
+// Start from where the panel is on screen, even mid-slide or when its height changes at once.
+// iOS draws the caret itself, so it would trail behind. Hide it on the way, then set the
+// selection again so it is drawn inside the field.
+async function slide(panel: HTMLElement, timing: typeof rise, change: () => void, field?: Field) {
+  const from = panel.getBoundingClientRect().top
+  slides.get(panel)?.cancel()
+  // The chat's height changes on the way, at the same pace.
+  panel.style.setProperty('--slide-in', `${timing.duration}ms ${timing.easing}`)
+  change()
+  const distance = from - panel.getBoundingClientRect().top
+  if (distance && !reducedMotion()) {
+    const motion = panel.animate(
+      { translate: [`0 ${distance}px`, '0 0'] },
+      { ...timing, composite: 'add' },
+    )
+    slides.set(panel, motion)
+    panel.classList.add('sliding')
+    await motion.finished.catch(() => {})
+    if (slides.get(panel) !== motion) return
+  }
+  slides.delete(panel)
   panel.classList.remove('sliding')
-  if (document.activeElement === field) field.setSelectionRange(field.selectionStart, field.selectionEnd)
+  panel.style.removeProperty('--slide-in')
+  if (distance && field && document.activeElement === field)
+    field.setSelectionRange(field.selectionStart, field.selectionEnd)
 }
 
 // Left alone, iOS scrolls the whole page to a tapped field before the panel can move.
