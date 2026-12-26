@@ -6,7 +6,7 @@ import { dayChange, price, tone } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
 import { icon } from './icons.ts'
 import { watchPanel, showPanel, modal, item, close } from './dialogs.ts'
-import { $, on, html, rows, setText, toggle } from './dom.ts'
+import { $, noteFor, on, html, rows, setText, toggle } from './dom.ts'
 
 function spark(s: Ticker) {
   return `<svg viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true">
@@ -37,6 +37,7 @@ function drawSpark(graph: HTMLElement, bars: Candle[], updated: number) {
   graph.dataset.v = version
 }
 
+const marketLabel = (s: Ticker) => [assetName(s), noteFor(s)].filter(Boolean).join(' · ')
 export function matchingMarkets(input: string) {
   const raw = input.trim()
   if (!raw) return listed
@@ -129,7 +130,8 @@ export function bindWatchlist(
         watch,
         (s) => `<button id="watch${s}" title="${assetName(s)}" class="watchrow">
     <span>${s}<span role="img" aria-label="Cached price" title="Cached price" hidden>${icon('clock')}</span></span>
-    <span class="spark">${spark(s)}</span><span></span><span></span></button>`,
+    <span class="spark">${spark(s)}</span><span></span><span></span>
+    <small>${marketLabel(s)}</small></button>`,
       ) || '<button class="minor" id="empty">Add a market</button>',
     )
     if (!watch.length) on('empty', () => markets(true))
@@ -211,7 +213,7 @@ export function bindWatchlist(
             : '<span style="text-align:right"><span></span><small></small></span>'
           return item(
             s,
-            assetName(s),
+            marketLabel(s),
             `id="match${s}" role="option" tabindex="-1" data-symbol="${s}" aria-selected="${selected}"`,
             right,
           )

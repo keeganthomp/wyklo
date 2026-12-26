@@ -2,7 +2,7 @@ import type { Chart } from '../chart/chart.ts'
 import { type Estimate, marketOrder, watchQuote } from '../trading/orders.ts'
 import { assets } from '../market/assets.ts'
 import { $, moveY, setText } from './dom.ts'
-import { money, price, clamp, val, levelInput } from '../shared/format.ts'
+import { money, price, size, clamp, val, levelInput } from '../shared/format.ts'
 import { holdingUnits } from '../trading/units.ts'
 
 const guide = $('fillGuide')
@@ -41,7 +41,11 @@ function limitGuide(chart: Chart, buy: boolean, text: string) {
 
 function display(chart: Chart, q: Estimate | null | undefined, buy: boolean, hasAmount = true) {
   const ready = current(q)
-  if (!buy) setText($('minimum'), money(ready ? q.minimum : undefined))
+  const least = ready && buy && q.minimum ? size(chart.sym, q.minimum / q.order.mark) : undefined
+  setText($('minimum'), least ?? money(ready ? q.minimum : undefined))
+  // Only costs the quote itself names.
+  $('swapFeeRow').hidden = !ready || !((q.feeBps ?? -1) >= 0)
+  $('networkRow').hidden = !ready || !Number.isFinite(q.network)
   if (!ready) {
     hide()
     setText($('get'), '—')
@@ -53,6 +57,8 @@ function display(chart: Chart, q: Estimate | null | undefined, buy: boolean, has
   // This alert follows a number of tokens, and a split would change how many shares that is.
   bell.hidden = buy || !!assets[chart.sym].stock
   setText($('get'), money(q.value))
+  setText($('swapFee'), (q.feeBps ?? 0) / 100 + '%')
+  setText($('network'), q.network > 0 && q.network < 0.01 ? 'Under $0.01' : money(q.network))
   const target = price(chart.sym, q.fill)
   label = 'Est. fill  ' + target
   setText($('fillPrice'), target)

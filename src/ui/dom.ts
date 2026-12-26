@@ -1,3 +1,4 @@
+import { priceNote, type Ticker } from '../market/assets.ts'
 import { icon } from './icons.ts'
 
 type InputId =
@@ -49,6 +50,7 @@ export const touchQuery = phoneQuery + ', (pointer: coarse)'
 export const pageSetting = (name: 'paper-only' | 'locked-rooms' | 'alerts-key' | 'feedback') =>
   globalThis.document?.querySelector<HTMLMetaElement>(`meta[name="wyklo-${name}"]`)?.content
 export const paperOnly = !!pageSetting('paper-only')
+export const noteFor = (symbol: Ticker) => priceNote(symbol, !paperOnly)
 export const $ = <K extends string>(id: K) => document.getElementById(id) as ElementFor<K>
 export const on = (id: string, fn: (event: MouseEvent) => void) => ($(id).onclick = fn)
 export const html = (id: string, markup: string) => ($(id).innerHTML = markup)
