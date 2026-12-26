@@ -123,7 +123,6 @@ function page(t) {
     document: Object.assign(new EventTarget(), {
       getElementById: get,
       querySelector: () => null,
-      querySelectorAll: (selector) => (selector === '.modeMark' ? [get('modeMark')] : []),
     }),
     window: new EventTarget(),
     matchMedia: (query) => (query.includes('1200px') ? wide : viewport),
@@ -914,10 +913,9 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       const source = { symbol: 'SOL', quotes: {}, prepare: async () => {} }
       const order = bindTicket(view, source)
       order.resumeMode(false)
-      // What the label says, and which mode the ticket is really in.
+      // What the ticket says, and which mode the ticket is really in.
       const says = (mark, live) => {
-        assert.equal(get('modeMark').textContent, mark)
-        assert.equal(get('modeMark').hasAttribute('data-live'), mark === 'Live')
+        assert.equal(get('mode').firstChild.nodeValue, mark)
         assert.equal(get('tradePanel').hasAttribute('data-live'), live)
         assert.equal(get('mode').disabled, mark === 'Paper only')
       }

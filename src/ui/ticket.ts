@@ -502,16 +502,11 @@ export function bindTicket(chart: Chart, market: Market) {
     mode.onpointerenter = () => void loadLive().catch(() => {})
   }
   on('wallet', livePortfolio)
-  // What Buy and Sell use here, said the same way beside them and in the ticket. A market that Live
-  // can't trade says so, and only the person ever changes the mode.
+  // The ticket names the money it uses before any order. A market that Live can't trade says so, and
+  // only the person ever changes the mode.
   function showMode(s = market.symbol) {
     const only = !paperOnly && !tradable(s)
-    const name = only ? 'Paper only' : paper ? 'Paper' : 'Live'
-    for (const mark of document.querySelectorAll('.modeMark')) {
-      setText(mark, name)
-      mark.toggleAttribute('data-live', name === 'Live')
-    }
-    dropdown('mode', name)
+    dropdown('mode', only ? 'Paper only' : paper ? 'Paper' : 'Live')
     mode.disabled = only
     mode.setAttribute(
       'aria-label',

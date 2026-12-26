@@ -11,7 +11,7 @@ How people trade real money from their own wallet, and how an order is signed, s
 
 One button does everything, and always names the next step. [live-ticket.ts](../src/ui/live-ticket.ts) holds its states. Closing the ticket cancels, unless the order is already on its way.
 
-Live takes market orders in USDC on SOL and tokens of the original Solana token program. Stocks and Token-2022 tokens stay on paper: see `tradable` in [assets.ts](../src/market/assets.ts). On those markets the label reads **Paper only**, and in Live the ticket offers **Switch to Paper**. Wyklo never changes the mode by itself. Limits stay on paper too, because Jupiter's would move the money into a vault someone else controls. Selling all of a wallet's SOL leaves 0.01 behind for network fees.
+Live takes market orders in USDC on SOL and tokens of the original Solana token program. Stocks and Token-2022 tokens stay on paper: see `tradable` in [assets.ts](../src/market/assets.ts). On those markets the ticket reads **Paper only**, and in Live the ticket offers **Switch to Paper**. Wyklo never changes the mode by itself. Limits stay on paper too, because Jupiter's would move the money into a vault someone else controls. Selling all of a wallet's SOL leaves 0.01 behind for network fees.
 
 ## Prices
 
