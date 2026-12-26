@@ -33,7 +33,7 @@ export function notify(msg: string) {
 }
 // On a phone everything rises from the bottom and swipes away. Separate native dialogs keep
 // a confirmation or picker above its originating sheet with focus intact.
-type ContentSheet = 'menu' | 'portfolio' | 'orders' | 'alert' | 'instant'
+type ContentSheet = 'menu' | 'portfolio' | 'orders' | 'wallet' | 'alert' | 'instant'
 const closing = new WeakMap<HTMLDialogElement, { sheet?: string; view?: string }>()
 export function showPanel(panel: HTMLDialogElement, sheet?: 'watchlist' | 'trade' | ContentSheet) {
   swipe.cancel()
@@ -55,14 +55,14 @@ export function showPanel(panel: HTMLDialogElement, sheet?: 'watchlist' | 'trade
 let orderResize: Animation | undefined
 export function modal(title: string, contents: string, sheet: ContentSheet = 'menu') {
   const view = title.toLowerCase().split(' ')[0]
-  // The list, price editor and cancellation prompt share a single sheet.
-  // Resize only on navigation, never on quote updates or a list refresh.
+  // The list, price editor and cancellation prompt share a single sheet, and so do the steps to a wallet.
+  // Resize only on navigation or when a wait ends, never on quote updates or a list refresh.
   const resize =
-    sheet === 'orders' &&
+    (sheet === 'orders' || sheet === 'portfolio') &&
     dialog.open &&
     !dialog.inert &&
     dialog.dataset.sheet === sheet &&
-    dialog.dataset.view !== view &&
+    (dialog.dataset.view !== view || !!$('content').querySelector('[aria-busy="true"]')) &&
     !reducedMotion()
   const height = resize ? dialog.offsetHeight : 0
   orderResize?.cancel()

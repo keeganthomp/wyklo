@@ -48,8 +48,9 @@ export default {
       }
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 })
-    const key =
-      url.pathname === '/' ? 'index.html' : url.pathname === '/app' ? 'app.html' : url.pathname.slice(1)
+    // An image's address carries its version. See `versioned` in scripts/discovery.ts.
+    const path = url.pathname.replace(/\.[0-9a-f]{8}(\.(?:svg|png|jpg))$/, '$1')
+    const key = path === '/' ? 'index.html' : path === '/app' ? 'app.html' : path.slice(1)
     // Only known pages redirect, so the target can never leave this site.
     const bare = key.slice(0, -1)
     if (key.endsWith('/') && (bare === 'app' || Object.hasOwn(files, bare)))

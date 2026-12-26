@@ -86,7 +86,7 @@ test('cash reservations preserve floating point tolerance without allowing overs
   const buy = (input, fraction) =>
     paperDraft(account, { symbol: 'SOL', buy: true, input, limit: '1', mark: 2, fraction })
   reserve(0.1)
-  assert.equal(buy('0.21').error, 'Insufficient USD balance')
+  assert.equal(buy('0.21').error, 'Only $0.20 available')
   const all = buy('0.20')
   assert.equal(all.error, '')
   assert.equal(all.amount, available(account, 'USD'))

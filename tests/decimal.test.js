@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { dollarCents } from '../src/market/assets.ts'
-import { quantity } from '../src/shared/format.ts'
+import { quantity, size } from '../src/shared/format.ts'
 import { bindDecimal, decimalText, groupDecimal } from '../src/ui/decimal.ts'
 import { editDecimal } from '../src/ui/keypad.ts'
 
@@ -46,6 +46,10 @@ test('quantities show asset precision without padding or scientific notation', (
   assert.equal(quantity('BTC', 0.00000001), '0.00000001 BTC')
   assert.equal(quantity('BTC', 1e-10), '< 0.00000001 BTC')
   assert.equal(quantity('BTC', 0), '0 BTC')
+  // Short sizes round fractions only, never whole units.
+  assert.equal(size('SOL', 0.412915372), '0.412915 SOL')
+  assert.equal(size('PUMP', 1234567.891234), '1,234,567.8912 PUMP')
+  assert.equal(size('BTC', 0.00001234), '0.00001234 BTC')
   assert.equal(quantity('BONK', 12340000), '12,340,000 BONK')
   assert.equal(quantity('SOL', 1040.5), '1,040.5 SOL')
 })

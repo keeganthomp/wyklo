@@ -49,6 +49,7 @@ export function openFeedback() {
     const message = field.value.trim()
     if (!message) return
     field.readOnly = true
+    button.ariaBusy = 'true'
     button.textContent = 'Sending…'
     paint()
     const problem = await send(message)
@@ -59,6 +60,7 @@ export function openFeedback() {
       return notify('Thanks. Your feedback is in.')
     }
     field.readOnly = false
+    button.ariaBusy = null
     button.textContent = 'Try again'
     error.hidden = false
     error.textContent = problem

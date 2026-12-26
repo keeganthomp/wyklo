@@ -103,7 +103,7 @@ export function attach(
   panel.innerHTML = `
       <button id="roomGrip"></button>
       <div class="roomHead">
-        <button id="roomDetails" aria-controls="roomOptions" aria-expanded="false" title="People and room settings">${icon('people')}<span id="roomStatus">Connecting…</span>${icon('down')}</button>
+        <button id="roomDetails" aria-controls="roomOptions" aria-expanded="false" title="People and room settings">${icon('people')}<span id="roomStatus" class="waiting">Connecting…</span>${icon('down')}</button>
         <div class="spacer"></div>
         <button id="followHost" hidden aria-pressed="false">Follow host</button>
         <button id="resizeRoom" class="icon">${icon('expand')}${icon('reduce')}</button>
@@ -229,7 +229,7 @@ export function attach(
       : 'Server connection'
     if (status.title !== connection) status.title = connection
     const typing = writers()
-    status.classList.toggle('writing', !errors && !!typing)
+    status.classList.toggle('waiting', !!errors || !!typing)
     setText(
       status,
       errors

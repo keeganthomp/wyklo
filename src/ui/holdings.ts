@@ -1,6 +1,7 @@
 import { isTicker, type Currency, type Ticker } from '../market/assets.ts'
 import { fresh, type Quote } from '../market/market.ts'
 import { money, quantity } from '../shared/format.ts'
+import { read, save } from '../shared/storage.ts'
 import { $, rows, setText } from './dom.ts'
 
 interface Holding {
@@ -40,16 +41,33 @@ function holdingLabel({ symbol, units }: Holding) {
   return units === undefined ? symbol : quantity(symbol, units)
 }
 
+const hasCost = ({ symbol, cost }: Holding) => symbol !== 'USD' && cost !== undefined
+
 export function holdingRows(holdings: Holding[]) {
   return rows(
     holdings,
     (row, i) =>
       `<div class="between"><span>${holdingLabel(row)}</span><span id="holding${i}"></span></div>` +
-      (row.cost !== undefined && row.symbol !== 'USD'
-        ? `<div class="between"><span>Cost / Open P&L</span><span>${money(row.cost)} / <span id="profit${i}"></span></span></div>`
+      (hasCost(row)
+        ? `<div class="between"><span>Cost / Open P&L</span><span>${money(row.cost!)} / <span id="profit${i}"></span></span></div>`
         : ''),
   )
 }
+
+// The same lines before their figures are known, as many as there were last time.
+const blank = (ch: number) => `<span class="blank" style="width:${ch}ch"></span>`
+const isCount = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 0
+export const pendingHoldings = () =>
+  `<div id="pendingHoldings" role="status" aria-busy="true" aria-label="Reading your balance">` +
+  `<div class="total"><h2>${blank(8)}</h2></div>` +
+  Array.from(
+    { length: read('holdingLines', 2, isCount) },
+    (_, i) =>
+      `<div class="between"><span>${blank(5 + (i % 2) * 2)}</span><span>${blank(8 - (i % 2) * 2)}</span></div>`,
+  ).join('') +
+  '</div>'
+export const rememberLines = (holdings: Holding[]) =>
+  save('holdingLines', holdings.length + holdings.filter(hasCost).length)
 
 function valuation(value: number, saved?: boolean) {
   return Number.isFinite(value) ? (saved ? 'Saved · ' : '') + money(value) : 'Unavailable'

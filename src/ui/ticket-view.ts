@@ -1,7 +1,7 @@
 import { ease, reducedMotion } from '../shared/motion.ts'
 import { groupDecimal } from './decimal.ts'
 import type { paperDraft } from '../trading/draft.ts'
-import { money, number, price, quantity } from '../shared/format.ts'
+import { money, price, quantity, size } from '../shared/format.ts'
 import { $, active, setText } from './dom.ts'
 
 export type Draft = ReturnType<typeof paperDraft>
@@ -63,14 +63,6 @@ export function rollAmount(from: string, to: string) {
     }
 }
 
-// Keep the full base-unit estimate in the details, and avoid rounding tiny
-// positions to zero in the compact line under the amount.
-function sizeHint({ symbol, quantity: units }: Draft) {
-  if (units < 0.0001) return quantity(symbol, units)
-  const precision = units >= 1 ? 4 : 6
-  return number(units, precision).replace(/\.?0+$/, '') + ' ' + symbol
-}
-
 function summary(draft: Draft, saved: boolean) {
   const { buy, isLimit, symbol, quoted, mark, error } = draft
   $('estimateRow').hidden = isLimit
@@ -122,8 +114,10 @@ export function ticketView(preset: (pct: number) => void) {
       face?.hint ??
         (waiting
           ? funds + ' available'
-          : error || '≈ ' + sizeHint(draft) + (crossing ? ' at market' : '')),
+          : error || '≈ ' + size(symbol, draft.quantity) + (crossing ? ' at market' : '')),
     )
+    // Without a balance there are no details to open.
+    $('amountInfo').disabled = !!face && disabled
     info.classList.toggle('issue', face?.hint ? !!face.issue : !!error && !waiting && !!available)
     setText($('availableLabel'), buy ? 'Buying power' : 'Available')
     setText(balance, funds)

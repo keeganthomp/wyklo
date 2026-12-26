@@ -41,10 +41,10 @@ test('a bundled font decodes once and each request gets independent bytes', asyn
 
 test('every mention of an icon changes when its drawing does', async () => {
   for (const [type, data] of Object.values(files))
-    if (!/^(image|font)\//.test(type)) assert.doesNotMatch(data, /\/wyklo(-\d+)?\.(svg|png)(?!\?v=)/)
+    if (!/^(image|font)\//.test(type)) assert.doesNotMatch(data, /\/wyklo(-\d+)?\.(svg|png)/)
   const links = (built) =>
     ['index.html', 'charts', 'alert-worker.js', 'manifest.webmanifest'].map((key) =>
-      built[key][1].match(/\/wyklo(-\d+)?\.(svg|png)\?v=[0-9a-f]{8}/g),
+      built[key][1].match(/\/wyklo(-\d+)?\.[0-9a-f]{8}\.(svg|png)/g),
     )
   const [home, guide, push, manifest] = links(files)
   assert.deepEqual(home, guide)
@@ -56,7 +56,7 @@ test('every mention of an icon changes when its drawing does', async () => {
     'wyklo.svg': ['image/svg+xml', '<svg></svg>'],
   }
   discover(redrawn, 'home.css', origin)
-  assert.notEqual(redrawn.charts[1].match(/wyklo\.svg\?v=\w+/)[0], guide[0].slice(1))
+  assert.notEqual(redrawn.charts[1].match(/wyklo\.\w+\.svg/)[0], guide[0].slice(1))
 })
 
 test('a browser that asks for favicon.ico gets the icon', async () => {
@@ -92,7 +92,7 @@ test('only public pages appear in the sitemap and have readable metadata', async
     const ids = new Set(schema['@graph'].map((entry) => entry['@id']))
     for (const [, id] of JSON.stringify(schema['@graph']).matchAll(/\{"@id":"([^"]+)"\}/g))
       assert.ok(ids.has(id), url + ' ' + id)
-    assert.match(schema['@graph'][1].image, /\.jpg\?v=[0-9a-f]{8}$/)
+    assert.match(schema['@graph'][1].image, /\.[0-9a-f]{8}\.jpg$/)
     assert.match(page, /rel="alternate"[^>]+href="\/llms.txt"/)
     assert.equal((await get(new URL(url).pathname + '/')).status, url === origin + '/' ? 404 : 301)
     assert.equal(

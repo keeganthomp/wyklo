@@ -16,6 +16,7 @@ type ButtonId =
   | 'applyLimit'
   | 'submit'
   | 'balance'
+  | 'amountInfo'
   | 'share'
   | 'saveImage'
   | 'imageAction'

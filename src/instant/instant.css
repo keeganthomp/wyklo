@@ -205,14 +205,6 @@
   color: var(--bg);
   background: var(--up);
 }
-/* A slow sweep says it is working without counting down to anything. */
-.instant .act[aria-busy='true']::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, var(--press), transparent);
-  animation: sweep 1.4s ease-in-out infinite;
-}
 /* While something is on its way, the amount belongs to it. */
 .instant[data-busy] :is(.keys, .sides, .max),
 #dialog:has(.instant[data-busy]) .mode {
@@ -373,15 +365,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .instant :is(.stage, .act::before, .path i::after) {
+  .instant :is(.stage, .path i::after) {
     animation: none;
-  }
-}
-@keyframes sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(100%);
   }
 }

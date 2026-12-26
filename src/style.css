@@ -3,6 +3,7 @@
 @import './ui/ticket-view.css';
 @import './ui/paper-chart.css';
 @import './ui/alerts.css';
+@import './ui/shimmer.css';
 :root {
   --head: 56px;
   --foot: 0px;
@@ -280,14 +281,6 @@ main {
   content: '–';
   color: var(--gray);
 }
-.summary:has(#feed[data-state='connecting']) :is(#price, #stats span):empty::before {
-  /* Hold the line's height so nothing moves when the price arrives. */
-  content: '\a0';
-  display: inline-block;
-  width: 4em;
-  border-radius: var(--r2);
-  background: var(--hair);
-}
 /* Nothing shows a guess or shifts while the saved market loads. Values show as soon as they arrive. */
 #pair:empty {
   min-width: 48px;
@@ -297,11 +290,6 @@ main {
 }
 #pair:empty ~ #star {
   opacity: 0;
-}
-@keyframes breathe {
-  to {
-    opacity: 0.35;
-  }
 }
 @media (min-width: 941px) and (min-height: 481px) {
   #instrument {
@@ -440,7 +428,7 @@ dialog {
   border-radius: var(--r2);
 }
 #tools button:disabled,
-#content .lineitem:disabled {
+#content .lineitem:disabled:not([aria-busy='true']) {
   opacity: 0.42;
   pointer-events: none;
 }
@@ -868,10 +856,8 @@ h2 {
 .spark::before {
   content: '';
   position: absolute;
-  inset: 14px 20%;
-  border-radius: var(--r1);
-  background: var(--tint);
-  transition: opacity var(--fast);
+  inset: 15px 0;
+  background: var(--press);
 }
 .spark svg {
   width: 100%;
@@ -1226,7 +1212,7 @@ dialog[data-view='chart'] #content button {
 #content > * {
   min-width: 0;
 }
-#content button.lineitem,
+#content :is(button, a).lineitem,
 .entry {
   width: 100%;
   justify-content: space-between;
@@ -1393,9 +1379,26 @@ dialog[data-view='chart'] #content button {
   letter-spacing: -0.045em;
   font-weight: 400;
   margin: 4px 0;
+  /* Keeps its line before the figure is in, so the sheet measures its true height. */
+  min-height: 1lh;
 }
 #content .total {
   padding-bottom: 4px;
+}
+#pendingHoldings {
+  display: grid;
+  gap: inherit;
+}
+#content a.between {
+  text-decoration: none;
+  > :first-child {
+    flex: 1;
+  }
+}
+#content .primary[aria-busy='true'] {
+  color: var(--ink);
+  background: none;
+  pointer-events: none;
 }
 #content #paperGuide {
   margin-top: 2px;
@@ -1533,6 +1536,7 @@ dialog[data-view='chart'] #content button {
 #openOrders::after,
 #orders::after,
 .manageOrder::after,
+#content a.between::after,
 #content summary::after {
   content: '';
   flex: none;
@@ -1595,7 +1599,11 @@ dialog[data-view='chart'] #content button {
 }
 /* Mobile sheets share one surface and motion. Desktop panels enter from the side. */
 @media (width > 800px) and ((height > 540px) or (not (pointer: coarse))) {
-  :is(#tradePanel, #watchPanel, dialog[data-sheet='portfolio'], dialog[data-sheet='orders']) {
+  :is(
+    #tradePanel,
+    #watchPanel,
+    dialog:is([data-sheet='portfolio'], [data-sheet='orders'], [data-sheet='wallet'])
+  ) {
     --away: translateX(calc(100% + var(--pad)));
     --in: var(--slide-in);
     --out: var(--slide-out);
@@ -1606,7 +1614,10 @@ dialog[data-view='chart'] #content button {
     margin: auto auto auto var(--pad);
     width: 432px;
   }
-  :is(#watchPanel, #dialog[data-sheet='portfolio'], #dialog[data-sheet='orders'])::backdrop {
+  :is(
+    #watchPanel,
+    #dialog:is([data-sheet='portfolio'], [data-sheet='orders'], [data-sheet='wallet'])
+  )::backdrop {
     background: var(--veil);
   }
   /* The bar under the chart already has it. */
@@ -1641,6 +1652,21 @@ dialog[data-view='chart'] #content button {
   }
   /* A menu opens beside its button and leaves the chart in view. */
   @supports (top: anchor(bottom)) {
+    #amountInfo {
+      anchor-name: --amount;
+    }
+    #paperDetails {
+      --away: translateY(-6px);
+      --in: var(--fast) var(--ease);
+      --out: var(--fast) ease-in;
+      position-anchor: --amount;
+      inset: anchor(bottom) auto auto;
+      justify-self: anchor-center;
+      margin: 8px 0 0;
+      &::backdrop {
+        background: var(--veil);
+      }
+    }
     #feed {
       anchor-name: --market;
     }
@@ -2564,7 +2590,7 @@ dialog[open][inert]::backdrop {
 #enterRoom .i {
   width: 17px;
 }
-:is(#enterRoom, #feedbackForm) :disabled {
+#feedbackForm :disabled:not([aria-busy='true']) {
   opacity: 0.65;
 }
 #capture {
@@ -2975,9 +3001,6 @@ dialog[open][inert]::backdrop {
 #roomStatus {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-#roomStatus.writing {
-  animation: breathe 0.9s ease-in-out infinite alternate;
 }
 #latestAuthor {
   color: var(--gray);
