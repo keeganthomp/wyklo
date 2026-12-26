@@ -1,4 +1,4 @@
-import { parseLocation, describe, fragment, revealLocation } from '../chart/location.ts'
+import { parseLocation, describe, chartLink, revealLocation } from '../chart/location.ts'
 import type { Chart } from '../chart/chart.ts'
 import { chartHash } from '../shared/hosts.ts'
 import { notify } from '../ui/dialogs.ts'
@@ -36,7 +36,7 @@ export function messageBody(
   }
   const { level, note } = item
   const link = document.createElement('a')
-  link.href = '/app' + fragment(level)
+  link.href = chartLink(level)
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
   link.dir = 'ltr'

@@ -176,12 +176,15 @@ for (const host of [true, false]) {
       assert.match(form, /Chart together/)
       assert.equal(requests.length, 0)
       await get('copyChart').onclick()
-      assert.equal(get('chartURL').value, 'https://example.test/app#chart=SOL:15m')
+      assert.equal(get('chartURL').value, 'https://example.test/chart/SOL/15m')
       location.search = '?seatToken=' + seatToken
       chart.pinned = [1733263200, 96.9804]
       await open({ chart, select() {}, tools() {} })
       await get('copyChart').onclick()
-      assert.equal(get('chartURL').value, 'https://example.test/app#chart=SOL:15m:1733263200:96.980')
+      assert.equal(
+        get('chartURL').value,
+        'https://example.test/chart/SOL/15m#chart=SOL:15m:1733263200:96.980',
+      )
       assert.equal(requests.length, 0)
       await get('startRoom').onclick()
       // Without a clipboard, the link is shown to copy by hand.
@@ -711,7 +714,7 @@ test('Draft passes only the shared price, privately, from an active room on the 
   get('message').value = 'Unsent note'
   attach({ chart, draft, select() {}, tools() {} }, { start, key: 'key', secret: 'seat', request })
   const [link, button, comment] = rows[0].body.children
-  assert.equal(link.href, '/app' + level)
+  assert.equal(link.href, '/chart/SOL/15m' + level)
   assert.equal(comment.textContent, note)
   assert.equal(button.type, 'button')
   assert.equal(button.textContent, 'Draft')

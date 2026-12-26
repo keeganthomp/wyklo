@@ -1,6 +1,6 @@
 import type { RoomContext } from '../rooms/rooms.ts'
 import type { Joined, RequestRoom, Update } from '../rooms/protocol.ts'
-import { describe, fragment, pinnedLocation } from '../chart/location.ts'
+import { describe, chartLink, pinnedLocation } from '../chart/location.ts'
 import { saveChart } from './export.ts'
 import { $, on, pageSetting } from './dom.ts'
 import { dialog, item, modal, close, notify } from './dialogs.ts'
@@ -122,7 +122,7 @@ export async function open(context: RoomContext) {
   }
   if (room === undefined) {
     const target = pinnedLocation(chart) ?? { symbol: chart.sym, frame: chart.frame }
-    const url = location.origin + '/app' + fragment(target)
+    const url = location.origin + chartLink(target)
     modal(
       'Share chart',
       (hasRooms

@@ -20,6 +20,13 @@ export function locationToken(level: MarketLocation | CandleLocation) {
     : market
 }
 export const fragment = (level: MarketLocation | CandleLocation) => chartHash + locationToken(level)
+
+// A shared chart has its own address, so a link preview can name the market. A pinned candle stays
+// after the hash.
+export const chartPath = (symbol: Ticker, frame: Frame) => '/chart/' + symbol + '/' + frame
+export const chartLink = (level: MarketLocation | CandleLocation) =>
+  chartPath(level.symbol, level.frame) + ('time' in level ? fragment(level) : '')
+
 export const describe = (level: MarketLocation | CandleLocation) =>
   level.symbol +
   ' · ' +

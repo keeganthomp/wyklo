@@ -18,7 +18,7 @@ import {
 } from './market/timeline.ts'
 import { studies } from './chart/indicators.ts'
 import { price, compact } from './shared/format.ts'
-import { chartHash, hashTarget, roomHash } from './shared/hosts.ts'
+import { linkedChart, roomHash } from './shared/hosts.ts'
 import { keys } from './shared/keys.ts'
 import { read, save } from './shared/storage.ts'
 import {
@@ -631,11 +631,10 @@ document.addEventListener('keydown', (e) => {
     else $(commands[k]).click()
   }
 })
-const chartLink = () => hashTarget(chartHash)
 async function openChartLink() {
-  const token = chartLink()
+  const token = linkedChart()
   const links = await import('./chart/location.ts').catch(() => null)
-  if (chart.room || token !== chartLink()) return false
+  if (chart.room || token !== linkedChart()) return false
   if (!links) return notify('Chart link unavailable. Reload to retry.')
   const target = links.parseChart(token!)
   history.replaceState(history.state, '', '/app')
@@ -654,7 +653,7 @@ async function openChartLink() {
 }
 const sent = sentChart()
 if (sent) market.hold(firstChart.symbol, firstChart.frame, sent, sent.updated)
-if (chartLink() === undefined || !(await openChartLink())) select(symbol, frame)
+if (linkedChart() === undefined || !(await openChartLink())) select(symbol, frame)
 market.start(watchlist.visible)
 if (entry.searchParams.get('alerts') === '1' && !entry.hash.startsWith(roomHash)) {
   const url = new URL(location.href)
@@ -696,7 +695,7 @@ function handleInvite() {
     history.replaceState(null, '', roomHash + chart.room.key)
     notify('Leave this room before opening another link.')
   } else if (location.hash.startsWith(roomHash)) openShare()
-  else if (chartLink() !== undefined) openChartLink()
+  else if (linkedChart() !== undefined) openChartLink()
 }
 window.addEventListener('hashchange', handleInvite)
 if (location.hash.startsWith(roomHash)) handleInvite()

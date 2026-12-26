@@ -47,7 +47,7 @@ The optional [background alert pilot](alert-monitor.md) adds closed-tab Web Push
 
 ## Chart rooms
 
-Choose **Share → Copy chart link** to share a market and interval. Tap a candle first to include its UTC time and the pinned price. Wyklo reads back up to 4,800 candles to find it. If the candle is further back, Wyklo opens the market and explains why the pin is missing. Chart links contain no room credentials, drawings, trades or order instructions.
+Choose **Share → Copy chart link** to share a market and interval. Tap a candle first to include its UTC time and the pinned price. Wyklo reads back up to 4,800 candles to find it. If the candle is further back, Wyklo opens the market and explains why the pin is missing. A chart link looks like `/chart/SOL/15m`, so its preview names the market and interval. Older `/app#chart=` links still work. Chart links contain no room credentials, drawings, trades or order instructions.
 
 For a live session, choose **Share → Chart together**. The room opens at once. On a computer its link is already copied, and until someone joins the room shows a code to scan with a phone. On a phone the share sheet opens with the link. Guests can add a name before they join. If clipboard access fails, select the link shown in the room. `/app?share` opens the share menu directly. Anyone with the invitation can join and chat. The host controls the market, interval and each guest’s drawing access, and can remove anyone. Personal annotations, watchlists, balances and order sizes stay outside the room.
 

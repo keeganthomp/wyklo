@@ -303,7 +303,7 @@ export function createAppServer(
         !/^(font|image)\//.test(headers.get('content-type') ?? '')
       if (cacheable) res.setHeader('vary', 'Accept-Encoding')
       const zipped = cacheable && acceptsGzip(req.headers['accept-encoding'])
-      const isApp = path === '/app' || path === '/app.html' || path.startsWith('/room/')
+      const isApp = path === '/app' || path === '/app.html' || /^\/(room|chart)\//.test(path)
       const isHome = path === '/'
       // The app reads a chart that is past due again. The homepage shows it until then.
       const chart =

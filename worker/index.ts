@@ -68,7 +68,11 @@ export default {
           ? 'public,max-age=300'
           : 'public,max-age=86400'
     const invite = key.startsWith('room/')
-    const page = invite ? files['app.html'][1].replace(/<!--meta-->.*?<!--\/meta-->/s, () => data) : data
+    // These hold only the tags for a link preview. The page itself is the app.
+    const page =
+      invite || key.startsWith('chart/')
+        ? files['app.html'][1].replace(/<!--meta-->.*?<!--\/meta-->/s, () => data)
+        : data
     const content = /\.(woff2|jpg|png|ico)$/.test(key) ? binary(key, data) : page
     return new Response(content, {
       headers: {
