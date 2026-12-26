@@ -675,9 +675,7 @@ export function bindTicket(chart: Chart, market: Market) {
       const module = (await import('./alerts.ts')).default
       await module.ready
       if (!alerts) module.start(market)
-      module.openHistory = () => {
-        if (!chart.room) void alertAt(undefined, true)
-      }
+      module.openHistory = () => void alertAt(undefined, true)
       alerts = module
       return alerts
     } catch {

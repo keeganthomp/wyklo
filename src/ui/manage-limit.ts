@@ -2,7 +2,7 @@ import { checkPricePrecision } from '../market/assets.ts'
 import { money, price, quantity, val, errorText } from '../shared/format.ts'
 import { replaceLimit, type PaperAccount, type PaperOrder } from '../trading/paper.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
-import { $, on, setText } from './dom.ts'
+import { hasKeyboard, $, on, setText } from './dom.ts'
 import { close, confirmAction, dialog, modal } from './dialogs.ts'
 
 // A drag and a tap both end at this explicit confirmation. The order object
@@ -49,7 +49,7 @@ export function manageLimit(
     }
     bindDecimal(input, update)
     update()
-    if (!draft && !matchMedia('(pointer: coarse)').matches) input.select()
+    if (!draft && hasKeyboard()) input.select()
     action.onclick = () => {
       if (!valid() || action.disabled) return
       try {

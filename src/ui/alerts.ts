@@ -1,10 +1,10 @@
 import { type Ticker, assets } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
-import type { AlertRule } from '../shared/alert.ts'
+import { maxRemoteSales, type AlertRule } from '../shared/alert.ts'
 import { storageKey } from '../shared/storage.ts'
 import { val, money, number, price } from '../shared/format.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
-import { $, active as press, on, pageSetting, rows, setText } from './dom.ts'
+import { $, active as press, hasKeyboard, on, pageSetting, rows, setText } from './dom.ts'
 import { icon } from './icons.ts'
 import { dialog, modal, close, notify, toast } from './dialogs.ts'
 import { monitor } from './alert-sync.ts'
@@ -22,7 +22,9 @@ const background = monitor(store, renderDelivery, () => {
   else panel.openHistory()
 })
 const ready = store.init().then(() => background.schedule(true))
-const checked = new Map<string, number>()
+// One sale quote at a time, in turn.
+const quoteEveryMs = 20000
+const checked = new Map<string, { at: number; value: number }>()
 const clock = new Intl.DateTimeFormat(undefined, {
   hour: 'numeric',
   minute: '2-digit',
@@ -50,24 +52,24 @@ const title = (a: AlertRule) => (a.amount ? size(a.s, a.amount) + ' sale' : a.s)
 const label = (a: AlertRule) => title(a) + (a.above ? ' rises to ' : ' falls to ') + format(a, a.target)
 const past = (a: AlertRule) => title(a) + (a.above ? ' rose to ' : ' fell to ') + format(a, a.target)
 
+function distance(target: number, value: number) {
+  const percent = Math.abs(target / value - 1) * 100
+  return number(percent, percent < 0.1 ? 2 : 1) + '%'
+}
+
 function observe(s: Ticker, value: number, amount?: string, sampled?: Set<string>) {
   if (document.hidden || !Number.isFinite(value) || value <= 0) return
   const now = Date.now()
   let ids: Set<string> | undefined
   for (const a of store.book.active) {
     if (a.s !== s || a.amount !== amount || (sampled && !sampled.has(a.id))) continue
-    checked.set(a.id, now)
+    checked.set(a.id, { at: now, value })
     if (a.waiting !== crossed(a, value)) (ids ??= new Set()).add(a.id)
   }
   if (!ids) return
   void store.observe(ids, value, now).then((hits) => {
     if (!hits.length) return
-    const a = hits[0].rule
-    notify(
-      hits.length > 1
-        ? hits.length + ' alerts triggered. See History.'
-        : (a.amount ? 'Proceeds for ' + size(a.s, a.amount) : a.s) + ' reached ' + format(a, value),
-    )
+    notify(hits.length > 1 ? hits.length + ' alerts triggered' : past(hits[0].rule), 6000)
   })
 }
 
@@ -91,7 +93,7 @@ function poll(market: Market) {
   const sales = new Map<string, AlertRule>()
   for (const a of store.book.active) if (a.amount) sales.set(a.s + ':' + a.amount, a)
   if (!sales.size) return
-  next = Date.now() + 20000
+  next = Date.now() + quoteEveryMs
   const sale = [...sales.values()][index++ % sales.size]
   const ids = new Set(
     store.book.active.filter((a) => a.s === sale.s && a.amount === sale.amount).map((a) => a.id),
@@ -100,13 +102,12 @@ function poll(market: Market) {
 }
 
 function ruleStatus(a: AlertRule) {
-  const at = checked.get(a.id)
-  const wait = a.waiting
-    ? 'Waiting for a move ' + (a.above ? 'below' : 'above') + ' ' + format(a, a.target) + '. '
-    : ''
-  if (!at) return wait || (a.amount ? 'Waiting for a sale quote' : 'Waiting for a fresh price')
-  const old = Date.now() - at > (a.amount ? 30000 : 15000)
-  return wait + (old ? 'Last checked ' : 'Checked ') + clock.format(at)
+  if (a.waiting) return 'Waiting for a move ' + (a.above ? 'below' : 'above') + ' ' + format(a, a.target)
+  const last = checked.get(a.id)
+  if (!last) return a.amount ? 'Waiting for a sale quote' : 'Waiting for a fresh price'
+  if (Date.now() - last.at > (a.amount ? quoteEveryMs * maxRemoteSales + 10000 : 15000))
+    return 'Last checked ' + clock.format(last.at)
+  return distance(a.target, last.value) + ' away'
 }
 function activeRow(a: AlertRule, i: number) {
   return `<div class="alertRow"><span><strong>${label(a)}</strong>
@@ -175,23 +176,31 @@ function renderDelivery() {
   setText($('alertPushError'), message)
   $('alertPushError').hidden = !message
 }
+// A hit can come and go while nobody is looking, so the bell keeps a mark until History is opened.
+function renderBell() {
+  const bell = $('alerts')
+  bell.classList.toggle('unread', !!store.unseen)
+  bell.ariaLabel = 'Price alerts' + (store.unseen ? ', ' + store.unseen + ' new' : '')
+}
 function renderList() {
+  renderBell()
   if (!visible()) return
   const { active, history } = store.book
-  // Offer History only once there is some.
-  if (!history.length) historyView = false
+  // Offer History only once there is some. A hit from the server can still be on its way.
+  const showing = historyView && !!history.length
   $('alertTabs').hidden = !history.length
-  press($('alertActive'), !historyView)
-  press($('alertHistory'), historyView)
+  press($('alertActive'), !showing)
+  press($('alertHistory'), showing)
   const list = $('alertList')
   list.hidden = !active.length && !history.length
   const previous = document.activeElement
   const pos = list.scrollTop
-  list.innerHTML = historyView
+  list.innerHTML = showing
     ? rows(history, historyRow)
     : rows(active, activeRow) || '<p>No active alerts.</p>'
   list.scrollTop = pos
-  if (historyView) {
+  if (showing) {
+    if (store.unseen && !document.hidden) void store.see()
     history.forEach((h, i) => {
       if (h.rearmed) return
       on('rearm' + i, async () => {
@@ -269,16 +278,19 @@ function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'a
   on('alertToggle', background.toggle)
   on('alertActive', () => showHistory(false))
   on('alertHistory', () => showHistory(true))
-  showHistory(history)
+  const reviewing = history || (!level && !sale && !!store.unseen)
+  showHistory(reviewing)
   // Say which side of the market the target is on, so a mistyped price stands out.
   function showGap() {
     if (sale || !initial) return
     const mark = latest()
     const target = val(decimalText($('target')))
     setText($('alertMark'), mark ? price(s, mark) : 'waiting for a price')
-    const gap = mark && target ? (target / mark - 1) * 100 : 0
-    const away = Math.abs(gap) < 0.1 ? 'just' : number(Math.abs(gap), 1) + '%'
-    setText($('alertGap'), gap ? '. Target is ' + away + (gap > 0 ? ' above.' : ' below.') : '.')
+    const apart = mark && target && target !== mark
+    setText(
+      $('alertGap'),
+      apart ? `. Target is ${distance(target, mark)} ${target > mark ? 'above' : 'below'}.` : '.',
+    )
   }
   showGap()
   clearInterval(timer)
@@ -296,6 +308,8 @@ function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'a
       : undefined
   if (!current) return
   const input = $('target')
+  // Ready to type over.
+  if (!reviewing && hasKeyboard()) input.select()
   bindDecimal(input, () => {
     input.setCustomValidity('')
     showGap()

@@ -61,7 +61,8 @@ test('charts, rooms and markets preview their own candles, under a new address e
 test('a minute of requests shares one drawing', async (t) => {
   const market = demoMarket()
   const read = t.mock.method(market.history, 'read')
-  t.mock.method(Date, 'now', () => 1798260000000)
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
   const get = await serve(t, market)
   await Promise.all(['0123abcd', '0123abce', '0123abcf'].map((v) => get(`/markets-sol-1h.${v}.jpg`)))
   assert.equal(read.mock.callCount(), 1)

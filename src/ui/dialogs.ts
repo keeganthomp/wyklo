@@ -20,16 +20,18 @@ export function toast(msg: string) {
 }
 // An alert can arrive over a native dialog. Keep non-error notices out of
 // the order form, where a new row would shift the keypad.
-export function notify(msg: string) {
+export function notify(msg: string, ms = 2600) {
   const notice = $('toast')
   clearTimeout(toastTimer)
   notice.textContent = msg
+  // Showing it again lifts it over a dialog that opened since.
+  notice.hidePopover?.()
   notice.showPopover?.()
   notice.classList.add('visible')
   toastTimer = setTimeout(() => {
     notice.classList.remove('visible')
     toastTimer = setTimeout(() => notice.hidePopover?.(), 200)
-  }, 2600)
+  }, ms)
 }
 // On a phone everything rises from the bottom and swipes away. Separate native dialogs keep
 // a confirmation or picker above its originating sheet with focus intact.

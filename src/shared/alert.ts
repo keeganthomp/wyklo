@@ -26,6 +26,10 @@ export interface AlertSync {
   ready: string[]
 }
 
+// Two alerts that would fire together and say the same thing.
+export const sameTarget = (a: AlertRule, b: AlertRule) =>
+  a.s === b.s && a.above === b.above && a.target === b.target && a.amount === b.amount
+
 export const maxRemoteRules = 25
 export const maxRemoteSales = 3
 

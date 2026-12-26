@@ -2,6 +2,7 @@ import {
   isAlertRule,
   maxRemoteRules,
   maxRemoteSales,
+  sameTarget,
   type AlertRule,
   type AlertSync,
 } from '../shared/alert.ts'
@@ -20,6 +21,8 @@ interface AlertBook {
   revision: number
   active: AlertRule[]
   history: Hit[]
+  // The newest hit that someone has looked at.
+  seen: number
   push: 'off' | 'on' | 'removing'
   synced: number
   expiresAt: number
@@ -32,6 +35,7 @@ const empty = (): AlertBook => ({
   revision: 0,
   active: [],
   history: [],
+  seen: 0,
   push: 'off',
   synced: 0,
   expiresAt: 0,
@@ -55,11 +59,14 @@ function readBook(b?: AlertBook) {
     !isTime(b.expiresAt) ||
     !['off', 'on', 'removing'].includes(b.push) ||
     !Array.isArray(b.active) ||
-    !b.active.every(isAlertRule) ||
-    !Array.isArray(b.history) ||
-    !b.history.every(validHit)
+    !Array.isArray(b.history)
   )
     throw Error('Unreadable alerts')
+  // One alert that no longer makes sense must not stop the others.
+  b.active = b.active.filter(isAlertRule)
+  b.history = b.history.filter(validHit)
+  // Hits from before this was kept are old news.
+  b.seen ??= b.history[0]?.at ?? 0
   return b
 }
 
@@ -128,6 +135,10 @@ export class AlertStore {
   book = empty()
   error = ''
   changed = () => {}
+  get unseen() {
+    const { history, seen } = this.book
+    return history.filter((h) => h.at > seen).length
+  }
   async init() {
     await this.update((b) => {
       if (b.revision > 0) return false
@@ -184,6 +195,7 @@ export class AlertStore {
     let issue = ''
     const saved = await this.update((b) => {
       if (!isAlertRule(rule)) issue = 'Check the alert amount and precision.'
+      else if (b.active.some((a) => sameTarget(a, rule))) issue = 'You already have this alert.'
       if (!issue && b.push === 'on') issue = capacity([...b.active, rule])
       if (issue) return false
       if (from) {
@@ -202,6 +214,14 @@ export class AlertStore {
       b.active = b.active.filter((a) => a.id !== id)
       return b.active.length !== old
     })
+  }
+  see() {
+    return this.update((b) => {
+      const newest = b.history[0]?.at ?? 0
+      if (b.seen === newest) return false
+      b.seen = newest
+      return true
+    }, false)
   }
   // Never apply an old quote to a newly created alert, even at the same size.
   async observe(ids: Set<string>, value: number, at: number) {
