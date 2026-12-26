@@ -3,6 +3,7 @@ import { createAppServer } from '../server/http.ts'
 import { marketData } from '../server/market/index.ts'
 import worker from '../dist/server/index.js'
 import { database } from './db.mjs'
+import { sqlClaims } from '../worker/claims.ts'
 import { demoMarket } from './demo-market.mjs'
 
 const { env } = process
@@ -28,14 +29,19 @@ async function demoStorage() {
   return { rooms, feedback: feedbackApi(feedbackStore(db)) }
 }
 const storage = env.FIRESTORE_EMULATOR_HOST ? await demoStorage() : undefined
+const trading =
+  env.LIVE_TRADING === 'true'
+    ? {
+        claims: sqlClaims(database()),
+        JUPITER_API_KEY: env.JUPITER_API_KEY,
+        HELIUS_API_KEY: env.HELIUS_API_KEY,
+      }
+    : undefined
 
 createAppServer(
   worker,
-  storage
-    ? { rooms: storage.rooms }
-    : { DB: database(), JUPITER_API_KEY: env.JUPITER_API_KEY, HELIUS_API_KEY: env.HELIUS_API_KEY },
+  { rooms: storage?.rooms, trading },
   {
-    liveTrading: env.LIVE_TRADING === 'true',
     market,
     feedback: storage?.feedback,
     network: 'local',

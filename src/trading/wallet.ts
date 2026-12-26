@@ -1,51 +1,123 @@
 import type { WalletAccount, WalletWithFeatures } from '@wallet-standard/base'
-import type { StandardConnectFeature, StandardEventsFeature } from '@wallet-standard/features'
 import type {
-  SolanaSignTransactionFeature,
-  SolanaSignMessageFeature,
-} from '@solana/wallet-standard-features'
-import { fromBase64, sameBytes } from '../shared/bytes.ts'
-import type { Signable } from './contracts.ts'
+  StandardConnectFeature,
+  StandardDisconnectFeature,
+  StandardEventsFeature,
+} from '@wallet-standard/features'
+import type { SolanaSignTransactionFeature } from '@solana/wallet-standard-features'
 import { getSignatureFromTransaction, getTransactionDecoder } from '@solana/transactions'
+import { getWallets } from '@wallet-standard/app'
+import { fromBase64, sameBytes } from '../shared/bytes.ts'
+import { read, save } from '../shared/storage.ts'
+import { Stopped } from './attempt.ts'
+import { isAddress, type Signable } from './contracts.ts'
 
 export type TradingWallet = WalletWithFeatures<
   StandardConnectFeature &
     SolanaSignTransactionFeature &
-    Partial<StandardEventsFeature & SolanaSignMessageFeature>
+    Partial<StandardEventsFeature & StandardDisconnectFeature>
 >
 export interface Connection {
   wallet: TradingWallet
   account: WalletAccount
-  auth?: { token: string; until: number }
+}
+// Whose order it is, and whether their wallet can read Solana's newest transactions.
+export interface Taker {
+  readonly address: string
+  readonly signsV1: boolean
 }
 export const signing = 'solana:signTransaction'
-// Everything Wyklo builds is a version 1 transaction, which some wallets can't read yet.
 export const signsV1 = (wallet: TradingWallet) =>
   !!wallet.features[signing].supportedTransactionVersions?.includes(1)
 export const needsV1 = 'Update this wallet or use another.'
-const decoder = getTransactionDecoder()
-const expired = () => Error('Price expired. Refresh to review a new price.')
 
-export async function signOrder(wallet: TradingWallet, account: WalletAccount, quote: Signable) {
-  if (Date.now() >= quote.expires) throw expired()
-  if (account.address !== quote.taker || !wallet.accounts.includes(account))
-    throw Error('Wallet changed. Connect again.')
+const mainnet = 'solana:mainnet'
+const usable = (account: WalletAccount) =>
+  account.chains.includes(mainnet) && account.features.includes(signing) && isAddress(account.address)
+
+// The one wallet this tab trades from. Any app that follows the Wallet Standard can be it.
+export function walletLink(changed: () => void) {
+  let current: (Connection & { taker: Taker }) | undefined
+  let unsubscribe: (() => void) | undefined
+
+  function use(wallet: TradingWallet, account?: WalletAccount) {
+    const taker = account && { address: account.address, signsV1: signsV1(wallet) }
+    current = taker && { wallet, account, taker }
+  }
+  function drop() {
+    unsubscribe?.()
+    current = unsubscribe = undefined
+    save('wallet', '')
+  }
+  const candidates = () =>
+    getWallets()
+      .get()
+      .filter(
+        (w): w is TradingWallet =>
+          w.chains.includes(mainnet) && signing in w.features && 'standard:connect' in w.features,
+      )
+  // When silent, only a wallet that already knows Wyklo connects, and it asks nothing.
+  async function connect(wallet: TradingWallet, silent = false) {
+    const { accounts } = await wallet.features['standard:connect'].connect({ silent })
+    const account = accounts.find(usable)
+    if (!account) throw Error('No account')
+    unsubscribe?.()
+    use(wallet, account)
+    // Follow the person when they switch accounts in the wallet itself.
+    unsubscribe = wallet.features['standard:events']?.on('change', ({ accounts: now }) => {
+      if (!now) return
+      const before = current?.account.address
+      use(wallet, now.find((a) => a.address === before && usable(a)) ?? now.find(usable))
+      if (current?.account.address !== before) changed()
+    })
+    save('wallet', wallet.name)
+    changed()
+  }
+  return {
+    candidates,
+    connect,
+    // Pick up where the last visit left off.
+    async reconnect() {
+      const name = read('wallet', '')
+      const wallet = name && candidates().find((w) => w.name === name)
+      if (wallet && !current) await connect(wallet, true).catch(() => {})
+    },
+    disconnect() {
+      const leave = current?.wallet.features['standard:disconnect']
+      drop()
+      changed()
+      void leave?.disconnect().catch(() => {})
+    },
+    get current() {
+      return current
+    },
+  }
+}
+
+const decoder = getTransactionDecoder()
+const expired = () => new Stopped('failed', 'That took a while, so the price expired.')
+const changedWallet = () => new Stopped('failed', 'The wallet changed. Try again.')
+
+export async function signOrder({ wallet, account }: Connection, quote: Signable) {
+  const connected = () => wallet.accounts.some((a) => a.address === account.address)
+  if (Date.now() >= quote.signBy) throw expired()
+  if (account.address !== quote.taker || !connected()) throw changedWallet()
   const transaction = fromBase64(quote.transaction)
   const before = decoder.decode(transaction)
   const signer = account.address as keyof typeof before.signatures
-  if (before.signatures[signer] !== null) throw Error('Unexpected signer. Nothing sent.')
+  if (before.signatures[signer] !== null) throw new Stopped('failed', 'Unexpected signer.')
   const [signed] = await wallet.features[signing].signTransaction({
     account,
-    chain: 'solana:mainnet',
+    chain: mainnet,
     transaction: transaction.slice(),
   })
   const bytes = signed.signedTransaction
   const after = decoder.decode(bytes)
   if (!after.signatures[signer] || !sameBytes(before.messageBytes, after.messageBytes))
-    throw Error('Order changed. Nothing sent.')
-  if (Date.now() >= quote.expires) throw expired()
-  if (!wallet.accounts.includes(account)) throw Error('Wallet changed. Nothing sent.')
-  // Sponsored orders may still need the fee payer's signature.
+    throw new Stopped('failed', 'The wallet changed the order.')
+  if (Date.now() >= quote.signBy) throw expired()
+  if (!connected()) throw changedWallet()
+  // A market maker pays for some orders, and only signs once it has this one.
   const signature = Object.values(after.signatures)[0] ? getSignatureFromTransaction(after) : undefined
   return { bytes, signature }
 }

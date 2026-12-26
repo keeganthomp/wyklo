@@ -36,7 +36,7 @@ export function paperHoldings(
 // Tie the balance snapshot to this view. Replacing the dialog contents drops it.
 const snapshots = new WeakMap<Element, Holding[]>()
 function holdingLabel({ symbol, units }: Holding) {
-  if (symbol === 'USD') return 'Cash'
+  if (symbol === 'USD') return units === undefined ? 'Cash' : 'USDC'
   return units === undefined ? symbol : quantity(symbol, units)
 }
 
@@ -45,8 +45,8 @@ export function holdingRows(holdings: Holding[]) {
     holdings,
     (row, i) =>
       `<div class="between"><span>${holdingLabel(row)}</span><span id="holding${i}"></span></div>` +
-      ('cost' in row && row.symbol !== 'USD'
-        ? `<div class="between"><span>Cost / Open P&L</span><span>${money(row.cost)} / <span id="profit${i}">—</span></span></div>`
+      (row.cost !== undefined && row.symbol !== 'USD'
+        ? `<div class="between"><span>Cost / Open P&L</span><span>${money(row.cost)} / <span id="profit${i}"></span></span></div>`
         : ''),
   )
 }

@@ -35,3 +35,9 @@ export function renderShell(html: string) {
       .replace('<!-- keypad -->', keypad),
   )
 }
+
+// The trading vault only appears on the homepage of a build that has it.
+export const renderHome = (html: string, instant: boolean) =>
+  renderIcons(html).replace(/<!--instant-->(.*?)<!--\/instant-->/s, (_, section) =>
+    instant ? section : '',
+  )

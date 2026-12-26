@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { attempt, patience, Stopped, Unreachable } from '../src/instant/attempt.ts'
+import { attempt, patience, Stopped, Unreachable } from '../src/trading/attempt.ts'
 import { testMoney } from '../src/instant/vault.ts'
 import { practiceVault } from '../src/instant/practice.ts'
 

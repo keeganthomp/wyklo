@@ -85,7 +85,7 @@ function run(t, fault = '', adjust) {
   stub(
     'node',
     `case "$*" in
-    "scripts/smoke-paper.mjs ${origin} ${candidate}") echo candidate >> events; [[ $FAULT != candidate ]] ;;
+    "scripts/smoke-paper.mjs ${origin} ${candidate}") echo candidate$([[ $LIVE_TRADING == false ]] || echo -live) >> events; [[ $FAULT != candidate ]] ;;
     "scripts/smoke-paper.mjs ${origin}") echo live >> events; [[ $FAULT != live ]] ;;
     *) exit 1 ;;
   esac`,
@@ -151,6 +151,17 @@ test('release restores the previous revision when the live smoke fails', { skip 
   assert.deepEqual(run(t, 'live'), ['push', 'candidate', 'promote', 'live', 'rollback'])
 })
 
+test('a service told to take real orders is checked as one', { skip }, (t) => {
+  const events = run(t, '', (states) => {
+    for (const state of Object.values(states)) {
+      const { env } = state.spec.template.spec.containers[0]
+      env[1].value = 'true'
+      env.push({ name: 'JUPITER_API_KEY', valueFrom: { secretKeyRef: { name: 'jupiter', key: '1' } } })
+    }
+  })
+  assert.deepEqual(events, ['push', 'candidate-live', 'promote', 'live'])
+})
+
 test('a configured Paper service accepts its optional public notification key', { skip }, (t) => {
   const events = run(t, '', (states) => {
     for (const state of Object.values(states))
@@ -200,6 +211,12 @@ for (const [name, change] of Object.entries({
   'exposed relay key': (_, spec) => spec.containers[0].env.push({ name: 'RELAY_KEY', value: 'plain' }),
   'exposed edge key': (_, spec) => (spec.containers[0].env[5] = { name: 'EDGE_KEY', value: 'plain' }),
   // Rooms are open to anyone, and their limits need to know who is asking.
+  'real orders without a key': (_, spec) => (spec.containers[0].env[1].value = 'true'),
+  'an order key without real orders': (_, spec) =>
+    spec.containers[0].env.push({
+      name: 'JUPITER_API_KEY',
+      valueFrom: { secretKeyRef: { name: 'jupiter', key: '1' } },
+    }),
   'missing edge key': (_, spec) => spec.containers[0].env.splice(5, 1),
   'stale tag': (_, __, traffic) => traffic.push({ tag: 'old', revisionName: previous }),
 })) {

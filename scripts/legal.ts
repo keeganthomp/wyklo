@@ -184,7 +184,7 @@ export const legal = [
       ],
       [
         'Real trading is off',
-        `${site} can’t trade real money today. The trading vault described on the homepage is still being built and isn’t available here. We’ll update these pages before that changes. Someone else’s copy of Wyklo may trade real money, with risks of its own, including mistakes in the code and transactions that can’t be undone.`,
+        `${site} can’t trade real money today. We’ll update these pages before that changes. Someone else’s copy of Wyklo may trade real money, with risks of its own, including mistakes in the code and transactions that can’t be undone.`,
       ],
       [
         'Not advice',

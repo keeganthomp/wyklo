@@ -522,7 +522,7 @@ on('settings', () => {
         'Show my trades',
         paperOnly
           ? 'Your private paper trade history.'
-          : 'Paper history or live fills from this tab. Only you see these.',
+          : 'Paper trades, or live ones from this visit. Only you see these.',
         settings.trades,
       ],
       ['grid', 'Grid lines', '', settings.grid],
@@ -662,6 +662,9 @@ if (entry.searchParams.get('alerts') === '1' && !entry.hash.startsWith(roomHash)
   history.replaceState(history.state, '', url)
   void ticket.alertAt(undefined, true)
 }
+const straightToLive = entry.searchParams.has('live')
+if (straightToLive) history.replaceState(history.state, '', '/app')
+ticket.resumeMode(straightToLive)
 setInterval(clock, 1000)
 
 const share = $('share')

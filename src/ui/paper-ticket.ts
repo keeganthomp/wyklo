@@ -4,7 +4,18 @@ import type { paperDraft } from '../trading/draft.ts'
 import { money, number, price, quantity } from '../shared/format.ts'
 import { $, active, setText } from './dom.ts'
 
-type Draft = ReturnType<typeof paperDraft>
+export type Draft = ReturnType<typeof paperDraft>
+// Said before a wallet is there, and while the Live ticket loads.
+export const promise = 'Your money stays in your wallet'
+// What real money puts on the button, and under the amount when it has something to say.
+export interface Face {
+  label: string
+  hint?: string
+  issue?: boolean
+  disabled?: boolean
+  busy?: boolean
+  done?: boolean
+}
 
 // Animate a visual copy only. The input, caret and quote always have the final
 // value, even if the next key arrives before this roll finishes.
@@ -87,7 +98,7 @@ export function paperTicket(preset: (pct: number) => void) {
   const label = $('amountLabel')
   const hint = $('unitEstimate')
 
-  return (draft: Draft, saved: boolean) => {
+  return (draft: Draft, saved: boolean, face?: Face) => {
     const { symbol, buy, fraction, available, error } = draft
     const disabled = !available || !Number.isFinite(draft.balance)
     const value = fraction ? groupDecimal(draft.text) : amount.value
@@ -100,15 +111,20 @@ export function paperTicket(preset: (pct: number) => void) {
     }
     const waiting = draft.empty
     const suffix = draft.isLimit ? (draft.resting ? ' at limit' : ' at market') : ''
-    setText(hint, waiting ? '' : error || '≈ ' + quantity(symbol, draft.quantity) + suffix)
+    // A wallet that isn't there yet has no size to talk about.
+    const quiet = waiting || (error && face?.hint)
+    setText(hint, quiet ? '' : error || '≈ ' + quantity(symbol, draft.quantity) + suffix)
     const info = $('amountHint')
     const funds = buy ? money(available) : quantity(symbol, available)
     const crossing = draft.isLimit && !draft.resting
     setText(
       info,
-      waiting ? funds + ' available' : error || '≈ ' + sizeHint(draft) + (crossing ? ' at market' : ''),
+      face?.hint ??
+        (waiting
+          ? funds + ' available'
+          : error || '≈ ' + sizeHint(draft) + (crossing ? ' at market' : '')),
     )
-    info.classList.toggle('issue', !!error && !waiting && !!available)
+    info.classList.toggle('issue', face?.hint ? !!face.issue : !!error && !waiting && !!available)
     setText($('availableLabel'), buy ? 'Buying power' : 'Available')
     setText(balance, funds)
     balance.disabled = disabled
@@ -117,8 +133,10 @@ export function paperTicket(preset: (pct: number) => void) {
       option.button.disabled = disabled
     }
     const submit = $('submit')
-    submit.disabled = !!error
-    setText(submit, (buy ? 'Buy ' : 'Sell ') + symbol + (draft.isLimit ? ' · Limit' : ''))
+    submit.disabled = face ? !!face.disabled : !!error
+    submit.setAttribute('aria-busy', String(!!face?.busy))
+    submit.classList.toggle('done', !!face?.done)
+    setText(submit, face?.label ?? (buy ? 'Buy ' : 'Sell ') + symbol + (draft.isLimit ? ' · Limit' : ''))
     summary(draft, saved)
   }
 }

@@ -46,7 +46,7 @@ function display(chart: Chart, q: Estimate | null | undefined, buy: boolean, has
     hide()
     setText($('get'), '—')
     setText($('fillPrice'), !hasAmount ? '—' : q === undefined ? 'Pricing…' : 'Unavailable')
-    setText(difference, hasAmount ? 'Review requests a fresh price.' : '')
+    setText(difference, '')
     return
   }
   guide.classList.toggle('sale', !buy)

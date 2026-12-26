@@ -29,8 +29,7 @@ export default {
     const url = new URL(request.url)
     const trading = url.pathname === '/api/trade'
     if (trading || url.pathname === '/api/room') {
-      // A server either has rooms or places real orders, never both.
-      if (trading === 'rooms' in env) return new Response(null, { status: 403 })
+      if (!(trading ? env.trading : env.rooms)) return new Response(null, { status: 403 })
       const site = request.headers.get('sec-fetch-site')
       const origin = request.headers.get('origin')
       if ((site && site !== 'same-origin') || (origin && origin !== url.origin))
@@ -39,10 +38,7 @@ export default {
       if (!isJson(request.headers)) return new Response(null, { status: 415 })
       try {
         const data = await input(request)
-        const result =
-          'rooms' in env
-            ? await env.rooms(data)
-            : await trade(env, data, request.headers.get('authorization'), ctx)
+        const result = trading ? await trade(env.trading!, data, ctx) : await env.rooms!(data)
         return Response.json(result, { headers: { 'cache-control': 'no-store' } })
       } catch (e) {
         if (e instanceof Response) return e

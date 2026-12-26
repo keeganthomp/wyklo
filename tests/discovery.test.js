@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { discover } from '../scripts/discovery.ts'
+import { renderHome } from '../scripts/shell.ts'
 import { studies } from '../src/chart/indicators.ts'
 import { parseChart } from '../src/chart/location.ts'
 import { assets, listed, marketPath, symbols } from '../src/market/assets.ts'
@@ -124,7 +125,10 @@ test('the notices name the version of every package they cover', async () => {
 })
 
 test('a reader without JavaScript gets the full list of markets and tools from the homepage and llms.txt', async () => {
-  const source = await readFile('src/home/index.html', 'utf8')
+  const home = await readFile('src/home/index.html', 'utf8')
+  assert.match(renderHome(home, true), /id="vault"/)
+  const source = renderHome(home, false)
+  assert.doesNotMatch(source, /vault/i)
   const built = { 'app.html': ['', ''], 'index.html': ['text/html', source] }
   discover(built, 'home.css', origin)
   const guide = built['llms.txt'][1]

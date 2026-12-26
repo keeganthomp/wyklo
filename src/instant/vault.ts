@@ -1,4 +1,5 @@
 import type { Ticker } from '../market/assets.ts'
+import type { Step } from '../trading/attempt.ts'
 
 // How much free test USDC a wallet gets at a time.
 export const testMoney = 1000
@@ -54,11 +55,4 @@ export interface Vault {
   trade(order: Order, step: Step): Promise<Account>
   // Whether the last thing sent went through. Rejects while that is still unknown.
   check(): Promise<{ landed: boolean; account: Account }>
-}
-
-export interface Step {
-  // Once aborted, a signature that arrives late must be thrown away, never sent.
-  signal: AbortSignal
-  // Call this just before sending. From then on the outcome can be unknown.
-  sent(): void
 }

@@ -1,10 +1,88 @@
-/* Paper and wallet tickets share input nodes and a single keypad. */
+/* Paper and real money share one ticket. */
 #amountBlock {
   display: contents;
 }
-#tradePanel:not(.paper) :is(#paperTypes, #amountInfo, #amountRoll),
-#tradePanel.paper #kind {
+/* Real orders fill at the market. The wallet takes the place of the other order type. */
+#tradePanel[data-live] #paperTypes,
+#wallet[hidden] {
   display: none;
+}
+#wallet {
+  margin-left: auto;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  gap: 4px;
+  font-size: var(--body);
+  background: var(--tint);
+}
+#wallet .i {
+  width: 14px;
+  color: var(--gray);
+}
+.walletRow {
+  height: 52px;
+  font-size: var(--lead);
+  text-decoration: none;
+}
+.walletRow img {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+#content button.lineitem.walletRow {
+  justify-content: flex-start;
+  gap: 12px;
+}
+/* Line the text up with the sheet's title, and let the highlight reach past it. */
+#content :is(.lineitem.walletRow, .total ~ .lineitem) {
+  width: auto;
+  margin-inline: -12px;
+}
+/* While an order is on its way, everything else on the ticket waits for it. */
+#tradePanel :is(#keypad, .orderOptions, #presets, #mode) {
+  transition: opacity var(--base);
+}
+#tradePanel[data-busy] :is(#keypad, .orderOptions, #presets, #mode) {
+  opacity: 0.35;
+  pointer-events: none;
+}
+#tradePanel[data-busy] #amountLabel {
+  pointer-events: none;
+}
+#submit {
+  position: relative;
+  overflow: hidden;
+}
+#tradePanel.paper #submit[aria-busy='true'] {
+  color: var(--ink);
+  background: var(--press);
+  pointer-events: none;
+}
+#tradePanel.paper #submit.done {
+  color: var(--bg);
+  background: var(--up);
+  pointer-events: none;
+}
+/* A slow sweep says it is working without counting down to anything. */
+#submit[aria-busy='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--press), transparent);
+  animation: sweep 1.4s ease-in-out infinite;
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #submit::before {
+    animation: none;
+  }
 }
 #tradePanel.paper {
   --amount-size: 60px;
@@ -289,13 +367,6 @@
 #breakdown {
   display: grid;
   gap: 10px;
-}
-#tradePanel:not(.paper) #breakdown {
-  gap: inherit;
-  grid-template-rows: repeat(3, minmax(19px, auto)) auto;
-}
-#tradePanel:not(.paper) #difference {
-  grid-row: 4;
 }
 #tradePanel.paper :is(#presets button, #submit) {
   transition:

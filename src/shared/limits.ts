@@ -87,13 +87,17 @@ export const traffic = {
   networkNewCharts: { burst: 30, everyMs: 60_000 },
   networkNewPages: { burst: 20, everyMs: 20 * 60_000 },
   networkPages: { burst: 300, everyMs: 20 },
+  // Real orders, and the balance and order checks around them.
+  networkOrders: { burst: 60, everyMs: 500 },
   networkBytesPerSecond: 1024 * 1024,
   // For everyone together.
   rooms: { burst: 500, everyMs: 2 },
   alerts: { burst: 12, everyMs: 200 },
+  orders: { burst: 200, everyMs: 10 },
   pages: { burst: 333, everyMs: 3 },
   openRequests: 64,
   openAlerts: 4,
+  openOrders: 128,
   priceStreams: 900,
   pageBytesPerSecond: 4 * 1024 * 1024,
   pageBurstSeconds: 2,

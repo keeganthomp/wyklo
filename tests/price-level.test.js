@@ -67,7 +67,9 @@ function page(t) {
           hasAttribute: (name) => attributes.has(name),
           getAttribute: (name) => attributes.get(name),
           setAttribute: (name, value) => attributes.set(name, value),
-          querySelector() {},
+          removeAttribute: (name) => attributes.delete(name),
+          toggleAttribute: (name, on) => (on ? attributes.set(name, '') : attributes.delete(name)),
+          querySelector: (selector) => (selector === 'span' ? get(id + '-span') : undefined),
           querySelectorAll: () =>
             id === 'presets'
               ? [25, 50, 75, 100].map((n) =>
@@ -175,6 +177,8 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   saved.set('wyklo:account', JSON.stringify({ funds: { BONK: 1e6 }, orders: [], history: [] }))
   const ticket = bindTicket(chart, market)
   saved.delete('wyklo:account')
+  // Remembering the mode is the one thing that switching it may save.
+  const written = () => [...saved.keys()].filter((key) => key !== 'wyklo:live').length
   const { default: pricing } = await import('../src/trading/size.ts')
   const sale = {
     expires: Date.now() + 5000,
@@ -291,22 +295,18 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
 
       get('side-0').onclick()
       get('mode').onclick()
-      await sheet.waitFor(() => assert.equal(get('submit').disabled, false))
+      await sheet.waitFor(() => assert.equal(get('submit').textContent, 'Connect wallet'))
       assert.equal(get('unitEstimate').textContent, '')
+      assert.match(get('amountHint').textContent, /stays in your wallet/)
+      // Nothing is priced for a wallet that isn't there.
       enter('amount', '11.00')
-      publish(estimate)
       tick(0.0000127)
-      assert.equal(get('orderPrice').textContent, '$0.000012700 · BONK')
+      assert.equal(get('orderPrice').textContent, '$0.000012700')
       delete market.quotes.BONK
       ticket.poll()
-      assert.equal(get('orderPrice').textContent, '— · BONK')
-      viewport.matches = false
-      tick(0.0000128)
-      ticket.poll()
-      assert.equal(get('orderPrice').textContent, '$0.000012400 · BONK')
-      assert.equal(get('fillPrice').textContent, '$0.000012340')
+      assert.equal(get('orderPrice').textContent, '—')
       assert.equal(get('amount').value, '11.00')
-      assert.equal(watcher.mock.callCount(), 2)
+      assert.equal(watcher.mock.callCount(), 1)
       viewport.matches = true
       get('mode').onclick()
       get('tradePanel').close()
@@ -338,7 +338,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(get('chartReadout').textContent, '')
       assert.equal(get('levelActions').hidden, true)
       assert.equal(!!get('dialog').open, false)
-      assert.equal(saved.size, 0)
+      assert.equal(written(), 0)
 
       chart.pinned = [2000, 0.000012345]
       levels.show(chart.pinned[1])
@@ -356,8 +356,8 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       chart.pinned = [2200, 0.000012345]
       get('mobileBuy').onclick()
       get('mode').onclick()
-      assert.equal(get('kind').getAttribute('aria-label'), 'Price trigger order type')
-      assert.equal(get('limit').value, '0.000012345')
+      assert.equal(get('limitLabel').hidden, true)
+      assert.equal(get('limit').value, '')
       get('mode').onclick()
       get('tradePanel').open = false
       chart.pinned = [2300, 0.000012346]
@@ -366,7 +366,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(get('limit').value, '0.000012346')
       get('tradePanel').close()
       chart.unpin()
-      assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')
+      assert.equal(get('limitLabel').hidden, true)
       assert.equal(get('limit').value, '')
 
       // Reuse the same listeners, ticket, alert module and underlying nodes.
@@ -405,9 +405,9 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
         assert.equal(get('tradePanel').open, false)
         assert.equal(get('dialog').open, false)
       }
-      assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')
+      assert.equal(get('limitLabel').hidden, true)
       assert.equal(get('limit').value, '')
-      assert.equal(saved.size, 0)
+      assert.equal(written(), 0)
       assert.equal(network.mock.callCount(), 0)
       market.quotes.BONK = { price: 0.00001234 }
     },
@@ -446,15 +446,15 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
         assert.ok(get('tradePanel').open)
         assert.equal(get('amount').value, '')
         assert.equal(get('limit').value, '')
-        assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')
+        assert.equal(get('limitLabel').hidden, true)
         const buy = /buy/i.test(button)
         assert.equal(get(buy ? 'side-0' : 'side-1').getAttribute('aria-pressed'), 'true')
         get('mode').onclick()
-        assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')
+        assert.equal(get('limitLabel').hidden, true)
         assert.equal(get('limit').value, '')
         get('mode').onclick()
         get('tradePanel').close()
-        assert.equal(get('kind').getAttribute('aria-label'), 'Market order type')
+        assert.equal(get('limitLabel').hidden, true)
         assert.equal(get('limit').value, '')
       }
       chart.selection.moving = true
@@ -465,7 +465,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       get('levelSell').onclick()
       assert.ok(!get('tradePanel').open)
       chart.selection = undefined
-      assert.equal(saved.size, 0)
+      assert.equal(written(), 0)
       assert.equal(network.mock.callCount(), 0)
     },
   )
@@ -473,8 +473,6 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   await t.test(
     'shared prices open a fresh private Paper limit and never switch trading modes',
     async (sheet) => {
-      const { default: live } = await import('../src/trading/live.ts')
-      const review = sheet.mock.method(live, 'openReview', () => {})
       const shareTrade = sheet.mock.fn()
       chart.room = { shareTrade }
       const panel = get('tradePanel')
@@ -494,7 +492,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       panel.close()
       ticket.sharedDraft(level)
       assert.equal(panel.open, true)
-      assert.equal(get('kind').getAttribute('aria-label'), 'Limit order type')
+      assert.equal(get('limitLabel').hidden, false)
       assert.equal(get('limit').value, '0.000012345')
       assert.equal(get('side-0').getAttribute('aria-pressed'), 'true')
       assert.equal(get('preset100').getAttribute('aria-pressed'), 'false')
@@ -512,9 +510,8 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(panel.open, false)
       assert.match(get('mode').getAttribute('aria-label'), /^Live/)
       assert.match(get('toast').textContent, /Switch to Paper/)
-      assert.equal(review.mock.callCount(), 0)
       assert.equal(shareTrade.mock.callCount(), 0)
-      assert.equal(saved.size, 0)
+      assert.equal(written(), 0)
       assert.equal(network.mock.callCount(), 0)
       get('mode').onclick()
       delete chart.room
@@ -528,7 +525,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   market.quotes.BONK.tickTime = Date.now()
   ticket.poll()
   assert.equal(get('target').value, '0.000012345')
-  assert.equal(saved.size, 0)
+  assert.equal(written(), 0)
   await get('createAlert').onclick()
   const persisted = new AlertStore()
   await persisted.reload()
@@ -539,7 +536,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   ])
 
   ticket.orderAt(level, false)
-  assert.equal(get('kind').getAttribute('aria-label'), 'Limit order type')
+  assert.equal(get('limitLabel').hidden, false)
   assert.equal(get('limit').value, '0.000012345')
   assert.equal(get('side-1').getAttribute('aria-pressed'), 'true')
   assert.equal(get('keypad').getAttribute('aria-label'), 'Amount keypad')
@@ -557,31 +554,10 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   ticket.switchMarket('BTC')
   ticket.orderAt(45321.005, true)
   assert.match(get('mode').getAttribute('aria-label'), /^Live/)
-  assert.equal(get('kind').getAttribute('aria-label'), 'Price trigger order type')
-  assert.equal(get('limit').value, '45,321.01')
-  assert.equal(get('submit').textContent, 'Review price trigger')
-  assert.equal(get('amount').value, '')
-  await t.test('grouping is display-only for a Live price trigger', async (sheet) => {
-    const { default: live } = await import('../src/trading/live.ts')
-    const review = sheet.mock.method(live, 'openReview', () => {})
-    market.quotes.BTC = { price: 47000, tickTime: Date.now() }
-    enter('amount', '2345.67')
-    assert.equal(get('amount').value, '2,345.67')
-    get('submit').onclick()
-    assert.equal(review.mock.callCount(), 1)
-    const [draft] = review.mock.calls[0].arguments
-    assert.equal(draft.target, 45321.01)
-    assert.equal(draft.dollars, 2345.67)
-    assert.equal(draft.fast, false)
-    assert.equal(network.mock.callCount(), 0)
-  })
-  assert.equal(saved.size, 1)
+  assert.equal(get('tradePanel').open, false)
+  assert.match(get('toast').textContent, /only in Paper/)
+  assert.equal(written(), 1)
 
-  get('tradePanel').close()
-  const pending = 'wyklo:execution:' + '1'.repeat(32)
-  saved.set(pending, JSON.stringify({ id: 'uncertain', at: Date.now() }))
-  ticket.orderAt(98765, false)
-  assert.equal(get('submit').textContent, 'Check previous order')
   get('tradePanel').close()
   market.quotes.BTC = { price: 47000, tickTime: Date.now() }
   chart.pinned = [4000, 47500.005]
@@ -606,7 +582,6 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
 
   const storedAccount = () => JSON.parse(saved.get('wyklo:account'))
   await t.test('Paper order shortcuts follow fills and cancel only the selected order', () => {
-    saved.delete(pending)
     chart.unpin()
     get('mode').onclick()
     chart.sym = market.symbol = 'BONK'

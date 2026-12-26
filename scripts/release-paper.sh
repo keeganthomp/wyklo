@@ -40,12 +40,15 @@ snapshot() {
         def alerts: any(.name == "ALERTS_PUBLIC_KEY" and .valueFrom == null and
           (.value | type == "string" and length == 87 and test("^B[A-Za-z0-9_-]{86}$")));
         def relay: any(.name == "RELAY_KEY");
+        def live: any(.name == "LIVE_TRADING" and .value == "true");
         # Unused since rooms opened to everyone. Delete it from the service, then here.
         def oldHosts: any(.name == "ROOM_HOST_HASHES");
-        (length == 6 + (if alerts then 1 else 0 end) + (if oldHosts then 1 else 0 end) + (if relay then 1 else 0 end)) and
+        (length == 6 + (if alerts then 1 else 0 end) + (if oldHosts then 1 else 0 end) + (if relay then 1 else 0 end) +
+          (if live then 1 else 0 end)) and
         ((relay | not) or pinned("RELAY_KEY")) and
         any(.name == "ROOM_STORE" and .value == "firestore") and
-        any(.name == "LIVE_TRADING" and .value == "false") and
+        # Real orders are an explicit choice, and need a key of their own.
+        (if live then pinned("JUPITER_API_KEY") else any(.name == "LIVE_TRADING" and .value == "false") end) and
         # Room limits need to know who is asking, and only Cloudflare can say.
         pinned("EDGE_KEY") and
         pinned("ROOM_SIGNING_KEY") and pinned("HELIUS_API_KEY") and pinned("BIRDEYE_API_KEY"))
@@ -65,6 +68,10 @@ verify() {
 current_main
 previous=$(snapshot)
 [[ "$previous" =~ ^wyklo-[a-z0-9-]+$ && "$previous" != "$revision" ]]
+# The new release must trade, or not, exactly as the service says.
+LIVE_TRADING=$(service describe --format=json |
+  jq -er '.spec.template.spec.containers[0].env[] | select(.name == "LIVE_TRADING") | .value')
+export LIVE_TRADING
 gcloud auth configure-docker "$registry" --quiet
 docker tag wyklo:release "$tag"
 docker push "$tag" | tee "$RUNNER_TEMP/paper-push.log"

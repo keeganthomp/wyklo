@@ -213,14 +213,6 @@
   background: linear-gradient(90deg, transparent, var(--press), transparent);
   animation: sweep 1.4s ease-in-out infinite;
 }
-@keyframes sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(100%);
-  }
-}
 /* While something is on its way, the amount belongs to it. */
 .instant[data-busy] :is(.keys, .sides, .max),
 #dialog:has(.instant[data-busy]) .mode {

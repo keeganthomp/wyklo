@@ -5,6 +5,8 @@ import { relay, relayedRooms } from './relay.ts'
 import worker from '../worker/index.ts'
 import { createAppServer } from './http.ts'
 import { postgres } from './postgres.ts'
+import { firestoreClaims } from './claims.ts'
+import { sqlClaims } from '../worker/claims.ts'
 import { alertApi } from './alert-api.ts'
 import { feedbackApi, feedbackStore } from './feedback.ts'
 import { marketData } from './market/index.ts'
@@ -22,13 +24,14 @@ async function start() {
     process.env
   const liveTrading = LIVE_TRADING === 'true'
   if (process.env.ROOM_STORE === 'firestore') {
-    // No upgrade to Live is possible in this mode, even with a mistaken env change.
     const emulator = process.env.FIRESTORE_EMULATOR_HOST
     if (
-      (LIVE_TRADING && LIVE_TRADING !== 'false') ||
+      !['true', 'false', undefined].includes(LIVE_TRADING) ||
+      // A key without trading is a mistake, and trading needs a key and visitors it can tell apart.
+      liveTrading !== !!JUPITER_API_KEY?.trim() ||
+      (liveTrading && !process.env.EDGE_KEY) ||
       INSTANCE_CONNECTION_NAME ||
       DB_USER ||
-      JUPITER_API_KEY ||
       process.env.VAPID_PRIVATE_KEY ||
       process.env.ALERT_MONITOR ||
       (emulator && (process.env.K_SERVICE || !/^127\.0\.0\.1:\d+$/.test(emulator)))
@@ -66,9 +69,17 @@ async function start() {
         })
       : undefined
     const feedback = feedbackApi(async (id, message) => feedbackStore(await database())(id, message))
+    // Orders are rare, so open the store with the first one, like everything else here.
+    const trading = liveTrading
+      ? {
+          claims: firestoreClaims(database),
+          JUPITER_API_KEY,
+          HELIUS_API_KEY,
+        }
+      : undefined
     const server = createAppServer(
       worker,
-      { rooms },
+      { rooms, trading },
       { alerts, feedback, market, edgeKey, network: emulator && 'local' },
     )
     server.listen(Number(PORT || 8080), emulator ? '127.0.0.1' : '0.0.0.0')
@@ -107,11 +118,10 @@ async function start() {
       '-c search_path=pg_catalog,wyklo -c statement_timeout=5000 -c lock_timeout=2500 -c idle_in_transaction_session_timeout=10000',
   })
   pool.on('error', () => console.error('Idle database connection lost'))
-  const env = { DB: postgres(pool), JUPITER_API_KEY, HELIUS_API_KEY }
-  const server = createAppServer(worker, env, {
-    liveTrading,
-    market,
-  })
+  const trading = liveTrading
+    ? { claims: sqlClaims(postgres(pool)), JUPITER_API_KEY, HELIUS_API_KEY }
+    : undefined
+  const server = createAppServer(worker, { trading }, { market })
   server.listen(Number(PORT || 8080), '0.0.0.0')
   process.once('SIGTERM', () => {
     endStreams(server)
