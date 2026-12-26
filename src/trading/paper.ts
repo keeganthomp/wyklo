@@ -1,5 +1,6 @@
 import { isObject, isPositive } from '../shared/checks.ts'
 import { assets, checkPricePrecision, isTicker, type Ticker, type Currency } from '../market/assets.ts'
+import { money, quantity } from '../shared/format.ts'
 import { isTime } from '../market/timeline.ts'
 
 export interface PaperOrder {
@@ -189,7 +190,10 @@ export function paperSize(buy: boolean, dollars: number, price: number, balance:
 export function paperDebit(unit: Currency, amount: number, balance: number) {
   if (!isPositive(amount)) throw Error('Invalid order')
   if (amount > balance) {
-    if (!balance || remainder(amount, balance)) throw Error('Insufficient ' + unit + ' balance')
+    if (!balance || remainder(amount, balance)) {
+      const funds = unit === 'USD' ? money(balance) : quantity(unit, balance)
+      throw Error('Only ' + funds + ' available')
+    }
     return balance
   }
   return amount

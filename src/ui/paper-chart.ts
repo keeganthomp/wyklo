@@ -1,10 +1,18 @@
 import type { Chart } from '../chart/chart.ts'
 import type { Ticker } from '../market/assets.ts'
-import { clamp, levelInput, money, number, price, quantity } from '../shared/format.ts'
+import { clamp, levelInput, money, number, price, quantity, size } from '../shared/format.ts'
 import { paperPosition, type PaperAccount, type PaperOrder } from '../trading/paper.ts'
 import { limitBook, limitSlots } from './paper-levels.ts'
 import { $, moveY, setText } from './dom.ts'
 
+// What a finished order did, paper or live.
+export interface Fill {
+  symbol: Ticker
+  buy: boolean
+  units: number
+  price: number
+  at: number
+}
 interface Actions {
   edit(order: PaperOrder, price?: string): void
   orders(orders: PaperOrder[]): void
@@ -216,12 +224,12 @@ export function paperChart(chart: Chart, actions: Actions) {
       }
       paint()
     },
-    filled(trade: PaperAccount['history'][number]) {
+    filled(trade: Fill) {
       if (trade.symbol !== symbol) return false
       clearFill()
-      fill = trade.mark
-      const units = quantity(symbol, trade.buy ? trade.receive : trade.amount)
-      setText(receipt.button, (trade.buy ? 'Bought ' : 'Sold ') + units + ' at ' + price(symbol, fill))
+      fill = trade.price
+      const what = (trade.buy ? 'Bought ' : 'Sold ') + size(symbol, trade.units)
+      setText(receipt.button, what + ' at ' + price(symbol, fill))
       receipt.line.dataset.side = trade.buy ? 'buy' : 'sell'
       paint()
       expiry = setTimeout(() => {

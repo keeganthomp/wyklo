@@ -21,6 +21,11 @@ export function quantity(sym: Ticker, value: number) {
   const text = number(tiny ? min : value, digits).replace(/\.?0+$/, '')
   return (tiny ? '< ' : '') + text + ' ' + sym
 }
+// The same, short enough to read at a glance. Tiny positions keep every digit.
+export function size(sym: Ticker, value: number) {
+  if (value < 0.0001) return quantity(sym, value)
+  return number(value, value >= 1 ? 4 : 6).replace(/\.?0+$/, '') + ' ' + sym
+}
 // Format first so half ticks and tiny assets use exactly the displayed price.
 export function levelInput(sym: Ticker, value: number) {
   const digits = assets[sym].digits

@@ -109,7 +109,7 @@ export function submitOnce(
       finish(q.taker, entry)
       throw new Stopped(
         'failed',
-        result.status === 'Repeated' ? 'You just placed this same order.' : 'The order was turned down.',
+        result.status === 'Repeated' ? 'You just placed this order.' : 'The order was turned down.',
       )
     }
     if (result.status === 'Unconfirmed' || !matches(entry, result.signature))

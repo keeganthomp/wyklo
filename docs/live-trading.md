@@ -7,7 +7,7 @@ How people trade real money from their own wallet, and how an order is signed, s
 1. Tap **Paper** in the ticket to switch to **Live**. Wyklo remembers the choice.
 2. Tap **Connect wallet**. Any wallet that follows the [Wallet Standard](https://github.com/wallet-standard/wallet-standard) works. With one installed it opens right away, and with more Wyklo lists them. On a phone, where wallets are apps, Wyklo opens inside the wallet instead. The next visit connects without asking.
 3. Enter dollars and tap **Buy** or **Sell**. The ticket already holds a price for that size, so the wallet opens at once.
-4. Approve in the wallet. The button follows the order and ends on what was bought or sold.
+4. Approve in the wallet. The button follows the order and ends on what was bought or sold, then the chart marks it at its price.
 
 One button does everything, and always names the next step. [live-ticket.ts](../src/ui/live-ticket.ts) holds its states. Closing the ticket cancels, unless the order is already on its way.
 
@@ -45,7 +45,7 @@ After an unknown, the ticket keeps asking the server, also after a reload. The s
 
 ## The wallet's portfolio
 
-Portfolio shows the connected wallet's USDC and tradable tokens at recent prices. Cost and open P&L come from orders placed in this browser, and appear only while the amounts match. Transfers and trades made elsewhere hide them. It is not a tax record.
+Portfolio shows the connected wallet's USDC and tradable tokens at recent prices. Cost and open P&L come from orders placed in this browser, and appear only while the amounts match. Transfers and trades made elsewhere hide them. It is not a tax record. Orders placed since the page opened are listed below, each linked to its transaction on Solscan.
 
 ## Switch it on
 

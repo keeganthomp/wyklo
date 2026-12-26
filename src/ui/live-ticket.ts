@@ -2,7 +2,7 @@ import { getWallets } from '@wallet-standard/app'
 import type { Trade } from '../rooms/protocol.ts'
 import type { Balances, Order, Receipt } from '../trading/contracts.ts'
 import { type Ticker, tradable } from '../market/assets.ts'
-import { money, quantity } from '../shared/format.ts'
+import { money, size } from '../shared/format.ts'
 import { HttpError } from '../shared/api.ts'
 import { keys } from '../shared/keys.ts'
 import { patience, Stopped, wait } from '../trading/attempt.ts'
@@ -16,6 +16,7 @@ import { type TradingWallet, walletLink } from '../trading/wallet.ts'
 import { close, dialog, dismiss, item, modal, notify, tradePanel } from './dialogs.ts'
 import { $, on, rows, touchQuery } from './dom.ts'
 import { holdingRows, updateHoldings } from './holdings.ts'
+import type { Fill } from './paper-chart.ts'
 import { type Draft, type Face, promise } from './ticket-view.ts'
 
 type Phase = 'idle' | 'connecting' | 'wallet' | 'sent' | 'done' | 'checking' | 'unsure'
@@ -27,6 +28,17 @@ interface Ticket {
   // Start over with an empty amount.
   clear(): void
   filled(trade: Trade): void
+  // Mark it on the chart, or say so when there is no room to.
+  showFill(fill: Fill, message: string): void
+  // Carry on with practice money.
+  paper(): void
+}
+interface Done {
+  trade: Trade
+  // What was bought or sold, and the most that is known about its size.
+  what: string
+  signature?: string
+  fill?: Fill
 }
 
 // Kept back when selling all SOL, so the wallet can still pay network fees.
@@ -76,30 +88,34 @@ export function liveTicket(ticket: Ticket) {
   let trouble: 'unreadable' | 'barred' | undefined
   let cancel: AbortController | undefined
   let reads = 0
-  const fills = new Map<string, Trade[]>()
+  const fills = new Map<string, Done[]>()
+  let drawn = ''
   const link = walletLink(() => {
     held = undefined
     // Anything still waiting for the last wallet's signature is over.
     if (phase === 'wallet') cancel?.abort()
-    if (dialog.open && dialog.dataset.view === 'wallet') close()
     void refresh()
   })
   const address = () => link.current?.taker.address
   const busy = () => phase !== 'idle' && phase !== 'unsure'
 
+  function changed() {
+    ticket.changed()
+    if (walletOpen() && drawn !== walletState()) portfolio()
+  }
   function go(next: Phase, text = '', issue = '') {
     phase = next
     label = text
     problem = issue
     settle(busy(), next !== 'connecting' && !!$('amount').value)
-    ticket.changed()
+    changed()
   }
 
   async function refresh() {
     const owner = address()
     const read = ++reads
     trouble = undefined
-    ticket.changed()
+    changed()
     if (!owner) return
     try {
       const next = await readBalances(owner)
@@ -109,7 +125,7 @@ export function liveTicket(ticket: Ticket) {
       if (e instanceof HttpError && e.status === 451) trouble = 'barred'
       else if (!held) trouble = 'unreadable'
     }
-    if (read === reads) ticket.changed()
+    if (read === reads) changed()
   }
 
   // The same shape as a paper account, so one ticket can size an order from either.
@@ -135,19 +151,21 @@ export function liveTicket(ticket: Ticket) {
     if (phase === 'unsure')
       return { label: 'I checked my wallet', hint: 'Is your last order in your wallet’s activity?' }
     if (phase === 'checking')
-      return { label: 'Checking your order', hint: 'This one is slow.', busy: true }
+      return { label: 'Checking your order', hint: 'Sent. Making sure it went through.', busy: true }
     if (phase === 'connecting') return { label, hint: promise, busy: true }
     if (phase === 'done') return { label, hint: agreedTo, done: true }
     if (phase !== 'idle') return { label, hint: agreedTo, busy: true }
     if (!tradable(symbol))
-      return { label: 'Buy ' + symbol, hint: symbol + ' is only in Paper for now', disabled: true }
+      return { label: 'Switch to Paper', hint: symbol + ' is only in Paper for now' }
     if (!address()) return { label: 'Connect wallet', hint: problem || promise }
     if (trouble === 'unreadable') return { label: 'Try again', hint: 'Couldn’t read your balance' }
     if (trouble)
       return { label: 'Buy ' + symbol, hint: 'This wallet can’t trade on Wyklo', disabled: true }
     const action = (buy ? 'Buy ' : 'Sell ') + symbol
     if (!held) return { label: action, hint: 'Reading your balance', disabled: true }
-    if (problem) return { label: action, hint: problem, issue: true, disabled: !!error }
+    // Changing your mind isn't an error.
+    if (problem)
+      return { label: action, hint: problem, issue: problem !== reasons.canceled, disabled: !!error }
     if (buy && !draft.available)
       return { label: action, hint: 'Add USDC to your wallet to buy', disabled: true }
     if (error) return { label: action, hint: empty ? undefined : error, issue: !empty, disabled: true }
@@ -161,14 +179,22 @@ export function liveTicket(ticket: Ticket) {
     return { label: action }
   }
 
-  function received(order: Order, receipt: Receipt) {
+  function done(order: Order, receipt: Receipt): Done {
+    const { symbol, buy, dollars } = order
+    const { signature } = receipt
     const { input, output } = amountsOf(receipt)
-    const units = Number(order.buy ? output : input) / 10 ** decimalsOf(order.symbol)
-    return units > 0 ? quantity(order.symbol, Number(units.toPrecision(5))) : order.symbol
+    const units = Number(buy ? output : input) / 10 ** decimalsOf(symbol)
+    const paid = Number(buy ? input : output) / 10 ** decimalsOf('USD')
+    const at = Date.now()
+    const trade = { symbol, buy, dollars, at, paper: false }
+    if (!(units > 0 && paid > 0)) return { trade, signature, what: symbol }
+    const fill = { symbol, buy, units, price: paid / units, at }
+    return { trade, signature, what: size(symbol, units), fill }
   }
-  // Show it on the button for a moment, then leave the chart with its new marker.
-  async function finish(owner: string, trade: Trade, what: string) {
-    fills.set(owner, [trade, ...(fills.get(owner) ?? [])].slice(0, 200))
+  // Show it on the button for a moment, then on the chart.
+  async function finish(owner: string, order: Done) {
+    const { trade, what, fill } = order
+    fills.set(owner, [order, ...(fills.get(owner) ?? [])].slice(0, 200))
     ticket.filled(trade)
     void refresh()
     // The balance can trail the trade by a moment.
@@ -177,13 +203,14 @@ export function liveTicket(ticket: Ticket) {
     if (!tradePanel.open || tradePanel.inert) {
       go('idle')
       ticket.clear()
-      return notify(text)
+      return fill ? ticket.showFill(fill, text) : notify(text)
     }
     go('done', text)
     await wait(1100)
     await dismiss(tradePanel)
     go('idle')
     ticket.clear()
+    if (fill) ticket.showFill({ ...fill, at: Date.now() }, text)
   }
 
   async function place(order: Order, prepared?: PreparedOrder, shown?: Estimate | null) {
@@ -202,8 +229,7 @@ export function liveTicket(ticket: Ticket) {
         sent: () => go('sent', side(buy) + symbol),
         cancel: cancel.signal,
       })
-      const trade = { symbol, buy, dollars, at: Date.now(), paper: false }
-      await finish(owner, trade, received(order, receipt))
+      await finish(owner, done(order, receipt))
     } catch (e) {
       const reason = e instanceof Stopped ? e.reason : 'failed'
       if (reason === 'unknown') return void follow({ symbol, buy, dollars })
@@ -221,7 +247,8 @@ export function liveTicket(ticket: Ticket) {
     const state = await settled(owner, entry, reviewed)
     if (state === 'confirmed' && order) {
       const trade = { ...order, at: entry.at, paper: false }
-      return finish(owner, trade, money(order.dollars) + ' of ' + order.symbol)
+      const what = money(order.dollars) + ' of ' + order.symbol
+      return finish(owner, { trade, what, signature: entry.signature })
     }
     void refresh()
     if (state === undefined) return go('unsure')
@@ -240,9 +267,10 @@ export function liveTicket(ticket: Ticket) {
   }
 
   async function connect(wallet: TradingWallet) {
-    close()
     const { signal } = (cancel = new AbortController())
     go('connecting', 'Check your wallet')
+    if (tradePanel.open) close()
+    else if (!walletOpen()) portfolio()
     // A wallet that is closed instead of answered may never say so.
     const given = new Promise<never>((_, reject) => {
       const late = setTimeout(reject, patience.wallet)
@@ -255,7 +283,10 @@ export function liveTicket(ticket: Ticket) {
       go('idle', '', address() ? '' : 'Not connected. Try again when you’re ready.')
     }
   }
+  // Beside the ticket, or in place of the portfolio.
+  const sheet = () => (tradePanel.open ? 'wallet' : 'portfolio')
   function choose() {
+    if (phase === 'connecting') return
     const found = link.candidates()
     if (found.length === 1 && !address()) return void connect(found[0])
     if (!found.length) return install()
@@ -265,6 +296,7 @@ export function liveTicket(ticket: Ticket) {
         found,
         (_, i) => `<button class="lineitem walletRow" id="wallet${i}"><img alt="" /></button>`,
       ),
+      sheet(),
     )
     found.forEach((wallet, i) => {
       // A wallet names and draws itself, so neither can be trusted as markup.
@@ -296,6 +328,7 @@ export function liveTicket(ticket: Ticket) {
           `<a class="lineitem walletRow" href="${href}" rel="noreferrer" ${phone ? '' : 'target="_blank"'}>${name}</a>`,
       ) +
         `<p>${phone ? 'Wyklo opens inside the app, ready to trade.' : 'Already have one? Turn it on for this site, then reload.'}</p>`,
+      sheet(),
     )
   }
   // A wallet can finish loading after the page asks for it.
@@ -304,31 +337,69 @@ export function liveTicket(ticket: Ticket) {
     if (dialog.open && ['choose', 'get', 'open'].includes(dialog.dataset.view ?? '')) choose()
   })
 
+  // Everything the portfolio shows follows from this, so it is drawn again only when this changes.
+  const walletState = () => JSON.stringify([address(), held, trouble, phase, problem])
+  const walletOpen = () =>
+    dialog.open && !dialog.inert && ['portfolio', 'wallet'].includes(dialog.dataset.view ?? '')
   function portfolio() {
+    drawn = walletState()
     const owner = address()
-    if (!owner) return choose()
-    if (!held) {
-      void refresh()
-      return notify('Reading your balance')
-    }
+    if (!owner || !held) return emptyPortfolio(!!owner)
     const list = holdings(owner, held, ticket.mark)
     modal(
       'Wallet · ' + short(owner),
-      `<div class="total"><h2 id="portfolioTotal"></h2></div>${holdingRows(list)}` +
-        item('Use another wallet', '', 'id="changeWallet"') +
+      `<div class="total"><h2 id="portfolioTotal"></h2></div>${holdingRows(list)}${visit(owner)}` +
+        (link.candidates().length > 1 ? item('Use another wallet', '', 'id="changeWallet"') : '') +
         item('Disconnect', '', 'id="disconnect"'),
       'portfolio',
     )
     updateHoldings(list)
-    on('changeWallet', choose)
-    on('disconnect', () => {
-      close()
-      link.disconnect()
+    if ($('changeWallet')) on('changeWallet', choose)
+    on('disconnect', disconnect)
+  }
+  // Until there is a balance to show, say what is missing and offer the way to it.
+  function emptyPortfolio(connected: boolean) {
+    const waiting = phase === 'connecting'
+    const [text, step, act] = !connected
+      ? [problem || 'See what your wallet holds and what it’s worth.', 'Connect wallet', choose]
+      : trouble === 'barred'
+        ? ['This wallet can’t trade on Wyklo.', 'Disconnect', disconnect]
+        : trouble
+          ? ['Couldn’t read your balance.', 'Try again', () => void refresh()]
+          : []
+    modal(
+      'Portfolio',
+      text
+        ? `<p>${text}</p><button id="walletStep" class="primary" aria-busy="${waiting}">${waiting ? 'Check your wallet' : step}</button>`
+        : '<div class="total" role="status" aria-label="Reading your balance"><h2></h2></div>',
+      'portfolio',
+    )
+    if (act) on('walletStep', act)
+  }
+  function disconnect() {
+    close()
+    problem = ''
+    link.disconnect()
+    notify('Wallet disconnected')
+  }
+  // Orders placed since the page opened, each with its record on Solana.
+  function visit(owner: string) {
+    const orders = fills.get(owner)
+    if (!orders) return ''
+    const list = rows(orders, ({ trade, what, signature }) => {
+      const text = `<span>${side(trade.buy, true)}${what}</span><span>${money(trade.dollars)}</span>`
+      return signature
+        ? `<a class="between" href="https://solscan.io/tx/${encodeURIComponent(signature)}" target="_blank" rel="noreferrer" title="View on Solscan">${text}</a>`
+        : `<div class="between">${text}</div>`
     })
+    return '<h3>This visit</h3>' + list
   }
 
   void link.reconnect()
   if (outstanding()) void follow()
+  dialog.addEventListener('close', () => {
+    if (!dialog.open && !tradePanel.open && phase === 'connecting') cancel?.abort()
+  })
   // Closing the ticket is a no, unless the order is already on its way.
   tradePanel.addEventListener('close', () => {
     if (!tradePanel.open) cancel?.abort()
@@ -338,21 +409,26 @@ export function liveTicket(ticket: Ticket) {
     sellable,
     face,
     busy,
-    portfolio,
+    portfolio() {
+      if (!busy()) problem = ''
+      void refresh()
+      portfolio()
+    },
     place,
     refresh,
     stop: () => cancel?.abort(),
     // A new amount or a new visit leaves the last problem behind.
     forget: () => (problem = ''),
     taker: () => link.current?.taker,
-    history: () => fills.get(address() ?? '') ?? [],
+    history: () => (fills.get(address() ?? '') ?? []).map(({ trade }) => trade),
     wallet: () => (address() ? short(address()!) : ''),
     // The one button. True once all that is left is to place the order.
-    press() {
+    press(symbol: Ticker) {
       if (busy()) return false
       // Trying again puts the estimate back in place of what went wrong.
       if (problem) go('idle')
       if (phase === 'unsure') void follow(undefined, true)
+      else if (!tradable(symbol)) ticket.paper()
       else if (!address()) choose()
       else if (trouble === 'unreadable') void refresh()
       else return true

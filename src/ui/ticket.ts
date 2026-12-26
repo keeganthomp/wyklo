@@ -2,11 +2,11 @@ import type { instantPanel } from '../instant/panel.ts'
 import type { liveTicket } from './live-ticket.ts'
 import type Pricing from './pricing.ts'
 import type Alerts from './alerts.ts'
-import type { paperChart } from './paper-chart.ts'
+import type { Fill, paperChart } from './paper-chart.ts'
 import type { Chart } from '../chart/chart.ts'
 import type { Estimate } from '../trading/orders.ts'
 import type { Trade } from '../rooms/protocol.ts'
-import { assetName, assets, type Ticker } from '../market/assets.ts'
+import { assetName, assets, tradable, type Ticker } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
 import { money, levelInput, number, price, errorText } from '../shared/format.ts'
 import { orderPrefix, read, save, storageKey } from '../shared/storage.ts'
@@ -66,7 +66,8 @@ export function bindTicket(chart: Chart, market: Market) {
   let paper = true
   let layer: ReturnType<typeof paperChart> | undefined
   let layerState: 'idle' | 'loading' | 'failed' = 'idle'
-  let pendingFill: (typeof account.history)[number] | undefined
+  // A fill to show once the layer has loaded, and what to say if the chart can't.
+  let pendingFill: { fill: Fill; message: string } | undefined
   let editing: PaperOrder | undefined
   function edit(order: PaperOrder, target?: string) {
     if (!paper || !account.orders.includes(order) || dialog.inert) return
@@ -87,9 +88,8 @@ export function bindTicket(chart: Chart, market: Market) {
     if (
       layer ||
       layerState !== 'idle' ||
-      !paper ||
       !chart.W ||
-      (!account.orders.length && !account.funds[market.symbol])
+      (!pendingFill && (!paper || (!account.orders.length && !account.funds[market.symbol])))
     )
       return
     layerState = 'loading'
@@ -108,21 +108,12 @@ export function bindTicket(chart: Chart, market: Market) {
         })
         layerState = 'idle'
         syncLayer()
-        if (
-          paper &&
-          pendingFill &&
-          pendingFill === account.history[0] &&
-          (Date.now() - pendingFill.at >= 2000 || !layer.filled(pendingFill))
-        )
-          notify('Paper order filled')
+        if (pendingFill && (Date.now() - pendingFill.fill.at >= 2000 || !layer.filled(pendingFill.fill)))
+          notify(pendingFill.message)
         pendingFill = undefined
       })
       .catch(() => {
-        notify(
-          pendingFill
-            ? 'Paper order filled. Check Portfolio.'
-            : 'Chart controls unavailable. Use Portfolio.',
-        )
+        notify(pendingFill?.message ?? 'Chart controls unavailable. Use Portfolio.')
         layerState = 'failed'
         pendingFill = undefined
       })
@@ -138,6 +129,23 @@ export function bindTicket(chart: Chart, market: Market) {
     }
   }
   syncOrders()
+  // Mark a finished order at its price, or say so when the chart is covered or shows another market.
+  function showFill(fill: Fill, message: string) {
+    const clear =
+      fill.symbol === market.symbol &&
+      (!tradePanel.open || tradePanel.inert) &&
+      !dialog.open &&
+      !watchPanel.open &&
+      $('tools').inert
+    if (!clear) return notify(message)
+    if (layer) {
+      if (!layer.filled(fill)) notify(message)
+      return
+    }
+    if (layerState === 'failed') return notify(message)
+    pendingFill = { fill, message }
+    loadLayer()
+  }
   function fillsChanged() {
     if (chart.opts.trades) chart.refreshTrades()
   }
@@ -235,6 +243,8 @@ export function bindTicket(chart: Chart, market: Market) {
       },
       clear: resetAmount,
       filled,
+      showFill,
+      paper: () => setMode(true),
     }))
   const solPrice = () => fresh(quote('SOL'))
   function buildOrder() {
@@ -254,6 +264,10 @@ export function bindTicket(chart: Chart, market: Market) {
   const showDraft = ticketView(preset)
   const details = $('paperDetails')
   on('amountInfo', () => showPanel(details))
+  // The next key belongs to the amount again.
+  details.addEventListener('close', () => {
+    if (tradePanel.open && !tradePanel.inert) focusAmount()
+  })
   function closeDetails() {
     if (details.open) details.close()
   }
@@ -271,7 +285,7 @@ export function bindTicket(chart: Chart, market: Market) {
   function updateQuote() {
     if (
       !pricing ||
-      (!paper && (!live || live.busy())) ||
+      (!paper && (!live || live.busy() || !tradable(market.symbol))) ||
       !tradePanel.open ||
       tradePanel.inert ||
       dialog.open ||
@@ -337,7 +351,11 @@ export function bindTicket(chart: Chart, market: Market) {
     if (!dialog.open) editing = undefined
     resumeQuote()
   })
-  document.addEventListener('visibilitychange', resumeQuote)
+  document.addEventListener('visibilitychange', () => {
+    resumeQuote()
+    // Someone may be back from adding funds.
+    if (!paper && tradePanel.open && !document.hidden) void live?.refresh()
+  })
   // The mobile header follows the chart independently of the quoted fill and order size.
   function updatePrice() {
     const mark = quote(market.symbol)
@@ -437,30 +455,18 @@ export function bindTicket(chart: Chart, market: Market) {
   function record(message = '', fill?: (typeof account.history)[number]) {
     const saved = save('account', account)
     syncOrders()
-    if (
-      paper &&
-      fill?.symbol === market.symbol &&
-      (!tradePanel.open || tradePanel.inert) &&
-      !dialog.open &&
-      !watchPanel.open &&
-      $('tools').inert
-    ) {
-      if (layer?.filled(fill)) message = ''
-      else if (!layer && layerState === 'loading') {
-        pendingFill = fill
-        message = ''
-      }
-    }
     if (paper && tradePanel.open && !tradePanel.inert) refreshTicket()
-    if (!saved) message = (message ? message + ' · ' : '') + 'Changes only saved in this tab'
-    if (message) notify(message)
+    if (!saved) return notify((message ? message + ' · ' : '') + 'Changes only saved in this tab')
+    if (!paper || !fill) return message && notify(message)
+    const { symbol, buy: bought, receive, amount, mark, at } = fill
+    showFill({ symbol, buy: bought, units: bought ? receive : amount, price: mark, at }, message)
   }
   on('submit', () => {
     if (!tradePanel.open || tradePanel.inert || dialog.open || details.open) return
     const field = $('amount')
     try {
       if (!paper) {
-        if (!live?.press() || currentDraft().error) return
+        if (!live?.press(market.symbol) || currentDraft().error) return
         const order = buildOrder()
         const shown = preview
         return void live.place(order, clearQuote(true), shown)
@@ -500,6 +506,7 @@ export function bindTicket(chart: Chart, market: Market) {
     paper = isPaper
     save('live', !paper)
     live?.stop()
+    pendingFill = undefined
     tradePanel.toggleAttribute('data-live', !paper)
     dropdown('mode', paper ? 'Paper' : 'Live')
     mode.setAttribute(

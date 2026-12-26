@@ -29,7 +29,7 @@
   height: 28px;
   border-radius: 8px;
 }
-#content button.lineitem.walletRow {
+#content :is(button, a).lineitem.walletRow {
   justify-content: flex-start;
   gap: 12px;
 }
@@ -316,9 +316,15 @@
   justify-self: center;
   padding-inline: 8px;
 }
+#amountInfo {
+  text-wrap: balance;
+}
 #amountInfo .i {
   width: 14px;
   height: 14px;
+}
+#amountInfo:disabled .i {
+  display: none;
 }
 #tradePanel.paper #amountBlock:has(#orderError:not([hidden])) #amountInfo {
   display: none;
