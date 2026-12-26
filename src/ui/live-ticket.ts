@@ -15,7 +15,7 @@ import { amountsOf, decimalsOf, holdings, type Mark } from '../trading/positions
 import { type TradingWallet, walletLink } from '../trading/wallet.ts'
 import { close, dialog, dismiss, item, modal, notify, tradePanel } from './dialogs.ts'
 import { $, on, rows, touchQuery } from './dom.ts'
-import { holdingRows, pendingHoldings, updateHoldings } from './holdings.ts'
+import { holdingRows, pendingHoldings, rememberLines, updateHoldings } from './holdings.ts'
 import type { Fill } from './paper-chart.ts'
 import { type Draft, type Face, promise } from './ticket-view.ts'
 
@@ -349,13 +349,16 @@ export function liveTicket(ticket: Ticket) {
     const total = '<div class="total"><h2 id="portfolioTotal"></h2></div>'
     modal(
       'Wallet · ' + short(owner),
-      (list ? total + holdingRows(list) : pendingHoldings) +
+      (list ? total + holdingRows(list) : pendingHoldings()) +
         visit(owner) +
         (link.candidates().length > 1 ? item('Use another wallet', '', 'id="changeWallet"') : '') +
         item('Disconnect', '', 'id="disconnect"'),
       'portfolio',
     )
-    if (list) updateHoldings(list)
+    if (list) {
+      updateHoldings(list)
+      rememberLines(list)
+    }
     if ($('changeWallet')) on('changeWallet', choose)
     on('disconnect', disconnect)
   }

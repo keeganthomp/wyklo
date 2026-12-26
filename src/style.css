@@ -1379,6 +1379,8 @@ dialog[data-view='chart'] #content button {
   letter-spacing: -0.045em;
   font-weight: 400;
   margin: 4px 0;
+  /* Keeps its line before the figure is in, so the sheet measures its true height. */
+  min-height: 1lh;
 }
 #content .total {
   padding-bottom: 4px;
