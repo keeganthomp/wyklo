@@ -55,7 +55,7 @@ function phone(t, { touch = true } = {}) {
   const globals = {
     window: { visualViewport: viewport },
     document: page,
-    matchMedia: () => ({ matches: touch }),
+    matchMedia: (query) => ({ matches: query.includes('coarse') && touch }),
   }
   for (const [name, value] of Object.entries(globals)) {
     globalThis[name] = value
