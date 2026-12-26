@@ -338,13 +338,17 @@ h2 {
   background: var(--raise);
   cursor: pointer;
 }
-/* A friend draws a level and you join them. The end is what stays, with or without motion. */
+/* Two people draw together. See together.ts, which moves everything here. */
 #together {
   position: absolute;
   inset: 0;
+  overflow: hidden;
   pointer-events: none;
   letter-spacing: 0;
-  --settle: cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.3s ease-out;
+}
+#together.gone {
+  opacity: 0;
 }
 #together small {
   position: absolute;
@@ -357,16 +361,33 @@ h2 {
 #plot:has(#together) #hint {
   visibility: hidden;
 }
-#together div {
-  position: absolute;
-  width: var(--length);
-}
 #together i {
   position: absolute;
-  inset: -0.625px 0 auto;
-  height: 1.25px;
+  top: -0.8px;
+  left: 0;
+  height: 1.6px;
+  opacity: 0;
   background: var(--ink);
   transform-origin: 0;
+}
+#together .box {
+  top: 0;
+  border: 1px solid var(--ink);
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+#together .ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  opacity: 0;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 #together .who {
   position: absolute;
@@ -374,11 +395,9 @@ h2 {
   left: -2px;
   display: flex;
   gap: 1px;
+  will-change: transform;
 }
-#together .who:nth-child(2) {
-  left: calc(100% - 2px);
-}
-#together svg {
+#together .who svg {
   width: 18px;
   height: 20px;
   fill: var(--ink);
@@ -388,6 +407,7 @@ h2 {
 }
 #together b {
   height: 22px;
+  margin-top: 10px;
   padding: 0 8px;
   border-radius: 11px;
   font:
@@ -395,14 +415,11 @@ h2 {
     sans-serif;
   color: var(--bg);
   background: var(--ink);
+  transition: translate 0.5s ease-in-out;
 }
-/* Names stay clear of the candles. */
-#together.above b {
-  margin-top: -22px;
-}
-#together.gone {
-  opacity: 0;
-  transition: opacity 0.2s ease-out;
+/* Names stay clear of the candles under a line. */
+#together .above b {
+  translate: 0 -32px;
 }
 .intro {
   width: 21.5rem;
@@ -852,59 +869,12 @@ footer {
   #snapshot p {
     animation: arrive 0.3s 0.12s ease-out backwards;
   }
-  /* Sideways and upright moves ease apart, so a cursor travels in a curve like a hand does. Both,
-     and the line, run off the main thread. */
-  #together {
-    --glide: cubic-bezier(0.62, 0, 0.18, 1);
+  #together small,
+  #together .who {
+    animation: arrive 0.5s 0.1s ease-out backwards;
   }
-  #together :is(i, .who) {
-    will-change: transform;
-  }
-  #together small {
-    animation: arrive 0.5s 0.2s ease-out backwards;
-  }
-  #together i {
-    animation: level 1.25s 1.45s var(--glide) backwards;
-  }
-  /* Your friend waits at the start of the line, then draws it. */
-  #together .who:nth-child(2) {
-    --rest: calc(-1 * var(--length));
-    animation:
-      draw 1.25s 1.45s var(--glide) backwards,
-      arrive 0.35s 0.2s ease-out backwards,
-      across 1.1s 0.2s cubic-bezier(0.35, 0, 0.15, 1) backwards,
-      climb 1.1s 0.2s cubic-bezier(0.6, 0, 0.25, 1) backwards;
-  }
-  #together .who:nth-child(3) {
-    --rest: 0px;
-    animation:
-      arrive 0.35s 2.2s ease-out backwards,
-      across 1.15s 2.2s cubic-bezier(0.35, 0, 0.15, 1) backwards,
-      climb 1.15s 2.2s cubic-bezier(0.6, 0, 0.25, 1) backwards;
-  }
-  @keyframes across {
-    from {
-      translate: calc(var(--rest) - 84px);
-    }
-    to {
-      translate: var(--rest);
-    }
-  }
-  @keyframes climb {
-    from {
-      transform: translateY(72px);
-    }
-  }
-  /* The line keeps up with the cursor that draws it. */
-  @keyframes draw {
-    from {
-      translate: var(--rest);
-    }
-  }
-  @keyframes level {
-    from {
-      transform: scaleX(0);
-    }
+  #together .who:last-child {
+    animation-delay: 1.5s;
   }
   @keyframes arrive {
     from {

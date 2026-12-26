@@ -128,9 +128,7 @@ export function openHero(appear: () => void) {
   // Fetched last, so it never holds up the chart. Someone already using the chart doesn't need it.
   async function preview() {
     const { showTogether } = await import('./together.ts')
-    // It plays once, so only for someone who can see it.
-    const seen = plot.getBoundingClientRect().bottom > 0 && !document.hidden
-    if (seen && !plot.classList.contains('touched')) follow = showTogether(chart, plot)
+    if (!plot.classList.contains('touched')) follow = showTogether(chart, plot)
   }
   chart.latest.onclick = () => chart.home()
   for (const kind of ['pointerdown', 'wheel'])
