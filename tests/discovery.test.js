@@ -5,7 +5,7 @@ import { discover } from '../scripts/discovery.ts'
 import { renderHome } from '../scripts/shell.ts'
 import { studies } from '../src/chart/indicators.ts'
 import { chartLink, parseChart } from '../src/chart/location.ts'
-import { assets, listed, marketPath, symbols } from '../src/market/assets.ts'
+import { assets, listed, marketPath, symbols, tradable } from '../src/market/assets.ts'
 import { historyPath } from '../src/market/feed.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
@@ -92,6 +92,7 @@ test('only public pages appear in the sitemap and have readable metadata', async
     const ids = new Set(schema['@graph'].map((entry) => entry['@id']))
     for (const [, id] of JSON.stringify(schema['@graph']).matchAll(/\{"@id":"([^"]+)"\}/g))
       assert.ok(ids.has(id), url + ' ' + id)
+    assert.match(page, /<title>[^<]*Wyklo[^<]*<\/title>/)
     assert.match(schema['@graph'][1].image, /\.[0-9a-f]{8}\.jpg$/)
     assert.match(page, /rel="alternate"[^>]+href="\/llms.txt"/)
     assert.equal((await get(new URL(url).pathname + '/')).status, url === origin + '/' ? 404 : 301)
@@ -140,7 +141,9 @@ test('a reader without JavaScript gets the full list of markets and tools from t
   discover(built, 'home.css', origin)
   const guide = built['llms.txt'][1]
   for (const symbol of listed) assert.ok(guide.includes(`/markets/${symbol.toLowerCase()})`), symbol)
-  for (const page of [built['index.html'][1], guide])
+  const paperOnly = listed.filter((s) => !assets[s].stock && !tradable(s))
+  for (const page of [built['index.html'][1], guide]) {
+    for (const symbol of paperOnly) assert.match(page, new RegExp(symbol + '[^.]* paper only'))
     for (const fact of [
       ...listed.filter((s) => !assets[s].stock),
       'NVDA',
@@ -150,6 +153,7 @@ test('a reader without JavaScript gets the full list of markets and tools from t
       '$10,000',
     ])
       assert.ok(page.includes(fact), fact)
+  }
   assert.doesNotMatch(built['index.html'][1], /<!--/)
   // Many agents only see the text and links in the body, never the head.
   assert.match(built['index.html'][1].split('<body>')[1], /<a href="\/llms\.txt"/)
