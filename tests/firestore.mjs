@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 
 const emulator = process.env.FIRESTORE_EMULATOR_HOST
 export const withFirestore = { skip: !emulator }
-export async function connect() {
+export async function connect(projectId = 'demo-wyklo-test') {
   const port = /^(?:127\.0\.0\.1|localhost|\[::1\]):([1-9]\d{0,4})$/.exec(emulator)?.[1]
   assert.ok(port && Number(port) <= 65535, 'Use a disposable loopback Firestore emulator')
   const { Firestore } = await import('@google-cloud/firestore')
-  return new Firestore({ projectId: 'demo-wyklo-test' })
+  return new Firestore({ projectId })
 }
 
 const market = { symbol: 'SOL', frame: '15m' }

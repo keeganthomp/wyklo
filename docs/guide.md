@@ -43,7 +43,7 @@ Pin a price to open **Buy** (B), **Sell** (S) or **Alert** (A) at that price. Yo
 
 Open the bell to manage active price and proceeds alerts. Each alert fires once, and the bell keeps a dot until you have seen it. **History** keeps the latest 100 hits in this browser with the observed price or estimated proceeds and check time. **Rearm** waits for a fresh reading on the other side of the target, then watches for the next crossing. Tabs share one list using IndexedDB. A visible tab and fresh prices or quotes are required for local checks.
 
-The optional [background alert pilot](alert-monitor.md) adds closed-tab Web Push on a configured Firestore Paper deployment. Turning it on shares current and future targets, exact sale quantities and a browser push subscription with Wyklo. It requires no account or wallet. Checks can be several minutes apart. Reopen the app to renew monitoring before the displayed expiration. To disconnect, turn it off and wait for confirmation before clearing site data. Clearing browser data loses the local history and the credential for managing that device.
+Turn on **Alert me when Wyklo is closed** to get a notification with no tab open, where the server [offers it](alert-monitor.md). It needs no account or wallet. The server then keeps your targets, exact sale amounts and the browser's notification address, and checks them about once a minute, so quick moves can be missed. It stops 30 days after you last opened Wyklo. On iPhone and iPad, add Wyklo to the Home Screen first and turn it on there. To stop, turn it off before clearing site data. Clearing first loses the only key to those alerts, and they run until the 30 days end.
 
 ## Chart rooms
 

@@ -21,7 +21,7 @@ current_main() {
 service() {
   local action=$1
   shift
-  gcloud run services "$action" wyklo --project="$PROJECT" --region="$region" --quiet "$@"
+  gcloud run services "$action" "${name:-wyklo}" --project="$PROJECT" --region="$region" --quiet "$@"
 }
 snapshot() {
   # Return only the serving revision. The sole allowed tag is our zero-traffic candidate during staging.
@@ -102,4 +102,9 @@ service update-traffic --to-revisions="$revision=100" --remove-tags=candidate
 verify "$revision"
 node scripts/smoke-paper.mjs "$SERVICE_URL"
 trap - EXIT
+# The private service that watches closed-browser alerts runs the same image.
+if service describe --format=json |
+  jq -e 'any(.spec.template.spec.containers[0].env[]; .name == "ALERTS_PUBLIC_KEY")' >/dev/null; then
+  name=wyklo-alert-monitor service update --image="$image@$digest"
+fi
 echo "Verified Paper deployment."

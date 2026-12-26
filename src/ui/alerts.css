@@ -61,20 +61,17 @@
   width: 15px;
   height: 15px;
 }
-#alertDelivery #alertState {
-  font-weight: 500;
-  font-size: var(--body);
-}
 #content #alertNote {
   font-size: var(--small);
-}
-#alertStatus + p {
-  margin-top: 4px;
 }
 #content #alertError,
 #alertDelivery #alertPushError {
   color: var(--down);
 }
-#alertDelivery #alertToggle {
-  min-height: 36px;
+#alertToggle:not([hidden]) {
+  display: flex;
+  width: 100%;
+  min-height: 38px;
+  font-weight: 500;
+  background: none;
 }

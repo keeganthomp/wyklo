@@ -62,6 +62,7 @@ If a usage check fails, the server gives no new passes until one succeeds, and l
 - **Down:** the app or a chart's candles fail from two regions. Google asks every minute from six places, through Cloudflare, so the checks keep working once `EDGE_KEY` is set.
 - **Failing requests:** five or more 5xx responses in five minutes.
 - **Logged errors:** more than ten in ten minutes, which usually means Helius or Birdeye is failing.
+- **Closed-browser alerts:** failures in their private service count towards the two rules above.
 - **New feedback:** someone wrote in from the app. A busy hour still sends one email.
 
 The checks stay within the free million runs a month. Google plans to charge for alert rules [no sooner than September 2027](https://cloud.google.com/products/observability/pricing). Errors that only happen in a visitor's browser are not covered. The checks run on Google Cloud too, so a wide Google outage could delay an alert.
@@ -89,11 +90,11 @@ Create a dedicated Workload Identity pool using the GitHub Actions OIDC issuer. 
 
 Restrict the GitHub `production` environment to the `main` branch. Store `GCP_PROJECT`, `GCP_RELEASE_ACCOUNT`, `GCP_WORKLOAD_PROVIDER` (full resource name), `GCP_SERVICE_URL` and `WYKLO_EDGE_KEY` in its secrets. Set the repository variable `WYKLO_PAPER_CD` to `enabled` only after testing the initial private revision. Forks and pull requests skip release. CI runs the Firestore emulator on loopback with a disposable project. To reproduce locally, start that emulator and set `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765` for `npm run check`.
 
-After both checks pass, CD builds before cloud authentication. The release script checks service limits, ingress, Invoker IAM enforcement, the six standard environment variables, including `EDGE_KEY`, plus the optional `RELAY_KEY`, the `JUPITER_API_KEY` that [real orders](#real-orders) need and the public key from the [alert pilot](../../docs/alert-monitor.md), the pinned secret versions and traffic tags. If settings have drifted, inspect the service before retrying. Only the current candidate may have a tag during staging.
+After both checks pass, CD builds before cloud authentication. The release script checks service limits, ingress, Invoker IAM enforcement, the six standard environment variables, including `EDGE_KEY`, plus the optional `RELAY_KEY`, the `JUPITER_API_KEY` that [real orders](#real-orders) need and the public key for [closed-browser alerts](../../docs/alert-monitor.md), the pinned secret versions and traffic tags. If settings have drifted, inspect the service before retrying. Only the current candidate may have a tag during staging.
 
 Each release keeps one instance warm at service level, about $10/month at [list price](https://cloud.google.com/run/pricing) with request-based CPU. To scale to zero again, change `--min` in the release script.
 
-CD stages a digest with zero traffic, tests a room across both revisions, rechecks main, then shifts traffic and repeats the smoke test. On a failed promotion the script attempts to restore the previous revision. If a job is interrupted, inspect traffic manually. To restore a known good revision run `gcloud run services update-traffic wyklo --project="$PROJECT" --region=us-central1 --to-revisions="$PREVIOUS=100"`. Remove any leftover candidate tag and repeat the private smoke test. Rollback leaves Firestore data in place. Keep schema changes compatible with both revisions.
+CD stages a digest with zero traffic, tests a room across both revisions, rechecks main, then shifts traffic and repeats the smoke test. With closed-browser alerts on, it then moves their private service to the same image. On a failed promotion the script attempts to restore the previous revision. If a job is interrupted, inspect traffic manually. To restore a known good revision run `gcloud run services update-traffic wyklo --project="$PROJECT" --region=us-central1 --to-revisions="$PREVIOUS=100"`. Remove any leftover candidate tag and repeat the private smoke test. Rollback leaves Firestore data in place. Keep schema changes compatible with both revisions.
 
 ## Cloud SQL with Terraform
 

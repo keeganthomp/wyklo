@@ -1,24 +1,28 @@
 /// <reference lib="webworker" />
 import { isTicker } from './market/assets.ts'
 import { maxRemoteRules } from './shared/alert.ts'
-import { isUuid } from './shared/checks.ts'
+import { isPositive, isUuid } from './shared/checks.ts'
+import { price } from './shared/format.ts'
+import { isAppPath } from './shared/hosts.ts'
 
 declare const self: ServiceWorkerGlobalScope
 
-// A notification can appear on a locked screen. Never display a quantity,
-// threshold, wallet, link or server-provided text, even on malformed pushes.
+// A notification can appear on a locked screen. Never display a sale's size or
+// value, a wallet, a link or server-provided text, even on malformed pushes.
 function notification(data: PushMessageData | null): NotificationOptions {
   const icon = '/wyklo-192.png'
   try {
-    const { id, s, sale, at, count } = data?.json() ?? {}
+    const { id, s, sale, above, target, at, count } = data?.json() ?? {}
     if (isUuid(id) && Number.isSafeInteger(at) && at > 0) {
       if (Number.isSafeInteger(count) && count >= 2 && count <= maxRemoteRules)
-        return { icon, tag: 'wyklo-' + id, body: count + ' targets reached. Open Wyklo for details.' }
-      if (isTicker(s) && typeof sale === 'boolean')
+        return { icon, tag: 'wyklo-' + id, body: count + ' alerts reached their targets.' }
+      if (isTicker(s) && sale === true)
+        return { icon, tag: 'wyklo-' + id, body: s + ' sale reached your target.' }
+      if (isTicker(s) && typeof above === 'boolean' && isPositive(target))
         return {
           icon,
           tag: 'wyklo-' + id,
-          body: s + (sale ? ' reached your estimated proceeds target.' : ' reached your price target.'),
+          body: s + (above ? ' rose to ' : ' fell to ') + price(s, target),
         }
     }
   } catch {
@@ -34,7 +38,7 @@ async function updateWindows(clicked: boolean) {
     .catch(() => [])
   for (const client of windows) {
     const url = new URL(client.url)
-    if (url.origin !== self.location.origin || url.pathname !== '/app') continue
+    if (url.origin !== self.location.origin || !isAppPath(url.pathname)) continue
     try {
       client.postMessage(clicked ? 'wyklo:alert-click' : 'wyklo:alert-sync')
       if (clicked) {
