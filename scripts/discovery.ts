@@ -30,6 +30,7 @@ const stocks = listed.filter((s) => assets[s].stock)
 const describeMarkets = (name: (symbol: Ticker) => string) =>
   `${coins.map(name).join(', ')} and ${stocks.length} onchain stocks, including ${list.format(stocks.slice(0, 5).map(name))}`
 const markets = describeMarkets((s) => s)
+const paperOnly = [...coins.filter((s) => !tradable(s)), 'stocks']
 const indicators = list.format(Object.values(studies).map(([name]) => name))
 const tools = list.format(
   Object.entries(drawingModes)
@@ -44,7 +45,7 @@ const guides = [
     label: 'Live charts',
     caption: 'Candles, indicators and drawing tools',
     title: 'How to read a candlestick chart',
-    updated: '2026-12-24',
+    updated: '2026-12-26',
     description:
       'Each candle shows where a price opened, closed and traveled in one interval. See how to read them, compare trends and mark levels on a live chart.',
     sections: [
@@ -105,7 +106,7 @@ const guides = [
       ],
       [
         'What changes in Live mode?',
-        'Live trades real money. Tap Paper in the ticket to switch, connect a Solana wallet, enter an amount and approve each trade in the wallet. Your money stays there, and Wyklo never holds it. Orders settle in USDC and fees apply. Stocks and limit orders are paper only.',
+        `Live trades real money. Tap Paper in the ticket to switch, connect a Solana wallet, enter an amount and approve each trade in the wallet. Your money stays there, and Wyklo never holds it. Orders settle in USDC and fees apply. ${list.format([...paperOnly, 'limit orders'])} are paper only.`,
       ],
     ],
   },
@@ -259,8 +260,9 @@ export function discover(
     files[name] = ['image/jpeg', image.toString('base64')]
     return versioned(name, image)
   }
+  // Search results and browser tabs show a title alone, so it always carries the name.
   const identity = (title: string) =>
-    `<meta name="color-scheme" content="dark"><title>${title}</title><link rel="icon" href="/wyklo.svg" type="image/svg+xml"><link rel="icon" href="/wyklo-48.png" sizes="48x48"><link rel="apple-touch-icon" href="/wyklo-180.png">`
+    `<meta name="color-scheme" content="dark"><title>${title.includes('Wyklo') ? title : title + ' | Wyklo'}</title><link rel="icon" href="/wyklo.svg" type="image/svg+xml"><link rel="icon" href="/wyklo-48.png" sizes="48x48"><link rel="apple-touch-icon" href="/wyklo-180.png">`
   const layout = (head: string, body: string, kind = 'guide') =>
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preload" as="font" href="/inter-core.woff2" type="font/woff2" crossorigin>${head}<link rel="stylesheet" href="/${css}"></head><body>
  <header><a class="brand" href="/">Wyklo</a><a class="open" href="/app">Open app</a></header>
@@ -368,6 +370,7 @@ export function discover(
         .replace('<!-- footer -->', footer)
         .replace('<!-- token -->', nameParts(firstChart.symbol)[1])
         .replace('<!-- markets -->', marketLinks)
+        .replace('<!-- paper only -->', list.format(paperOnly))
         .replace('<!-- indicators -->', indicators)
         .replace('<!-- drawing tools -->', tools)
         .replace('<!-- data credit -->', creditLink)
@@ -446,7 +449,7 @@ Sitemap: ${origin}/sitemap.xml
 - Indicators: ${indicators}
 - Drawing tools: ${tools}
 - Paper trading: market and limit orders with $10,000 in simulated dollars, saved in the browser.
-- Live trading: market orders from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. Stocks and limit orders are paper only.
+- Live trading: market orders from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. ${list.format([...paperOnly, 'limit orders'])} are paper only.
 - Price alerts: each fires once, and can send a notification when Wyklo is closed if you turn that on.
 - Chart rooms: up to ${roomSize.people} people follow one chart, chat and draw for up to ${roomTime.hours} hours. Anyone can start a room at ${origin}/app?share, and anyone with the link can join without an account.
 
