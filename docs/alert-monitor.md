@@ -12,11 +12,13 @@ PROJECT=my-project RELEASE_ACCOUNT=releases@my-project.iam.gserviceaccount.com b
 
 [closed-alerts.sh](../scripts/closed-alerts.sh) creates the notification key, two service accounts, the private service `wyklo-alert-monitor` and the Cloud Scheduler job `wyklo-alert-check`. It waits for a check to pass, then sets `ALERTS_PUBLIC_KEY` on the app, and the next release offers the alerts. Run it again to repair any of it. It keeps the existing key, because a new one would disconnect every browser. Each release moves the private service to the same image as the app.
 
+If you use the [outage emails](../infra/gcp/README.md#outage-and-error-alerts), run `alerts.sh` again too. One of them says when checks stop.
+
 Try it on a real phone before you announce it. Set a target close to the price, close the tab and wait for the notification.
 
 ## Turn off
 
-Remove `ALERTS_PUBLIC_KEY` from the app and release, then pause `wyklo-alert-check`. Browsers can no longer reach their saved alerts, which expire within 30 days.
+Remove `ALERTS_PUBLIC_KEY` from the app and release, then pause `wyklo-alert-check`. That sets off the outage email once. Browsers can no longer reach their saved alerts, which expire within 30 days.
 
 ## How it works
 
