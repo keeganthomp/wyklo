@@ -67,5 +67,5 @@ export function openFeedback() {
     paint()
   }
   paint()
-  field.focus()
+  field.focus({ preventScroll: true })
 }

@@ -188,23 +188,3 @@ for (const panel of [dialog, tradePanel, watchPanel, $('paperDetails')]) {
     startedOutside = false
   }
 }
-
-// The iOS keyboard can shrink and pan the visible area without resizing the page.
-const viewport = window.visualViewport
-function fitKeyboard() {
-  const target = document.activeElement?.closest('#dialog, #roomPanel')
-  const typing = document.activeElement?.matches('input, textarea') && target
-  for (const panel of [dialog, $('roomPanel')]) {
-    if (!panel) continue
-    const active = typing === panel && viewport && viewport.height < innerHeight - 85
-    panel.classList.toggle('typing', !!active)
-    if (active) {
-      panel.style.setProperty('--visible', viewport.height + 'px')
-      panel.style.setProperty('--pan', viewport.offsetTop + 'px')
-    }
-  }
-}
-viewport?.addEventListener('resize', fitKeyboard)
-viewport?.addEventListener('scroll', fitKeyboard)
-document.addEventListener('focusin', fitKeyboard)
-document.addEventListener('focusout', fitKeyboard)

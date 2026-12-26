@@ -1769,6 +1769,7 @@ dialog[open] {
   opacity: 1;
   transition:
     transform var(--in),
+    translate var(--slide-in),
     opacity var(--base) ease-out;
 }
 dialog[open]::backdrop {
@@ -3267,12 +3268,14 @@ dialog[open][inert]::backdrop {
     right: 10px;
     gap: 6px;
     padding: 16px 12px 10px;
-    bottom: calc(var(--foot) + 6px);
+    --rest: calc(var(--foot) + 6px);
+    bottom: var(--rest);
     height: clamp(277px, 44dvh, 455px);
     max-height: calc(100dvh - var(--foot) - 18px);
     width: min(calc(100vw - 20px), 400px);
     transition:
       transform var(--slide-in),
+      translate var(--slide-in),
       opacity var(--base),
       height var(--slide-in);
   }
@@ -3504,21 +3507,36 @@ dialog[open][inert]::backdrop {
     max-height: 72dvh;
   }
 }
-/* Leave room for floating input controls above the phone keyboard. */
+/* A phone keyboard lifts the panel being typed in. Only `translate` moves it, so the slide stays smooth. */
 #dialog.typing,
 #roomPanel.typing {
-  --usable: max(145px, calc(var(--visible) - clamp(66px, 14dvh, 114px)));
-  top: calc(var(--pan) + 8px);
-  bottom: calc(100% - var(--pan) - var(--usable));
-  max-height: calc(var(--usable) - 8px);
-  margin-block: auto;
+  --room: calc(var(--visible) - max(8px, env(safe-area-inset-top)) - 8px);
+  max-height: var(--room);
 }
 #roomPanel.typing[data-size] {
-  height: min(460px, var(--usable));
+  height: min(460px, var(--room));
   gap: 10px;
   padding-block: 12px;
 }
-#roomPanel.typing #roomGrip {
+.sliding :is(input, textarea) {
+  caret-color: transparent;
+}
+@media (max-width: 800px), (max-height: 540px) and (pointer: coarse) {
+  #dialog.typing,
+  #roomPanel.typing {
+    top: auto;
+    translate: 0 min(0px, calc(var(--rest, 0px) - var(--covered) - 8px));
+  }
+}
+/* A wide screen keeps the panel at the top, inside what the keyboard leaves. */
+@media (width > 800px) and ((height > 540px) or (not (pointer: coarse))) {
+  #dialog.typing,
+  #roomPanel.typing {
+    top: calc(var(--pan) + 8px);
+    margin-block: 0;
+  }
+}
+#roomPanel.typing :is(#roomGrip, #inviteCode, #inviteCode + p) {
   display: none;
 }
 #dialog:has(#enterRoom) .sectionhead {
