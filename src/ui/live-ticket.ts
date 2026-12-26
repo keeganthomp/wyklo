@@ -15,7 +15,7 @@ import { amountsOf, decimalsOf, holdings, type Mark } from '../trading/positions
 import { type TradingWallet, walletLink } from '../trading/wallet.ts'
 import { close, dialog, dismiss, item, modal, notify, tradePanel } from './dialogs.ts'
 import { $, on, rows, touchQuery } from './dom.ts'
-import { holdingRows, updateHoldings } from './holdings.ts'
+import { holdingRows, pendingHoldings, updateHoldings } from './holdings.ts'
 import type { Fill } from './paper-chart.ts'
 import { type Draft, type Face, promise } from './ticket-view.ts'
 
@@ -344,37 +344,35 @@ export function liveTicket(ticket: Ticket) {
   function portfolio() {
     drawn = walletState()
     const owner = address()
-    if (!owner || !held) return emptyPortfolio(!!owner)
-    const list = holdings(owner, held, ticket.mark)
+    if (!owner || (!held && trouble)) return walletStep(!!owner)
+    const list = held && holdings(owner, held, ticket.mark)
+    const total = '<div class="total"><h2 id="portfolioTotal"></h2></div>'
     modal(
       'Wallet · ' + short(owner),
-      `<div class="total"><h2 id="portfolioTotal"></h2></div>${holdingRows(list)}${visit(owner)}` +
+      (list ? total + holdingRows(list) : pendingHoldings) +
+        visit(owner) +
         (link.candidates().length > 1 ? item('Use another wallet', '', 'id="changeWallet"') : '') +
         item('Disconnect', '', 'id="disconnect"'),
       'portfolio',
     )
-    updateHoldings(list)
+    if (list) updateHoldings(list)
     if ($('changeWallet')) on('changeWallet', choose)
     on('disconnect', disconnect)
   }
-  // Until there is a balance to show, say what is missing and offer the way to it.
-  function emptyPortfolio(connected: boolean) {
+  // Without a balance to wait for, say what is missing and offer the way to it.
+  function walletStep(connected: boolean) {
     const waiting = phase === 'connecting'
     const [text, step, act] = !connected
       ? [problem || 'See what your wallet holds and what it’s worth.', 'Connect wallet', choose]
       : trouble === 'barred'
         ? ['This wallet can’t trade on Wyklo.', 'Disconnect', disconnect]
-        : trouble
-          ? ['Couldn’t read your balance.', 'Try again', () => void refresh()]
-          : []
+        : ['Couldn’t read your balance.', 'Try again', () => void refresh()]
     modal(
       'Portfolio',
-      text
-        ? `<p>${text}</p><button id="walletStep" class="primary" aria-busy="${waiting}">${waiting ? 'Check your wallet' : step}</button>`
-        : '<div class="total" role="status" aria-label="Reading your balance"><h2></h2></div>',
+      `<p>${text}</p><button id="walletStep" class="primary" aria-busy="${waiting}">${waiting ? 'Check your wallet' : step}</button>`,
       'portfolio',
     )
-    if (act) on('walletStep', act)
+    on('walletStep', act)
   }
   function disconnect() {
     close()

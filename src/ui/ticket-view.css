@@ -34,7 +34,7 @@
   gap: 12px;
 }
 /* Line the text up with the sheet's title, and let the highlight reach past it. */
-#content :is(.lineitem.walletRow, .total ~ .lineitem) {
+#content :is(.lineitem.walletRow, :is(.total, #pendingHoldings) ~ .lineitem) {
   width: auto;
   margin-inline: -12px;
 }
@@ -59,29 +59,36 @@
   transform: translateX(9px);
 }
 /* The button becomes a line of text. One light passes over it and the amount for as long as it takes.
-   It always hangs there, and shows only once the shade around it comes down. */
+   It always hangs there, and shows only once the shade around it comes down.
+   The portfolio waits under the same light. */
 @property --shade {
   syntax: '<number>';
   inherits: false;
   initial-value: 1;
 }
 #amountBlock,
-#submitLabel {
+#submitLabel,
+#walletStep[aria-busy='true'],
+#pendingHoldings {
   --edge-shade: rgb(0 0 0 / var(--shade));
-  mask: linear-gradient(100deg, var(--edge-shade) 43%, #000 50%, var(--edge-shade) 57%) 100% 0 / 300%
+  mask: linear-gradient(100deg, var(--edge-shade) 37%, #000 50%, var(--edge-shade) 63%) 100% 0 / 300%
     100%;
-  animation: glint 1.8s linear infinite paused;
+  animation: glint 2.8s linear infinite paused;
 }
 #submitLabel {
   width: 100%;
   transition: --shade 420ms;
 }
-#tradePanel:has(#submit[aria-busy='true']) :is(#amountBlock, #submitLabel) {
+#tradePanel:has(#submit[aria-busy='true']) :is(#amountBlock, #submitLabel),
+#walletStep[aria-busy='true'],
+#pendingHoldings {
   animation-play-state: running;
 }
 #submit[aria-busy='true'] #submitLabel,
+#walletStep[aria-busy='true'],
+#pendingHoldings,
 #tradePanel[data-placing]:has(#submit[aria-busy='true']) #amountBlock {
-  --shade: 0.4;
+  --shade: 0.65;
 }
 #tradePanel.paper #submit[aria-busy='true'] {
   color: var(--ink);
@@ -100,7 +107,9 @@
 }
 @media (prefers-reduced-motion: reduce) {
   #amountBlock,
-  #submitLabel {
+  #submitLabel,
+  #walletStep,
+  #pendingHoldings {
     mask: none;
     animation: none;
   }

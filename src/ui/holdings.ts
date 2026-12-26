@@ -51,6 +51,14 @@ export function holdingRows(holdings: Holding[]) {
   )
 }
 
+// The same lines before their figures are known, sized for a wallet with dollars and one token.
+const blank = (ch: number) => `<span class="blank" style="width:${ch}ch"></span>`
+const pendingRow = (name: number, value: number) =>
+  `<div class="between"><span>${blank(name)}</span><span>${blank(value)}</span></div>`
+export const pendingHoldings =
+  `<div id="pendingHoldings" role="status" aria-busy="true" aria-label="Reading your balance">` +
+  `<div class="total"><h2>${blank(8)}</h2></div>${pendingRow(5, 8)}${pendingRow(7, 6)}</div>`
+
 function valuation(value: number, saved?: boolean) {
   return Number.isFinite(value) ? (saved ? 'Saved · ' : '') + money(value) : 'Unavailable'
 }

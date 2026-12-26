@@ -56,13 +56,13 @@ let orderResize: Animation | undefined
 export function modal(title: string, contents: string, sheet: ContentSheet = 'menu') {
   const view = title.toLowerCase().split(' ')[0]
   // The list, price editor and cancellation prompt share a single sheet, and so do the steps to a wallet.
-  // Resize only on navigation, never on quote updates or a list refresh.
+  // Resize only on navigation or when a wait ends, never on quote updates or a list refresh.
   const resize =
     (sheet === 'orders' || sheet === 'portfolio') &&
     dialog.open &&
     !dialog.inert &&
     dialog.dataset.sheet === sheet &&
-    dialog.dataset.view !== view &&
+    (dialog.dataset.view !== view || !!$('content').querySelector('[aria-busy="true"]')) &&
     !reducedMotion()
   const height = resize ? dialog.offsetHeight : 0
   orderResize?.cancel()

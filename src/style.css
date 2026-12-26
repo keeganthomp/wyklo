@@ -1396,14 +1396,17 @@ dialog[data-view='chart'] #content button {
 }
 #content .total {
   padding-bottom: 4px;
-  /* Hold the figure's place while the balance is read. */
-  h2:empty {
-    width: 7ch;
-    height: 1.2em;
-    border-radius: var(--r2);
-    background: var(--hair);
-    animation: breathe 0.9s ease-in-out infinite alternate;
-  }
+}
+#pendingHoldings {
+  display: grid;
+  gap: inherit;
+}
+/* A bar the height of the digits it stands for, on a line as tall as theirs. */
+.blank {
+  display: inline-block;
+  height: 0.75em;
+  border-radius: var(--r1);
+  background: var(--press);
 }
 #content a.between {
   text-decoration: none;
@@ -1415,7 +1418,6 @@ dialog[data-view='chart'] #content button {
   color: var(--ink);
   background: none;
   pointer-events: none;
-  animation: breathe 0.9s ease-in-out infinite alternate;
 }
 #content #paperGuide {
   margin-top: 2px;
