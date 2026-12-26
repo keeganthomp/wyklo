@@ -6,6 +6,7 @@ import worker from '../worker/index.ts'
 import { createAppServer } from './http.ts'
 import { postgres } from './postgres.ts'
 import { firestoreClaims } from './claims.ts'
+import { sanctions } from './sanctions.ts'
 import { sqlClaims } from '../worker/claims.ts'
 import { alertApi } from './alert-api.ts'
 import { feedbackApi, feedbackStore } from './feedback.ts'
@@ -73,6 +74,7 @@ async function start() {
     const trading = liveTrading
       ? {
           claims: firestoreClaims(database),
+          barred: sanctions(),
           JUPITER_API_KEY,
           HELIUS_API_KEY,
         }
@@ -119,7 +121,7 @@ async function start() {
   })
   pool.on('error', () => console.error('Idle database connection lost'))
   const trading = liveTrading
-    ? { claims: sqlClaims(postgres(pool)), JUPITER_API_KEY, HELIUS_API_KEY }
+    ? { claims: sqlClaims(postgres(pool)), barred: sanctions(), JUPITER_API_KEY, HELIUS_API_KEY }
     : undefined
   const server = createAppServer(worker, { trading }, { market })
   server.listen(Number(PORT || 8080), '0.0.0.0')

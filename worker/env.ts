@@ -3,6 +3,8 @@ import type { Claims } from './claims.ts'
 
 export interface Trading {
   claims: Claims
+  // Whether a wallet may not trade here.
+  barred(address: string): boolean
   HELIUS_API_KEY?: string
   JUPITER_API_KEY?: string
 }

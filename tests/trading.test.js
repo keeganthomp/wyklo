@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { getBase58Decoder } from '@solana/codecs-strings'
 import { trade } from '../worker/trading.ts'
 import { sqlClaims } from '../worker/claims.ts'
+import { sanctions } from '../server/sanctions.ts'
 import { database } from './db.mjs'
 import { emptyMessage } from './transaction.mjs'
 import { positions, updateBasis } from '../src/trading/positions.ts'
@@ -11,7 +12,7 @@ const random = () => crypto.getRandomValues(new Uint8Array(32))
 const status = (code) => (e) => e.status === code
 function trading(changes) {
   const db = database()
-  return { db, claims: sqlClaims(db), ...changes }
+  return { db, claims: sqlClaims(db), barred: () => false, ...changes }
 }
 const state = (env, body) => trade(env, { op: 'status', intent: body.intent })
 // Random ephemeral key and inert messages, with as many addresses as a long route. No outbound requests.
@@ -96,6 +97,42 @@ test('unsigned or shared payloads, untradable markets and unknown calls fail bef
     { op: 'status', intent: 'short' },
   ])
     await assert.rejects(trade(env, bad), status(400))
+})
+
+test('a barred wallet can neither read balances nor place an order', async (t) => {
+  const { body } = await single()
+  const env = trading({ barred: (address) => address === body.taker })
+  t.mock.method(globalThis, 'fetch', () => assert.fail())
+  await assert.rejects(trade(env, body), status(451))
+  await assert.rejects(trade(env, { op: 'balances', address: body.taker }), status(451))
+  assert.equal((await state(env, body)).state, 'missing')
+})
+
+test('the sanctions list starts with known wallets and only takes a sound update', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1 })
+  const [old, fresh] = ['42RLPACwZPx3vYYmxSueqsogfynBDqXK298EDsNoyoHi', '1'.repeat(32)]
+  const answers = [
+    () => Promise.reject(Error('offline')),
+    () => new Response('<html>'),
+    () => new Response(''),
+    () => new Response(old + '\n' + fresh, { status: 500 }),
+    () => new Response(fresh + '\n'),
+  ]
+  const load = t.mock.method(globalThis, 'fetch', async () => answers.shift()())
+  const barred = sanctions()
+  const settle = () => new Promise(setImmediate)
+  while (answers.length) {
+    await settle()
+    assert.ok(barred(old) && !barred(fresh))
+    t.mock.timers.tick(10 * 60_000)
+    barred(old)
+  }
+  await settle()
+  assert.ok(barred(fresh) && !barred(old))
+  // The next one is a day away.
+  t.mock.timers.tick(23 * 3600_000)
+  barred(old)
+  assert.equal(load.mock.callCount(), 5)
 })
 
 test('only a clear refusal frees an order to be placed again', async (t) => {

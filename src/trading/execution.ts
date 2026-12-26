@@ -40,7 +40,7 @@ export async function dispatch(q: Submission, bytes: Uint8Array, order: Ticket):
     return await api<Result>(body, receiptTimeoutMs)
   } catch (e) {
     // The server answers these before it looks at an order.
-    if (e instanceof HttpError && [400, 403, 429].includes(e.status)) return { status: 'Refused' }
+    if (e instanceof HttpError && [400, 403, 429, 451].includes(e.status)) return { status: 'Refused' }
     throw e
   }
 }

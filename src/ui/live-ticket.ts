@@ -3,6 +3,7 @@ import type { Trade } from '../rooms/protocol.ts'
 import type { Balances, Order, Receipt } from '../trading/contracts.ts'
 import { type Ticker, tradable } from '../market/assets.ts'
 import { money, quantity } from '../shared/format.ts'
+import { HttpError } from '../shared/api.ts'
 import { keys } from '../shared/keys.ts'
 import { patience, Stopped, wait } from '../trading/attempt.ts'
 import { readBalances } from '../trading/execution.ts'
@@ -71,7 +72,8 @@ export function liveTicket(ticket: Ticket) {
   // The estimate at the tap, which stays put while the order is on its way.
   let agreedTo = ''
   let held: Balances | undefined
-  let unreadable = false
+  // Why there is no balance to trade with.
+  let trouble: 'unreadable' | 'barred' | undefined
   let cancel: AbortController | undefined
   let reads = 0
   const fills = new Map<string, Trade[]>()
@@ -96,14 +98,16 @@ export function liveTicket(ticket: Ticket) {
   async function refresh() {
     const owner = address()
     const read = ++reads
-    unreadable = false
+    trouble = undefined
     ticket.changed()
     if (!owner) return
     try {
       const next = await readBalances(owner)
       if (read === reads) held = next
-    } catch {
-      if (read === reads) unreadable = !held
+    } catch (e) {
+      if (read !== reads) return
+      if (e instanceof HttpError && e.status === 451) trouble = 'barred'
+      else if (!held) trouble = 'unreadable'
     }
     if (read === reads) ticket.changed()
   }
@@ -126,7 +130,7 @@ export function liveTicket(ticket: Ticket) {
   }
 
   // The button and the line under the amount. Every state has a way forward.
-  function face(draft: Draft, quote?: Estimate | null, trouble = ''): Face {
+  function face(draft: Draft, quote?: Estimate | null, pricing = ''): Face {
     const { symbol, buy, error, empty, dollars } = draft
     if (phase === 'unsure')
       return { label: 'I checked my wallet', hint: 'Is your last order in your wallet’s activity?' }
@@ -138,14 +142,16 @@ export function liveTicket(ticket: Ticket) {
     if (!tradable(symbol))
       return { label: 'Buy ' + symbol, hint: symbol + ' is only in Paper for now', disabled: true }
     if (!address()) return { label: 'Connect wallet', hint: problem || promise }
-    if (unreadable) return { label: 'Try again', hint: 'Couldn’t read your balance' }
+    if (trouble === 'unreadable') return { label: 'Try again', hint: 'Couldn’t read your balance' }
+    if (trouble)
+      return { label: 'Buy ' + symbol, hint: 'This wallet can’t trade on Wyklo', disabled: true }
     const action = (buy ? 'Buy ' : 'Sell ') + symbol
     if (!held) return { label: action, hint: 'Reading your balance', disabled: true }
     if (problem) return { label: action, hint: problem, issue: true, disabled: !!error }
     if (buy && !draft.available)
       return { label: action, hint: 'Add USDC to your wallet to buy', disabled: true }
     if (error) return { label: action, hint: empty ? undefined : error, issue: !empty, disabled: true }
-    if (trouble) return { label: action, hint: trouble, issue: true, disabled: true }
+    if (pricing) return { label: action, hint: pricing, issue: true, disabled: true }
     if (quote && quote.value < dollars * fairShare)
       return {
         label: action + ' anyway',
@@ -348,7 +354,7 @@ export function liveTicket(ticket: Ticket) {
       if (problem) go('idle')
       if (phase === 'unsure') void follow(undefined, true)
       else if (!address()) choose()
-      else if (unreadable) void refresh()
+      else if (trouble === 'unreadable') void refresh()
       else return true
       return false
     },

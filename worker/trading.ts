@@ -33,6 +33,9 @@ const hash = async (value: string | ArrayLike<number>) =>
 function requireInput(ok: unknown): asserts ok {
   if (!ok) throw new Response('Invalid request', { status: 400 })
 }
+function allow({ barred }: Trading, wallet: string) {
+  if (barred(wallet)) throw new Response(null, { status: 451 })
+}
 const headers = { 'Content-Type': 'application/json' }
 async function upstream<T>(
   url: string,
@@ -67,6 +70,7 @@ const currencies: Currency[] = ['USD', ...symbols.filter((s) => s !== 'SOL' && t
 // What a wallet can trade, in base units. One read, however many other tokens it holds.
 async function balances(env: Trading, wallet: unknown): Promise<Balances> {
   requireInput(isAddress(wallet))
+  allow(env, wallet)
   const owner = base58.encode(wallet)
   requireInput(owner.length === 32)
   const accounts = await Promise.all(
@@ -130,7 +134,7 @@ async function status(
   return { state: 'confirmed', signature }
 }
 
-async function signed(body: Input) {
+async function signed(env: Trading, body: Input) {
   const { taker, signedTransaction, requestId, intent, symbol, buy, cents } = body
   requireInput(
     isAddress(taker) &&
@@ -143,6 +147,7 @@ async function signed(body: Input) {
       Number.isSafeInteger(cents) &&
       cents > 0,
   )
+  allow(env, taker)
   requireInput(typeof signedTransaction === 'string' && signedTransaction.length <= maxTransaction)
   const tx = decoder.decode(fromBase64(signedTransaction))
   const key = await crypto.subtle.importKey(
@@ -181,7 +186,7 @@ export async function trade(env: Trading, body: Input, ctx?: Lifetime) {
   if (op === 'balances') return balances(env, body.address)
   if (op === 'status') return status(env, body)
   requireInput(op === 'market')
-  const record = await signed(body)
+  const record = await signed(env, body)
   if (!(await env.claims.claim(record))) return { status: 'Repeated' }
   const operation = settle(env, record, { requestId, signedTransaction, lastValidBlockHeight })
   // Continue saving the receipt if the mobile browser goes to sleep.
