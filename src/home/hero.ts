@@ -20,6 +20,8 @@ export function openHero(appear: () => void) {
   const dim = () => plot.classList.add('stale')
   let expiry = setTimeout(dim, connectMs)
   const options = { ...defaults, enabled: ['volume' as const], grid: false }
+  // Keeps the preview of a room in place while the chart moves under it.
+  let follow: (() => void) | undefined
   const chart = new Chart(
     options,
     {
@@ -29,6 +31,7 @@ export function openHero(appear: () => void) {
       trades: () => [],
       paint() {
         if (chart.size && chart.start < chart.visible) market.older()
+        follow?.()
       },
     },
     inPage,
@@ -122,6 +125,13 @@ export function openHero(appear: () => void) {
       if (e.persisted) sync()
     })
   }
+  // Fetched last, so it never holds up the chart. Someone already using the chart doesn't need it.
+  async function preview() {
+    const { showTogether } = await import('./together.ts')
+    // It plays once, so only for someone who can see it.
+    const seen = plot.getBoundingClientRect().bottom > 0 && !document.hidden
+    if (seen && !plot.classList.contains('touched')) follow = showTogether(chart, plot)
+  }
   chart.latest.onclick = () => chart.home()
   for (const kind of ['pointerdown', 'wheel'])
     plot.addEventListener(kind, () => plot.classList.add('touched'), { once: true, passive: true })
@@ -129,5 +139,8 @@ export function openHero(appear: () => void) {
   const sent = sentChart()
   if (!sent) return goLive()
   // Nothing may move while one fades into the other, so prices start to flow after it.
-  void takeOver(sent).then(goLive)
+  void takeOver(sent).then(() => {
+    goLive()
+    preview().catch(ignore)
+  })
 }

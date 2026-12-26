@@ -129,8 +129,9 @@ async function checkRooms(first, second) {
     const peer = joined.id
     assert.equal(joined.host, host)
     assert.notEqual(peer, host)
-    assert.equal(joined.people.find((p) => p.id === peer)?.draw, 0)
     const stroke = { symbol: 'SOL', uid: uuid(), line: { kind: 'horizontal', points: [[10, 20]] } }
+    // The other revision may be older and let guests draw by a different rule, so set it here.
+    await admin('access', { peer, allow: false })
     await guest('add', stroke, 403)
     await guest('access', { peer, allow: true, id: host }, 403)
     await client(second, join.secret)('sync', {}, 403)

@@ -3,6 +3,7 @@ import { createCanvas, GlobalFonts, Path2D, type SKRSContext2D } from '@napi-rs/
 import { cardHeight, cardWidth, drawCandles, startCard } from '../server/card.ts'
 import type { Candle } from '../src/market/timeline.ts'
 import { palette } from '../src/shared/palette.ts'
+import { findLevel } from '../src/home/pair.ts'
 import { sketches } from '../src/home/figure.ts'
 import { strands } from '../src/home/strands.ts'
 
@@ -50,7 +51,7 @@ function figure(c: SKRSContext2D, { main, other, dotted, ring }: Sketch) {
   c.restore()
 }
 
-// Made-up candles for the app's card. The seed is fixed so every build draws the same ones.
+// Made-up candles. The seed is fixed so every build draws the same ones.
 function candles(c: SKRSContext2D) {
   const count = 38
   let seed = 11
@@ -67,13 +68,49 @@ function candles(c: SKRSContext2D) {
     return bar
   })
   drawCandles(c, bars, (value) => -value)
+  return bars
+}
+// Two people on one level, as on the homepage. See src/home/together.ts.
+function together(c: SKRSContext2D) {
+  const bars = candles(c)
+  const level = findLevel(bars)
+  if (!level) throw Error('The card has no level to draw')
+  const x = (i: number) => ((i + 0.5) * cardWidth) / bars.length
+  const y = -level.price
+  c.save()
+  c.strokeStyle = c.fillStyle = ink
+  c.lineWidth = 4
+  c.beginPath()
+  c.moveTo(x(level.from), y)
+  c.lineTo(x(level.to), y)
+  c.stroke()
+  c.font = '500 26px Inter'
+  for (const [name, at] of [
+    ['You', level.from],
+    ['Friend', level.to],
+  ] as const) {
+    c.save()
+    c.translate(x(at) - 5, y - 5)
+    const arrow = new Path2D('M5 5 15 45 25 27.5 42.5 20Z')
+    c.strokeStyle = bg
+    c.lineWidth = 7
+    c.stroke(arrow)
+    c.fill(arrow)
+    c.beginPath()
+    c.roundRect(48, level.above ? -46 : 10, c.measureText(name).width + 38, 52, 26)
+    c.fill()
+    c.fillStyle = bg
+    c.fillText(name, 67, level.above ? -11 : 45)
+    c.restore()
+  }
+  c.restore()
 }
 
 export const drawings: Record<string, Sketch> = {
-  charts: sketches[0],
-  'paper-trading': sketches[1],
-  'chart-rooms': sketches[2],
-  room: sketches[2],
+  'chart-rooms': sketches[0],
+  room: sketches[0],
+  charts: sketches[1],
+  'paper-trading': sketches[2],
 }
 
 // Feeds shrink these to a few hundred pixels, so lines are heavier here than on the page.
@@ -83,6 +120,7 @@ export function card(title: string, style: string, caption: string) {
   startCard(c)
   if (drawings[style]) figure(c, drawings[style])
   else if (style === 'app') candles(c)
+  else if (style === 'home') together(c)
   else {
     c.save()
     c.translate(0, -40)

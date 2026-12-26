@@ -26,7 +26,15 @@ function join(from: number, phase: number): Curve {
   }
 }
 const poses: Pose[] = [
-  // A level resting on the low, a path not taken yet, then two people on one line.
+  // Two people on one line, a level resting on the low, then a path not taken yet.
+  {
+    main: join(0.22, 0),
+    mainRange: [0, 1],
+    other: join(0.8, 2),
+    otherRange: [0, 1],
+    dotted: 0,
+    ring: 0.62,
+  },
   {
     main: market,
     mainRange: [0, 1],
@@ -36,14 +44,6 @@ const poses: Pose[] = [
     ring: low,
   },
   { main: market, mainRange: [0, 0.6], other: market, otherRange: [0.6, 1], dotted: 1, ring: 0.6 },
-  {
-    main: join(0.22, 0),
-    mainRange: [0, 1],
-    other: join(0.8, 2),
-    otherRange: [0, 1],
-    dotted: 0,
-    ring: 0.62,
-  },
 ]
 
 const points = 97

@@ -1,16 +1,16 @@
 # Wyklo
 
-An open source charting platform. Fast, minimal charts, trading from your own wallet and shared chart rooms. In beta.
+Chart together. An open source charting platform where you send a link, see each other’s cursors and draw on the same live chart. In beta.
 
 **[wyklo.com](https://wyklo.com)** · [Open the app](https://wyklo.com/app)
 
-[![A 15-minute candlestick chart in Wyklo](docs/app.png)](https://wyklo.com/app)
+[![Two people drawing on the same live chart in Wyklo](docs/app.png)](https://wyklo.com/app)
 
+- **Chart rooms.** Send a link to chat and draw on the same live chart. Nobody needs an account.
 - **Charts.** Seven intervals, indicators and drawing tools, on a plain Canvas 2D engine with no UI framework.
 - **Paper trading.** Market and limit orders with simulated dollars. No account and no wallet.
 - **Live trading.** Buy and sell from your own Solana wallet. You approve each trade, and Wyklo never holds your money. Stocks are paper only.
-- **Chart rooms.** Share a link to chat, draw and follow the same chart together.
-- **Alerts.** Price targets that fire while a tab is open.
+- **Alerts.** Price targets that can notify you even when Wyklo is closed.
 
 [Live trading](docs/live-trading.md) is on at wyklo.com and off by default in the code. A [trading vault](programs/vault), written and proven in Lean, is a prototype on devnet.
 
