@@ -247,6 +247,27 @@ main {
 #pair .down {
   color: var(--gray);
 }
+#instrument > .row {
+  max-width: 100%;
+}
+#priceNote {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#priceNote,
+#liveMark,
+#mobileLive {
+  color: var(--gray);
+  font-size: var(--small);
+}
+#mobileLive {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  translate: -50%;
+}
 #quote {
   gap: 12px;
   align-items: baseline;
@@ -826,9 +847,25 @@ h2 {
   width: 100%;
   border-radius: var(--r2);
   font-size: var(--body);
-  min-height: 56px;
+  align-content: center;
+  min-height: 58px;
   flex: 1;
   max-height: 79px;
+}
+/* What the price is of, on a line of its own so that long names fit. */
+.watchrow small {
+  grid-column: 1 / -1;
+  margin-top: -12px;
+  text-align: left;
+  color: var(--gray);
+  font-size: var(--small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Keep the line clear of the name below it. */
+.watchrow .spark {
+  top: -4px;
 }
 .watchrow > :first-child {
   text-align: left;
@@ -1469,7 +1506,7 @@ dialog[data-view='chart'] #content button {
     height: 38px;
   }
   #watch .watchrow:not(.labels) {
-    min-height: 35px;
+    min-height: 50px;
   }
 }
 
@@ -2004,6 +2041,7 @@ dialog[open][inert]::backdrop {
     min-height: 44px;
   }
   #mobile {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     height: var(--foot);

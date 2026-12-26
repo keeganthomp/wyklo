@@ -7,6 +7,9 @@ export const repository = 'https://github.com/keeganthomp/wyklo'
 export const apiUrl = (path: string) =>
   (globalThis.location?.origin === siteOrigin ? apiOrigin : '') + path
 
+// Every address that opens the app itself.
+export const isAppPath = (path: string) => path === '/app' || /^\/(room|chart)\//.test(path)
+
 // A link keeps its target after the hash, so the server never sees it.
 export const chartHash = '#chart='
 export const roomHash = '#room='

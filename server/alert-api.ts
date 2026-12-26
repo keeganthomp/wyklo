@@ -3,7 +3,9 @@ import { isObject } from '../src/shared/checks.ts'
 import { sha256 } from './hash.ts'
 import { areRemoteRules, type AlertRule, type AlertSync } from '../src/shared/alert.ts'
 import { isTime } from '../src/market/timeline.ts'
-import { deadlines } from './allowances.ts'
+import { closedAlerts } from '../src/shared/limits.ts'
+import { allowances, deadlines } from './allowances.ts'
+import { slowDown } from './room-rules.ts'
 import { isJson, readJson } from '../worker/json.ts'
 
 export interface Subscription {
@@ -18,7 +20,7 @@ export interface SyncRequest {
   subscription: Subscription
 }
 interface Store {
-  sync(device: string, request: SyncRequest): Promise<AlertSync>
+  sync(device: string, request: SyncRequest, admit?: () => void): Promise<AlertSync>
   remove(device: string): Promise<void>
 }
 
@@ -79,10 +81,11 @@ function valid(input: unknown): input is SyncRequest {
 // and provider credentials belong to the separate, private evaluator.
 export function alertApi(key: string, open: () => Promise<Store>) {
   if (!publicKey(key)) throw Error('Invalid Web Push public key.')
-  const limits = deadlines(512)
+  const limits = deadlines(4096)
+  const take = allowances(4096)
   return {
     key,
-    async handle(request: Request) {
+    async handle(request: Request, network: string) {
       const headers = request.headers
       const site = headers.get('sec-fetch-site')
       if (headers.get('origin') !== new URL(request.url).origin || (site && site !== 'same-origin'))
@@ -103,7 +106,14 @@ export function alertApi(key: string, open: () => Promise<Store>) {
           return Response.json({ ok: true })
         }
         if (!valid(body)) return new Response(null, { status: 400 })
-        return Response.json(await (await open()).sync(device, body))
+        // Storage can try again, but one browser only ever counts once.
+        let admitted = false
+        function admit() {
+          const wait = admitted ? 0 : take(network, closedAlerts.network)
+          if (wait > 0) slowDown(wait)
+          admitted = true
+        }
+        return Response.json(await (await open()).sync(device, body, admit))
       } catch (error) {
         return error instanceof Response ? error : new Response(null, { status: 503 })
       }

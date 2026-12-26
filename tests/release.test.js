@@ -69,6 +69,7 @@ function run(t, fault = '', adjust) {
     `case "$*" in
     *"auth configure-docker "*) ;;
     *"services describe "*) cat state ;;
+    *"services update wyklo-alert-monitor "*) [[ $* == *" --image="*"@${digest}" && $FAULT != monitor ]]; echo monitor >> events ;;
     *"services update "*)
       [[ $* == *"@${digest}"* && $* == *"--min=1 --no-traffic"* && $* == *"--tag=candidate"* ]]
       echo '${JSON.stringify(staged)}' > state ;;
@@ -114,10 +115,11 @@ function run(t, fault = '', adjust) {
   const overtaken = fault === 'stale' || fault === 'superseded'
   assert.equal(result.status === 0, !fault || overtaken, result.stdout + result.stderr)
   if (overtaken) assert.match(result.stdout, /::notice::Not deployed\. main has moved/)
-  if (adjust && fault) assert.match(result.stderr, /Unexpected Paper service settings or traffic/)
+  if (['preflight', 'invalid-tag', 'leftover-tag'].includes(fault))
+    assert.match(result.stderr, /Unexpected Paper service settings or traffic/)
   assert.deepEqual(
     JSON.parse(readFileSync(join(dir, 'state'), 'utf8')).status.traffic,
-    (fault === 'stale-tag' ? staged : fault ? initial : promoted).status.traffic,
+    (fault === 'stale-tag' ? staged : fault && fault !== 'monitor' ? initial : promoted).status.traffic,
   )
   return readFileSync(join(dir, 'events'), 'utf8').trim().split('\n').filter(Boolean)
 }
@@ -162,15 +164,18 @@ test('a service told to take real orders is checked as one', { skip }, (t) => {
   assert.deepEqual(events, ['push', 'candidate-live', 'promote', 'live'])
 })
 
-test('a configured Paper service accepts its optional public notification key', { skip }, (t) => {
-  const events = run(t, '', (states) => {
+test('a service with closed-browser alerts updates their monitor last', { skip }, (t) => {
+  const alerts = (states) => {
     for (const state of Object.values(states))
       state.spec.template.spec.containers[0].env.push({
         name: 'ALERTS_PUBLIC_KEY',
         value: 'B' + 'c'.repeat(86),
       })
-  })
-  assert.deepEqual(events, ['push', 'candidate', 'promote', 'live'])
+  }
+  assert.deepEqual(run(t, '', alerts), ['push', 'candidate', 'promote', 'live', 'monitor'])
+  assert.deepEqual(run(t, 'live', alerts), ['push', 'candidate', 'promote', 'live', 'rollback'])
+  // The app is already verified and serving, so a stuck monitor is reported without undoing it.
+  assert.deepEqual(run(t, 'monitor', alerts), ['push', 'candidate', 'promote', 'live'])
 })
 
 test('a configured Paper service accepts its optional relay key', { skip }, (t) => {

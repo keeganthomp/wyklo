@@ -1,47 +1,32 @@
-# Private background alerts for Paper
+# Alerts when Wyklo is closed
 
-Background alerts are opt-in. The standard Paper deployment leaves them off. Limit enrollment to testers. The pilot supports twelve browsers with outstanding targets. Removing the last rule or syncing the last hit releases the slot. For a pilot, use an isolated Firestore Paper environment and a second, private Cloud Run service. The private service samples prices, records crossings and sends Web Push notifications. It has no trading routes and never submits a transaction.
+Off unless the server is set up for it. A private Cloud Run service checks everyone's targets once a minute and sends Web Push notifications. It has no trading routes and never submits a transaction.
 
-## Prepare the pilot
+## Set up
 
-1. Set up the Firestore Paper environment in `infra/gcp/README.md`. Use separate service identities and a reviewed image digest built with `npm run build:cloud`. The image needs both `start.mjs` and `monitor.mjs` in `/app`.
-2. Enable Cloud Scheduler and Secret Manager. Deny direct client access to Firestore. [Enable TTL](https://docs.cloud.google.com/firestore/native/docs/ttl) on the timestamp `expiresAt` in both `alertDevices` and `alertLimits`. Keep the ascending single-field index on `alertDevices.nextCheck`. Exempt unused fields, especially subscriptions, rules and events, from indexing. A browser registration expires after at most seven days without renewal. The app enforces expiry independently of TTL cleanup.
-3. Generate one VAPID key pair with the installed `web-push` package in a secure environment. Keep the private key out of shell history, logs and source control. Store it as a secret named `alerts-vapid`. Reuse the `wyklo-helius-api-key` secret for Solana reads. Pin numeric versions using [Cloud Run secret bindings](https://docs.cloud.google.com/run/docs/configuring/services/secrets). Use a monitored contact URI such as a `mailto` address for `VAPID_SUBJECT`. A VAPID key change may require browsers to resubscribe.
-4. Give the monitor runtime identity database-scoped `roles/datastore.user` and `roles/secretmanager.secretAccessor` on those two secrets only. The separate Scheduler caller needs only Cloud Run Invoker on the private monitor. Use managed identities. The deployer needs permission to act as the relevant service accounts. Keep the Cloud Scheduler service agent role intact.
-
-## Schedule the private service
-
-Set `PROJECT`, `REGION`, `IMAGE_DIGEST` (full registry reference), `MONITOR_ACCOUNT` and `SCHEDULER_ACCOUNT` (service account emails), `VAPID_PUBLIC_KEY`, `VAPID_SUBJECT`, `VAPID_VERSION` and `HELIUS_VERSION`. Use the [default service URL in the same project](https://docs.cloud.google.com/run/docs/securing/ingress) so Scheduler can reach internal ingress.
+You need the [Firestore service](../infra/gcp/README.md) with `EDGE_KEY` set, running a release that includes `monitor.mjs`. Then run:
 
 ```sh
-gcloud run deploy wyklo-alert-monitor \
-  --project="$PROJECT" --region="$REGION" --image="$IMAGE_DIGEST" \
-  --command=node --args=monitor.mjs --service-account="$MONITOR_ACCOUNT" \
-  --ingress=internal --no-allow-unauthenticated --invoker-iam-check \
-  --min=0 --max=1 --concurrency=1 --timeout=60s \
-  --set-env-vars="ALERT_MONITOR=true,LIVE_TRADING=false,VAPID_PUBLIC_KEY=$VAPID_PUBLIC_KEY,VAPID_SUBJECT=$VAPID_SUBJECT" \
-  --set-secrets="VAPID_PRIVATE_KEY=alerts-vapid:$VAPID_VERSION,HELIUS_API_KEY=wyklo-helius-api-key:$HELIUS_VERSION"
-
-gcloud run services add-iam-policy-binding wyklo-alert-monitor \
-  --project="$PROJECT" --region="$REGION" --role=roles/run.invoker \
-  --member="serviceAccount:$SCHEDULER_ACCOUNT"
-
-ORIGIN=$(gcloud run services describe wyklo-alert-monitor \
-  --project="$PROJECT" --region="$REGION" --format='value(status.url)')
-
-gcloud scheduler jobs create http wyklo-alert-check \
-  --project="$PROJECT" --location="$REGION" --schedule='* * * * *' \
-  --uri="$ORIGIN/tick" --http-method=POST --attempt-deadline=60s --max-retry-attempts=0 \
-  --oidc-service-account-email="$SCHEDULER_ACCOUNT" --oidc-token-audience="$ORIGIN"
+PROJECT=my-project RELEASE_ACCOUNT=releases@my-project.iam.gserviceaccount.com bash scripts/closed-alerts.sh
 ```
 
-The [OIDC audience](https://docs.cloud.google.com/run/docs/triggering/using-scheduler) is the service origin without the path. Only an empty `POST /tick` starts a check. Cloud Run enforces authentication before the container sees the request. Never grant public invocation or expose this service through the app's public ingress.
+[closed-alerts.sh](../scripts/closed-alerts.sh) creates the notification key, two service accounts, the private service `wyklo-alert-monitor` and the Cloud Scheduler job `wyklo-alert-check`. It waits for a check to pass, then sets `ALERTS_PUBLIC_KEY` on the app, and the next release offers the alerts. Run it again to repair any of it. It keeps the existing key, because a new one would disconnect every browser. Each release moves the private service to the same image as the app.
 
-## Verify and operate
+Try it on a real phone before you announce it. Set a target close to the price, close the tab and wait for the notification.
 
-- Use a disposable local emulator and Node 24 for `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765 node --test tests/alert-monitor.test.js`. The tests simulate market, RPC and push responses. The replica test uses real Firestore transactions against loopback.
-- In staging, check effective IAM policies for broad grants, confirm unauthenticated calls fail, then confirm Scheduler receives HTTP 204. On the separate pilot Paper app set only `ALERTS_PUBLIC_KEY` to the same public key in addition to its normal Firestore settings. Keep the private key and monitor flag off the app. With an opted-in test browser on HTTPS, set a test alert, close the tab, verify the notification and history after a crossing, then turn monitoring off. Test revocation before inviting users.
-- A run reads up to 12 due registrations, oldest first. Each registration allows 25 rules and three distinct sale sizes. A run handles up to three groups of three distinct sizes, sharing quotes across matching rules. It spaces keyless Jupiter requests by at least 2.1 seconds per process. At full capacity with distinct sizes, a device may wait several minutes between checks. Brief crossings can be missed. Watch aggregate counts for unavailable prices, deferred devices, pending sends and failed deliveries. Monitor request failures, database usage, provider limits and cost before raising capacity.
-- The monitor reads the same [Solana pools](../server/market/pools.ts) as the charts, in one RPC request per scan. Prices expire 15 seconds after the request. A sale requires a matching unexpired anonymous Jupiter quote for the exact input quantity, before network costs. Missing data leaves the rule armed. No chart-price fallback is used.
-- Firestore records the event before dispatch. A single hit sends the rule ID, ticker, alert type and observation time in an encrypted message. Multiple hits in one scan share a notification containing a random group ID, count and earliest observation time. Each hit remains a separate history entry. The browser may show the ticker and alert type on the lock screen. A successful send means the push service accepted the message. Delivery to the device can still fail. Temporary failures can retry for up to three attempts within five minutes. Retries reuse the same event ID and notification topic. An interrupted acknowledgement can still result in duplicate delivery. HTTP 404 or 410 retires the registration. A notification already in flight may still arrive after opt-out.
-- Pause the Scheduler job to stop new checks. Allow in-flight requests to drain. Clients can remove registrations while the pilot API remains enabled. Disable new enrollment by removing `ALERTS_PUBLIC_KEY` from the pilot app, then verify the monitor stays private and any remaining registrations expire.
+## Turn off
+
+Remove `ALERTS_PUBLIC_KEY` from the app and release, then pause `wyklo-alert-check`. Browsers can no longer reach their saved alerts, which expire within 30 days.
+
+## How it works
+
+- The app stores each browser's targets and push subscription in the Firestore collection `alertDevices`, under a hash of a random key that only the browser holds. `alertLimits` counts them. [limits.ts](../src/shared/limits.ts) sets how many browsers can join and how long they last without a visit.
+- The monitor keeps every browser in memory and reads only the ones that changed. It writes when a target is first seen on the other side or is reached, so quiet minutes cost almost nothing.
+- Prices come from the same [Solana pools](../server/market/pools.ts) as the chart. An alert on a sale needs a Jupiter quote for the exact amount. Quotes are limited, so six amounts are checked each minute, starting with the one that has waited longest. If a price is missing the alert stays armed.
+- An alert is saved as fired before its notification is sent. A failed send is tried up to three times within five minutes, so a crash can repeat a notification but never lose the history entry. A browser that has unsubscribed is forgotten.
+- Notifications are encrypted for the browser. A lock screen can show the market and the price.
+- Each check that works leaves a time in `alertLimits/heartbeat`. If it goes stale the app says that checks are running late.
+
+## Test
+
+Start the Firestore emulator and run `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765 node --test tests/alert-*.test.js`. The tests simulate prices, quotes and push services.

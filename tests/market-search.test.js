@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assetName, assets, listed } from '../src/market/assets.ts'
+import { assetName, assets, listed, priceNote } from '../src/market/assets.ts'
 
 test('market search ranks symbols and names, matching addresses only in full and case', async (t) => {
   globalThis.window = { addEventListener() {} }
@@ -27,4 +27,12 @@ test('market search ranks symbols and names, matching addresses only in full and
   assert.deepEqual(matchingMarkets('1111'), [])
   assert.deepEqual(matchingMarkets(assets.BTC.mint), ['BTC'])
   assert.deepEqual(matchingMarkets(assets.BTC.mint.toLowerCase()), [])
+})
+
+test('a price says what it is of, and when it is only for practice', () => {
+  assert.equal(priceNote('SOL', true), '')
+  assert.equal(priceNote('BTC', true), 'Portal WBTC')
+  assert.equal(priceNote('NVDA', true), 'xStocks · Paper only')
+  assert.equal(priceNote('PUMP', true), 'Paper only')
+  assert.equal(priceNote('NVDA', false), 'xStocks')
 })

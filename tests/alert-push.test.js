@@ -82,7 +82,7 @@ test('no prompt or sale data leaves the browser without an explicit supported op
   await assert.rejects(enablePush(), /browser/)
   for (const content of ['', 'invalid', 'A'.repeat(87)]) {
     meta.content = content
-    await assert.rejects(enablePush(), /server/)
+    await assert.rejects(enablePush(), /when Wyklo is closed/)
   }
   assert.equal(requestPermission.mock.callCount(), 0)
   assert.equal(worker.register.mock.callCount(), 0)
@@ -96,7 +96,7 @@ test('denial, blocked storage and failed registration do not enable push', async
   await assert.rejects(enablePush(), /settings/)
   const save = localStorage.setItem
   localStorage.setItem = () => {}
-  await assert.rejects(enablePush(), /storage/)
+  await assert.rejects(enablePush(), /store data/)
   assert.equal(worker.register.mock.callCount(), 0)
   localStorage.setItem = save
   worker.register.mock.mockImplementationOnce(async () => {

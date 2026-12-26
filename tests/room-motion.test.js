@@ -8,10 +8,13 @@ function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const channels = []
   const configs = []
+  const connections = []
   class Connection {
     constructor(config) {
       configs.push(config)
+      connections.push(this)
     }
+    connectionState = 'connected'
     localDescription = { sdp: 'test' }
     close() {}
     setLocalDescription() {
@@ -69,7 +72,7 @@ function connect(t, me = 'host', protocol = 'wyklo.motion.1') {
     ...Array.from({ length: 11 }, (_, i) => ({ id: String(i), offer: 'sdp' })),
   ]
   direct.sync(people, 0, relay)
-  return { configs, channels, received, direct, people, views, wake, typing, news }
+  return { configs, connections, channels, received, direct, people, views, wake, typing, news }
 }
 const sample = (seq, from = 'spoof') => ({ from, seq, cursor: { symbol: 'SOL', p: [seq, 1] } })
 
@@ -96,6 +99,28 @@ test('host coalesces 11 guest streams, binds sender IDs and drops superseded mot
   direct.close()
   t.mock.timers.tick(9)
   assert.equal(channels[1].sent.length, 2)
+})
+test('a dropped link hands motion to the server until it returns or is replaced', (t) => {
+  const { connections, direct, wake, people } = connect(t, 'me', 'wyklo.motion.2')
+  const [link] = connections
+  const change = (state) => {
+    link.connectionState = state
+    link.onconnectionstatechange()
+  }
+  assert.ok(direct.has('host'))
+  change('disconnected')
+  assert.equal(direct.has('host'), false)
+  assert.equal(wake.mock.callCount(), 1)
+  change('connected')
+  assert.ok(direct.has('host'))
+  change('failed')
+  direct.sync([...people, { id: 'me' }])
+  assert.equal(connections.length, 1)
+  const later = Date.now() + 20_001
+  t.mock.method(Date, 'now', () => later)
+  direct.sync([...people, { id: 'me' }])
+  assert.equal(connections.length, 2)
+  assert.ok(direct.has('host'))
 })
 test('only the host can tell guests what is new', (t) => {
   const beacon = { revision: 4, people: 'host1' }

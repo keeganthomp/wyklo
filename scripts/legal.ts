@@ -1,6 +1,6 @@
 import { assets, listed, nameParts, tradable } from '../src/market/assets.ts'
 import { repository, siteOrigin } from '../src/shared/hosts.ts'
-import { roomTime } from '../src/shared/limits.ts'
+import { closedAlerts, roomTime } from '../src/shared/limits.ts'
 
 const link = (href: string, text: string) => `<a href="${href}">${text}</a>`
 const site = siteOrigin.replace('https://', '')
@@ -100,7 +100,7 @@ export const legal = [
       [
         'The short version',
         'Wyklo has no accounts and shows no ads. We don’t sell your data or follow you around the web. Your paper trades, drawings and alerts stay in your browser. Our server keeps something about you only in a chart room, which lasts up to ' +
-          `${roomTime.hours} hours, when you send us feedback or when you trade live. ` +
+          `${roomTime.hours} hours, when you send us feedback, when you trade live or when you turn on alerts for when Wyklo is closed. ` +
           `Here, “we” means ${operator}, the individual who runs the site. You can check how it works in the ${code}.`,
       ],
       [
@@ -120,6 +120,12 @@ export const legal = [
         `Anyone with the link can join and see the room unless the host closes it to new people, and could save what they see. A room ends after ${roomTime.hours} hours, or sooner if the host ends it. Ending it deletes its contents right away. Otherwise they are deleted automatically after it ends, usually within another day. Removing someone from a room deletes their messages and drawings.`,
       ],
       [
+        'When alerts work while Wyklo is closed',
+        'This is off until you turn it on. Our server then stores your alerts: each market, target and direction, and the exact amount for an alert on what a sale would bring. It also stores the address your browser gives us for notifications, and each alert that fires until your browser collects it. None of this is linked to a name or a wallet.',
+        `Turning it off deletes your alerts and that address right away. If you don’t open Wyklo for ${closedAlerts.days} days, it is deleted automatically, usually within another day. If you clear this site’s data first, we can’t tell which alerts were yours, so they stay until then.`,
+        'Notifications reach you through the service your browser uses, run by Apple, Google, Microsoft or Mozilla. The message is encrypted, so that service can’t read it, but it knows when one is sent. The notification shows the market, and anyone who can see your screen can read it.',
+      ],
+      [
         'When you send feedback',
         'We store your message and the time you sent it, and nothing else about you. If you add an email address, we use it only to reply. We keep feedback for as long as it helps us improve Wyklo, and delete yours if you ask.',
       ],
@@ -129,7 +135,7 @@ export const legal = [
       ],
       [
         'When you visit',
-        'Like any website, our servers and hosting companies receive your IP address, browser type, the page or data you asked for, and the time. We use this to deliver the site, fix problems and stop abuse. To keep rooms and feedback fair, the server counts how much each network uses them. It keeps those counts in memory only and never saves them with a room or a message. Request logs at our host are kept for 30 days. Room invitations and shared chart positions sit in a part of the link that browsers don’t send to us.',
+        'Like any website, our servers and hosting companies receive your IP address, browser type, the page or data you asked for, and the time. We use this to deliver the site, fix problems and stop abuse. To keep rooms, feedback and alerts fair, the server counts how much each network uses them. It keeps those counts in memory only and never saves them with a room, a message or an alert. Request logs at our host are kept for 30 days. Room invitations and shared chart positions sit in a part of the link that browsers don’t send to us.',
       ],
       [
         'Analytics and cookies',
@@ -137,8 +143,8 @@ export const legal = [
       ],
       [
         'Who else receives data',
-        'Google Cloud, in the United States, runs our server and stores chart rooms, feedback and the live order records described above. Cloudflare carries traffic to the site, protects it, and provides the analytics and room connections described above.',
-        'Jupiter estimates order prices. When you enter an amount on a paper market order, or set an alert on what a sale would bring, your browser asks Jupiter directly. Jupiter receives your IP address, the two tokens and the amount. With a wallet connected for live trading, it also receives your public address, and the signed order once you approve it.',
+        'Google Cloud, in the United States, runs our server and stores chart rooms, feedback, the alerts you ask us to watch and the live order records described above. Cloudflare carries traffic to the site, protects it, and provides the analytics and room connections described above.',
+        'Jupiter estimates order prices. When you enter an amount on a paper market order, or set an alert on what a sale would bring, your browser asks Jupiter directly. Jupiter receives your IP address, the two tokens and the amount. While Wyklo is closed, our server asks instead, and sends nothing that identifies you. With a wallet connected for live trading, it also receives your public address, and the signed order once you approve it.',
         'Helius and Birdeye supply market data to our server. Your browser never contacts them. If you trade live, our server asks Helius for your wallet’s balances and how your order ended, so Helius receives your public address and the transaction signature. Otherwise we send them nothing about you.',
         `Each handles data under its own policy: ${link('https://cloud.google.com/terms/cloud-privacy-notice', 'Google Cloud')}, ${link('https://www.cloudflare.com/privacypolicy/', 'Cloudflare')} and ${link('https://developers.jup.ag/docs/legal/privacy-policy', 'Jupiter')}. They may process it outside your country. We may also share data if the law requires it.`,
       ],
@@ -192,7 +198,7 @@ export const legal = [
       ],
       [
         'Alerts can miss',
-        'Alerts are checked only while Wyklo is open in a visible tab with fresh prices. A quick move can come and go between checks. Don’t use an alert as your only protection on a real position.',
+        'Alerts are checked only while Wyklo is open in a visible tab with fresh prices, unless you turn on alerts for when it is closed. Those are checked about once a minute, and alerts on a sale can wait longer. A notification can also be late or never arrive. A quick move can come and go between checks. Don’t use an alert as your only protection on a real position.',
       ],
       [
         'Indicators describe the past',

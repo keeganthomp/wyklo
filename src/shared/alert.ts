@@ -30,6 +30,8 @@ export interface AlertSync {
 export const sameTarget = (a: AlertRule, b: AlertRule) =>
   a.s === b.s && a.above === b.above && a.target === b.target && a.amount === b.amount
 
+export const crossed = (a: AlertRule, value: number) => (a.above ? value >= a.target : value <= a.target)
+
 export const maxRemoteRules = 25
 export const maxRemoteSales = 3
 

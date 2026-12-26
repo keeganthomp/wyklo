@@ -32,6 +32,7 @@ import {
   dropdown,
   toggle,
   pageSetting,
+  noteFor,
   paperOnly,
   touchQuery,
 } from './ui/dom.ts'
@@ -293,6 +294,7 @@ function select(
   dropdown('pair', s)
   $('pair').setAttribute('aria-label', s + ' · Select market')
   $('pair').title = assetName(s)
+  setText($('priceNote'), noteFor(s))
   if (switched) {
     ticket.switchMarket(s)
     summaryKey = ''
@@ -500,12 +502,14 @@ on('feed', () => {
     'Market data',
     facts([
       ['Market', name],
-      ['Live prices', 'Solana pools via Helius'],
-      ['Candles and volume', 'Birdeye'],
+      ['Priced in', 'USDC, counted as $1'],
+      ['Live prices', 'One Solana pool, via Helius'],
+      ['Candles and volume', 'Every Solana pool, via Birdeye'],
       ...(stock ? ([['Adjusted for', 'Dividends and splits']] as const) : []),
       ['Last price', t ? fullTime(t / 1000) + ' UTC' : market.bars.length ? 'Saved' : 'Waiting'],
       ...(candle ? ([['Latest candle', fullTime(candle) + ' UTC']] as const) : []),
-    ]) + '<button id="retry" class="primary">Refresh data</button>',
+    ]) +
+      '<p>The latest price and the candles can differ a little, because they come from different trades.</p><button id="retry" class="primary">Refresh data</button>',
   )
   on('retry', () => {
     refreshMarket()

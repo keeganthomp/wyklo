@@ -74,7 +74,7 @@ const guides = [
       ],
       [
         'Can I get a price alert?',
-        'Yes. Open the bell and set a price. Each alert fires once, and Wyklo needs to be open in a visible tab to check it.',
+        'Yes. Open the bell and set a price. Each alert fires once. Turn on “Alert me when Wyklo is closed” to get a notification with no tab open. On iPhone and iPad, add Wyklo to the Home Screen first.',
       ],
     ],
   },
@@ -447,7 +447,7 @@ Sitemap: ${origin}/sitemap.xml
 - Drawing tools: ${tools}
 - Paper trading: market and limit orders with $10,000 in simulated dollars, saved in the browser.
 - Live trading: market orders from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. Stocks and limit orders are paper only.
-- Price alerts: each fires once, and Wyklo must be open in a visible tab.
+- Price alerts: each fires once, and can send a notification when Wyklo is closed if you turn that on.
 - Chart rooms: up to ${roomSize.people} people follow one chart, chat and draw for up to ${roomTime.hours} hours. Anyone can start a room at ${origin}/app?share, and anyone with the link can join without an account.
 
 ## What it does not do

@@ -399,7 +399,7 @@ test('a failed push refresh in a hidden synced tab retries twice, then sleeps un
   assert.equal(push.status().message, '')
 })
 
-test('pilot at capacity leaves local monitoring intact and respects the five minute retry', async (t) => {
+test('a full service leaves local monitoring intact and respects the five minute retry', async (t) => {
   const { store, push, requests, tick, reply } = await setup(t)
   const alert = rule()
   await store.add(alert)
@@ -408,7 +408,7 @@ test('pilot at capacity leaves local monitoring intact and respects the five min
     async () => new Response(null, { status: 429, headers: { 'Retry-After': '300' } }),
   )
   await tick()
-  assert.match(push.status().message, /capacity/)
+  assert.match(push.status().message, /Too many people/)
   assert.deepEqual(store.book.active, [alert])
   await tick(299999)
   assert.equal(requests.length, 1)

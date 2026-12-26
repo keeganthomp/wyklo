@@ -6,7 +6,7 @@ import type { Fill, paperChart } from './paper-chart.ts'
 import type { Chart } from '../chart/chart.ts'
 import type { Estimate } from '../trading/orders.ts'
 import type { Trade } from '../rooms/protocol.ts'
-import { assetName, assets, tradable, type Ticker } from '../market/assets.ts'
+import { assetName, assets, nameParts, tradable, type Ticker } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
 import { money, levelInput, number, price, errorText } from '../shared/format.ts'
 import { orderPrefix, read, save, storageKey } from '../shared/storage.ts'
@@ -362,8 +362,8 @@ export function bindTicket(chart: Chart, market: Market) {
     const pinned = mobile.matches ? undefined : preview
     const saved = !pinned && mark && fresh(mark) === undefined
     const value = pinned?.order.mark ?? mark?.price
-    const suffix = saved ? ' · Saved' : ''
-    setText($('orderPrice'), price(market.symbol, value) + suffix)
+    const notes = [price(market.symbol, value), nameParts(market.symbol)[1], saved && 'Saved']
+    setText($('orderPrice'), notes.filter(Boolean).join(' · '))
   }
   function currentDraft() {
     return paperDraft(paper ? account : (live?.account() ?? empty), {
@@ -508,6 +508,7 @@ export function bindTicket(chart: Chart, market: Market) {
     live?.stop()
     pendingFill = undefined
     tradePanel.toggleAttribute('data-live', !paper)
+    $('liveMark').hidden = $('mobileLive').hidden = paper
     dropdown('mode', paper ? 'Paper' : 'Live')
     mode.setAttribute(
       'aria-label',
@@ -628,6 +629,7 @@ export function bindTicket(chart: Chart, market: Market) {
         <dt>Market</dt><dd>Fills at the estimated price, or the last price shown.</dd>
         <dt>Limit</dt><dd>Holds funds and fills on fresh prices while this tab is active.</dd>
         <dt>Fees</dt><dd>Network fees aren’t included.</dd>
+        <dt>Saved</dt><dd>In this browser only.</dd>
       </dl>
       <button id="reset">Reset paper account</button>
     </details>`,

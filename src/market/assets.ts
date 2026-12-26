@@ -323,6 +323,10 @@ export const listed = symbols.filter((s) => !assets[s].retired)
 export const tradable = (symbol: Ticker) => !assets[symbol].stock && !assets[symbol].token2022
 export const nameParts = (symbol: Ticker) => assets[symbol].name.split(' · ')
 export const assetName = (symbol: Ticker) => nameParts(symbol)[0]
+// What sets this price apart from the asset its ticker names: "Portal WBTC" or "xStocks · Paper only".
+// Without Live there is nothing for Paper to be told apart from.
+export const priceNote = (symbol: Ticker, live: boolean) =>
+  [...nameParts(symbol).slice(1), ...(live && !tradable(symbol) ? ['Paper only'] : [])].join(' · ')
 export const marketPath = (symbol: Ticker) => '/markets/' + symbol.toLowerCase()
 export function isTicker(value: unknown): value is Ticker {
   return hasKey(assets, value)

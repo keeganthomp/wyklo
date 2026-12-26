@@ -1,6 +1,7 @@
 import { type Ticker, assets } from '../market/assets.ts'
 import { fresh, type Market } from '../market/market.ts'
-import { maxRemoteSales, type AlertRule } from '../shared/alert.ts'
+import { crossed, maxRemoteSales, type AlertRule } from '../shared/alert.ts'
+import { closedAlerts } from '../shared/limits.ts'
 import { storageKey } from '../shared/storage.ts'
 import { val, money, number, price } from '../shared/format.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
@@ -9,7 +10,7 @@ import { icon } from './icons.ts'
 import { dialog, modal, close, notify, toast } from './dialogs.ts'
 import { monitor } from './alert-sync.ts'
 import { pushSupport } from './alert-push.ts'
-import { AlertStore, crossed, type Hit } from './alert-book.ts'
+import { AlertStore, type Hit } from './alert-book.ts'
 
 interface Sale {
   amount: string
@@ -117,7 +118,7 @@ function activeRow(a: AlertRule, i: number) {
 function historyRow(h: Hit, i: number) {
   const a = h.rule
   return `<div class="alertRow"><span><strong>${past(a)}</strong>
-    <small>${a.amount ? 'Est. proceeds' : 'Price'} ${format(a, h.value)} · ${day.format(h.at)}, ${clock.format(h.at)}${h.remote ? ' · Background' : ''}</small></span>
+    <small>${a.amount ? 'Est. proceeds' : 'Price'} ${format(a, h.value)} · ${day.format(h.at)}, ${clock.format(h.at)}</small></span>
     ${h.rearmed ? '<small>Rearmed</small>' : `<button class="minor" id="rearm${i}" aria-label="Rearm ${label(a)}">Rearm</button>`}</div>`
 }
 function refreshTimes() {
@@ -127,52 +128,29 @@ function refreshTimes() {
     if (line) setText(line, ruleStatus(rule))
   })
 }
+const closedCopy = {
+  off: 'Off. Alerts only fire while this tab is on screen. Turning this on sends your alerts to our server.',
+  on: `Checked about once a minute, so quick moves can be missed. Stops if you don’t open Wyklo for ${closedAlerts.days} days.`,
+  saving: 'Saving. Keep this tab open for a moment.',
+  late: 'Checks are running late. Alerts still fire while this tab is on screen.',
+  removing: 'Turning off. Keep this tab open for a moment.',
+}
 function renderDelivery() {
   if (!visible()) return
-  const { push, revision, synced, expiresAt, checkedAt, active } = store.book
+  const { push, revision, synced, checkedAt } = store.book
   const { requesting, message } = background.status()
   const control = $('alertToggle') as HTMLButtonElement
   const reason = pushSupport()
-  const configured = !!pageSetting('alerts-key')
-  control.hidden = push === 'off' && (!configured || !!reason)
+  const offered = push !== 'off' || (!!pageSetting('alerts-key') && !reason)
+  control.hidden = !offered
   control.disabled = requesting
   control.ariaBusy = String(requesting)
-  setText(
-    control,
-    requesting ? 'Please wait…' : push === 'on' ? 'Turn off' : push === 'removing' ? 'Retry' : 'Turn on',
-  )
-  let status = ''
-  let detail = 'Keep this tab visible. Brief crossings can be missed.'
-  if (push === 'on') {
-    status =
-      synced !== revision
-        ? 'Sync pending'
-        : expiresAt <= Date.now()
-          ? 'Background expired'
-          : !active.length
-            ? 'Background on'
-            : !checkedAt
-              ? 'Awaiting first check'
-              : Date.now() - checkedAt > 180000
-                ? 'Background delayed'
-                : 'Background on'
-    detail = 'Checks can be several minutes apart. Brief crossings can be missed.'
-    if (checkedAt)
-      detail += ' Last full check ' + day.format(checkedAt) + ', ' + clock.format(checkedAt) + '.'
-    if (expiresAt > Date.now()) detail += ' Reopen Wyklo before ' + day.format(expiresAt) + ' to renew.'
-    if (synced !== revision) detail = 'Keep this tab open until your changes sync. ' + detail
-  } else if (push === 'removing') {
-    status = 'Stopping background alerts'
-    detail = 'Keep this tab open until the server confirms removal.'
-  } else if (configured) {
-    status = 'Background alerts off'
-    detail =
-      reason ||
-      'Keep this tab visible for local alerts. Turning on background checks sends current and future targets and exact sale sizes to Wyklo. Checks can be minutes apart. Your lock screen may show the asset.'
-  }
-  setText($('alertState'), status)
-  $('alertStatus').hidden = !status && control.hidden
-  setText($('alertNote'), detail)
+  control.ariaChecked = String(push === 'on')
+  let state: keyof typeof closedCopy = push
+  if (push === 'on' && synced !== revision) state = 'saving'
+  else if (push === 'on' && Date.now() - checkedAt > 180000) state = 'late'
+  const local = 'Keep this tab on screen. Quick moves can be missed.'
+  setText($('alertNote'), offered ? closedCopy[state] : pageSetting('alerts-key') ? reason : local)
   setText($('alertPushError'), message)
   $('alertPushError').hidden = !message
 }
@@ -271,7 +249,7 @@ function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'a
     <div class="switch" id="alertTabs" role="group" aria-label="Alert list" hidden><button id="alertActive">Active</button><button id="alertHistory">History</button></div>
     <div id="alertList" hidden></div>
     <div id="alertDelivery">
-      <div class="between" id="alertStatus"><strong id="alertState"></strong><button class="minor" id="alertToggle" hidden>Turn on</button></div>
+      <button class="between" id="alertToggle" role="switch"><span>Alert me when Wyklo is closed</span><span class="toggle"></span></button>
       <p id="alertNote"></p><p role="status" id="alertPushError" hidden></p></div>`,
     sheet ?? 'alert',
   )

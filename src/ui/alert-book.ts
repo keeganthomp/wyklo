@@ -1,4 +1,5 @@
 import {
+  crossed,
   isAlertRule,
   maxRemoteRules,
   maxRemoteSales,
@@ -115,10 +116,10 @@ function transaction(edit?: (b: AlertBook) => boolean, bump = true) {
 
 export function capacity(active: AlertRule[]) {
   if (active.length > maxRemoteRules)
-    return 'Background monitoring supports up to ' + maxRemoteRules + ' alerts.'
+    return 'Up to ' + maxRemoteRules + ' alerts can run while Wyklo is closed.'
   const sizes = new Set(active.filter((a) => a.amount).map((a) => a.s + ':' + a.amount))
   return sizes.size > maxRemoteSales
-    ? 'Background monitoring supports up to ' + maxRemoteSales + ' sale sizes.'
+    ? 'Up to ' + maxRemoteSales + ' sale sizes can run while Wyklo is closed.'
     : ''
 }
 
@@ -129,7 +130,6 @@ function record(b: AlertBook, rule: AlertRule, value: number, at: number, remote
   if (b.history.length > 100) b.history.length = 100
   return hit
 }
-export const crossed = (a: AlertRule, value: number) => (a.above ? value >= a.target : value <= a.target)
 
 export class AlertStore {
   book = empty()
