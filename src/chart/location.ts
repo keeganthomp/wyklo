@@ -2,6 +2,8 @@ import type { Chart } from './chart.ts'
 import { isTicker, type Ticker } from '../market/assets.ts'
 import { candleIndex, isFrame, type Frame } from '../market/timeline.ts'
 import { chartHash } from '../shared/hosts.ts'
+import type { Drawing } from './drawings.ts'
+import { longest, lookOf, simplify, writeSnapshot } from './snapshot.ts'
 import { clamp, levelInput, price as formatPrice } from '../shared/format.ts'
 
 interface MarketLocation {
@@ -21,11 +23,13 @@ export function locationToken(level: MarketLocation | CandleLocation) {
 }
 export const fragment = (level: MarketLocation | CandleLocation) => chartHash + locationToken(level)
 
-// A shared chart has its own address, so a link preview can name the market. A pinned candle stays
-// after the hash.
+// A shared chart has its own address, so a link preview can show it. A pinned candle stays after
+// the hash.
 export const chartPath = (symbol: Ticker, frame: Frame) => '/chart/' + symbol + '/' + frame
-export const chartLink = (level: MarketLocation | CandleLocation) =>
-  chartPath(level.symbol, level.frame) + ('time' in level ? fragment(level) : '')
+export const chartLink = (level: MarketLocation | CandleLocation, snapshot = '') =>
+  chartPath(level.symbol, level.frame) +
+  (snapshot && '/' + snapshot) +
+  ('time' in level ? fragment(level) : '')
 
 export const describe = (level: MarketLocation | CandleLocation) =>
   level.symbol +
@@ -45,6 +49,8 @@ export function parseChart(token: string): MarketLocation | CandleLocation | und
   return locationToken(level) === token ? level : undefined
 }
 
+export { readSnapshot } from './snapshot.ts'
+
 export function parseLocation(token: string) {
   const location = parseChart(token)
   return location && 'time' in location ? location : undefined
@@ -54,6 +60,39 @@ export function pinnedLocation(chart: Chart) {
   if (!chart.pinned) return
   const [time, price] = chart.pinned
   return parseLocation(locationToken({ symbol: chart.sym, frame: chart.frame, time, price }))
+}
+
+// A link to exactly what is on screen, and words for what it holds. Hidden drawings stay out.
+export function shareChart(chart: Chart) {
+  const target = pinnedLocation(chart) ?? { symbol: chart.sym, frame: chart.frame }
+  const bounds = viewBounds(chart)
+  const drawings = chart.hidden || !bounds ? [] : chart.drawings
+  const { offset, count, scale, panY } = chart
+  const moved = !!drawings.length || !!offset || count !== undefined || scale !== 1 || !!panY
+  // Never start before the first candle, or whoever opens the link would wait for one.
+  const from = Math.max(bounds?.[0] ?? 0, chart.bars[0]?.[0] ?? 0)
+  const view = bounds && moved ? { from, to: bounds[1], scale, panY, live: !offset } : undefined
+  const write = (lines: Drawing[]) => writeSnapshot(chart.sym, { look: lookOf(chart.opts), view, lines })
+  // Long freehand strokes lose detail nobody can see first, then the oldest drawings go.
+  let lines = drawings
+  let snapshot = ''
+  for (const bend of [0.5, 1, 2, 4]) {
+    lines = drawings.map((line) =>
+      line.kind === 'brush'
+        ? { ...line, points: simplify(line.points, [chart.tx, chart.y], bend) }
+        : line,
+    )
+    snapshot = write(lines)
+    if (snapshot.length <= longest) break
+  }
+  while (snapshot.length > longest) snapshot = write((lines = lines.slice(1)))
+  const [all, kept] = [drawings.length, lines.length]
+  const held =
+    kept < all ? `newest ${kept} of ${all} drawings` : all > 1 ? all + ' drawings' : '1 drawing'
+  return {
+    link: chartLink(target, snapshot),
+    note: describe(target) + (all ? ' · ' + held : ''),
+  }
 }
 
 function moveView(chart: Chart, count: number, offset: number) {

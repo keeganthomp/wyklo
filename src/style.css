@@ -424,7 +424,7 @@ dialog {
 }
 #tools:not([inert])
   + #plot
-  :is(#legend, #older, #chartState.switching:has(button[hidden]) #chartMessage) {
+  :is(#legend, #older, #sharedChart, #chartState.switching:has(button[hidden]) #chartMessage) {
   transform: translateX(calc(var(--rail) + var(--rail-inset)));
   transition: transform var(--rail-in);
 }
@@ -792,6 +792,63 @@ canvas {
   transition: opacity var(--fast) ease-out 250ms;
   @starting-style {
     opacity: 0;
+  }
+}
+/* Says whose drawings these are. Only someone who opened a shared chart sees it. */
+#sharedChart {
+  position: absolute;
+  bottom: 46px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding-left: 12px;
+  color: var(--gray);
+  background: var(--raise);
+  border-radius: var(--r2);
+  font-size: var(--small);
+  transition: opacity var(--base) ease-out;
+  @starting-style {
+    opacity: 0;
+  }
+}
+#sharedChart[hidden],
+/* A room has its own way out. */
+body:has(#share.joined) #sharedChart {
+  display: none;
+}
+#plot:has(#sharedChart:not([hidden])) #older {
+  bottom: 86px;
+}
+#sharedChart button {
+  height: 32px;
+  font-size: inherit;
+}
+#sharedChart .icon {
+  width: 32px;
+}
+#sharedChart .i {
+  width: 14px;
+  height: 14px;
+}
+#sharedRoom {
+  display: none;
+}
+@media (max-width: 800px) {
+  #sharedChart {
+    left: 9px;
+  }
+  /* The price tray and Latest need the space beside it. */
+  #plot:has(+ #levelActions:not([hidden])) #sharedChart {
+    display: none;
+  }
+  #plot:has(#sharedRoom:not([hidden])):has(#sharedChart:not([hidden])) #return {
+    bottom: 86px;
+  }
+  #sharedRoom:not([hidden]) {
+    display: flex;
+    margin-left: 10px;
+    color: var(--ink);
   }
 }
 /* Leave the tray clear and keep Latest in the corner between the axes. */

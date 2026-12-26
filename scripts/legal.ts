@@ -99,7 +99,7 @@ export const legal = [
     sections: [
       [
         'The short version',
-        'Wyklo has no accounts and shows no ads. We don’t sell your data or follow you around the web. Your paper trades, drawings and alerts stay in your browser. Our server keeps something about you only in a chart room, which lasts up to ' +
+        'Wyklo has no accounts and shows no ads. We don’t sell your data or follow you around the web. Your paper trades, drawings and alerts stay in your browser unless you share them. Our server keeps something about you only in a chart room, which lasts up to ' +
           `${roomTime.hours} hours, when you send us feedback, when you trade live or when you turn on alerts for when Wyklo is closed. ` +
           `Here, “we” means ${operator}, the individual who runs the site. You can check how it works in the ${code}.`,
       ],
@@ -115,8 +115,12 @@ export const legal = [
         'Trades happen on a public blockchain. Anyone can see your address, its balances and every trade, permanently, and nobody can delete them. Your wallet app has its own privacy policy.',
       ],
       [
+        'When you share a chart',
+        'The link holds what was on your chart: its market, indicators, visible drawings and notes. Anyone with the link can see them. We receive the link when someone opens it or an app previews it, and it can appear in our request logs, but we don’t store it anywhere else.',
+      ],
+      [
         'What we store for a chart room',
-        'The market, the names people enter, chat messages, drawings, cursor positions and who can draw. If you turn on sharing for your trades, we also store each marker’s market, minute, side and whether it was paper. We never receive your balance or order sizes. To connect people, we also store short connection details. They hold a relay’s address, never yours.',
+        'The market, the drawings on your chart when you start it, the names people enter, chat messages, drawings, cursor positions and who can draw. If you turn on sharing for your trades, we also store each marker’s market, minute, side and whether it was paper. We never receive your balance or order sizes. To connect people, we also store short connection details. They hold a relay’s address, never yours.',
         `Anyone with the link can join and see the room unless the host closes it to new people, and could save what they see. A room ends after ${roomTime.hours} hours, or sooner if the host ends it. Ending it deletes its contents right away. Otherwise they are deleted automatically after it ends, usually within another day. Removing someone from a room deletes their messages and drawings.`,
       ],
       [
@@ -135,7 +139,7 @@ export const legal = [
       ],
       [
         'When you visit',
-        'Like any website, our servers and hosting companies receive your IP address, browser type, the page or data you asked for, and the time. We use this to deliver the site, fix problems and stop abuse. To keep rooms, feedback and alerts fair, the server counts how much each network uses them. It keeps those counts in memory only and never saves them with a room, a message or an alert. Request logs at our host are kept for 30 days. Room invitations and shared chart positions sit in a part of the link that browsers don’t send to us.',
+        'Like any website, our servers and hosting companies receive your IP address, browser type, the page or data you asked for, and the time. We use this to deliver the site, fix problems and stop abuse. To keep rooms, feedback and alerts fair, the server counts how much each network uses them. It keeps those counts in memory only and never saves them with a room, a message or an alert. Request logs at our host are kept for 30 days. Room invitations sit in a part of the link that browsers don’t send to us.',
       ],
       [
         'Analytics and cookies',

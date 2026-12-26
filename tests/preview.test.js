@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { loadImage } from '@napi-rs/canvas'
 import { createAppServer } from '../server/http.ts'
+import { writeSnapshot } from '../src/chart/snapshot.ts'
+import { traffic } from '../src/shared/limits.ts'
 import { demoMarket } from './demo-market.mjs'
 
 const font = await readFile('public/inter.woff2')
@@ -91,4 +93,40 @@ test('without recent candles the picture from the build stands in, and nothing k
   // The next person gets the real one.
   fail = undefined
   assert.notEqual((await get('/markets-sol-1m.0123abcd.jpg')).headers.get('cache-control'), 'no-store')
+})
+
+const sharedPath = (length, price = 60) => {
+  const now = Math.floor(Date.now() / 1000)
+  const line = { kind: 'horizontal', points: [[now, price]] }
+  const view = { from: now - length * 3600, to: now, scale: 1, panY: 0, live: true }
+  const look = { type: 'candles', log: false, enabled: [] }
+  return '/chart/SOL/1h/' + writeSnapshot('SOL', { look, view, lines: [line] })
+}
+test('a shared chart previews what was drawn, and stays out of search', async (t) => {
+  const get = await serve(t, demoMarket())
+  const bytes = async (path) => Buffer.from(await (await get(path)).arrayBuffer())
+  const path = sharedPath(60)
+  const [image] = named(await (await get(path)).text())
+  assert.ok(image.startsWith(path + '.'))
+  const response = await get(image)
+  assert.equal(response.headers.get('content-type'), 'image/jpeg')
+  assert.equal(response.headers.get('x-robots-tag'), 'noindex')
+  const { width } = await loadImage(Buffer.from(await response.arrayBuffer()))
+  assert.equal(width, 1200)
+  const [plain] = named(await (await get('/chart/SOL/1h')).text())
+  assert.notDeepEqual(await bytes(image), await bytes(plain))
+  // A link that makes no sense still previews its market.
+  const [broken] = named(await (await get('/chart/SOL/1h/nonsense')).text())
+  assert.match(broken, /^\/markets-sol-1h\./)
+})
+test('a flood of made-up links gets the plain chart', async (t) => {
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const get = await serve(t, demoMarket())
+  const draw = (i) => get(`${sharedPath(60, 60 + i / 10)}.0123abcd.jpg`)
+  const { burst } = traffic.sharedPictures
+  for (let i = 0; i < burst; i++) assert.equal((await draw(i)).headers.get('x-robots-tag'), 'noindex')
+  assert.equal((await draw(burst)).headers.get('x-robots-tag'), null)
+  // One that is already drawn costs nothing.
+  assert.equal((await draw(0)).headers.get('x-robots-tag'), 'noindex')
 })

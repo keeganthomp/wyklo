@@ -39,51 +39,58 @@ check 'Wyklo charts' api.wyklo.com /api/candles/SOL/1D --headers=Origin=https://
 
 # Send one email when something starts and one when it ends, however much arrives between.
 policy() {
-  local name=$1 filter=$2 limit=$3 duration=$4 aggregation=$5 advice=$6
+  local name=$1 condition=$2 advice=$3
   old_policies+=" $(named policies list "$name")"
-  jq -n --arg name "$name" --arg filter "$filter" --argjson limit "$limit" --arg duration "$duration" \
-    --argjson aggregation "$aggregation" --arg advice "$advice" '{
+  jq -n --arg name "$name" --argjson condition "$condition" --arg advice "$advice" '{
       displayName: $name,
       combiner: "OR",
       documentation: { content: $advice, mimeType: "text/markdown" },
       alertStrategy: { autoClose: "1800s" },
-      conditions: [{
-        displayName: $name,
-        conditionThreshold: {
-          filter: $filter, comparison: "COMPARISON_GT", thresholdValue: $limit,
-          duration: $duration, aggregations: [$aggregation]
-        }
-      }]
+      conditions: [{ displayName: $name } + $condition]
     }' | g monitoring policies create --policy-from-file=/dev/stdin \
     ${channels:+--notification-channels="$channels"} >/dev/null
+}
+above() {
+  jq -n --arg filter "$1" --argjson limit "$2" --arg duration "$3" --argjson aggregation "$4" '{
+    conditionThreshold: {
+      filter: $filter, comparison: "COMPARISON_GT", thresholdValue: $limit,
+      duration: $duration, aggregations: [$aggregation]
+    }
+  }'
+}
+missing() {
+  jq -n --arg filter "$1" --arg duration "$2" --argjson aggregation "$3" \
+    '{ conditionAbsent: { filter: $filter, duration: $duration, aggregations: [$aggregation] } }'
 }
 total() {
   jq -n --arg period "$1" \
     '{ alignmentPeriod: $period, perSeriesAligner: "ALIGN_SUM", crossSeriesReducer: "REDUCE_SUM" }'
 }
-service='resource.type = "cloud_run_revision" AND resource.labels.service_name = "wyklo"'
-# The app, and the private service that watches closed-browser alerts.
-services='resource.type = "cloud_run_revision" AND resource.labels.service_name = one_of("wyklo", "wyklo-alert-monitor")'
-logs="https://console.cloud.google.com/run/detail/us-central1/wyklo/logs?project=$PROJECT"
+of() { echo "resource.type = \"cloud_run_revision\" AND resource.labels.service_name = \"$1\""; }
+logs() { echo "https://console.cloud.google.com/run/detail/us-central1/$1/logs?project=$PROJECT"; }
 
 # One failing region is usually that region's network, so wait for a second.
-policy 'Wyklo is down' \
+policy 'Wyklo is down' "$(above \
   'resource.type = "uptime_url" AND metric.type = "monitoring.googleapis.com/uptime_check/check_passed"' \
   1 60s '{
     "alignmentPeriod": "1200s", "perSeriesAligner": "ALIGN_NEXT_OLDER",
     "crossSeriesReducer": "REDUCE_COUNT_FALSE", "groupByFields": ["resource.label.host"]
-  }' "Visitors in at least two regions cannot load the app or its charts. Check [the server]($logs), then Cloudflare."
-policy 'Wyklo requests are failing' \
-  "$services AND metric.type = \"run.googleapis.com/request_count\" AND metric.labels.response_code_class = \"5xx\"" \
-  4 0s "$(total 300s)" "The server failed five or more requests in five minutes. Check [its logs]($logs)."
+  }')" "Visitors in at least two regions cannot load the app or its charts. Check [the server]($(logs wyklo)), then Cloudflare."
+policy 'Wyklo requests are failing' "$(above \
+  "$(of wyklo) AND metric.type = \"run.googleapis.com/request_count\" AND metric.labels.response_code_class = \"5xx\"" \
+  4 0s "$(total 300s)")" "The server failed five or more requests in five minutes. Check [its logs]($(logs wyklo))."
 # A price stream that drops once reconnects by itself. An outage keeps logging.
-policy 'Wyklo is logging errors' \
-  "$services AND metric.type = \"logging.googleapis.com/log_entry_count\" AND metric.labels.log = \"run.googleapis.com/stderr\"" \
-  10 0s "$(total 600s)" "More than ten errors in ten minutes, usually because Helius or Birdeye is failing. Check [the logs]($logs)."
+policy 'Wyklo is logging errors' "$(above \
+  "$(of wyklo) AND metric.type = \"logging.googleapis.com/log_entry_count\" AND metric.labels.log = \"run.googleapis.com/stderr\"" \
+  10 0s "$(total 600s)")" "More than ten errors in ten minutes, usually because Helius or Birdeye is failing. Check [the logs]($(logs wyklo))."
 # The server's ordinary log holds one line for each new message and nothing else.
-policy 'Wyklo has new feedback' \
-  "$service AND metric.type = \"logging.googleapis.com/log_entry_count\" AND metric.labels.log = \"run.googleapis.com/stdout\"" \
-  0 0s "$(total 3600s)" "Someone wrote in. Read [the messages](https://console.cloud.google.com/firestore/databases/-default-/data/panel/feedback?project=$PROJECT)."
+policy 'Wyklo has new feedback' "$(above \
+  "$(of wyklo) AND metric.type = \"logging.googleapis.com/log_entry_count\" AND metric.labels.log = \"run.googleapis.com/stdout\"" \
+  0 0s "$(total 3600s)")" "Someone wrote in. Read [the messages](https://console.cloud.google.com/firestore/databases/-default-/data/panel/feedback?project=$PROJECT)."
+# A check runs every minute. Watching for the good ones catches a stopped schedule as well as errors.
+policy 'Wyklo alerts are not being checked' "$(missing \
+  "$(of wyklo-alert-monitor) AND metric.type = \"run.googleapis.com/request_count\" AND metric.labels.response_code_class = \"2xx\"" \
+  600s "$(total 60s)")" "No check of closed-browser alerts has passed for ten minutes, so people are missing them. Check [the logs]($(logs wyklo-alert-monitor)), then the Cloud Scheduler job wyklo-alert-check."
 
 # Only now drop what this run replaced, so a failed run leaves the old alerts working.
 for name in $old_policies; do g monitoring policies delete "$name"; done

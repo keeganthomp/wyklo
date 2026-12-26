@@ -1,6 +1,10 @@
 import { test } from 'node:test'
+import { defaults } from '../src/chart/options.ts'
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
+
+// A chart nobody has moved or drawn on.
+const ordinary = { opts: defaults, bars: [], drawings: [], offset: 0, scale: 1, panY: 0 }
 
 // Exercise the actual join form, room lifecycle and ticket notices without a browser.
 function roomPage(t, invite, sessions) {
@@ -165,6 +169,7 @@ for (const host of [true, false]) {
     const chart = {
       sym: 'SOL',
       frame: '15m',
+      ...ordinary,
       el: get('plot'),
       setRoom(value) {
         this.room = value
@@ -225,7 +230,14 @@ test('a phone sends a new room straight from its share sheet', async (t) => {
     throw new DOMException('Closed', 'AbortError')
   }
   t.after(() => delete navigator.share)
-  const chart = { sym: 'SOL', frame: '15m', el: get('plot'), setRoom() {}, updateDrawings() {} }
+  const chart = {
+    sym: 'SOL',
+    frame: '15m',
+    ...ordinary,
+    el: get('plot'),
+    setRoom() {},
+    updateDrawings() {},
+  }
   const { open } = await import('../src/ui/share.ts')
   await open({ chart, select() {}, tools() {} })
   await get('startRoom').onclick()
@@ -327,7 +339,14 @@ test('chat preserves the visible history on rollover and confirms a send in plac
   const input = get('message')
   input.value = ''
   const { attach } = await import('../src/rooms/rooms.ts')
-  const chart = { sym: 'SOL', frame: '15m', el: get('plot'), setRoom() {}, updateDrawings() {} }
+  const chart = {
+    sym: 'SOL',
+    frame: '15m',
+    ...ordinary,
+    el: get('plot'),
+    setRoom() {},
+    updateDrawings() {},
+  }
   const guest = (uid) => ({ uid: String(uid), id: 'guest', name: 'Guest', text: String(uid) })
   const messages = Array.from({ length: 80 }, (_, i) => guest(i))
   messages[3].id = 'different guest with the same name'
@@ -391,7 +410,14 @@ test('removing someone takes their messages out of the chat and leaves the rest 
   const rows = chatRows(get)
   get('message').value = ''
   const { attach } = await import('../src/rooms/rooms.ts')
-  const chart = { sym: 'SOL', frame: '15m', el: get('plot'), setRoom() {}, updateDrawings() {} }
+  const chart = {
+    sym: 'SOL',
+    frame: '15m',
+    ...ordinary,
+    el: get('plot'),
+    setRoom() {},
+    updateDrawings() {},
+  }
   const say = (id, text) => ({ uid: text, id, name: id, text })
   const [a, b, c, d] = [say('Sam', 'a'), say('Troll', 'b'), say('Sam', 'c'), say('Troll', 'd')]
   const board = { symbol: 'SOL', frame: '15m', lines: [], messages: [a, b, c, d] }
@@ -426,7 +452,14 @@ test('queued chat failures keep separate retries, recover a dropped reply and pr
   const board = { symbol: 'SOL', frame: '15m', lines: [], messages: [] }
   const people = [{ id: 'me', draw: 1, name: 'Host' }]
   const start = { host: 'me', id: 'me', board, people, revision: 1 }
-  const chart = { sym: 'SOL', frame: '15m', el: get('plot'), setRoom() {}, updateDrawings() {} }
+  const chart = {
+    sym: 'SOL',
+    frame: '15m',
+    ...ordinary,
+    el: get('plot'),
+    setRoom() {},
+    updateDrawings() {},
+  }
   const calls = []
   async function request(op, data) {
     if (op === 'sync') return { people, revision: 1 }

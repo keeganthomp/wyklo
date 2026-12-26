@@ -1,4 +1,4 @@
-import { eachAnchor, fibLevels, inside, moveAnchor, type Anchor } from './anchors.ts'
+import { eachAnchor, inside, moveAnchor, type Anchor } from './anchors.ts'
 import type { ChartOptions } from './options.ts'
 import { assets, type Ticker } from '../market/assets.ts'
 import {
@@ -26,7 +26,9 @@ import type { ChartRoom, Trade } from '../rooms/protocol.ts'
 import { type Study, type Series, type SeriesKey, createSeries, studies } from './indicators.ts'
 import { bindControls, candleWidths, clampScale, snapTarget } from './controls.ts'
 import { markers } from './markers.ts'
-import { badgeHeight, placeLevels } from './level-labels.ts'
+import { viewEnd, type View as SharedView } from './view.ts'
+import { placeLevels } from './level-labels.ts'
+import { block, label, line, paintStroke } from './ink.ts'
 import { fullTime, timeLabels } from './time-axis.ts'
 import { reducedMotion } from '../shared/motion.ts'
 import { read, saveLater, storageKey } from '../shared/storage.ts'
@@ -70,52 +72,6 @@ function handle(c: Context, x: number, y: number, snapped: boolean) {
   c.strokeStyle = ink
   c.lineWidth = snapped ? 1.5 : 1.25
   c.stroke()
-}
-function line(
-  c: Context,
-  x: number,
-  y: number,
-  a: number,
-  b: number,
-  color: string,
-  width = 1,
-  dashes: number[] = [],
-) {
-  c.beginPath()
-  c.strokeStyle = color
-  c.lineWidth = width
-  if (dashes.length) c.setLineDash(dashes)
-  c.moveTo(x, y)
-  c.lineTo(a, b)
-  c.stroke()
-  if (dashes.length) c.setLineDash([])
-}
-function label(
-  c: Context,
-  text: string | number,
-  x: number,
-  y: number,
-  color = quiet,
-  align: CanvasTextAlign = 'left',
-) {
-  c.fillStyle = color
-  c.textAlign = align
-  c.fillText(String(text), x, y)
-}
-function block(
-  c: Context,
-  text: string,
-  x: number,
-  y: number,
-  color: string,
-  tone = bg,
-  w = c.measureText(text).width + 14,
-) {
-  c.fillStyle = color
-  c.beginPath()
-  c.roundRect(x, y - badgeHeight / 2, w, badgeHeight, 4)
-  c.fill()
-  label(c, text, x + w / 2, y + 0.5, tone, 'center')
 }
 // Only mask the axis on the overlay. The base (including exported images) always
 // keeps its original prices, and neither price line moves when the two cross.
@@ -203,6 +159,8 @@ export class Chart {
   private future: Drawing[][] = []
   private drawingsStale = false
   declare drawings: Drawing[]
+  // Drawings from a shared link. They stand in for this person's own, which stay as they were.
+  private shared?: Drawing[]
   declare selection?: { line: Drawing; anchor: Anchor | null; moving: boolean }
   declare painted?: { projection: unknown[]; lines: Drawing[]; omit?: Drawing } | null
   declare projection: unknown[]
@@ -1295,64 +1253,33 @@ export class Chart {
     c.restore()
     this.painted = { projection, lines: drawings, omit }
   }
-  draw(c: Context, { kind, points, text }: Drawing) {
+  draw(c: Context, drawing: Drawing) {
+    const { kind, points } = drawing
     if (!points.length) return
-    const color = ink
-    if (kind === 'brush') {
-      if (c === this.ink && points !== this.points && brushOutside(this, points)) return
-      c.strokeStyle = color
+    if (kind === 'brush' && points === this.points) {
+      c.strokeStyle = ink
       c.lineWidth = 1.5
-      if (points === this.points) return c.stroke(brushPreview(this))
-      c.beginPath()
-      for (const [t, p] of points) c.lineTo(this.tx(t), this.y(p))
-      c.stroke()
-      return
+      return c.stroke(brushPreview(this))
     }
+    if (c !== this.ink || !this.strokeOutside(drawing)) paintStroke(c, drawing, this)
+  }
+  // Label bounds count too, since a label can still show once both endpoints have left the pane.
+  private strokeOutside({ kind, points }: Drawing) {
+    if (kind === 'text') return false
+    if (kind === 'brush') return brushOutside(this, points)
     const y = this.y(points[0][1])
-    if (kind === 'horizontal') {
-      if (c !== this.ink || (y >= -2 && y <= this.bottom + 2)) line(c, 0, y, this.W, y, color, 1.5)
-      return
-    }
+    if (kind === 'horizontal') return y < -2 || y > this.bottom + 2
     const x = this.tx(points[0][0])
-    if (kind === 'text') return label(c, text || '', x, y, 'white')
-    const [time, value] = points.at(-1)!
-    const a = this.tx(time)
-    const b = this.y(value)
-    if (c === this.ink && outside(this, x, y, a, b)) {
-      if (kind === 'fib') {
-        // A five-character level label starts 4px right and 8px above the left endpoint.
-        const left = Math.min(x, a)
-        if (outside(this, left, Math.min(y, b) - 24, left + 64, Math.max(y, b) + 8)) return
-      } else if (kind === 'ruler') {
-        // The label sticks to the right edge even when both endpoints leave the pane.
-        if (b < 0 || b > this.bottom + 28) return
-      } else return
+    const a = this.tx(points.at(-1)![0])
+    const b = this.y(points.at(-1)![1])
+    if (!outside(this, x, y, a, b)) return false
+    if (kind === 'fib') {
+      // A five-character level label starts 4px right and 8px above the left endpoint.
+      const left = Math.min(x, a)
+      return outside(this, left, Math.min(y, b) - 24, left + 64, Math.max(y, b) + 8)
     }
-    if (kind === 'trend') line(c, x, y, a, b, color, 1.8)
-    if (kind === 'rect' || kind === 'ruler') {
-      c.fillStyle = color + '1a'
-      c.strokeStyle = color
-      c.lineWidth = 1
-      c.fillRect(x, y, a - x, b - y)
-      c.strokeRect(x, y, a - x, b - y)
-      if (kind === 'ruler')
-        block(
-          c,
-          percent((points.at(-1)![1] / points[0][1] - 1) * 100) +
-            ' · ' +
-            Math.round(Math.abs(a - x) / this.dx) +
-            ' bars',
-          Math.min(a, this.W - 129),
-          b - 15,
-          color,
-        )
-    }
-    if (kind === 'fib')
-      for (const level of fibLevels) {
-        const py = y + (b - y) * level
-        line(c, x, py, a, py, level === 0.618 ? ink : color)
-        label(c, level, Math.min(x, a) + 4, py - 8, color)
-      }
+    // A measurement's label sticks to the right edge.
+    return kind !== 'ruler' || b < 0 || b > this.bottom + 28
   }
   setRoom(room: ChartRoom | null) {
     this.stopMotion()
@@ -1361,6 +1288,28 @@ export class Chart {
     this.inspection = this.restored = undefined
     this.resetDrawings()
   }
+  // Show a shared chart's drawings, or go back to this person's own.
+  share(lines?: Drawing[]) {
+    if (!lines && !this.shared) return
+    this.shared = lines
+    this.resetDrawings()
+    this.updateDrawings()
+  }
+  // Open on these times and prices at the next paint.
+  open(view: SharedView) {
+    const { size, axisTime } = this
+    const start = axisTime.index(view.from)
+    const end = axisTime.index(viewEnd(view, this.bars[size - 1][0]))
+    const count = clamp(end - start + 1, 12, size)
+    const offset = clamp(size - count - start, 0, size - count)
+    this.stopMotion()
+    this.count = count
+    // Links round to the second. That must not leave a live chart just short of the newest candle.
+    this.offset = offset < 0.05 ? 0 : offset
+    this.scale = clampScale(view.scale)
+    this.panY = view.panY
+    this.render()
+  }
   private resetDrawings(sameMarket = false) {
     this.unpin(false)
     this.deselect()
@@ -1368,7 +1317,7 @@ export class Chart {
     if (!sameMarket || this.room || this.drawingsStale) {
       this.past = []
       this.future = []
-      this.drawings = this.room ? [] : read('lines' + this.sym, [])
+      this.drawings = this.room ? [] : (this.shared ?? read('lines' + this.sym, []))
       this.drawingsStale = false
     }
     this.cursor = this.snapped = this.preview = null
@@ -1440,8 +1389,9 @@ export class Chart {
     if (stack.length === 64) stack.shift()
     stack.push(this.drawings)
     this.drawings = lines
+    if (this.shared) this.shared = lines
+    else saveLater('lines' + this.sym, lines)
     this.updateDrawings()
-    saveLater('lines' + this.sym, lines)
   }
   stopMotion() {
     this.glide = null
