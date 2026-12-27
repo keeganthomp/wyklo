@@ -81,6 +81,7 @@ async function start() {
       ? {
           claims: firestoreClaims(database),
           barred: sanctions(),
+          report: console.info,
           JUPITER_API_KEY,
           HELIUS_API_KEY,
         }
@@ -127,7 +128,13 @@ async function start() {
   })
   pool.on('error', () => console.error('Idle database connection lost'))
   const trading = liveTrading
-    ? { claims: sqlClaims(postgres(pool)), barred: sanctions(), JUPITER_API_KEY, HELIUS_API_KEY }
+    ? {
+        claims: sqlClaims(postgres(pool)),
+        barred: sanctions(),
+        report: console.info,
+        JUPITER_API_KEY,
+        HELIUS_API_KEY,
+      }
     : undefined
   const server = createAppServer(worker, { trading }, { market: openMarket() })
   server.listen(Number(PORT || 8080), '0.0.0.0')

@@ -46,7 +46,20 @@ Only the person's wallet signs an order. Wyklo leaves out Jupiter's market maker
 2. The server checks the wallet's signature on the exact message, then claims the order in one atomic write. The intent, Jupiter's request and the message can each be claimed once, so only one copy is ever sent. [Firestore](../server/claims.ts) and [SQL](../worker/claims.ts) keep the same promise. A claim holds hashes, times and the public signature, for seven days.
 3. The same wallet, market, side and amount can't be ordered again until the first one ends, or for three minutes if nobody knows how it ended. This can also stop someone who meant to repeat an order that quickly.
 
-Wyklo refuses a transaction whose message the wallet changed. It relies on Jupiter to build the transaction and on the wallet to show what it does.
+Wyklo relies on Jupiter to build the transaction and on the wallet to show what it does.
+
+## Wallets that add their own checks
+
+Some wallets change a transaction before signing it. Phantom adds [Lighthouse](https://github.com/Jac0xb/lighthouse) checks, which stop the trade if more would leave the wallet than it showed, and [may use a newer blockhash](https://docs.phantom.com/recipes/transactions/send-solana-v1-transaction). The browser then sends the server both versions. [guards.ts](../worker/guards.ts) accepts the signed one only if:
+
+- every step of the trade is still there, byte for byte and in the same order, with the same accounts
+- anything added is a Lighthouse check
+- the wallet still pays, and is still the only signer
+- the priority fee is at most 0.001 SOL
+
+Anything else is refused before it is sent, and the server logs which rule it broke, without the wallet's address.
+
+Jupiter's `/execute` only takes the exact transaction it made. So the server sends one with a wallet's checks to Solana itself, waits for it to be confirmed, and reads the amounts from Solana's record. A newer blockhash can land later than Jupiter's deadline, so the browser doesn't use that deadline to call such an order failed.
 
 ## Who can't trade
 

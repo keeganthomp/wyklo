@@ -114,9 +114,10 @@ export async function signOrder({ wallet, account }: Connection, quote: Signable
   })
   const bytes = signed.signedTransaction
   const after = decoder.decode(bytes)
-  if (!after.signatures[signer] || !sameBytes(before.messageBytes, after.messageBytes))
-    throw new Stopped('failed', 'The wallet changed the order.')
+  if (!after.signatures[signer]) throw new Stopped('failed', "The wallet didn't sign the order.")
   if (Date.now() >= quote.signBy) throw expired()
   if (!connected()) throw changedWallet()
-  return { bytes, signature: getSignatureFromTransaction(after) }
+  // Some wallets add checks of their own. The server compares the two before it sends anything.
+  const adapted = !sameBytes(before.messageBytes, after.messageBytes)
+  return { bytes, signature: getSignatureFromTransaction(after), adapted }
 }
