@@ -200,7 +200,7 @@ test('a notification still waiting is sent again without new prices', async (t) 
   )
 })
 
-test('the scheduler endpoint accepts only an empty POST and limits repeats', async (t) => {
+test('the scheduler endpoint accepts only an empty POST and one check at a time', async (t) => {
   const start = Promise.withResolvers()
   const finish = Promise.withResolvers()
   const tick = t.mock.fn(async () => {
@@ -222,9 +222,9 @@ test('the scheduler endpoint accepts only an empty POST and limits repeats', asy
   assert.equal(await send(), 429)
   finish.resolve({ checked: 1 })
   assert.equal(await first, 204)
-  assert.equal(await send(), 429)
-  assert.equal(tick.mock.callCount(), 1)
-  assert.equal(info.mock.callCount(), 1)
+  assert.equal(await send(), 204)
+  assert.equal(tick.mock.callCount(), 2)
+  assert.equal(info.mock.callCount(), 2)
 })
 
 test('two checks at once send one grouped push for 25 hits, then retry it', withFirestore, async (t) => {
