@@ -44,7 +44,8 @@ A listing with the wrong price is dangerous: a stolen trading key could swap USD
 
 **Stocks.** Tokens can come from Solana's newer token program, Token-2022, which stocks use. A stock's token can stand for more than one share, and the number changes with dividends and splits. If the price is for a share, the listing says where the token's mint keeps that number, and the vault multiplies by it. Nothing trades for an hour before and after it changes. Before listing a stock, check that:
 
-- Pyth has a price for that issuer's token, and whether it is for a share or for a token. Getting that wrong misprices every trade.
+- Pyth has a price for that issuer's token, and whether it is for a share or for a token. Getting that wrong misprices every trade. Pyth says that its prices of tokens, such as `Crypto.STRCX/USD`, are for a whole token, so their listings hold no place for the number of shares. Its prices of stocks, such as `Equity.US.STRC/USD`, are for a share. Compare a live price with the market before listing one: a token of STRC stands for 12% more than a share, so the difference is easy to see there.
+- The price is for that issuer's token. `Crypto.SPCXX/USD` is for xStocks' SpaceX, not Backpack's. A stock's own price says nothing about whether the issuer still stands behind the token, and it stops while the stock market is closed.
 - The issuer announces a change on chain ahead of time. The pause cannot help with one that takes effect at once.
 - You accept that the issuer can freeze, pause or take back its tokens wherever they are, in a vault or not.
 
@@ -82,7 +83,7 @@ The compiler has an optional check of its own that reads stay inside accounts, `
 
 - The loss allowance measures a trade against the price at that moment. It does not protect against the market falling.
 - A thief can also gain from a price being up to ten seconds old, on as much volume as the volume allowance permits.
-- Only two issuers' stocks, xStocks and Ondo, had Pyth prices in December 2026.
+- Only two issuers' stocks, xStocks and Ondo, had Pyth prices of their own in December 2026. Of the 24 stocks in the app, 14 did. Backpack's eight, PLTR and GME did not.
 - Bitcoin and Ether here are Wormhole's versions. Ether is priced by the original's feed, so if Wormhole failed the vault would not notice, and a thief could sell it worthless ones up to the volume allowance.
 - Each approval starts with full allowances.
 - Prices must be under ten seconds old. Pyth's public price accounts are often older, so an app has to post a fresh Pyth price before a trade. That part is not built, and fetching those prices needs a paid Pyth plan.
