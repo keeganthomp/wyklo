@@ -26,7 +26,7 @@ Tokens that charge a fee on transfers aren't listed.
 
 Issuers don't offer their stock tokens in every country, and none in this list offers them to US persons. [regions.ts](../worker/regions.ts) holds each issuer's countries. The server reads the visitor's country from Cloudflare, tells the ticket which markets are closed, and refuses an order for one with a 451. It keeps no record of the country. A stock stays closed when the country is unknown, so a server without Cloudflare in front never trades stocks live.
 
-On a closed market the ticket reads **Paper only**, and in Live it offers **Switch to Paper**. Wyklo never changes the mode by itself. Elsewhere, a line in the ticket says that the token tracks the share price and isn't for US persons.
+On a closed market the ticket reads **Paper only**, and in Live it offers **Switch to Paper**. Wyklo never changes the mode by itself. Elsewhere, the order details say that the token tracks the share price and isn't for US persons.
 
 ## Prices
 

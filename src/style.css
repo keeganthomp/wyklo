@@ -3665,11 +3665,6 @@ dialog[open][inert]::backdrop {
   font-size: var(--small);
   text-align: center;
 }
-#stockNote:not([hidden]) {
-  display: block;
-  color: var(--gray);
-  text-decoration: none;
-}
 .dollars summary {
   display: inline-flex;
   align-items: center;
