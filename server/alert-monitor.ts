@@ -164,14 +164,13 @@ export function alertMonitor(
 // the scheduler before requests reach the container. No request data selects work.
 export function monitorServer(tick: () => Promise<unknown>) {
   let running = false
-  let next = 0
   return createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     if (req.url !== '/tick' || req.method !== 'POST') return void res.writeHead(404).end()
     if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) !== 0)
       return void res.writeHead(400).end()
-    if (running || Date.now() < next) return void res.writeHead(429).end()
-    next = Date.now() + 45000
+    // The scheduler can start one check late and the next on time, so only an overlap is refused.
+    if (running) return void res.writeHead(429).end()
     running = true
     try {
       const summary = await tick()

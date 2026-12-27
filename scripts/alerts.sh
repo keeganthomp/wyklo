@@ -45,7 +45,9 @@ policy() {
       displayName: $name,
       combiner: "OR",
       documentation: { content: $advice, mimeType: "text/markdown" },
-      alertStrategy: { autoClose: "1800s" },
+      # Google requires a limit on rules that match a log line, and refuses one on the rest.
+      alertStrategy: ({ autoClose: "1800s" } +
+        if $condition.conditionMatchedLog then { notificationRateLimit: { period: "3600s" } } else {} end),
       conditions: [{ displayName: $name } + $condition]
     }' | g monitoring policies create --policy-from-file=/dev/stdin \
     ${channels:+--notification-channels="$channels"} >/dev/null
@@ -83,10 +85,9 @@ policy 'Wyklo requests are failing' "$(above \
 policy 'Wyklo is logging errors' "$(above \
   "$(of wyklo) AND metric.type = \"logging.googleapis.com/log_entry_count\" AND metric.labels.log = \"run.googleapis.com/stderr\"" \
   10 0s "$(total 600s)")" "More than ten errors in ten minutes, usually because Helius or Birdeye is failing. Check [the logs]($(logs wyklo))."
-# The server's ordinary log holds one line for each new message and nothing else.
-policy 'Wyklo has new feedback' "$(above \
-  "$(of wyklo) AND metric.type = \"logging.googleapis.com/log_entry_count\" AND metric.labels.log = \"run.googleapis.com/stdout\"" \
-  0 0s "$(total 3600s)")" "Someone wrote in. Read [the messages](https://console.cloud.google.com/firestore/databases/-default-/data/panel/feedback?project=$PROJECT)."
+# The server logs this line for each new message. Other lines share the same log.
+policy 'Wyklo has new feedback' "$(jq -n --arg filter "$(of wyklo) AND textPayload = \"New feedback.\"" \
+  '{ conditionMatchedLog: { filter: $filter } }')" "Someone wrote in. Read [the messages](https://console.cloud.google.com/firestore/databases/-default-/data/panel/feedback?project=$PROJECT)."
 # A check runs every minute. Watching for the good ones catches a stopped schedule as well as errors.
 policy 'Wyklo alerts are not being checked' "$(missing \
   "$(of wyklo-alert-monitor) AND metric.type = \"run.googleapis.com/request_count\" AND metric.labels.response_code_class = \"2xx\"" \
