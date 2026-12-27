@@ -97,6 +97,7 @@ export function historyCache(
   // Every new server starts with a full allowance, so keep it well short of a day's.
   const full = source.dailyBudget / 4
   const reserve = full / 4
+  const fillAbove = (full * 3) / 4
   let units = full
   // Scrolling back may use a quarter of the budget, so it can never starve live charts.
   let olderUnits = full / 4
@@ -290,8 +291,9 @@ export function historyCache(
     filled.set(frame, Date.now())
     filling = filling.then(async () => {
       for (const symbol of listed) {
-        // Pick up where this stopped once there is budget again.
-        if (stretch() > 1) return void filled.delete(frame)
+        // Leave the rest of the allowance for charts closer at hand, such as the other intervals of
+        // a market someone just opened. Pick up where this stopped once there is budget again.
+        if (units < fillAbove) return void filled.delete(frame)
         await anticipate(symbol, frame)
       }
     })
