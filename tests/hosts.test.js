@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { request } from 'node:http'
 import { test } from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
 import { discover } from '../scripts/discovery.ts'
 import { createAppServer } from '../server/http.ts'
 import { apiOrigin, apiUrl, siteOrigin } from '../src/shared/hosts.ts'
@@ -18,7 +19,14 @@ async function serve(t) {
       return new URL(req.url).pathname === '/api/room' ? Response.json({}) : new Response(page)
     },
   }
-  const server = createAppServer(app, { rooms: {} }, { market: demoMarket() })
+  // A provider takes a moment, so a page can go out before the first chart is in.
+  const market = demoMarket()
+  const { read } = market.history
+  market.history.read = async (...chart) => {
+    await wait(100)
+    return read(...chart)
+  }
+  const server = createAppServer(app, { rooms: {} }, { market })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => (server.closeAllConnections(), server.close()))
@@ -125,6 +133,13 @@ test('production pages preload history from the API host and other addresses kee
   const [, chart] = /<script type="application\/json" id="firstChart">(.+?)<\/script>/.exec(body)
   assert.equal(JSON.parse(chart).bars.length, 400)
   assert.ok((await send(siteOrigin, '/')).body.includes(chart))
+  // Past due, the app still opens on it and asks for a newer one early.
+  const { now } = Date
+  t.mock.method(Date, 'now', () => now() + 10 * 60_000)
+  const late = (await send(siteOrigin, '/app')).body
+  assert.match(late, /id="firstChart"/)
+  assert.ok(late.includes(`href="${apiOrigin}/api/candles/BTC/15m"`))
+  Date.now.mock.restore()
   // Pages never gain cross-origin access through the site host itself.
   const foreign = { origin: siteOrigin, 'sec-fetch-site': 'cross-site' }
   assert.equal((await send(preview, '/api/candles/BTC/15m', foreign)).status, 403)
