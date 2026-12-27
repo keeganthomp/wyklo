@@ -9,7 +9,8 @@ import {
 } from '../src/trading/contracts.ts'
 import { getTransactionDecoder } from '@solana/transactions'
 import { getBase58Encoder, getBase58Decoder } from '@solana/codecs-strings'
-import { assets, usdc, isTicker, symbols, tradable, type Currency } from '../src/market/assets.ts'
+import { assets, usdc, isTicker, symbols, type Currency } from '../src/market/assets.ts'
+import { closedIn } from './regions.ts'
 import { fromBase64 } from '../src/shared/bytes.ts'
 
 type Input = Record<string, unknown>
@@ -33,8 +34,8 @@ const hash = async (value: string | ArrayLike<number>) =>
 function requireInput(ok: unknown): asserts ok {
   if (!ok) throw new Response('Invalid request', { status: 400 })
 }
-function allow({ barred }: Trading, wallet: string) {
-  if (barred(wallet)) throw new Response(null, { status: 451 })
+function allow(ok: boolean) {
+  if (!ok) throw new Response(null, { status: 451 })
 }
 const headers = { 'Content-Type': 'application/json' }
 async function upstream<T>(
@@ -64,19 +65,22 @@ async function rpc<T>(env: Trading, method: string, params: unknown[]): Promise<
   return result
 }
 
+// A wallet holds each token in an account made by the program that made the token.
 const tokenProgram = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
+const token2022Program = address('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb')
 const holders = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
-const currencies: Currency[] = ['USD', ...symbols.filter((s) => s !== 'SOL' && tradable(s))]
+const currencies: Currency[] = ['USD', ...symbols.filter((s) => s !== 'SOL')]
 // What a wallet can trade, in base units. One read, however many other tokens it holds.
 async function balances(env: Trading, wallet: unknown): Promise<Balances> {
   requireInput(isAddress(wallet))
-  allow(env, wallet)
+  allow(!env.barred(wallet))
   const owner = base58.encode(wallet)
   requireInput(owner.length === 32)
   const accounts = await Promise.all(
     currencies.map(async (currency) => {
-      const mint = currency === 'USD' ? usdc : assets[currency].mint
-      const seeds = [owner, base58.encode(tokenProgram), base58.encode(mint)]
+      const { mint, token2022 = false } = currency === 'USD' ? { mint: usdc } : assets[currency]
+      const program = token2022 ? token2022Program : tokenProgram
+      const seeds = [owner, base58.encode(program), base58.encode(mint)]
       return (await getProgramDerivedAddress({ programAddress: holders, seeds }))[0]
     }),
   )
@@ -141,13 +145,12 @@ async function signed(env: Trading, body: Input) {
       validId(requestId) &&
       validId(intent) &&
       isTicker(symbol) &&
-      tradable(symbol) &&
       typeof buy === 'boolean' &&
       typeof cents === 'number' &&
       Number.isSafeInteger(cents) &&
       cents > 0,
   )
-  allow(env, taker)
+  allow(!env.barred(taker) && !closedIn(env.country).includes(symbol))
   requireInput(typeof signedTransaction === 'string' && signedTransaction.length <= maxTransaction)
   const tx = decoder.decode(fromBase64(signedTransaction))
   const key = await crypto.subtle.importKey(
@@ -183,6 +186,7 @@ const execute = 'https://api.jup.ag/swap/v2/execute'
 const refused = [-1, -2, -3, -1002, -1003, -1004, -2002, -2003, -2004]
 export async function trade(env: Trading, body: Input, ctx?: Lifetime) {
   const { op, requestId, signedTransaction, lastValidBlockHeight } = body
+  if (op === 'closed') return closedIn(env.country)
   if (op === 'balances') return balances(env, body.address)
   if (op === 'status') return status(env, body)
   requireInput(op === 'market')

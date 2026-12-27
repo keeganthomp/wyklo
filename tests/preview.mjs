@@ -49,6 +49,8 @@ createAppServer(
     market,
     feedback: storage?.feedback,
     network: 'local',
+    // Stocks trade live only where their issuers allow it. Try another place with COUNTRY=US.
+    country: env.COUNTRY || 'CH',
     connect: env.INSTANT_GATE ? [env.INSTANT_GATE, 'https://api.devnet.solana.com'] : [],
   },
 ).listen(port, host, () =>

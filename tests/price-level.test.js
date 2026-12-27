@@ -121,6 +121,8 @@ function page(t) {
   const wide = Object.assign(new EventTarget(), { matches: false })
   const globals = {
     document: Object.assign(new EventTarget(), {
+      createElement: get,
+      head: { append() {} },
       getElementById: get,
       querySelector: () => null,
     }),
@@ -924,16 +926,23 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
         view.sym = source.symbol = symbol
       }
       says('Paper', false)
+      assert.equal(network.mock.callCount(), 0)
+      network.mock.mockImplementation(async (url, { body }) => {
+        assert.deepEqual([url, JSON.parse(body)], ['/api/trade', { op: 'closed' }])
+        return Response.json(['NVDA', 'TSLA'])
+      })
       open('NVDA')
-      says('Paper only', false)
+      await sheet.waitFor(() => says('Paper only', false))
       open('SOL')
       says('Paper', false)
       get('mode').onclick()
       says('Live', true)
-      for (const symbol of ['NVDA', 'PUMP']) {
+      for (const symbol of ['PUMP', 'SPY']) {
         open(symbol)
-        says('Paper only', true)
+        says('Live', true)
       }
+      open('TSLA')
+      says('Paper only', true)
       get('buyNow').onclick()
       await sheet.waitFor(() => assert.equal(get('submitLabel').textContent, 'Switch to Paper'))
       get('submit').onclick()
@@ -942,7 +951,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       get('tradePanel').close()
       open('SOL')
       says('Paper', false)
-      assert.equal(network.mock.callCount(), 0)
+      assert.equal(network.mock.callCount(), 1)
     },
   )
 })

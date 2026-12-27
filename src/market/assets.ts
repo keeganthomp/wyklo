@@ -318,15 +318,8 @@ export type Currency = Ticker | 'USD'
 export const symbols = keys(assets)
 export const listed = symbols.filter((s) => !assets[s].retired)
 // A token that stands for something else says who issues it: "Bitcoin · Portal WBTC" or "NVIDIA · xStocks".
-// Real money trades crypto only. Stock tokens aren't offered everywhere, and the newer token program
-// needs its own handling.
-export const tradable = (symbol: Ticker) => !assets[symbol].stock && !assets[symbol].token2022
 export const nameParts = (symbol: Ticker) => assets[symbol].name.split(' · ')
 export const assetName = (symbol: Ticker) => nameParts(symbol)[0]
-// What sets this price apart from the asset its ticker names: "Portal WBTC" or "xStocks · Paper only".
-// Without Live there is nothing for Paper to be told apart from.
-export const priceNote = (symbol: Ticker, live: boolean) =>
-  [...nameParts(symbol).slice(1), ...(live && !tradable(symbol) ? ['Paper only'] : [])].join(' · ')
 export const marketPath = (symbol: Ticker) => '/markets/' + symbol.toLowerCase()
 export function isTicker(value: unknown): value is Ticker {
   return hasKey(assets, value)

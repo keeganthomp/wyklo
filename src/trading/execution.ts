@@ -1,3 +1,4 @@
+import type { Ticker } from '../market/assets.ts'
 import type { Balances, OrderState, Result, Submission, Ticket } from './contracts.ts'
 import { toBase64 } from '../shared/bytes.ts'
 import { HttpError, post } from '../shared/api.ts'
@@ -16,6 +17,8 @@ async function api<T>(body: object, timeout?: number): Promise<T> {
   throw new HttpError('Trading unavailable.', res)
 }
 export const readBalances = (address: string) => api<Balances>({ op: 'balances', address })
+// The markets that real money can't trade from where this person is.
+export const readClosed = () => api<Ticker[]>({ op: 'closed' })
 export const readOrder = (order: {
   intent: string
   signature?: string

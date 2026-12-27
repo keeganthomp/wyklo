@@ -5,7 +5,7 @@ import { discover } from '../scripts/discovery.ts'
 import { renderHome } from '../scripts/shell.ts'
 import { studies } from '../src/chart/indicators.ts'
 import { chartLink, parseChart } from '../src/chart/location.ts'
-import { assets, listed, marketPath, symbols, tradable } from '../src/market/assets.ts'
+import { assets, listed, marketPath, symbols } from '../src/market/assets.ts'
 import { historyPath } from '../src/market/feed.ts'
 import { frameKeys } from '../src/market/timeline.ts'
 import { roomPath } from '../src/rooms/invite.ts'
@@ -143,9 +143,8 @@ test('a reader without JavaScript gets the full list of markets and tools from t
   discover(built, 'home.css', origin)
   const guide = built['llms.txt'][1]
   for (const symbol of listed) assert.ok(guide.includes(`/markets/${symbol.toLowerCase()})`), symbol)
-  const paperOnly = listed.filter((s) => !assets[s].stock && !tradable(s))
   for (const page of [built['index.html'][1], guide]) {
-    for (const symbol of paperOnly) assert.match(page, new RegExp(symbol + '[^.]* paper only'))
+    assert.match(page, /Stocks can’t be traded live in some countries/)
     for (const fact of [
       ...listed.filter((s) => !assets[s].stock),
       'NVDA',

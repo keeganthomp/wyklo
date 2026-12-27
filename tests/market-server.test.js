@@ -656,7 +656,11 @@ test('the server streams prices and serves compressed, revalidated history to it
     if (sent.prices && sent.opens?.length === symbols.length) break
   }
   const every = [...symbols].sort()
-  assert.deepEqual(sent, { shares: [], prices: every, opens: every })
+  assert.deepEqual(sent, {
+    shares: every.filter((s) => assets[s].stock),
+    prices: every,
+    opens: every,
+  })
 
   const path = base + '/api/candles/SOL/15m'
   const first = await fetch(path, { headers: own })

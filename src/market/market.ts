@@ -1,5 +1,5 @@
 import { keys } from '../shared/keys.ts'
-import { isTicker, listed, type Ticker } from './assets.ts'
+import { assets, isTicker, listed, type Ticker } from './assets.ts'
 import { candles, charts, decodeHistory, livePrices, type ChartHistory } from './feed.ts'
 import {
   frames,
@@ -30,6 +30,10 @@ export interface Quote {
   low: number
   volume: number
 }
+// How many units people see for each whole token: shares of a stock, and one of anything else. A
+// stock's count arrives with its prices. Until then nothing can say what a balance is worth.
+export const unitsPer = (symbol: Ticker, quote?: Quote) => (assets[symbol].stock ? quote?.shares : 1)
+
 interface History {
   bars: Candle[]
   warmup: number[]

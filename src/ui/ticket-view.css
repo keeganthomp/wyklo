@@ -352,6 +352,13 @@
   justify-content: space-between;
   padding: 0 3px 0 0;
 }
+#stockNote {
+  padding-top: 12px;
+  color: var(--quiet);
+  border-top: 1px solid var(--hair);
+  font-size: var(--small);
+  text-decoration: none;
+}
 #paperDetails #unitEstimate:empty,
 #paperDetails:has(#unitEstimate:empty) #breakdown > :not(#estimateRow),
 #paperDetails:has(#unitEstimate:empty) #breakdown:has(#estimateRow[hidden]) {

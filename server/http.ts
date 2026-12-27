@@ -69,6 +69,9 @@ function networkOf(req: IncomingMessage) {
   return [a, b, c, d.padStart(4, '0').slice(0, 2)].join(':')
 }
 
+// Cloudflare names the country too, with the same proof.
+const countryOf = (req: IncomingMessage) => String(req.headers['cf-ipcountry'] ?? '')
+
 function requestFrom(req: IncomingMessage, url: URL) {
   const headers = new Headers()
   for (const key of ['content-type', 'content-length', 'content-encoding', 'origin', 'sec-fetch-site']) {
@@ -97,6 +100,7 @@ export function createAppServer(
   {
     edgeKey,
     network: only,
+    country: home,
     alerts,
     feedback,
     market,
@@ -106,6 +110,8 @@ export function createAppServer(
     edgeKey?: string
     // Without an edge every visitor looks alike. Naming them lets one machine test rooms.
     network?: string
+    // Where everyone is, when there is no edge to say.
+    country?: string
     alerts?: ReturnType<typeof alertApi>
     feedback?: ReturnType<typeof feedbackApi>
     market?: MarketData
@@ -136,16 +142,18 @@ export function createAppServer(
     const late = wait(waitMs, kept, { ref: false })
     return Promise.race([history.read(symbol, frame).catch(() => kept), late])
   }
-  const { rooms } = env
+  const { rooms, trading } = env
   const hasRooms = !!rooms
-  const liveTrading = !!env.trading
+  const liveTrading = !!trading
   // Anyone can write in, so take nothing without knowing whose allowance it uses.
   const knowsNetwork = !!(edgeKey || only)
   const hasFeedback = hasRooms && !!feedback && knowsNetwork
   const hasAlerts = hasRooms && !!alerts && knowsNetwork
   // Rooms charge what they cost to the visitor's network.
-  const envFor = (network?: string): RuntimeEnv =>
-    rooms ? { ...env, rooms: (body) => rooms(body, network) } : env
+  const envFor = (network?: string, country?: string): RuntimeEnv => ({
+    rooms: rooms && ((body) => rooms(body, network)),
+    trading: trading && { ...trading, country },
+  })
   const meta =
     (liveTrading ? '' : '<meta name="wyklo-paper-only" content="true">') +
     (hasRooms ? '<meta name="wyklo-locked-rooms" content="true">' : '') +
@@ -209,6 +217,7 @@ export function createAppServer(
     const path = url.pathname
     if (url.protocol === 'https:') res.setHeader('strict-transport-security', 'max-age=31536000')
     const network = edge ? networkOf(req) : only
+    const country = edge ? countryOf(req) : home
     if (edge && path !== '/healthz') {
       const given = req.headers['x-wyklo-edge']
       if (typeof given !== 'string' || !timingSafeEqual(sha256(given), edge)) return stop(403)
@@ -296,7 +305,7 @@ export function createAppServer(
           : note
             ? await feedback!(request, network!)
             : await ((read && cards?.picture(path, network)) ||
-                worker.fetch(request, envFor(network), ctx))
+                worker.fetch(request, envFor(network, country), ctx))
       } finally {
         while (tasks.length) await Promise.all(tasks.splice(0))
       }
