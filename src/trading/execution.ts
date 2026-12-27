@@ -1,5 +1,5 @@
 import type { Ticker } from '../market/assets.ts'
-import type { Balances, OrderState, Result, Submission, Ticket } from './contracts.ts'
+import type { Balances, OrderState, Result, Signed, Submission, Ticket } from './contracts.ts'
 import { toBase64 } from '../shared/bytes.ts'
 import { HttpError, post } from '../shared/api.ts'
 
@@ -25,7 +25,11 @@ export const readOrder = (order: {
   lastValidBlockHeight?: number
 }) => api<OrderState>({ op: 'status', ...order })
 
-export async function dispatch(q: Submission, bytes: Uint8Array, order: Ticket): Promise<Result> {
+export async function dispatch(
+  q: Submission,
+  { bytes, adapted }: Signed,
+  order: Ticket,
+): Promise<Result> {
   const { requestId, taker, intent, started, lastValidBlockHeight } = q
   const body = {
     op: 'market',
@@ -38,6 +42,8 @@ export async function dispatch(q: Submission, bytes: Uint8Array, order: Ticket):
     buy: order.buy,
     cents: Math.round(order.dollars * 100),
     signedTransaction: toBase64(bytes),
+    // What the wallet was given, so the server can tell what it changed.
+    transaction: adapted ? q.transaction : undefined,
   }
   try {
     return await api<Result>(body, receiptTimeoutMs)

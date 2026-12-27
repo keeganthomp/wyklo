@@ -60,9 +60,9 @@ export function placeOrder(
           step.signal.throwIfAborted()
           return signed
         },
-        (bytes) => {
+        (signed) => {
           step.sent()
-          return dispatch(submission, bytes, order)
+          return dispatch(submission, signed, order)
         },
       )
       recordBasis(taker.address, order, receipt)

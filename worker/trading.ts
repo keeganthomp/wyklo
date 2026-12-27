@@ -11,6 +11,7 @@ import { getTransactionDecoder } from '@solana/transactions'
 import { getBase58Encoder, getBase58Decoder } from '@solana/codecs-strings'
 import { assets, usdc, isTicker, symbols, type Currency } from '../src/market/assets.ts'
 import { closedIn } from './regions.ts'
+import { type ReadTables, changedTrade } from './guards.ts'
 import { fromBase64 } from '../src/shared/bytes.ts'
 
 type Input = Record<string, unknown>
@@ -54,13 +55,14 @@ async function upstream<T>(
   if (!response.ok) throw new Response(null, { status: response.status })
   return response.json()
 }
+interface Reply<T> {
+  result?: T
+  error?: { code: number }
+}
+const ask = <T>(env: Trading, method: string, params: unknown[]) =>
+  upstream<Reply<T>>(rpcUrl(env.HELIUS_API_KEY), { jsonrpc: '2.0', id: 1, method, params })
 async function rpc<T>(env: Trading, method: string, params: unknown[]): Promise<T> {
-  const { result } = await upstream<{ result?: T }>(rpcUrl(env.HELIUS_API_KEY), {
-    jsonrpc: '2.0',
-    id: 1,
-    method,
-    params,
-  })
+  const { result } = await ask<T>(env, method, params)
   if (result === undefined) throw new Response(null, { status: 502 })
   return result
 }
@@ -139,7 +141,7 @@ async function status(
 }
 
 async function signed(env: Trading, body: Input) {
-  const { taker, signedTransaction, requestId, intent, symbol, buy, cents } = body
+  const { taker, signedTransaction, transaction, requestId, intent, symbol, buy, cents } = body
   requireInput(
     isAddress(taker) &&
       validId(requestId) &&
@@ -151,8 +153,11 @@ async function signed(env: Trading, body: Input) {
       cents > 0,
   )
   allow(!env.barred(taker) && !closedIn(env.country).includes(symbol))
-  requireInput(typeof signedTransaction === 'string' && signedTransaction.length <= maxTransaction)
-  const tx = decoder.decode(fromBase64(signedTransaction))
+  const decode = (wire: unknown) => {
+    requireInput(typeof wire === 'string' && wire.length <= maxTransaction)
+    return decoder.decode(fromBase64(wire))
+  }
+  const tx = decode(signedTransaction)
   const key = await crypto.subtle.importKey(
     'raw',
     new Uint8Array(base58.encode(taker)),
@@ -170,7 +175,7 @@ async function signed(env: Trading, body: Input) {
   const [id, request, message, fingerprint] = await Promise.all(
     [intent, requestId, tx.messageBytes, JSON.stringify([taker, symbol, buy, cents])].map(hash),
   )
-  return {
+  const record = {
     id,
     request,
     message,
@@ -178,7 +183,20 @@ async function signed(env: Trading, body: Input) {
     started: body.started,
     signature: encode.decode(sig),
   }
+  // Sent along only when the wallet signed something else.
+  const asked = transaction === undefined ? undefined : decode(transaction).messageBytes
+  return { record, taker, symbol, buy, asked, message: tx.messageBytes }
 }
+
+const tablesFrom =
+  (env: Trading): ReadTables =>
+  async (addresses) => {
+    const { value } = await rpc<{ value: ({ data: [string] } | null)[] }>(env, 'getMultipleAccounts', [
+      addresses,
+      { commitment: 'confirmed', encoding: 'base64' },
+    ])
+    return new Map(value.flatMap((v, i) => (v ? [[addresses[i], fromBase64(v.data[0])]] : [])))
+  }
 
 const execute = 'https://api.jup.ag/swap/v2/execute'
 // Jupiter turned these down before sending anything.
@@ -190,16 +208,105 @@ export async function trade(env: Trading, body: Input, ctx?: Lifetime) {
   if (op === 'balances') return balances(env, body.address)
   if (op === 'status') return status(env, body)
   requireInput(op === 'market')
-  const record = await signed(env, body)
+  const order = await signed(env, body)
+  const { record, asked, message } = order
+  if (asked) {
+    let reason
+    try {
+      reason = await changedTrade(new Uint8Array(asked), new Uint8Array(message), tablesFrom(env))
+    } catch {
+      return { status: 'Refused' }
+    }
+    if (reason) {
+      // Says what to look into, and nothing about whose order it was.
+      console.info('A wallet changed a trade:', reason)
+      return { status: 'Changed' }
+    }
+  }
   if (!(await env.claims.claim(record))) return { status: 'Repeated' }
-  const operation = settle(env, record, { requestId, signedTransaction, lastValidBlockHeight })
+  const operation = asked
+    ? land(env, order, signedTransaction)
+    : settle(env, record, { requestId, signedTransaction, lastValidBlockHeight })
   // Continue saving the receipt if the mobile browser goes to sleep.
   ctx?.waitUntil(operation.catch(() => {}))
   return operation
 }
+
+type Signed = Awaited<ReturnType<typeof signed>>
+interface Holding {
+  accountIndex: number
+  mint: string
+  owner?: string
+  uiTokenAmount: { amount: string }
+}
+interface Landed {
+  meta: {
+    err: unknown
+    fee: number
+    preBalances: number[]
+    postBalances: number[]
+    preTokenBalances?: Holding[]
+    postTokenBalances?: Holding[]
+  }
+}
+// How much of each side of the trade left or reached the wallet, from Solana's own record.
+function amounts({ taker, symbol, buy }: Signed, { meta }: Landed) {
+  const before = (meta.preTokenBalances ?? []).filter((h) => h.owner === taker)
+  const after = (meta.postTokenBalances ?? []).filter((h) => h.owner === taker)
+  const total = (held: Holding[], mint: string) =>
+    held.reduce((sum, h) => sum + (h.mint === mint ? BigInt(h.uiTokenAmount.amount) : 0n), 0n)
+  const token = (mint: string) => total(after, mint) - total(before, mint)
+  // SOL kept in the wallet's token accounts is still its own. The network fee is not part of the trade.
+  const native = () =>
+    [...new Set([0, ...[...before, ...after].map((h) => h.accountIndex)])].reduce(
+      (sum, i) => sum + BigInt(meta.postBalances[i]) - BigInt(meta.preBalances[i]),
+      BigInt(meta.fee),
+    )
+  const asset = symbol === 'SOL' ? native() : token(assets[symbol].mint)
+  const [input, output] = buy ? [token(usdc), asset] : [asset, token(usdc)]
+  return { totalInputAmount: String(-input), totalOutputAmount: String(output) }
+}
+
+const landingMs = 35000
+const checkMs = 400
+// Solana's nodes try a transaction before passing it on. These say it was never sent.
+const unsent = [-32002, -32003, -32602]
+// Jupiter only sends the exact transaction it made, so one with a wallet's checks goes to Solana directly.
+async function land(env: Trading, order: Signed, wire: unknown): Promise<Result> {
+  const { id, signature } = order.record
+  const until = Date.now() + landingMs
+  const refuse = async (): Promise<Result> => {
+    await env.claims.release(id)
+    return { status: 'Refused' }
+  }
+  try {
+    const { error } = await ask(env, 'sendTransaction', [
+      wire,
+      { encoding: 'base64', preflightCommitment: 'processed' },
+    ])
+    if (error && unsent.includes(error.code)) return refuse()
+  } catch (e) {
+    if (e instanceof Response && [400, 401, 403, 422, 429].includes(e.status)) return refuse()
+    // It may have been sent, so look for it.
+  }
+  while (Date.now() < until) {
+    const { result } = await ask<Landed>(env, 'getTransaction', [
+      signature,
+      { commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 1 },
+    ]).catch((): Reply<Landed> => ({}))
+    if (result) {
+      if (result.meta.err !== null) break
+      await env.claims.complete(id, signature)
+      return { status: 'Success', signature, ...amounts(order, result) }
+    }
+    await new Promise((resolve) => setTimeout(resolve, checkMs))
+  }
+  return { status: 'Unconfirmed' }
+}
+
 async function settle(
   { claims, JUPITER_API_KEY }: Trading,
-  record: Awaited<ReturnType<typeof signed>>,
+  record: Signed['record'],
   payload: object,
 ): Promise<Result> {
   const key: HeadersMap = JUPITER_API_KEY ? { 'x-api-key': JUPITER_API_KEY } : {}

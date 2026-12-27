@@ -1,4 +1,11 @@
-import { type Submission, type Result, type Receipt, isAddress, recoveryWindowMs } from './contracts.ts'
+import {
+  type Submission,
+  type Result,
+  type Receipt,
+  type Signed,
+  isAddress,
+  recoveryWindowMs,
+} from './contracts.ts'
 import { Stopped } from './attempt.ts'
 import { orderPrefix } from '../shared/storage.ts'
 import { readOrder } from './execution.ts'
@@ -80,10 +87,16 @@ function checkExpiry(expires: number) {
   return now
 }
 
+// Nothing was sent, and why.
+const unsent = {
+  Repeated: 'You just placed this order.',
+  Refused: 'The order was turned down.',
+  Changed: 'The wallet changed the trade.',
+}
 export function submitOnce(
   q: Submission,
-  sign: () => Promise<{ signature: string; bytes: Uint8Array }>,
-  send: (bytes: Uint8Array) => Promise<Result>,
+  sign: () => Promise<Signed>,
+  send: (signed: Signed) => Promise<Result>,
 ) {
   return exclusive(q.taker, async (last): Promise<Receipt> => {
     if (last && !last.closed) throw busy()
@@ -101,16 +114,14 @@ export function submitOnce(
       at: checkExpiry(q.signBy),
       signature: signed.signature,
       intent: q.intent,
-      lastValidBlockHeight: q.lastValidBlockHeight,
+      // A wallet that adapts an order can also give it longer to land.
+      lastValidBlockHeight: signed.adapted ? undefined : q.lastValidBlockHeight,
     }
     save(q.taker, entry)
-    const result = await send(signed.bytes)
-    if (result.status === 'Repeated' || result.status === 'Refused') {
+    const result = await send(signed)
+    if (result.status !== 'Success' && result.status !== 'Unconfirmed') {
       finish(q.taker, entry)
-      throw new Stopped(
-        'failed',
-        result.status === 'Repeated' ? 'You just placed this order.' : 'The order was turned down.',
-      )
+      throw new Stopped('failed', unsent[result.status])
     }
     if (result.status === 'Unconfirmed' || !matches(entry, result.signature))
       throw new Stopped('unknown')

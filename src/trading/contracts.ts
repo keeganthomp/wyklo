@@ -57,6 +57,12 @@ export type Submission = Signable & {
   started: number
   lastValidBlockHeight?: number
 }
+export interface Signed {
+  signature: string
+  bytes: Uint8Array
+  // Whether the wallet signed something other than the transaction it was given.
+  adapted?: boolean
+}
 export interface Receipt {
   signature: string
   status: 'Success'
@@ -71,6 +77,8 @@ export type Result =
   | { status: 'Repeated' }
   // Jupiter turned it down and nothing was sent.
   | { status: 'Refused' }
+  // The wallet signed a different trade, so nothing was sent.
+  | { status: 'Changed' }
   // It may still land. Solana has the answer.
   | { status: 'Unconfirmed' }
 export interface OrderState {

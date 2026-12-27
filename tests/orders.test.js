@@ -156,7 +156,7 @@ test('edits cancel queued previews and mode changes discard in-flight responses'
   assert.equal(fetch.mock.callCount(), 1)
 })
 
-test('changed wallet, unsigned, expired or modified messages fail closed', async () => {
+test('changed wallets, unsigned and expired orders fail closed, and an adapted one is declared', async (t) => {
   const q = { ...firm, signBy: Date.now() + 15000 }
   const silent = wallet(() => assert.fail('unexpected signing prompt'))
   await assert.rejects(signOrder(silent, { ...q, signBy: 0 }), /expired/)
@@ -170,11 +170,18 @@ test('changed wallet, unsigned, expired or modified messages fail closed', async
       wallet(() => [{ signedTransaction }]),
       q,
     )
-  await assert.rejects(answer(wire), /changed the order/)
+  await assert.rejects(answer(wire), /didn't sign/)
   const changed = wire.slice()
   changed[message.length] = 1
   changed[blockhashAt] = 1
-  await assert.rejects(answer(changed), /changed the order/)
+  // A wallet's own checks are judged by the server, which gets both versions.
+  const signed = await answer(changed)
+  assert.equal(signed.adapted, true)
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ status: 'Changed' }))
+  await execute(q, signed, order)
+  const body = JSON.parse(fetch.mock.calls[0].arguments[1].body)
+  assert.equal(body.transaction, firm.transaction)
+  assert.notEqual(body.signedTransaction, firm.transaction)
 })
 
 test('mock wallet review to execution sends only the matched signed order once', async (t) => {
@@ -194,14 +201,16 @@ test('mock wallet review to execution sends only the matched signed order once',
     assert.equal(url, '/api/trade')
     const body = JSON.parse(options.body)
     assert.equal(body.requestId, firm.requestId)
+    assert.equal(body.transaction, undefined)
     assert.equal(atob(body.signedTransaction).charCodeAt(message.length), 1)
     return Response.json({ status: 'Success', code: 0, signature: 'fixture' })
   })
   const q = await getOrder(order, signal, taker)
   assert.equal(sign.mock.callCount(), 0)
-  const { bytes, signature } = await signOrder(wallet(sign), q)
-  assert.match(signature, /^[1-9A-HJ-NP-Za-km-z]{64,88}$/)
-  assert.equal((await execute(q, bytes, order)).status, 'Success')
+  const signed = await signOrder(wallet(sign), q)
+  assert.equal(signed.adapted, false)
+  assert.match(signed.signature, /^[1-9A-HJ-NP-Za-km-z]{64,88}$/)
+  assert.equal((await execute(q, signed, order)).status, 'Success')
   assert.equal(sign.mock.callCount(), 1)
   assert.equal(fetch.mock.callCount(), 2)
 })
@@ -210,8 +219,8 @@ test('only an answer given before the order is read counts as a refusal', async 
   let status
   const send = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status }))
   for (status of [400, 403, 429])
-    assert.deepEqual(await execute(firm, wire, order), { status: 'Refused' })
-  for (status of [500, 502, 503]) await assert.rejects(execute(firm, wire, order))
+    assert.deepEqual(await execute(firm, { bytes: wire }, order), { status: 'Refused' })
+  for (status of [500, 502, 503]) await assert.rejects(execute(firm, { bytes: wire }, order))
   assert.equal(send.mock.callCount(), 6)
 })
 
