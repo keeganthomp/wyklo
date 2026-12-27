@@ -49,6 +49,8 @@ interface Done {
 const feeReserve = 10_000_000n
 // A trade that loses more than this to the market says so before it can be placed.
 const fairShare = 0.99
+// So does one whose network costs would take more than this much of it.
+const costShare = 0.02
 // How often to look for a deposit while its address is on screen.
 const depositCheckMs = 2000
 // A balance read this soon after an order can still be the one from before it.
@@ -181,7 +183,12 @@ export function liveTicket(ticket: Ticket) {
     if (phase !== 'idle') return { label, hint: agreedTo, busy: true }
     const allowed = ticket.allowed(symbol)
     if (allowed === false)
-      return { label: 'Switch to Paper', hint: symbol + ' can’t be traded live where you are' }
+      return {
+        label: 'Switch to Paper',
+        hint: symbol + ' can’t be traded live where you are',
+        notice: true,
+        closed: true,
+      }
     if (!address()) return { label: 'Connect wallet', hint: problem || promise }
     if (trouble === 'unreadable') return { label: 'Try again', hint: 'Couldn’t read your balance' }
     if (trouble)
@@ -200,6 +207,12 @@ export function liveTicket(ticket: Ticket) {
         label: action + ' anyway',
         hint: `You’d get ${money(quote.value)} for ${money(dollars)}`,
         issue: true,
+      }
+    if (quote && quote.network > dollars * costShare)
+      return {
+        label: action + ' anyway',
+        hint: `Up to ${money(quote.network)} of your ${money(dollars)} goes to network costs`,
+        notice: true,
       }
     return { label: action }
   }

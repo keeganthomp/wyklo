@@ -30,7 +30,7 @@ On a closed market the ticket reads **Paper only**, and in Live it offers **Swit
 
 ## Prices
 
-The browser asks Jupiter's [`/order`](https://developers.jup.ag/docs/swap/order-and-execute) for the pair and size while someone types. With a wallet connected it sends the public address too, and the answer comes with an unsigned transaction. A tap uses that answer if it is under six seconds old and matches the order exactly, and otherwise asks again. If the new price is clearly worse than both the one on screen and the market, nothing reaches the wallet and the ticket says so. A trade that would lose more than 1% to the market says so on the button first.
+The browser asks Jupiter's [`/order`](https://developers.jup.ag/docs/swap/order-and-execute) for the pair and size while someone types. With a wallet connected it sends the public address too, and the answer comes with an unsigned transaction. A tap uses that answer if it is under six seconds old and matches the order exactly, and otherwise asks again. If the new price is clearly worse than both the one on screen and the market, nothing reaches the wallet and the ticket says so. A trade that would lose more than 1% to the market says so on the button first. So does one whose network costs would take more than 2% of it.
 
 The wallet has until the transaction expires to answer, at most 45 seconds. Some prices have a shorter deadline of their own, in `expireAt`. The transaction holds the least that may come back, so a slow approval can't end in a worse trade.
 
