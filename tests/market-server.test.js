@@ -598,8 +598,8 @@ test('an interval in use fills in its other markets one at a time, within the bu
   assert.equal(everyone.calls.length, listed.length)
 })
 
-test('filling in an interval stops while the budget is low and carries on after', async (t) => {
-  const { read, held, fill, calls } = history(t, 10000)
+test('filling in an interval leaves budget for the market someone opens, and carries on after', async (t) => {
+  const { read, held, anticipate, fill, calls } = history(t, 10000)
   fill('1h')
   await settle()
   const first = calls.length
@@ -607,11 +607,12 @@ test('filling in an interval stops while the budget is low and carries on after'
   fill('1h')
   await settle()
   assert.equal(calls.length, first)
+  assert.ok(await anticipate('BTC', '5m'))
   t.mock.timers.tick(6 * 3600000)
-  await read('SOL', '4h')
+  await read('SOL', '1h')
   fill('1h')
   await settle()
-  assert.ok(calls.length > first + 1)
+  assert.ok(calls.length > first + 2)
   assert.ok(held(listed[first], '1h'))
 })
 
