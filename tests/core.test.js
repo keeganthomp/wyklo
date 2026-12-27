@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { available, place, settle, newAccount } from '../src/trading/paper.ts'
 import { createSeries, studies } from '../src/chart/indicators.ts'
+import { panelLabels } from '../src/chart/panels.ts'
 import { read } from '../src/shared/storage.ts'
 import { chartOptions, defaults } from '../src/chart/options.ts'
 import { isFrame } from '../src/market/timeline.ts'
@@ -326,7 +327,7 @@ test('volume, MACD and RSI read the visible edge and then follow the same crossh
   chart.cursor = [305, 200]
   chart.hover()
   assert.equal(chart.values[5].data, '$31.00')
-  assert.deepEqual(text.slice(0, 2), chart.panelLabels(30))
+  assert.deepEqual(text.slice(0, 2), panelLabels(chart, 30))
   assert.match(text[1], /^MACD\s+-\$/)
   chart.cursor = null
   chart.hover()
