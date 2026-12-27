@@ -1,5 +1,5 @@
 import { clamp } from '../../src/shared/format.ts'
-import { assets, symbols, type Ticker } from '../../src/market/assets.ts'
+import { assets, listed, symbols, type Ticker } from '../../src/market/assets.ts'
 import {
   dayMs,
   daySeconds,
@@ -49,6 +49,8 @@ const settleMs = 2000
 const extendMs = 5000
 // A chart that could not load waits this long, so an outage cannot spend the budget.
 const failedMs = 5000
+// Look for markets missing from an interval this often, in case one could not load.
+const fillMs = 3600000
 
 // The last read, and a copy carried forward by live prices.
 interface Saved extends History {
@@ -279,5 +281,21 @@ export function historyCache(
     return read(symbol, frame).catch(() => undefined)
   }
 
-  return { read, held, anticipate }
+  // Someone on this interval may switch to any other market. Read the ones nobody has opened,
+  // one at a time so a visitor's own chart never waits behind these.
+  const filled = new Map<Frame, number>()
+  let filling = Promise.resolve()
+  function fill(frame: Frame) {
+    if (Date.now() - (filled.get(frame) ?? -Infinity) < fillMs) return
+    filled.set(frame, Date.now())
+    filling = filling.then(async () => {
+      for (const symbol of listed) {
+        // Pick up where this stopped once there is budget again.
+        if (stretch() > 1) return void filled.delete(frame)
+        await anticipate(symbol, frame)
+      }
+    })
+  }
+
+  return { read, held, anticipate, fill }
 }

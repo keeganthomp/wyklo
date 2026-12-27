@@ -12,7 +12,7 @@ import { priceHub } from '../server/market/prices.ts'
 import { marketRoutes } from '../server/market/routes.ts'
 import { recentPrices } from '../server/market/recent.ts'
 import { createAppServer } from '../server/http.ts'
-import { assets, symbols } from '../src/market/assets.ts'
+import { assets, listed, symbols } from '../src/market/assets.ts'
 import { stats } from '../src/market/market.ts'
 import { frames, pageOf, pageSize, pageStart } from '../src/market/timeline.ts'
 import { readScale, shareCounts, sharesIn } from '../server/market/shares.ts'
@@ -583,6 +583,38 @@ test('charts sent ahead are read once per market, and never once the budget runs
   assert.equal(calls.length, 3)
 })
 
+test('an interval in use fills in its other markets one at a time, within the budget', async (t) => {
+  const everyone = history(t, 1_200_000)
+  const loaded = ({ held }) => listed.filter((symbol) => held(symbol, '1h')).length
+  everyone.fill('1h')
+  everyone.fill('1h')
+  await settle()
+  assert.equal(loaded(everyone), listed.length)
+  assert.equal(everyone.calls.length, listed.length)
+  // Nothing is read twice, even once it is past due.
+  t.mock.timers.tick(3600000)
+  everyone.fill('1h')
+  await settle()
+  assert.equal(everyone.calls.length, listed.length)
+})
+
+test('filling in an interval stops while the budget is low and carries on after', async (t) => {
+  const { read, held, fill, calls } = history(t, 10000)
+  fill('1h')
+  await settle()
+  const first = calls.length
+  assert.ok(first > 0 && first < listed.length, 'read ' + first)
+  fill('1h')
+  await settle()
+  assert.equal(calls.length, first)
+  t.mock.timers.tick(6 * 3600000)
+  await read('SOL', '4h')
+  fill('1h')
+  await settle()
+  assert.ok(calls.length > first + 1)
+  assert.ok(held(listed[first], '1h'))
+})
+
 test('a spent budget for older candles asks visitors to wait, and is not a server error', async (t) => {
   const market = demoMarket()
   const spent = async () => {
@@ -604,7 +636,8 @@ test('a spent budget for older candles asks visitors to wait, and is not a serve
 })
 
 test('the server streams prices and serves compressed, revalidated history to its own pages only', async (t) => {
-  const server = createAppServer({ fetch: () => new Response('app') }, {}, { market: demoMarket() })
+  const market = demoMarket()
+  const server = createAppServer({ fetch: () => new Response('app') }, {}, { market })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => (server.closeAllConnections(), server.close()))
@@ -643,8 +676,13 @@ test('the server streams prices and serves compressed, revalidated history to it
   const intervals = await ahead('BTC')
   assert.deepEqual(Object.keys(intervals), Object.keys(frames))
   assert.ok(Object.values(intervals).every((c) => c.bars.length === 160 && c.warmup.length === 250))
-  // Only what the server already has.
+  // Only what the server already has. It reads the rest for the next reply.
   assert.deepEqual(Object.keys(await ahead('1m')), ['BTC'])
+  await settle()
+  assert.deepEqual(
+    listed.filter((symbol) => !market.history.held(symbol, '1m')),
+    [],
+  )
 
   const page = pageOf(bars[0][0], 900) - 1
   const older = await fetch(path + '/' + page, { headers: own })

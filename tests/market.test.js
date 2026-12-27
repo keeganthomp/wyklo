@@ -326,6 +326,38 @@ test('charts brought ahead open at once, follow live prices and never replace a 
   )
 })
 
+test('a batch that came back short is asked for once more, after the server had time to read', async (t) => {
+  let ready = ['SOL', 'BTC']
+  const { market, fetch } = setup(t, midnight, (url) =>
+    url.startsWith('/api/charts/')
+      ? Object.fromEntries(
+          ready.map((s) => [s, { updated: Date.now(), bars: [row(midnight)], warmup: [] }]),
+        )
+      : [row(midnight)],
+  )
+  t.mock.timers.reset()
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const batches = () => fetch.mock.calls.filter((c) => c.arguments[0] === '/api/charts/1h').length
+  market.frame = '1h'
+  market.key = 'SOL1h'
+  async function refresh() {
+    market.refresh([])
+    await Promise.all(market.prepared.values())
+  }
+  await refresh()
+  assert.ok(market.cache.has('BTC1h'))
+  assert.ok(!market.cache.has('ETH1h'))
+  await refresh()
+  assert.equal(batches(), 1)
+  ready = ['SOL', 'BTC', 'ETH']
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(30000)
+    await refresh()
+  }
+  assert.ok(market.cache.has('ETH1h'))
+  assert.equal(batches(), 2)
+})
+
 test('background rollovers retain a VWAP session without trimming the active chart', (t) => {
   const now = midnight + 1439 * 60
   const { market } = setup(t, now)

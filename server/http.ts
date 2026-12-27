@@ -128,11 +128,12 @@ export function createAppServer(
     return history ? marketQuote(symbol, history) : ''
   }
   // After a quiet spell the newest candles are missing, and would shift the chart as they arrived.
-  async function homeChart({ history }: MarketData) {
+  // The homepage waits a moment for them. The app asks for them itself, so it only starts the read.
+  async function pageChart({ history }: MarketData, waitMs: number) {
     const { symbol, frame } = firstChart
     const kept = history.held(symbol, frame)
     if (kept && kept.bars.at(-1)![0] >= latestCandle(Date.now() / 1000, frames[frame])) return kept
-    const late = wait(homeWaitMs, kept, { ref: false })
+    const late = wait(waitMs, kept, { ref: false })
     return Promise.race([history.read(symbol, frame).catch(() => kept), late])
   }
   const { rooms } = env
@@ -186,7 +187,10 @@ export function createAppServer(
   let activeOrders = 0
   // Only successful static paths can populate this cache. The app page also carries the
   // first chart, so it is made again whenever that changes.
-  const compressed = new Map<string, { origin: string; body: Buffer; chart?: History; card?: string }>()
+  const compressed = new Map<
+    string,
+    { origin: string; body: Buffer; chart?: History; early: boolean; card?: string }
+  >()
   const timeouts = { headersTimeout: 10000, requestTimeout: 15000, connectionsCheckingInterval: 1000 }
   return createServer(timeouts, async (req, res) => {
     for (const [key, value] of always) res.setHeader(key, value)
@@ -312,16 +316,14 @@ export function createAppServer(
       const zipped = cacheable && acceptsGzip(req.headers['accept-encoding'])
       const isApp = !isImage && (isAppPath(path) || path === '/app.html')
       const isHome = path === '/'
-      // The app reads a chart that is past due again. The homepage shows it until then.
       const chart =
-        market && isHome
-          ? await homeChart(market)
-          : isApp
-            ? market?.history.held(firstChart.symbol, firstChart.frame, true)
-            : undefined
+        market && (isHome || isApp) ? await pageChart(market, isHome ? homeWaitMs : 0) : undefined
+      // The app shows a chart that is past due, and reads it again right away.
+      const early = isApp && !market?.history.held(firstChart.symbol, firstChart.frame, true)
       const card = cacheable ? cards?.offer(path, network) : undefined
       const entry = zipped ? compressed.get(path) : undefined
-      const kept = entry?.origin === origin && entry.chart === chart && entry.card === card
+      const kept =
+        entry?.origin === origin && entry.chart === chart && entry.early === early && entry.card === card
       let body = kept ? entry.body : undefined
       let encoded = !!body
       if (!body) {
@@ -329,15 +331,14 @@ export function createAppServer(
           let page = await response.text()
           if (isApp && meta) page = page.replace('<head>', '<head>' + meta)
           if (isHome && chart) page = drawHome(page, chart)
-          // Send a new visitor's first chart along if it is ready. Otherwise the early request
-          // for it must match the URL the script asks for.
+          // Send a new visitor's first chart along if there is one. The early request for a newer
+          // copy must match the URL the script asks for.
           if (chart)
-            page = page
-              .replace(/<link rel="preload" as="fetch"[^>]+>/, '')
-              .replace(
-                '</body>',
-                `<script type="application/json" id="firstChart">${encodeHistory(chart)}</script></body>`,
-              )
+            page = page.replace(
+              '</body>',
+              `<script type="application/json" id="firstChart">${encodeHistory(chart)}</script></body>`,
+            )
+          if (!early) page = page.replace(/<link rel="preload" as="fetch"[^>]+>/, '')
           else if (origin === siteOrigin) page = page.replace('href="/api/', `href="${apiOrigin}/api/`)
           body = Buffer.from(card ? withPreview(page, card) : page)
         } else if (quoted.has(path) && response.status === 200) {
@@ -349,7 +350,7 @@ export function createAppServer(
           body = await compress(body)
           // Every shared chart has its own address, so keeping them would never end.
           if (!quoted.has(path) && !chartAddress(path)?.snapshot)
-            compressed.set(path, { origin, body, chart, card })
+            compressed.set(path, { origin, body, chart, early, card })
           encoded = true
         }
       }

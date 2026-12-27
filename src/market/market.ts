@@ -1,5 +1,5 @@
 import { keys } from '../shared/keys.ts'
-import { isTicker, type Ticker } from './assets.ts'
+import { isTicker, listed, type Ticker } from './assets.ts'
 import { candles, charts, decodeHistory, livePrices, type ChartHistory } from './feed.ts'
 import {
   frames,
@@ -237,6 +237,8 @@ export class Market {
   private warmStarts: number[] = []
   private prepareTimer?: ReturnType<typeof setTimeout>
   private readonly prepared = new Map<Ticker | Frame, Promise<void>>()
+  // When a batch came back short. The server is reading the rest, so ask once more.
+  private readonly short = new Map<Ticker | Frame, number>()
   private watchQueue: [Ticker, Frame][] = []
   // A time the selected chart has to include before it appears.
   private goal?: number
@@ -367,10 +369,12 @@ export class Market {
     if (immediate) await start()
     else this.warmTimer = setTimeout(start, 90)
   }
-  // What someone is likely to open from here: the watchlist and its small charts, or another interval.
+  // What someone is likely to open from here: the watchlist and its small charts, another market
+  // or another interval.
   private prepareNext() {
     if (this.single) return
     void this.prepare('15m')
+    void this.prepare(this.frame)
     void this.prepare(this.symbol)
   }
   // Bring every interval of a market, or every market on an interval, before anyone asks for it.
@@ -381,18 +385,24 @@ export class Market {
     this.prepared.set(name, started)
     await started
   }
-  private async bring(name: Ticker | Frame) {
+  private async bring(name: Ticker | Frame, again = false) {
+    let missing = isFrame(name) ? listed.length : frameKeys.length
     try {
       for (const [key, chart] of Object.entries(await charts(name))) {
         const [symbol, frame] = isFrame(name) ? [key, name] : [name, key]
         // Take turns with the chart being drawn.
         await new Promise((resolve) => setTimeout(resolve))
-        if (!isTicker(symbol) || !isFrame(frame) || this.cache.get(symbol + frame)?.updated) continue
+        if (!isTicker(symbol) || !isFrame(frame)) continue
+        if (this.cache.get(symbol + frame)?.updated) {
+          missing--
+          continue
+        }
         const history = decodeHistory(chart)
         if (!normalize(history.bars, frames[frame])) continue
-        this.hold(symbol, frame, { ...history, known: 0 }, Date.now() - lifetime)
+        if (this.hold(symbol, frame, { ...history, known: 0 }, Date.now() - lifetime)) missing--
         this.update()
       }
+      if (missing > 0 && !again) this.short.set(name, Date.now())
     } catch {
       this.prepared.delete(name)
     }
@@ -625,6 +635,11 @@ export class Market {
     this.live.open()
   }
   private refresh(watched: Ticker[]) {
+    for (const [name, at] of this.short) {
+      if (Date.now() - at < lifetime) continue
+      this.short.delete(name)
+      this.prepared.set(name, this.bring(name, true))
+    }
     this.prepareNext()
     this.load(this.symbol, this.frame)
     if (this.frame !== '15m') this.load(this.symbol, '15m')
