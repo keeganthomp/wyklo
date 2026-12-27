@@ -156,7 +156,8 @@ async function guarded(steps = [swap, tidy, guard]) {
   }
 }
 function setup(t, answer) {
-  const env = { claims: sqlClaims(database()), barred: () => false }
+  const report = t.mock.fn()
+  const env = { claims: sqlClaims(database()), barred: () => false, report }
   const fetch = t.mock.method(globalThis, 'fetch', async (url, { body }) => {
     assert.equal(url, 'https://api.mainnet-beta.solana.com')
     const { method, params } = JSON.parse(body)
@@ -209,13 +210,14 @@ test('an order with wallet checks goes to Solana once, and its receipt comes fro
 })
 
 test('a changed trade is never sent, and one Solana turns down can be placed again', async (t) => {
-  const log = t.mock.method(console, 'info', () => {})
   const changed = await guarded([tidy, swap])
   const { env, fetch } = setup(t, () => ({ error: { code: -32002 } }))
   assert.deepEqual(await trade(env, changed.body), { status: 'Changed' })
   assert.equal(fetch.callCount(), 0)
   assert.equal(await state(env, changed.body), 'missing')
-  assert.ok(!JSON.stringify(log.mock.calls[0].arguments).includes(taker))
+  assert.deepEqual(env.report.mock.calls[0].arguments, [
+    `A wallet changed a trade: step for ${exchange}`,
+  ])
 
   const { body } = await guarded()
   assert.deepEqual(await trade(env, body), { status: 'Refused' })

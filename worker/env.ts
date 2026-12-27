@@ -7,6 +7,8 @@ export interface Trading {
   barred(address: string): boolean
   // Where the visitor is, as a two-letter code, if anyone can say.
   country?: string
+  // Keeps a line in the server's log.
+  report?(line: string): void
   HELIUS_API_KEY?: string
   JUPITER_API_KEY?: string
 }

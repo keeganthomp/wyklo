@@ -219,7 +219,7 @@ export async function trade(env: Trading, body: Input, ctx?: Lifetime) {
     }
     if (reason) {
       // Says what to look into, and nothing about whose order it was.
-      console.info('A wallet changed a trade:', reason)
+      env.report?.('A wallet changed a trade: ' + reason)
       return { status: 'Changed' }
     }
   }
