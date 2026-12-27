@@ -30,6 +30,10 @@ const MARKETS = {
   PUMP: market(assets.PUMP.mint, '7a01fca212788bba7c5bf8c9efd576a8a722f070d2c17596ff7bb609b8d5c3b9'),
   NVDA: market(assets.NVDA.mint, '4244d07890e4610f46bbde67de8f43a4bf8b569eebe904f136b469f148503b7f'),
   SPY: market(assets.SPY.mint, '2817b78438c769357182c04346fddaad1178c82f4048828fe0997c3c64624e14'),
+  // A token of STRC stands for well over one share, so reading its price wrong would fail the trade.
+  STRC: market(assets.STRC.mint, '27c7bbc9755d847f7fc63620c2edcc6a91d2c0c67a28c7999907b59c505b3c17'),
+  // Backpack makes its stocks a little differently from xStocks.
+  SPCX: market(assets.SPCX.mint, '8a593d6edde7a3095213c88116d8840d01e93c2ddeb800bc891772eb8b93bb94'),
   WIF: market(assets.WIF.mint, '4ca4beeca86f0d164160323817a4e42b10010a724c2217c6ee41b54cd4cc61fc'),
 }
 
@@ -91,8 +95,8 @@ async function trade(vault: Vault, side: 'buy' | 'sell', amount: number, dexes =
   const minimum = Number(quoteResponse.otherAmountThreshold)
   const data = getBase64Encoder().encode(swapInstruction.data)
   chain.syncClock()
-  // Priced per share, so that the vault has to work out what a stock's token is worth.
-  chain.publishPrices(vault.market, prices[mint]!.usdPrice / vault.shares)
+  // Jupiter's price is for a share, so the vault has to work out what a stock's token is worth.
+  chain.publishPrices(vault.market, prices[mint]!.usdPrice)
   const instruction = chain.swap(vault, side, amount, minimum, route, data)
   const before = await chain.tokens(target)
   await chain.send([instruction], [vault.trader])
@@ -105,7 +109,11 @@ async function roundTrip(market: Market, dex?: string) {
   chain.syncClock()
   const vault = await chain.openVault(market)
   const bought = await trade(vault, 'buy', 100 * DOLLAR, dex)
-  await trade(vault, 'sell', Number(bought), dex)
+  const sold = bought / 2n
+  await trade(vault, 'sell', Number(sold), dex)
+  // The owner can always take out what is left, whatever the token's issuer built into it.
+  assert.equal(await chain.tokens(await chain.withdraw(vault)), bought - sold)
+  assert.equal(await chain.balance(vault.token), 0n)
 }
 
 for (const dex of EXCHANGES) test(`trades SOL through ${dex}`, () => roundTrip(SOL_MARKET, dex))

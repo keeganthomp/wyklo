@@ -85,15 +85,13 @@ export function mintAccount(decimals: number, authority?: Address) {
   return data
 }
 
-/** Where a mint says how many shares each token stands for, and how many that is. Only stocks do. */
+/** Where a mint says how many shares each token stands for. Only stocks do. */
 function multiplier(mint: Buffer) {
   const [firstExtension, multiplierType] = [166, 25]
   let offset = firstExtension
   while (offset < mint.length && mint.readUInt16LE(offset) !== multiplierType)
     offset += 4 + mint.readUInt16LE(offset + 2)
-  return offset < mint.length
-    ? { offset, shares: mint.readDoubleLE(offset + 52) }
-    : { offset: 0, shares: 1 }
+  return offset < mint.length ? offset : 0
 }
 
 export type Vault = Awaited<ReturnType<Chain['openVault']>>
@@ -207,8 +205,7 @@ export class Chain {
       token(USDC, TOKEN),
       token(mint, tokenProgram),
     ])
-    const { offset, shares } = multiplier(Buffer.from(data))
-    const listing = await this.list(market, offset)
+    const listing = await this.list(market, multiplier(Buffer.from(data)))
     this.fund(vault, USDC, 1_000 * DOLLAR)
     this.fund(vault, mint, 0, tokenProgram)
     this.surfnet.fundSol(vault, 10_000_000)
@@ -230,9 +227,9 @@ export class Chain {
       owner,
       trader,
       address: vault,
+      bump,
       market,
       listing,
-      shares,
       tokenProgram,
       usdc,
       token: heldToken,
@@ -295,6 +292,29 @@ export class Chain {
         ...data,
       ),
     }
+  }
+
+  /** Send all of a vault's tokens to its owner and close their account. */
+  async withdraw({ owner, address: vault, bump, market, token, tokenProgram }: Vault) {
+    const mint = address(market.mint)
+    const destination = this.fund(owner.address, mint, 0, tokenProgram)
+    this.surfnet.fundSol(owner.address, 10_000_000)
+    const everything = Buffer.alloc(8, 0xff)
+    const instruction: Instruction = {
+      programAddress: this.program,
+      accounts: [
+        { address: owner.address, role: AccountRole.WRITABLE_SIGNER },
+        read(vault),
+        read(INSTRUCTIONS),
+        write(token),
+        read(mint),
+        write(destination),
+        read(tokenProgram),
+      ],
+      data: Uint8Array.of(2, ...everything, bump),
+    }
+    await this.send([instruction], [owner])
+    return destination
   }
 
   /** As `buildTransaction`, paid for by the test unless told otherwise. */
