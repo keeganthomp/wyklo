@@ -176,6 +176,26 @@ test('a database that never answers holds a chart up once, for a moment', async 
   assert.equal((await stuck.read('BTC', '1h')).bars.length, 400)
 })
 
+test('a slow save in the background never stops the next chart loading', async (t) => {
+  const { server, docs, open, info } = setup(t, ['Date', 'setTimeout'])
+  await server().read('SOL', '1h')
+  await until(() => docs.size === 1)
+  const db = await open()
+  // It reads like any other, but a save never finishes.
+  const slow = {
+    collection: () => ({
+      doc: (id) => ({ ...db.collection().doc(id), set: () => new Promise(() => {}) }),
+    }),
+  }
+  const next = server({ open: async () => slow })
+  await next.read('BTC', '1h')
+  t.mock.timers.tick(2000)
+  await settle()
+  await next.read('SOL', '1h')
+  assert.equal(next.calls.length, 1)
+  assert.equal(info.mock.callCount(), 0)
+})
+
 test('Firestore keeps the exact chart between servers', withFirestore, async (t) => {
   const db = await connect()
   t.after(() => db.terminate())

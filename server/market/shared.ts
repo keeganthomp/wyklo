@@ -37,38 +37,45 @@ export function sharedCharts(open: () => Promise<Firestore>) {
   const chart = async (symbol: Ticker, frame: Frame) =>
     (await open()).collection('charts').doc(assets[symbol].mint + '-' + frame)
 
-  async function attempt<T>(run: () => Promise<T>) {
-    if (Date.now() < pausedUntil) return undefined
-    try {
-      return await new Promise<T>((resolve, reject) => {
-        setTimeout(reject, waitMs).unref()
-        run().then(resolve, reject)
-      })
-    } catch {
-      // Not an error for the alerts, because charts carry on without it.
-      if (Date.now() >= pausedUntil) console.info('Shared charts are unavailable.')
-      pausedUntil = Date.now() + pauseMs
-      return undefined
-    }
+  // Not an error for the alerts, because charts carry on without it.
+  const report = () => console.info('Shared charts are unavailable.')
+
+  async function find(symbol: Ticker, frame: Frame): Promise<Copy | undefined> {
+    const stored = (await (await chart(symbol, frame)).get()).data() as Stored | undefined
+    // Firestore can take a day to delete what has expired.
+    if (!stored || Date.now() >= stored.whole + copyMs) return undefined
+    const history = decodeHistory(JSON.parse(String(await expand(stored.body))))
+    if (!normalize(history.bars, frames[frame])) return undefined
+    return { ...history, per: stored.per, whole: stored.whole }
   }
 
   return {
-    load: (symbol: Ticker, frame: Frame) =>
-      attempt(async (): Promise<Copy | undefined> => {
-        const stored = (await (await chart(symbol, frame)).get()).data() as Stored | undefined
-        // Firestore can take a day to delete what has expired.
-        if (!stored || Date.now() >= stored.whole + copyMs) return undefined
-        const history = decodeHistory(JSON.parse(String(await expand(stored.body))))
-        if (!normalize(history.bars, frames[frame])) return undefined
-        return { ...history, per: stored.per, whole: stored.whole }
-      }),
-    save: (symbol: Ticker, frame: Frame, copy: Copy) =>
-      attempt(async () => {
+    async load(symbol: Ticker, frame: Frame) {
+      if (Date.now() < pausedUntil) return undefined
+      try {
+        return await new Promise<Copy | undefined>((resolve, reject) => {
+          setTimeout(reject, waitMs).unref()
+          find(symbol, frame).then(resolve, reject)
+        })
+      } catch {
+        if (Date.now() >= pausedUntil) report()
+        pausedUntil = Date.now() + pauseMs
+        return undefined
+      }
+    },
+    // Nobody waits for this. Between requests Cloud Run leaves a server almost no CPU, so a slow
+    // save says nothing about the database and must not stop the next visitor's charts loading.
+    async save(symbol: Ticker, frame: Frame, copy: Copy) {
+      if (Date.now() < pausedUntil) return
+      try {
         const { per, whole } = copy
         const body = await compress(encodeHistory(copy))
         const stored: Stored = { body, per, whole, expiresAt: new Date(whole + copyMs) }
         await (await chart(symbol, frame)).set(stored)
-      }),
+      } catch {
+        report()
+      }
+    },
   }
 }
 export type SharedCharts = ReturnType<typeof sharedCharts>
