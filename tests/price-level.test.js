@@ -121,6 +121,8 @@ function page(t) {
   const wide = Object.assign(new EventTarget(), { matches: false })
   const globals = {
     document: Object.assign(new EventTarget(), {
+      createElement: get,
+      head: { append() {} },
       getElementById: get,
       querySelector: () => null,
     }),

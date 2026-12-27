@@ -11,7 +11,7 @@ import { checkOrder, outstanding, overdue, type PendingOrder } from '../trading/
 import { placeOrder } from '../trading/live.ts'
 import { type Estimate, type PreparedOrder, proceeds } from '../trading/orders.ts'
 import { newAccount, type PaperAccount } from '../trading/paper.ts'
-import { amountsOf, decimalsOf, holdings, type Rate } from '../trading/positions.ts'
+import { amountsOf, balancesAfter, decimalsOf, holdings, type Rate } from '../trading/positions.ts'
 import { type TradingWallet, walletLink } from '../trading/wallet.ts'
 import { close, dialog, dismiss, item, modal, notify, tradePanel } from './dialogs.ts'
 import { $, on, rows, touchQuery } from './dom.ts'
@@ -50,7 +50,11 @@ const feeReserve = 10_000_000n
 // A trade that loses more than this to the market says so before it can be placed.
 const fairShare = 0.99
 // How often to look for a deposit while its address is on screen.
-const depositCheckMs = 4000
+const depositCheckMs = 2000
+// A balance read this soon after an order can still be the one from before it.
+const settlingMs = 2500
+// Long enough to read what was bought before the ticket makes way for the chart.
+const doneMs = 700
 const short = (address: string) => address.slice(0, 4) + '…' + address.slice(-4)
 const side = (buy: boolean, done = false) =>
   done ? (buy ? 'Bought ' : 'Sold ') : buy ? 'Buying ' : 'Selling '
@@ -94,10 +98,12 @@ export function liveTicket(ticket: Ticket) {
   let trouble: 'unreadable' | 'barred' | undefined
   let cancel: AbortController | undefined
   let reads = 0
+  let settling = 0
   const fills = new Map<string, Done[]>()
   let drawn = ''
   const link = walletLink(() => {
     held = undefined
+    settling = 0
     // Anything still waiting for the last wallet's signature is over.
     if (phase === 'wallet') cancel?.abort()
     void refresh()
@@ -121,6 +127,7 @@ export function liveTicket(ticket: Ticket) {
   }
 
   async function refresh() {
+    if (Date.now() < settling) return
     const owner = address()
     const read = ++reads
     trouble = undefined
@@ -204,8 +211,9 @@ export function liveTicket(ticket: Ticket) {
     const units = (Number(buy ? output : input) / 10 ** decimalsOf(symbol)) * (order.shares ?? 1)
     const paid = Number(buy ? input : output) / 10 ** decimalsOf('USD')
     const at = Date.now()
-    const trade = { symbol, buy, dollars, at, paper: false }
-    if (!(units > 0 && paid > 0)) return { trade, signature, what: symbol }
+    const known = units > 0 && paid > 0
+    const trade = { symbol, buy, dollars: known ? paid : dollars, at, paper: false }
+    if (!known) return { trade, signature, what: symbol }
     const fill = { symbol, buy, units, price: paid / units, at }
     return { trade, signature, what: size(symbol, units), fill }
   }
@@ -214,9 +222,6 @@ export function liveTicket(ticket: Ticket) {
     const { trade, what, fill } = order
     fills.set(owner, [order, ...(fills.get(owner) ?? [])].slice(0, 200))
     ticket.filled(trade)
-    void refresh()
-    // The balance can trail the trade by a moment.
-    setTimeout(refresh, 2500)
     const text = side(trade.buy, true) + what
     if (!tradePanel.open || tradePanel.inert) {
       go('idle')
@@ -224,7 +229,7 @@ export function liveTicket(ticket: Ticket) {
       return fill ? ticket.showFill(fill, text) : notify(text)
     }
     go('done', text)
-    await wait(1100)
+    await wait(doneMs)
     await dismiss(tradePanel)
     go('idle')
     ticket.clear()
@@ -239,14 +244,17 @@ export function liveTicket(ticket: Ticket) {
     const least = Math.min(shown?.value ?? Infinity, dollars * fairShare) * 0.995
     cancel = new AbortController()
     agreedTo = $('amountHint').textContent
-    go('wallet', 'Getting your price')
+    const approving = 'Approve in your wallet'
+    // A price that is already here goes straight to the wallet.
+    go('wallet', prepared && shown ? approving : 'Getting your price')
     try {
       const receipt = await placeOrder(current, order, prepared, {
         agreed: (q) => q.value >= least && proceeds(order, q.otherAmountThreshold) >= least * 0.97,
-        asking: () => go('wallet', 'Approve in your wallet'),
+        asking: () => go('wallet', approving),
         sent: () => go('sent', side(buy) + symbol),
         cancel: cancel.signal,
       })
+      if (address() === owner) settleBalance(order, receipt)
       await finish(owner, done(order, receipt))
     } catch (e) {
       const reason = e instanceof Stopped ? e.reason : 'failed'
@@ -254,6 +262,15 @@ export function liveTicket(ticket: Ticket) {
       const detail = e instanceof Error && e.message
       go('idle', '', detail ? detail + ' Nothing was sent.' : reasons[reason])
     }
+  }
+
+  // Show the new balance at once, and check it against Solana when every node has caught up.
+  function settleBalance(order: Order, receipt: Receipt) {
+    if (held) held = balancesAfter(held, order, receipt)
+    // Anything still being read is from before the order.
+    reads++
+    settling = Date.now() + settlingMs
+    setTimeout(refresh, settlingMs + 50)
   }
 
   // Nobody has said how an order ended, so keep asking until someone does. Nothing else can be placed meanwhile.
@@ -266,6 +283,7 @@ export function liveTicket(ticket: Ticket) {
     if (state === 'confirmed' && order) {
       const trade = { ...order, at: entry.at, paper: false }
       const what = money(order.dollars) + ' of ' + order.symbol
+      void refresh()
       return finish(owner, { trade, what, signature: entry.signature })
     }
     void refresh()

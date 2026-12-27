@@ -9,7 +9,7 @@ import { assets, listed, nameParts, symbols } from '../src/market/assets.ts'
 import { closedIn } from '../worker/regions.ts'
 import { database } from './db.mjs'
 import { emptyMessage } from './transaction.mjs'
-import { positions, updateBasis } from '../src/trading/positions.ts'
+import { balancesAfter, positions, updateBasis } from '../src/trading/positions.ts'
 
 const random = () => crypto.getRandomValues(new Uint8Array(32))
 const status = (code) => (e) => e.status === code
@@ -332,6 +332,17 @@ test('average cost only applies to matching balances', () => {
   assert.equal(position('100000000').cost, 2000)
   assert.equal(position('100000000').value, 2100)
   assert.equal(position('110000000').cost, undefined)
+})
+
+test('a receipt moves the balances it names, and nothing else', () => {
+  const held = { USD: '100000000', SOL: '5', NVDA: '7' }
+  const receipt = { totalInputAmount: '40000000', totalOutputAmount: '30' }
+  const buy = { symbol: 'NVDA', buy: true }
+  assert.deepEqual(balancesAfter(held, buy, receipt), { USD: '60000000', SOL: '5', NVDA: '37' })
+  const sold = { totalInputAmount: '9', totalOutputAmount: '30' }
+  const after = balancesAfter(held, { ...buy, buy: false }, sold)
+  assert.deepEqual(after, { USD: '100000030', SOL: '5', NVDA: '0' })
+  assert.equal(balancesAfter(held, buy, {}), held)
 })
 
 test('a stock is held in shares, and a split changes neither its cost nor its worth', () => {

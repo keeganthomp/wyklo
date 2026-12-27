@@ -23,6 +23,18 @@ export const amountsOf = (result: Receipt) => ({
   input: result.totalInputAmount ?? result.inputAmountResult,
   output: result.totalOutputAmount ?? result.outputAmountResult,
 })
+// What a wallet holds after an order, known from its receipt before Solana's nodes all agree.
+export function balancesAfter(held: Balances, { symbol, buy }: Order, result: Receipt): Balances {
+  const { input, output } = amountsOf(result)
+  if (!validUnits(input) || !validUnits(output)) return held
+  const [from, to]: Currency[] = buy ? ['USD', symbol] : [symbol, 'USD']
+  const left = BigInt(held[from] ?? 0) - BigInt(input)
+  return {
+    ...held,
+    [from]: String(left > 0n ? left : 0n),
+    [to]: String(BigInt(held[to] ?? 0) + BigInt(output)),
+  }
+}
 export function updateBasis(book: Book, order: Order, result: Receipt) {
   const { symbol, buy } = order
   const { input, output } = amountsOf(result)

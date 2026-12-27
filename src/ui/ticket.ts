@@ -204,8 +204,12 @@ export function bindTicket(chart: Chart, market: Market) {
     dismiss(tradePanel)
     instant?.(isBuy)
   }
+  // Connect to Jupiter while the ticket opens, so the first price only takes as long as its answer.
+  const jupiter = document.createElement('link')
+  Object.assign(jupiter, { rel: 'preconnect', href: 'https://api.jup.ag', crossOrigin: 'anonymous' })
   function openOrder(isBuy: boolean) {
     if (instantMode) return void openInstant(isBuy)
+    document.head.append(jupiter)
     selectSide(isBuy)
     showPanel(tradePanel, 'trade')
     if (!pricing)
