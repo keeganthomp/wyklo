@@ -1,5 +1,5 @@
 import { spendUnits, usdValue } from './units.ts'
-import { type Market, fresh, validUntil } from '../market/market.ts'
+import { type Market, fresh, unitsPer, validUntil } from '../market/market.ts'
 import { type Order, type Quote, quoteHeadroomMs } from './contracts.ts'
 import type { Taker } from './wallet.ts'
 import { errorText } from '../shared/format.ts'
@@ -49,7 +49,8 @@ export function marketOrder(
   fixedSale?: string,
 ) {
   const asset = market.quotes[symbol]
-  const order = liveOrder(symbol, buy, input, fresh(asset), fixedSale, asset?.shares)
+  const shares = unitsPer(symbol, asset)
+  const order = liveOrder(symbol, buy, input, shares && fresh(asset), fixedSale, shares)
   return { ...order, validUntil: validUntil(asset) }
 }
 function dollarValue(order: Order, units: unknown, assetSide: boolean) {

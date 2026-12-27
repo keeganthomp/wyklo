@@ -1,4 +1,4 @@
-import { symbols } from '../src/market/assets.ts'
+import { assets, symbols } from '../src/market/assets.ts'
 import { frames } from '../src/market/timeline.ts'
 import { historyCache } from '../server/market/history.ts'
 import { dailyOpens } from '../server/market/opens.ts'
@@ -44,8 +44,10 @@ const demoHistory = {
   dailyBudget: 1,
 }
 export const oneShare = { ready: async () => {}, per: () => 1, current: () => ({}) }
+const stockShares = Object.fromEntries(symbols.filter((s) => assets[s].stock).map((s) => [s, 1]))
+const demoShares = { ...oneShare, current: () => stockShares }
 export function demoMarket() {
   const recent = recentPrices()
-  const history = historyCache(demoHistory, recent, oneShare)
-  return { prices: priceHub(demoLive(), dailyOpens(history), recent, oneShare), history }
+  const history = historyCache(demoHistory, recent, demoShares)
+  return { prices: priceHub(demoLive(), dailyOpens(history), recent, demoShares), history }
 }

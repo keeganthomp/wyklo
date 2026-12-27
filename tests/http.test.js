@@ -298,6 +298,14 @@ test('one server can host rooms and take orders, and one network cannot use up e
   assert.equal(replies.filter((status) => status === 400).length, 60)
   assert.equal(replies.filter((status) => status === 429).length, 20)
   assert.equal(await send('192.0.2.2'), 400)
+  // Cloudflare says which country an order comes from, and stocks follow it.
+  const closed = async (country) => {
+    const headers = { ...from('192.0.2.3'), ...(country && { 'cf-ipcountry': country }) }
+    return (await post(base + '/api/trade', JSON.stringify({ op: 'closed' }), headers)).json()
+  }
+  assert.deepEqual(await closed('CH'), [])
+  assert.ok((await closed('US')).includes('NVDA'))
+  assert.deepEqual(await closed(), await closed('US'))
   assert.equal(await send('192.0.2.1', '/api/room'), 200)
 })
 

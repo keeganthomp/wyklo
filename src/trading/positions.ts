@@ -10,7 +10,8 @@ interface Basis {
   realized: number
 }
 type Book = Partial<Record<Currency, Basis>>
-export type Mark = (symbol: Currency) => number | undefined
+// The price of one unit, and how many of them each token counts as. See unitsPer in market.ts.
+export type Rate = (symbol: Currency) => { mark?: number; per?: number }
 // Migrate older fractional balances only when their atomic count is safe.
 function heldUnits(position: Basis, symbol: Ticker) {
   if (position.atoms === '0' || validUnits(position.atoms)) return BigInt(position.atoms)
@@ -52,7 +53,7 @@ export function recordBasis(address: string, order: Order, result: Receipt) {
   updateBasis(book, order, result)
   save(key(address), book)
 }
-export function positions(held: Balances, book: Book, mark: Mark) {
+export function positions(held: Balances, book: Book, rate: Rate) {
   return (Object.entries(held) as [Currency, string][])
     .filter(([, units]) => validUnits(units))
     .map(([symbol, units]) => {
@@ -61,13 +62,14 @@ export function positions(held: Balances, book: Book, mark: Mark) {
         pos && symbol !== 'USD' && heldUnits(pos, symbol) === BigInt(units) ? pos.cost : undefined
       return {
         symbol,
-        units: Number(units) / 10 ** decimalsOf(symbol),
+        units: (Number(units) / 10 ** decimalsOf(symbol)) * (rate(symbol).per ?? NaN),
         cost,
         get value() {
-          return usdValue(units, mark(symbol) ?? NaN, decimalsOf(symbol))
+          const { mark = NaN, per = NaN } = rate(symbol)
+          return usdValue(units, mark * per, decimalsOf(symbol))
         },
       }
     })
 }
-export const holdings = (address: string, held: Balances, mark: Mark) =>
-  positions(held, read<Book>(key(address), {}), mark)
+export const holdings = (address: string, held: Balances, rate: Rate) =>
+  positions(held, read<Book>(key(address), {}), rate)

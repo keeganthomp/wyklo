@@ -2,7 +2,8 @@ import { ease, reducedMotion } from '../shared/motion.ts'
 import { groupDecimal } from './decimal.ts'
 import type { paperDraft } from '../trading/draft.ts'
 import { money, price, quantity, size } from '../shared/format.ts'
-import { $, active, setText } from './dom.ts'
+import { dollarLabel } from './holdings.ts'
+import { $, active, html, setText } from './dom.ts'
 
 export type Draft = ReturnType<typeof paperDraft>
 // Said before a wallet is there, and while the Live ticket loads.
@@ -90,6 +91,7 @@ export function ticketView(preset: (pct: number) => void) {
   const amount = $('amount')
   const label = $('amountLabel')
   const hint = $('unitEstimate')
+  let shownSource = ''
 
   return (draft: Draft, saved: boolean, face?: Face) => {
     const { symbol, buy, fraction, available, error } = draft
@@ -120,7 +122,8 @@ export function ticketView(preset: (pct: number) => void) {
     // Without a balance there are no details to open.
     $('amountInfo').disabled = !!face && disabled
     info.classList.toggle('issue', face?.hint ? !!face.issue : !!error && !waiting && !!available)
-    setText($('availableLabel'), buy ? 'Buying power' : 'Available')
+    const source = buy ? dollarLabel('Available', !!face) : 'Available'
+    if (source !== shownSource) html('availableLabel', (shownSource = source))
     setText(balance, funds)
     balance.disabled = disabled
     for (const option of presets) {

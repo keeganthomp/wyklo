@@ -11,7 +11,22 @@ How people trade real money from their own wallet, and how an order is signed, s
 
 One button does everything, and always names the next step. [live-ticket.ts](../src/ui/live-ticket.ts) holds its states. Closing the ticket cancels, unless the order is already on its way.
 
-Live takes market orders in USDC on SOL and tokens of the original Solana token program. Stocks and Token-2022 tokens stay on paper: see `tradable` in [assets.ts](../src/market/assets.ts). On those markets the ticket reads **Paper only**, and in Live the ticket offers **Switch to Paper**. Wyklo never changes the mode by itself. Limits stay on paper too, because Jupiter's would move the money into a vault someone else controls. Selling all of a wallet's SOL leaves 0.01 behind for network fees.
+Live takes market orders in USDC on every market. The app shows that money in plain dollars, and says it is USDC when someone taps the icon beside it. With none in the wallet, the button offers **Deposit**, which shows the wallet's own address and watches for the money. Limits stay on paper, because Jupiter's would move the money into a vault someone else controls. Selling all of a wallet's SOL leaves 0.01 behind for network fees.
+
+## Every kind of token
+
+Each market trades the same way, whichever Solana token program made its token. Two facts are handled once each, so nothing else has to know:
+
+- **Where a wallet holds it.** The account's address depends on the token's program. [trading.ts](../worker/trading.ts) works it out from [assets.ts](../src/market/assets.ts), and still reads every balance in one request.
+- **How many shares it is.** A stock token counts as slightly more than one share, and the number changes with dividends and splits. Orders, balances and receipts travel in whole base units. `unitsPer` in [market.ts](../src/market/market.ts) turns them into shares to show, with the count the [server reads](../server/market/shares.ts) from the token itself. Until that count arrives, a stock can't be ordered.
+
+Tokens that charge a fee on transfers aren't listed.
+
+## Where stocks can trade
+
+Issuers don't offer their stock tokens in every country, and none in this list offers them to US persons. [regions.ts](../worker/regions.ts) holds each issuer's countries. The server reads the visitor's country from Cloudflare, tells the ticket which markets are closed, and refuses an order for one with a 451. It keeps no record of the country. A stock stays closed when the country is unknown, so a server without Cloudflare in front never trades stocks live.
+
+On a closed market the ticket reads **Paper only**, and in Live it offers **Switch to Paper**. Wyklo never changes the mode by itself. Elsewhere, a line in the ticket says that the token tracks the share price and isn't for US persons.
 
 ## Prices
 

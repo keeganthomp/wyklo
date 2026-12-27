@@ -1,4 +1,4 @@
-import { assets, listed, nameParts, tradable } from '../src/market/assets.ts'
+import { assets, listed, nameParts } from '../src/market/assets.ts'
 import { repository, siteOrigin } from '../src/shared/hosts.ts'
 import { closedAlerts, roomTime } from '../src/shared/limits.ts'
 
@@ -12,7 +12,6 @@ const contact = `Email ${link('mailto:' + email, email)}. Report security proble
 
 const names = new Intl.ListFormat('en-GB', { type: 'conjunction' })
 const wrapped = listed.filter((s) => !assets[s].stock && nameParts(s)[1])
-const live = listed.filter(tradable)
 const issuers = new Set(listed.filter((s) => assets[s].stock).map((s) => nameParts(s)[1]))
 
 // What wyklo.com does today, in plain words. Change these pages in the same pull request as anything
@@ -23,7 +22,7 @@ export const legal = [
     label: 'Terms',
     caption: 'The rules for using Wyklo',
     title: 'Terms of use',
-    updated: '2026-12-26',
+    updated: '2026-12-27',
     description:
       'The rules for using wyklo.com, a free beta with charts, paper trading and trading from your own wallet. It is not financial advice and comes without guarantees.',
     sections: [
@@ -52,6 +51,7 @@ export const legal = [
       [
         'Who can use it',
         'You must be at least 18 and allowed to use a service like this where you live. To trade live, that includes buying and selling these tokens, and neither you nor your wallet may be on a sanctions list or in a place under sanctions. We block wallets on the US sanctions list.',
+        `Stock tokens have rules of their own, set by their issuers, ${names.format(issuers)}. You may not trade them live if you are a US person, wherever you are, or if you are in a country where the issuer doesn’t offer them. We block those countries by where your connection comes from, and using a VPN to get around that breaks these terms.`,
       ],
       [
         'Fair use',
@@ -93,7 +93,7 @@ export const legal = [
     label: 'Privacy',
     caption: 'What stays in your browser and what doesn’t',
     title: 'Privacy',
-    updated: '2026-12-26',
+    updated: '2026-12-27',
     description:
       'What wyklo.com stores, what leaves your browser and who receives it. No accounts, no ads and no tracking cookies. Most of your data stays on your device.',
     sections: [
@@ -110,7 +110,7 @@ export const legal = [
       ],
       [
         'When you trade live',
-        'Your wallet’s public address goes to our server to read your balances and to check it against the US sanctions list, which happens on our server. When you approve an order, our server also receives the signed order, its market, side and size, and passes the signed order on to Jupiter.',
+        'Your wallet’s public address goes to our server to read your balances and to check it against the US sanctions list, which happens on our server. For stocks, our server also checks which country your connection comes from, and doesn’t store it. When you approve an order, our server also receives the signed order, its market, side and size, and passes the signed order on to Jupiter.',
         'To make sure no order is sent twice, we store coded fingerprints of it, its public transaction signature and the time. They are deleted automatically after seven days, usually within another day. We don’t store your address or the size, but anyone can look up a signature.',
         'Trades happen on a public blockchain. Anyone can see your address, its balances and every trade, permanently, and nobody can delete them. Your wallet app has its own privacy policy.',
       ],
@@ -169,7 +169,7 @@ export const legal = [
     label: 'Risks',
     caption: 'What to know before relying on a chart',
     title: 'Risks',
-    updated: '2026-12-26',
+    updated: '2026-12-27',
     description:
       'Crypto can lose all its value, live trades can’t be undone, prices can be late or wrong, and paper results are not real results. Read this before you rely on anything in Wyklo.',
     sections: [
@@ -179,7 +179,7 @@ export const legal = [
       ],
       [
         'Live trades are final',
-        `Live trading uses real money, for ${names.format(live)}. Once you approve an order and it is sent, nobody can cancel or reverse it. Wyklo is in beta, and a mistake in its code, in Jupiter’s or in your wallet could cost you money. Start small.`,
+        `Live trading uses real money. Once you approve an order and it is sent, nobody can cancel or reverse it. Wyklo is in beta, and a mistake in its code, in Jupiter’s or in your wallet could cost you money. Start small.`,
         'The price can move while you approve. An order carries the least it may return, which can be less than the estimate, and it fails if the market can’t meet that. A failed order can still cost the network fee. Large orders and thinly traded tokens move the price against you.',
         'Sometimes an answer goes missing after an order is sent. Check your wallet’s activity before you try again. Wyklo’s cost and profit figures cover only orders placed in the same browser, so don’t use them for tax.',
       ],
@@ -194,7 +194,7 @@ export const legal = [
       [
         'A dollar here is a USDC',
         `Prices are measured in USDC, which Wyklo counts as one dollar. If USDC moves away from a dollar, the prices shown will be off. ${names.format(wrapped)} follow wrapped tokens that depend on a bridge: ${names.format(wrapped.map((s) => nameParts(s)[1]))}. They can trade away from the native coins, and could lose their value if the bridge fails.`,
-        `Stock charts follow tokens issued by ${names.format(issuers)}. A token may not carry the rights of a share, and Wyklo has no connection to the issuers or the companies. These tokens trade around the clock, so prices can drift from the stock market, most of all on nights, weekends and holidays. An issuer can pause or freeze its token, and may not allow it where you live. A split can leave a paper position or alert out of step with the new price.`,
+        `Stock charts follow tokens issued by ${names.format(issuers)}. A token may not carry the rights of a share, and Wyklo has no connection to the issuers or the companies. These tokens trade around the clock, so prices can drift from the stock market, most of all on nights, weekends and holidays. An issuer can pause trading, freeze or take back its tokens, and may not allow them where you live. A split can leave a paper position or alert out of step with the new price.`,
       ],
       [
         'Paper results aren’t real results',

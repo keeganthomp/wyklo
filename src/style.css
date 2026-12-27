@@ -2979,6 +2979,35 @@ dialog[open][inert]::backdrop {
   text-align: center;
   animation: message-in var(--base) var(--ease);
 }
+#depositCode .qr {
+  display: block;
+  width: 176px;
+  margin: 8px auto 16px;
+}
+#content #copyAddress {
+  width: 100%;
+  height: auto;
+  min-height: 52px;
+  padding: 10px 14px;
+  gap: 12px;
+  justify-content: space-between;
+  background: var(--tint);
+  text-align: left;
+}
+#copyAddress code {
+  overflow-wrap: anywhere;
+  font-size: var(--small);
+  line-height: 1.5;
+}
+#copyAddress .i {
+  flex: none;
+  width: 16px;
+  color: var(--gray);
+}
+#depositCode ~ p {
+  text-align: center;
+  text-wrap: balance;
+}
 #invite .qr {
   display: block;
   width: 176px;
@@ -3635,6 +3664,31 @@ dialog[open][inert]::backdrop {
   color: var(--quiet);
   font-size: var(--small);
   text-align: center;
+}
+#stockNote:not([hidden]) {
+  display: block;
+  color: var(--gray);
+  text-decoration: none;
+}
+.dollars summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  list-style: none;
+  cursor: pointer;
+}
+#content .dollars summary::after,
+.dollars summary::-webkit-details-marker {
+  display: none;
+}
+.dollars .i {
+  width: 14px;
+  height: 14px;
+  color: var(--gray);
+}
+.dollars small {
+  display: block;
+  color: var(--gray);
 }
 #limitLabel:not([hidden]) ~ #credit {
   display: none;

@@ -6,8 +6,8 @@ import type { Fill, paperChart } from './paper-chart.ts'
 import type { Chart } from '../chart/chart.ts'
 import type { Estimate } from '../trading/orders.ts'
 import type { Trade } from '../rooms/protocol.ts'
-import { assetName, assets, nameParts, tradable, type Ticker } from '../market/assets.ts'
-import { fresh, type Market } from '../market/market.ts'
+import { assetName, assets, nameParts, type Ticker } from '../market/assets.ts'
+import { fresh, unitsPer, type Market } from '../market/market.ts'
 import { money, levelInput, number, price, errorText } from '../shared/format.ts'
 import { orderPrefix, read, save, storageKey } from '../shared/storage.ts'
 import {
@@ -19,6 +19,7 @@ import {
   place,
   settle,
 } from '../trading/paper.ts'
+import { region } from '../trading/region.ts'
 import { paperDraft } from '../trading/draft.ts'
 import { manageLimit } from './manage-limit.ts'
 import { ticketView, rollAmount, promise } from './ticket-view.ts'
@@ -230,12 +231,18 @@ export function bindTicket(chart: Chart, market: Market) {
   }
   for (const id of ['buyNow', 'mobileBuy']) on(id, () => openSide(true))
   for (const id of ['sellNow', 'mobileSell']) on(id, () => openSide(false))
+  const allowed = region(() => {
+    showMode()
+    if (!paper && tradePanel.open) keepQuoting(ticket())
+  })
   let live: ReturnType<typeof liveTicket> | undefined
   let pricing: typeof Pricing | undefined
   const loadPrices = async () => (pricing ??= (await import('./pricing.ts')).default)
   const loadLive = async () =>
     (live ??= (await import('./live-ticket.ts')).liveTicket({
-      mark: (s) => (s === 'USD' ? 1 : fresh(quote(s))),
+      rate: (s) =>
+        s === 'USD' ? { mark: 1, per: 1 } : { mark: fresh(quote(s)), per: unitsPer(s, quote(s)) },
+      allowed,
       changed() {
         if (paper) return
         fillsChanged()
@@ -285,7 +292,7 @@ export function bindTicket(chart: Chart, market: Market) {
   function updateQuote() {
     if (
       !pricing ||
-      (!paper && (!live || live.busy() || !tradable(market.symbol))) ||
+      (!paper && (!live || live.busy() || !allowed(market.symbol))) ||
       !tradePanel.open ||
       tradePanel.inert ||
       dialog.open ||
@@ -382,6 +389,7 @@ export function bindTicket(chart: Chart, market: Market) {
     const order = currentDraft()
     const face = paper ? undefined : (live?.face(order, preview, trouble) ?? opening)
     showDraft(order, fresh(quote(market.symbol)) === undefined, face)
+    $('stockNote').hidden = paper || !assets[market.symbol].stock || !allowed(market.symbol)
     const wallet = $('wallet')
     wallet.hidden = paper || !live?.wallet()
     if (!wallet.hidden) setText(wallet.querySelector('span')!, live!.wallet())
@@ -466,7 +474,8 @@ export function bindTicket(chart: Chart, market: Market) {
     const field = $('amount')
     try {
       if (!paper) {
-        if (!live?.press(market.symbol) || currentDraft().error) return
+        const draft = currentDraft()
+        if (!live?.press(draft) || draft.error) return
         const order = buildOrder()
         const shown = preview
         return void live.place(order, clearQuote(true), shown)
@@ -502,10 +511,10 @@ export function bindTicket(chart: Chart, market: Market) {
     mode.onpointerenter = () => void loadLive().catch(() => {})
   }
   on('wallet', livePortfolio)
-  // The ticket names the money it uses before any order. A market that Live can't trade says so, and
+  // The ticket names the money it uses before any order. A market that Live can't trade here says so, and
   // only the person ever changes the mode.
   function showMode(s = market.symbol) {
-    const only = !paperOnly && !tradable(s)
+    const only = !paperOnly && allowed(s) === false
     dropdown('mode', only ? 'Paper only' : paper ? 'Paper' : 'Live')
     mode.disabled = only
     mode.setAttribute(
@@ -779,6 +788,7 @@ export function bindTicket(chart: Chart, market: Market) {
       if (dialog.open && !dialog.inert && dialog.dataset.sheet === 'portfolio') updateHoldings()
       alerts?.poll(market)
       layer?.updatePrice(fresh(quote(market.symbol)))
+      if (!paper) live?.poll()
       if (!tradePanel.open) return
       if (preview) return updatePrice()
       const dollars = ticket()

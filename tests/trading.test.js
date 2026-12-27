@@ -1,9 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { getBase58Decoder } from '@solana/codecs-strings'
+import { getProgramDerivedAddress } from '@solana/addresses'
+import { getBase58Decoder, getBase58Encoder } from '@solana/codecs-strings'
 import { trade } from '../worker/trading.ts'
 import { sqlClaims } from '../worker/claims.ts'
 import { sanctions } from '../server/sanctions.ts'
+import { assets, listed, nameParts, symbols } from '../src/market/assets.ts'
+import { closedIn } from '../worker/regions.ts'
 import { database } from './db.mjs'
 import { emptyMessage } from './transaction.mjs'
 import { positions, updateBasis } from '../src/trading/positions.ts'
@@ -78,7 +81,7 @@ test('lost response cannot be replayed by intent, message or request, even with 
   assert.equal(post.mock.callCount(), 1)
 })
 
-test('unsigned or shared payloads, untradable markets and unknown calls fail before network', async (t) => {
+test('unsigned or shared payloads, unknown markets and unknown calls fail before network', async (t) => {
   const env = trading()
   const create = await fixture()
   const { body } = await create()
@@ -88,8 +91,7 @@ test('unsigned or shared payloads, untradable markets and unknown calls fail bef
   for (const bad of [
     { ...body, signedTransaction: Buffer.from(wire).toString('base64') },
     (await create(true)).body,
-    { ...body, symbol: 'NVDA' },
-    { ...body, symbol: 'PUMP' },
+    { ...body, symbol: 'NOPE' },
     { ...body, cents: 0 },
     { ...body, cents: 1.5 },
     { op: 'rpc', address: body.taker, method: 'sendTransaction' },
@@ -105,6 +107,28 @@ test('a barred wallet can neither read balances nor place an order', async (t) =
   t.mock.method(globalThis, 'fetch', () => assert.fail())
   await assert.rejects(trade(env, body), status(451))
   await assert.rejects(trade(env, { op: 'balances', address: body.taker }), status(451))
+  assert.equal((await state(env, body)).state, 'missing')
+})
+
+test('stocks trade only where their issuer allows them, and everything else trades anywhere', async (t) => {
+  const { body } = await single()
+  t.mock.method(globalThis, 'fetch', () => assert.fail())
+  const stocks = symbols.filter((s) => assets[s].stock)
+  // Nobody can say where these are.
+  for (const country of [undefined, '', 'XX', 'T1']) assert.deepEqual(closedIn(country), stocks)
+  assert.deepEqual(closedIn('US'), stocks)
+  assert.deepEqual(closedIn('PR'), stocks)
+  assert.deepEqual(closedIn('CH'), [])
+  const issuers = (country) => new Set(closedIn(country).map((s) => nameParts(s)[1]))
+  assert.deepEqual(issuers('CA'), new Set(['xStocks']))
+  assert.deepEqual(issuers('JP'), new Set(['Backpack Securities']))
+  // An issuer without rules would be closed here too.
+  assert.ok(!closedIn('CH').some((s) => listed.includes(s)))
+
+  const env = trading({ country: 'US' })
+  assert.deepEqual(await trade(env, { op: 'closed' }), stocks)
+  for (const buy of [true, false])
+    await assert.rejects(trade(env, { ...body, symbol: 'NVDA', buy }), status(451))
   assert.equal((await state(env, body)).state, 'missing')
 })
 
@@ -219,6 +243,7 @@ test('balances come from one read of the accounts a wallet would hold them in', 
   const env = trading({ HELIUS_API_KEY: 'test-only' })
   const { body } = await single()
   const calls = []
+  let asked
   const amount = (n) => {
     const bytes = Buffer.alloc(8)
     bytes.writeBigUInt64LE(n)
@@ -230,6 +255,7 @@ test('balances come from one read of the accounts a wallet would hold them in', 
     calls.push(method)
     const [addresses, { dataSlice }] = params
     assert.equal(addresses[0], body.taker)
+    asked = [...addresses]
     assert.equal(new Set(addresses).size, addresses.length)
     assert.deepEqual(dataSlice, { offset: 64, length: 8 })
     return Response.json({ result: { value: Object.assign(addresses.fill(null), accounts) } })
@@ -240,7 +266,19 @@ test('balances come from one read of the accounts a wallet would hold them in', 
   assert.equal(held.SOL, '1500000000')
   assert.equal(held.USD, '9007199254740993')
   assert.equal(held.BTC, '0')
-  for (const paperOnly of ['NVDA', 'PUMP']) assert.ok(!(paperOnly in held))
+  // Newer tokens are held in accounts of their own program.
+  const encode = getBase58Encoder().encode
+  const accountOf = async (symbol, program) => {
+    const seeds = [body.taker, program, assets[symbol].mint].map((key) => encode(key))
+    const programAddress = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
+    return (await getProgramDerivedAddress({ programAddress, seeds }))[0]
+  }
+  const newer = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
+  for (const symbol of ['NVDA', 'PUMP'])
+    assert.ok(asked.includes(await accountOf(symbol, newer)), symbol)
+  const original = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
+  assert.ok(asked.includes(await accountOf('JUP', original)))
+  for (const symbol of symbols) assert.ok(symbol in held, symbol)
   // A new wallet has no accounts at all.
   accounts = []
   assert.ok(Object.values(await read()).every((units) => units === '0'))
@@ -290,17 +328,31 @@ test('average cost only applies to matching balances', () => {
     { inputAmountResult: '100000000', outputAmountResult: '2400000000' },
   )
   assert.deepEqual(book.ETH, { atoms: '100000000', cost: 2000, realized: 400 })
-  const position = (ETH) => positions({ ETH }, book, () => 2100)[0]
+  const position = (ETH) => positions({ ETH }, book, () => ({ mark: 2100, per: 1 }))[0]
   assert.equal(position('100000000').cost, 2000)
   assert.equal(position('100000000').value, 2100)
   assert.equal(position('110000000').cost, undefined)
+})
+
+test('a stock is held in shares, and a split changes neither its cost nor its worth', () => {
+  const book = {}
+  const order = { symbol: 'NVDA', buy: true }
+  updateBasis(book, order, { inputAmountResult: '200000000', outputAmountResult: '100000000' })
+  const position = (mark, per) => positions({ NVDA: '100000000' }, book, () => ({ mark, per }))[0]
+  for (const [mark, per] of [
+    [200, 1.05],
+    [20, 10.5],
+  ]) {
+    const { units, value, cost } = position(mark, per)
+    assert.deepEqual([units, value, cost], [per, 210, 200])
+  }
 })
 
 test('portfolio matches exact units above 2^53 and preserves earlier realized gains when coverage is lost', () => {
   const book = {}
   const order = { symbol: 'BONK', buy: true }
   const raw = 9007199254740993n
-  const cost = (n) => positions({ BONK: String(n) }, book, () => 0.000001)[0].cost
+  const cost = (n) => positions({ BONK: String(n) }, book, () => ({ mark: 0.000001, per: 1 }))[0].cost
   updateBasis(book, order, { totalInputAmount: '1000000000', totalOutputAmount: String(raw) })
   assert.equal(cost(raw), 1000)
   assert.equal(cost(raw - 1n), undefined)

@@ -22,7 +22,7 @@ function portfolio(t) {
 test('paper and wallet snapshots reprice in place, expire and recover without refreshing balances', (t) => {
   const nodes = portfolio(t)
   const quotes = { USD: { price: 0.99, tickTime: Date.now() }, SOL: { price: 123 } }
-  const mark = (s) => fresh(quotes[s])
+  const rate = (s) => ({ mark: fresh(quotes[s]), per: 1 })
   const paper = paperHoldings({ USD: 10, SOL: 2 }, (s) => quotes[s])
   assert.doesNotMatch(holdingRows(paper), /P&L/)
   assert.match(holdingRows(paper), />2 SOL</)
@@ -44,7 +44,7 @@ test('paper and wallet snapshots reprice in place, expire and recover without re
   assert.equal(nodes.portfolioTotal.textContent, '$110.00')
 
   const book = { SOL: { atoms: '2000000000', cost: 90, realized: 0 } }
-  const live = positions({ SOL: '2000000000', USD: '10000000' }, book, mark)
+  const live = positions({ SOL: '2000000000', USD: '10000000' }, book, rate)
   assert.match(holdingRows(live), /Cost \/ Open P&L/)
   updateHoldings(live)
   assert.equal(nodes.portfolioTotal.textContent, '$109.90')

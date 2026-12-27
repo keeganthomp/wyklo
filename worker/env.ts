@@ -5,6 +5,8 @@ export interface Trading {
   claims: Claims
   // Whether a wallet may not trade here.
   barred(address: string): boolean
+  // Where the visitor is, as a two-letter code, if anyone can say.
+  country?: string
   HELIUS_API_KEY?: string
   JUPITER_API_KEY?: string
 }

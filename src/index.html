@@ -213,7 +213,7 @@
         </button>
       </div>
       <div id="avail" class="between subtle">
-        <span id="availableLabel">Buying power</span>
+        <span id="availableLabel"></span>
         <button id="balance" title="Use full balance"></button>
       </div>
       <div id="breakdown" class="subtle">
@@ -310,7 +310,11 @@
                 autocomplete="off"
               /><strong>USD</strong></label
             >
-            <small id="credit">Powered by Jupiter</small>
+            <small id="credit"
+              ><a id="stockNote" href="/risks" target="_blank" hidden
+                >Tracks the share price. Not for US persons.</a
+              >Powered by Jupiter</small
+            >
           </div>
           <div id="keypad" role="group" hidden><!-- keypad --></div>
           <button class="primary" id="submit"><span id="submitLabel">Buy SOL</span></button>

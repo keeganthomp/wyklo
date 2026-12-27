@@ -3,6 +3,7 @@ import { fresh, type Quote } from '../market/market.ts'
 import { money, quantity } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
 import { $, rows, setText } from './dom.ts'
+import { icon } from './icons.ts'
 
 interface Holding {
   symbol: Currency
@@ -34,10 +35,14 @@ export function paperHoldings(
     })
 }
 
+// Money is a dollar figure everywhere. Tapping the icon says what those dollars really are.
+export const dollarLabel = (label: string, live: boolean) =>
+  `<details class="dollars"><summary>${label}${icon('info')}</summary><small>${live ? 'Held as USDC. One counts as $1.' : 'Simulated dollars, for practice.'}</small></details>`
+
 // Tie the balance snapshot to this view. Replacing the dialog contents drops it.
 const snapshots = new WeakMap<Element, Holding[]>()
 function holdingLabel({ symbol, units }: Holding) {
-  if (symbol === 'USD') return units === undefined ? 'Cash' : 'USDC'
+  if (symbol === 'USD') return dollarLabel('Dollars', units !== undefined)
   return units === undefined ? symbol : quantity(symbol, units)
 }
 

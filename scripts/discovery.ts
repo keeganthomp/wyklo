@@ -8,7 +8,6 @@ import {
   marketPath,
   nameParts,
   symbols,
-  tradable,
   type Ticker,
 } from '../src/market/assets.ts'
 import { chartPath } from '../src/chart/location.ts'
@@ -29,7 +28,8 @@ const stocks = listed.filter((s) => assets[s].stock)
 const describeMarkets = (name: (symbol: Ticker) => string) =>
   `${coins.map(name).join(', ')} and ${stocks.length} onchain stocks, including ${list.format(stocks.slice(0, 5).map(name))}`
 const markets = describeMarkets((s) => s)
-const paperOnly = [...coins.filter((s) => !tradable(s)), 'stocks']
+// Real money can't trade a stock everywhere, because its issuer decides where.
+const whereStocks = 'Stocks can’t be traded live in some countries, including the US and the UK.'
 const indicators = list.format(Object.values(studies).map(([name]) => name))
 const tools = list.format(
   Object.entries(drawingModes)
@@ -83,7 +83,7 @@ const guides = [
     label: 'Paper trading',
     caption: 'Practice with simulated dollars',
     title: 'How to paper trade',
-    updated: '2026-12-26',
+    updated: '2026-12-27',
     description:
       'Paper trading means buying and selling at market prices with simulated money. Wyklo starts you with $10,000 in practice dollars, with no account or wallet.',
     sections: [
@@ -105,7 +105,7 @@ const guides = [
       ],
       [
         'What changes in Live mode?',
-        `Live trades real money. Tap Paper in the ticket to switch, connect a Solana wallet, enter an amount and approve each trade in the wallet. Your money stays there, and Wyklo never holds it. Orders settle in USDC and fees apply. ${list.format([...paperOnly, 'limit orders'])} are paper only.`,
+        `Live trades real money. Tap Paper in the ticket to switch, connect a Solana wallet, enter an amount and approve each trade in the wallet. Your money stays there, and Wyklo never holds it. Orders settle in USDC and fees apply. ${whereStocks} Limit orders are paper only.`,
       ],
     ],
   },
@@ -192,7 +192,7 @@ const marketPages = listed.map((symbol) => {
     caption: name + ' price chart',
     title,
     description,
-    body: `<h1>${name} price chart</h1><!--quote--><a class="start" href="/app#chart=${symbol}:15m">Open live chart</a><h2>Which ${symbol} is this?</h2><p>${token} The token address is <code>${assets[symbol].mint}</code>${copyButton}</p><h2>Where does the price come from?</h2><p>The live price follows one of the deepest ${symbol} trading pools on Solana. Candles and volume combine trades from every pool.${stock ? ' Older candles are adjusted for dividends and splits.' : ''} Prices are in USDC, counted as one dollar.</p><h2>Can I trade ${symbol} here?</h2><p>${tradable(symbol) ? 'Yes' : 'On paper'}. <a href="/paper-trading">Paper trading</a> gives you $10,000 in simulated dollars, with no account or wallet.${tradable(symbol) ? ` When you’re ready, switch to Live in the app and trade ${symbol} with real money from your own Solana wallet.` : ''}</p><h2>Other markets</h2><p class="others">${others.join('')}</p>`,
+    body: `<h1>${name} price chart</h1><!--quote--><a class="start" href="/app#chart=${symbol}:15m">Open live chart</a><h2>Which ${symbol} is this?</h2><p>${token} The token address is <code>${assets[symbol].mint}</code>${copyButton}</p><h2>Where does the price come from?</h2><p>The live price follows one of the deepest ${symbol} trading pools on Solana. Candles and volume combine trades from every pool.${stock ? ' Older candles are adjusted for dividends and splits.' : ''} Prices are in USDC, counted as one dollar.</p><h2>Can I trade ${symbol} here?</h2><p>Yes. <a href="/paper-trading">Paper trading</a> gives you $10,000 in simulated dollars, with no account or wallet. When you’re ready, switch to Live in the app and trade ${symbol} with real money from your own Solana wallet.${stock ? ' ' + whereStocks : ''}</p><h2>Other markets</h2><p class="others">${others.join('')}</p>`,
   }
 })
 
@@ -368,7 +368,7 @@ export function discover(
         .replace('<!-- discovery -->', slug ? '<!--meta-->' + head + '<!--/meta-->' : head)
         .replace('<!-- footer -->', footer)
         .replace('<!-- markets -->', marketLinks)
-        .replace('<!-- paper only -->', list.format(paperOnly))
+        .replace('<!-- where stocks -->', whereStocks)
         .replace('<!-- indicators -->', indicators)
         .replace('<!-- drawing tools -->', tools)
         .replace('<!-- data credit -->', creditLink)
@@ -447,7 +447,7 @@ Sitemap: ${origin}/sitemap.xml
 - Indicators: ${indicators}
 - Drawing tools: ${tools}
 - Paper trading: market and limit orders with $10,000 in simulated dollars, saved in the browser.
-- Live trading: market orders from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. ${list.format([...paperOnly, 'limit orders'])} are paper only.
+- Live trading: market orders from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. ${whereStocks} Limit orders are paper only.
 - Price alerts: each fires once, and can send a notification when Wyklo is closed if you turn that on.
 - Chart rooms: up to ${roomSize.people} people follow one chart, chat and draw for up to ${roomTime.hours} hours. Anyone can start a room at ${origin}/app?share, and anyone with the link can join without an account.
 

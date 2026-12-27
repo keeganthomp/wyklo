@@ -14,6 +14,7 @@ const shapes = {
   expand: 'M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5',
   reduce: 'M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5',
   x: 'M5 5l14 14M5 19 19 5',
+  info: ring + 'M12 11v5.5M12 7.5h.01',
   eye: 'M2 12Q12-3 22 12 12 27 2 12zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   hide: 'M3 3l18 18M4 8l-2 4q6 9 14 6m-6-12q7-2 12 6l-2 3',
   check: 'm4 12 5 5L20 6',
