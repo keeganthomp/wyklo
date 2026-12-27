@@ -11,16 +11,21 @@ import { sqlClaims } from '../worker/claims.ts'
 import { alertApi } from './alert-api.ts'
 import { feedbackApi, feedbackStore } from './feedback.ts'
 import { marketData } from './market/index.ts'
+import { sharedCharts, type SharedCharts } from './market/shared.ts'
 import { firstChart } from '../src/market/feed.ts'
 import type { Firestore } from '@google-cloud/firestore'
 
 // Open price streams would hold the server up. Browsers reconnect to its replacement.
 const endStreams = (server: Server) => setTimeout(() => server.closeAllConnections(), 5000).unref()
 
-async function start() {
-  const market = marketData(process.env)
+function openMarket(shared?: SharedCharts) {
+  const market = marketData(process.env, shared)
   // Have the first chart ready, so the homepage can always bring it along.
-  market?.history.read(firstChart.symbol, firstChart.frame).catch(() => {})
+  market.history.read(firstChart.symbol, firstChart.frame).catch(() => {})
+  return market
+}
+
+async function start() {
   const { INSTANCE_CONNECTION_NAME, DB_USER, JUPITER_API_KEY, HELIUS_API_KEY, LIVE_TRADING, PORT } =
     process.env
   const liveTrading = LIVE_TRADING === 'true'
@@ -38,8 +43,8 @@ async function start() {
       (emulator && (process.env.K_SERVICE || !/^127\.0\.0\.1:\d+$/.test(emulator)))
     )
       throw Error()
-    // Share a lazy server-only connection. Neither endpoint opens storage
-    // before its request passes validation and admission.
+    // Share a lazy server-only connection. No visitor's request opens
+    // storage before it passes validation and admission.
     let connection: Promise<Firestore> | undefined
     function database() {
       return (connection ??= import('@google-cloud/firestore')
@@ -54,6 +59,7 @@ async function start() {
       connection = undefined
       await (await pending)?.terminate()
     }
+    const market = openMarket(sharedCharts(database))
     const { RELAY_KEY } = process.env
     const issue = RELAY_KEY ? relay(RELAY_KEY) : undefined
     const { rooms, close } = paperRooms(process.env.ROOM_SIGNING_KEY ?? '', async () => {
@@ -123,7 +129,7 @@ async function start() {
   const trading = liveTrading
     ? { claims: sqlClaims(postgres(pool)), barred: sanctions(), JUPITER_API_KEY, HELIUS_API_KEY }
     : undefined
-  const server = createAppServer(worker, { trading }, { market })
+  const server = createAppServer(worker, { trading }, { market: openMarket() })
   server.listen(Number(PORT || 8080), '0.0.0.0')
   process.once('SIGTERM', () => {
     endStreams(server)

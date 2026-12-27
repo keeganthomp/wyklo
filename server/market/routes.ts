@@ -109,9 +109,9 @@ export function marketRoutes({ prices, history }: MarketData) {
   }
 
   // The other intervals of one market, or every market on one interval, so that switching
-  // never waits. Markets nobody has opened yet miss this reply and are ready for the next.
+  // never waits. Markets no server has read yet miss this reply and are ready for the next.
   async function gather(name: Ticker | Frame) {
-    if (isFrame(name)) history.fill(name)
+    if (isFrame(name)) await history.fill(name)
     const entries = isFrame(name)
       ? listed.map((symbol) => [symbol, history.held(symbol, name)] as const)
       : await Promise.all(
