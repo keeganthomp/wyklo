@@ -16,6 +16,7 @@ import {
 import { traffic } from '../../src/shared/limits.ts'
 import { allowances } from '../allowances.ts'
 import type { recentPrices } from './recent.ts'
+import { copyMs, type Copy, type SharedCharts } from './shared.ts'
 import type { ShareCounts } from './shares.ts'
 import type { HistorySource } from './source.ts'
 
@@ -51,11 +52,11 @@ const extendMs = 5000
 const failedMs = 5000
 // Look for markets missing from an interval this often, in case one could not load.
 const fillMs = 3600000
+// Look for another server's copy of a chart at most this often.
+const recallMs = 30000
 
 // The last read, and a copy carried forward by live prices.
-interface Saved extends History {
-  // How many shares one token counted as.
-  per: number
+interface Saved extends History, Copy {
   due: number
   expires: number
   extended?: History
@@ -90,6 +91,7 @@ export function historyCache(
   source: HistorySource,
   recent: ReturnType<typeof recentPrices>,
   shares: ShareCounts,
+  shared?: SharedCharts,
 ) {
   const saved = new Map<string, Saved>()
   const pages = new Map<string, History & { expires: number }>()
@@ -155,7 +157,8 @@ export function historyCache(
     // Usually only the last candle or two changed. A tail costs the same at any
     // length, so reread all of it to pick up trades indexed after a candle closed.
     // Measure from the last read, because a quiet market can go hours without a candle.
-    const tail = !!old && now - old.updated / 1000 < step * (tailSize - 2)
+    const tail =
+      !!old && now - old.updated / 1000 < step * (tailSize - 2) && Date.now() - old.whole < copyMs
     const count = tail ? tailSize - 1 : size + warmupSize
     const from = now - step * count
     if (!spend(count, !old || !recent.through(symbol, old.updated))) {
@@ -168,21 +171,44 @@ export function historyCache(
     const all = kept.concat(next)
     if (!normalize(all, step)) throw Error('Invalid history for ' + symbol + ' ' + frame)
     const updated = Date.now()
+    const copy = {
+      per,
+      updated,
+      whole: tail && old ? old.whole : updated,
+      ...trim(all, tail && old ? old.warmup : [], size),
+    }
+    void shared?.save(symbol, frame, copy)
+    return keep(symbol, frame, copy)
+  }
+
+  function keep(symbol: Ticker, frame: Frame, copy: Copy) {
+    const { updated } = copy
+    const step = frames[frame]
     // Refresh soon after a candle closes, so it settles at its final values.
     const close = (Math.floor(updated / 1000 / step) + 1) * step * 1000 + settleMs
     const due = Math.min(updated + refreshSeconds[frame] * 1000, close)
     const slower = stretch()
     const expires = slower > 1 ? updated + refreshSeconds[frame] * 1000 * slower : due
-    const entry = {
-      per,
-      updated,
-      read: updated,
-      due,
-      expires,
-      ...trim(all, tail && old ? old.warmup : [], size),
-    }
+    const entry: Saved = { ...copy, read: updated, due, expires }
     saved.set(symbol + frame, entry)
     return entry
+  }
+
+  // Another server, or the release before this one, may have read this chart more recently.
+  const recalled = new Map<string, { at: number; done: Promise<void> }>()
+  function recall(symbol: Ticker, frame: Frame) {
+    if (!shared) return
+    const last = recalled.get(symbol + frame)
+    if (last && Date.now() - last.at < recallMs) return last.done
+    // A copy from before a dividend or split has the wrong prices.
+    const done = Promise.all([shared.load(symbol, frame), shares.ready()])
+      .then(([copy]) => {
+        if (copy?.per !== shares.per(symbol)) return
+        if (copy.updated > (lastRead(symbol, frame)?.updated ?? 0)) keep(symbol, frame, copy)
+      })
+      .catch(() => {})
+    recalled.set(symbol + frame, { at: Date.now(), done })
+    return done
   }
 
   function current(symbol: Ticker, frame: Frame, entry: Saved): History {
@@ -258,7 +284,11 @@ export function historyCache(
   async function read(symbol: Ticker, frame: Frame, page?: number, network = ''): Promise<History> {
     await shares.ready()
     if (page !== undefined) return older(symbol, frame, page, network)
-    const ready = held(symbol, frame, true)
+    let ready = held(symbol, frame, true)
+    if (!ready) {
+      await recall(symbol, frame)
+      ready = held(symbol, frame, true)
+    }
     if (ready) return ready
     const old = lastRead(symbol, frame)
     // With budget to spare, anyone can open any chart.
@@ -277,18 +307,21 @@ export function historyCache(
 
   // Someone may open this chart next. Read it once, and only while there is budget to spare.
   async function anticipate(symbol: Ticker, frame: Frame) {
+    if (!held(symbol, frame)) await recall(symbol, frame)
     const copy = held(symbol, frame)
     if (copy || stretch() > 1) return copy
     return read(symbol, frame).catch(() => undefined)
   }
 
-  // Someone on this interval may switch to any other market. Read the ones nobody has opened,
-  // one at a time so a visitor's own chart never waits behind these.
+  // Someone on this interval may switch to any other market. Take every copy another server has,
+  // which costs nothing. Then read the ones nobody has opened, in the background and one at a
+  // time, so a visitor's own chart never waits behind these.
   const filled = new Map<Frame, number>()
   let filling = Promise.resolve()
-  function fill(frame: Frame) {
+  async function fill(frame: Frame) {
     if (Date.now() - (filled.get(frame) ?? -Infinity) < fillMs) return
     filled.set(frame, Date.now())
+    await Promise.all(listed.map((symbol) => held(symbol, frame) || recall(symbol, frame)))
     filling = filling.then(async () => {
       for (const symbol of listed) {
         // Leave the rest of the allowance for charts closer at hand, such as the other intervals of
