@@ -297,6 +297,9 @@
 #tradePanel.paper #amountBlock:has(#orderError:not([hidden])) #amountInfo {
   display: none;
 }
+#tradePanel.paper #amountHint.notice {
+  color: var(--notice);
+}
 #tradePanel.paper #amountHint.issue,
 #tradePanel.paper #orderError {
   color: var(--down);

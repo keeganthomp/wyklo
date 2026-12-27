@@ -1516,6 +1516,9 @@ dialog[data-view='chart'] #content button {
     text-wrap: pretty;
   }
 }
+#disconnect {
+  color: var(--down);
+}
 #reset {
   height: 40px;
   color: var(--quiet);

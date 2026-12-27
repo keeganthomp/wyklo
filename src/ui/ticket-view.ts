@@ -13,6 +13,10 @@ export interface Face {
   label: string
   hint?: string
   issue?: boolean
+  // Worth knowing, though nothing went wrong.
+  notice?: boolean
+  // This market can't be traded here, so an order has no details.
+  closed?: boolean
   disabled?: boolean
   busy?: boolean
   done?: boolean
@@ -119,9 +123,10 @@ export function ticketView(preset: (pct: number) => void) {
           ? funds + ' available'
           : error || '≈ ' + size(symbol, draft.quantity) + (crossing ? ' at market' : '')),
     )
-    // Without a balance there are no details to open.
-    $('amountInfo').disabled = !!face && disabled
+    // Without a balance or a market to trade there are no details to open.
+    $('amountInfo').disabled = !!face && (disabled || !!face.closed)
     info.classList.toggle('issue', face?.hint ? !!face.issue : !!error && !waiting && !!available)
+    info.classList.toggle('notice', !!face?.notice)
     const source = buy ? dollarLabel('Available', !!face) : 'Available'
     if (source !== shownSource) html('availableLabel', (shownSource = source))
     setText(balance, funds)
