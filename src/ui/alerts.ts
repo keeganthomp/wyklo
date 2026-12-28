@@ -3,7 +3,7 @@ import { fresh, type Market } from '../market/market.ts'
 import { crossed, maxRemoteSales, type AlertRule } from '../shared/alert.ts'
 import { closedAlerts } from '../shared/limits.ts'
 import { storageKey } from '../shared/storage.ts'
-import { val, money, number, price } from '../shared/format.ts'
+import { val, money, number, price, shortDate } from '../shared/format.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
 import { $, active as press, hasKeyboard, on, pageSetting, rows, setText } from './dom.ts'
 import { icon } from './icons.ts'
@@ -31,7 +31,6 @@ const clock = new Intl.DateTimeFormat(undefined, {
   minute: '2-digit',
   second: '2-digit',
 })
-const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 let historyView = false
 let next = 0
 let index = 0
@@ -118,7 +117,7 @@ function activeRow(a: AlertRule, i: number) {
 function historyRow(h: Hit, i: number) {
   const a = h.rule
   return `<div class="alertRow"><span><strong>${past(a)}</strong>
-    <small>${a.amount ? 'Est. proceeds' : 'Price'} ${format(a, h.value)} · ${day.format(h.at)}, ${clock.format(h.at)}</small></span>
+    <small>${a.amount ? 'Est. proceeds' : 'Price'} ${format(a, h.value)} · ${shortDate(h.at)}, ${clock.format(h.at)}</small></span>
     ${h.rearmed ? '<small>Rearmed</small>' : `<button class="minor" id="rearm${i}" aria-label="Rearm ${label(a)}">Rearm</button>`}</div>`
 }
 function refreshTimes() {

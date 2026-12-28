@@ -121,7 +121,7 @@ export function submitOnce(
     const result = await send(signed)
     if (result.status !== 'Success' && result.status !== 'Unconfirmed') {
       finish(q.taker, entry)
-      throw new Stopped('failed', unsent[result.status])
+      throw new Stopped('failed', ('why' in result && result.why) || unsent[result.status])
     }
     if (result.status === 'Unconfirmed' || !matches(entry, result.signature))
       throw new Stopped('unknown')

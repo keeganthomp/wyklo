@@ -1,4 +1,5 @@
 import type { Currency, Ticker } from '../market/assets.ts'
+import type { PaperOrder } from './paper.ts'
 
 // Whether the person said no in their wallet. Wallets word it differently.
 export const declined = (e: unknown) =>
@@ -25,6 +26,14 @@ export interface Order extends Ticket {
   outputMint: string
   amount: string
   validUntil?: number
+}
+
+// A limit order whose money Jupiter holds until it fills, is canceled or expires.
+export interface LimitOrder extends PaperOrder {
+  id: string
+  expires: number
+  // Returning means it is over, and its money waits for the wallet to approve the way back.
+  state: 'placing' | 'open' | 'filling' | 'returning'
 }
 
 type Fees = Partial<Record<`${'signature' | 'prioritization' | 'rent'}FeeLamports`, number>>
@@ -76,7 +85,7 @@ export type Result =
   // The same order was sent moments ago, so this one wasn't.
   | { status: 'Repeated' }
   // Jupiter turned it down and nothing was sent.
-  | { status: 'Refused' }
+  | { status: 'Refused'; why?: string }
   // The wallet signed a different trade, so nothing was sent.
   | { status: 'Changed' }
   // It may still land. Solana has the answer.

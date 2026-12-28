@@ -216,6 +216,10 @@
         <span id="availableLabel"></span>
         <button id="balance" title="Use full balance"></button>
       </div>
+      <div id="walletRow" class="between subtle" hidden>
+        <span>Wallet</span>
+        <button id="wallet" title="Your wallet" aria-haspopup="dialog"></button>
+      </div>
       <div id="breakdown" class="subtle">
         <div class="between" id="estimateRow" hidden>
           <span id="fillLabel">Est. fill</span><span id="fillPrice">—</span>
@@ -270,9 +274,6 @@
               <button id="paperMarket" class="active" aria-pressed="true">Market</button>
               <button id="paperLimit" aria-pressed="false">Limit</button>
             </div>
-            <button id="wallet" aria-label="Your wallet" aria-haspopup="dialog" hidden>
-              <span></span><i data-i="down"></i>
-            </button>
           </div>
           <div id="amountBlock">
             <label id="amountLabel">
@@ -313,6 +314,7 @@
                 autocomplete="off"
               /><strong>USD</strong></label
             >
+            <p id="lockedLimit"><span id="lockedSide"></span> <strong id="lockedPrice"></strong></p>
             <small id="credit">Powered by Jupiter</small>
           </div>
           <div id="keypad" role="group" hidden><!-- keypad --></div>

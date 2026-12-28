@@ -11,7 +11,42 @@ How people trade real money from their own wallet, and how an order is signed, s
 
 One button does everything, and always names the next step. [live-ticket.ts](../src/ui/live-ticket.ts) holds its states. Closing the ticket cancels, unless the order is already on its way.
 
-Live takes market orders in USDC on every market. The app shows that money in plain dollars, and says it is USDC when someone taps the icon beside it. With none in the wallet, the button offers **Deposit**, which shows the wallet's own address and watches for the money. Limits stay on paper, because Jupiter's would move the money into a vault someone else controls. Selling all of a wallet's SOL leaves 0.01 behind for network fees.
+Live takes market and [limit orders](#limit-orders) in USDC on every market. The app shows that money in plain dollars, and says it is USDC when someone taps the icon beside it. With none in the wallet, the button offers **Deposit**, which shows the wallet's own address and watches for the money. Money for market orders stays in the wallet until the trade. Money for a limit order doesn't. Selling all of a wallet's SOL leaves 0.01 behind for network fees.
+
+## Limit orders
+
+**While a limit order is open, its money is not in your wallet, and Wyklo doesn't hold it either.** Live limits use [Jupiter's Trigger API, version 2](https://developers.jup.ag/docs/trigger). Approving one sends its money to an account that Jupiter opens for your wallet. [Privy](https://www.privy.io), a wallet company, manages that account for Jupiter, and it is [custodial](https://developers.jup.ag/docs/trigger/deposit), so they control the money and you don't. Jupiter's servers watch the price, trade when it is reached, and send what was bought or sold to your wallet. Market orders never work this way.
+
+### What to expect
+
+- **Placing one** takes a single approval. The first in each visit also asks the wallet to sign a short message, which proves to Jupiter whose orders these are and can't move money.
+- **Canceling** takes one tap and one approval. The order can't fill from the moment Jupiter accepts the tap, and the approval brings the money back.
+- **Filling** doesn't need Wyklo to be open. The price you set is what starts the trade, not a promise. Jupiter then trades at the market with a slippage limit it chooses, so you can get a little less than your price, and a quick move can pass it by. An order can fill in parts. [Jupiter's fee](https://docs.jup.ag/user-docs/trade/spot/limit-orders) comes out when it fills.
+- **Expiry** comes after 30 days, because Jupiter wants every order to end. It then sends the money back by itself. If that fails, the order stays in the list as **Tap to take back**.
+- **Limits on limits.** An order starts at $10, a buy has to be below the market and a sale above it, and the wallet needs 0.01 SOL for costs.
+
+### An order is never out of reach
+
+- Jupiter keeps the list, not this browser. Any device with the same wallet can show it: open **Portfolio → Limit orders**, or [wyklo.com/app?limits](https://wyklo.com/app?limits).
+- The browser talks to Jupiter directly. Seeing and canceling orders works when Live is switched off, when a stock is closed in your country and when a wallet can't trade here. Wyklo's server isn't involved.
+- The deposit and the order are one request to Jupiter. If the answer gets lost, Wyklo sends the same signed request again, which [can't create a second order](https://developers.jup.ag/docs/api-reference/trigger/create-order), and then follows the deposit on Solana like any other order.
+- Canceling has two steps, and stopping between them leaves the order over but its money at Jupiter. The button beside the price then reads **Money to take back** until the second step is done.
+- An order missing from Jupiter's answer stays on screen until Jupiter says how it ended.
+
+### What Wyklo can't promise
+
+Canceling and filling need Jupiter and Privy to be up. If either is down, nobody can move the money until they are back, and Wyklo can't do it for you. If one of them were hacked, failed or froze an account, the money in open orders could be delayed or lost. Keep only what you need in open orders.
+
+If Wyklo is down, try [jup.ag/limit](https://jup.ag/limit) with the same wallet. We haven't confirmed that it shows orders placed here. For an order that won't cancel anywhere, ask [Jupiter's support](https://support.jup.ag), with your wallet's address.
+
+### How the code works
+
+[trigger.ts](../src/trading/trigger.ts) is the only file that talks to this API, and [live-limits.ts](../src/ui/live-limits.ts) keeps the list current while someone is looking. Four things to know before changing them:
+
+- The sign-in lives in memory and ends with the page. A stolen one could cancel or move orders, though it can't withdraw or place any. Never save it.
+- Before the wallet opens, the deposit has to name this wallet's own account, token and amount. Wyklo relies on Jupiter for the rest of the transaction, and on the wallet to show it.
+- The sign-in message and the deposit are fetched while someone types, so the wallet opens on the tap.
+- Jupiter allows a limited number of requests per network without an API key: [30 a minute](https://developers.jup.ag/docs/portal/rate-limits) on paper, and about 20 every 10 seconds when we measured it. So watching open orders costs one request every eight seconds, and an order or a cancel waits and tries again when Jupiter is busy. Each visitor uses their own allowance, and Wyklo's server isn't involved, but people behind one shared address share it.
 
 ## Every kind of token
 
@@ -38,7 +73,7 @@ Wyklo asks for version 1 transactions when the wallet can sign them. Jupiter sti
 
 ## One signer
 
-Only the person's wallet signs an order. Wyklo leaves out Jupiter's market makers and refuses an order that anyone else pays for, because both need a second signature. That takes longer, and wallets [warn about it](https://docs.phantom.com/developer-powertools/domain-and-transaction-warnings). So a wallet needs a little SOL for the network fee, and Wyklo caps the priority part at 0.0002 SOL.
+Only the person's wallet signs a market order. Wyklo leaves out Jupiter's market makers and refuses an order that anyone else pays for, because both need a second signature. That takes longer, and wallets [warn about it](https://docs.phantom.com/developer-powertools/domain-and-transaction-warnings). So a wallet needs a little SOL for the network fee, and Wyklo caps the priority part at 0.0002 SOL.
 
 ## Never twice
 

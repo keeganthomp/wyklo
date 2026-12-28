@@ -1,6 +1,6 @@
 import { isObject, isPositive } from '../shared/checks.ts'
 import { assets, checkPricePrecision, isTicker, type Ticker, type Currency } from '../market/assets.ts'
-import { money, quantity } from '../shared/format.ts'
+import { money, price, quantity } from '../shared/format.ts'
 import { isTime } from '../market/timeline.ts'
 
 export interface PaperOrder {
@@ -173,18 +173,33 @@ function fill(account: PaperAccount, order: PaperOrder, mark: number) {
   account.history.length = Math.min(historyLimit, account.history.length)
   return true
 }
-export function crosses(o: Pick<PaperOrder, 'buy' | 'limit'>, mark: number) {
+function crosses(o: Pick<PaperOrder, 'buy' | 'limit'>, mark: number) {
   return !o.limit || (o.buy ? o.limit >= mark : o.limit <= mark)
 }
+// A limit past the market would trade at once, for a worse price than a market order needs. Every place that
+// takes one says the same thing instead, or nothing when it is fine.
+export function limitIssue(o: Pick<PaperOrder, 'symbol' | 'buy' | 'limit'>, mark: number) {
+  return crosses(o, mark) ? `Set a price ${o.buy ? 'below' : 'above'} ${price(o.symbol, mark)}` : ''
+}
+// Somewhere sensible to start: about 1% better than the market, in round numbers.
+export function suggestLimit(symbol: Ticker, buy: boolean, mark: number) {
+  return Number((mark * (buy ? 0.99 : 1.01)).toPrecision(3)).toFixed(assets[symbol].digits)
+}
 // Paper requests use dollars. The ledger reserves asset quantities for sells.
-export function paperSize(buy: boolean, dollars: number, price: number, balance: number, fraction = 0) {
+export function paperSize(
+  buy: boolean,
+  dollars: number,
+  unitPrice: number,
+  balance: number,
+  fraction = 0,
+) {
   if (fraction) {
     if (!(fraction > 0 && fraction <= 1)) throw Error('Invalid fraction')
     return balance * fraction
   }
   if (buy) return dollars
-  if (!isPositive(price)) throw Error('Price unavailable')
-  return dollars / price
+  if (!isPositive(unitPrice)) throw Error('Price unavailable')
+  return dollars / unitPrice
 }
 // Clamp the same tiny rounding excess in a preview and its eventual debit.
 export function paperDebit(unit: Currency, amount: number, balance: number) {
@@ -229,8 +244,8 @@ export function replaceLimit(
   if (target === order.limit) throw Error('Choose a different limit price.')
   if (crosses(order, mark)) throw Error('The market reached this order. Check its status.')
   const next = { ...order, limit: target }
-  if (crosses(next, mark))
-    throw Error(order.buy ? 'Choose a price below market.' : 'Choose a price above market.')
+  const issue = limitIssue(next, mark)
+  if (issue) throw Error(issue)
   account.orders[index] = next
   return next
 }

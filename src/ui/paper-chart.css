@@ -113,12 +113,17 @@ body:has(#tradePanel[open]:not([inert])) #paperLevels {
     opacity: 0;
   }
 }
-#cancelLimit {
+#cancelLimit:not(.primary) {
   color: var(--down);
   min-height: 40px;
 }
-#limitNote {
-  min-height: 20px;
+#limitNote:empty {
+  display: none;
+}
+#limitGets {
+  margin-left: 4px;
+  color: var(--gray);
+  font-weight: 400;
 }
 @media (max-width: 540px) {
   #paperLevels > div {
