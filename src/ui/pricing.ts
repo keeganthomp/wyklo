@@ -1,5 +1,5 @@
 import type { Chart } from '../chart/chart.ts'
-import { type Estimate, marketOrder, watchQuote } from '../trading/orders.ts'
+import { type Estimate, limitOrder, marketOrder, watchQuote } from '../trading/orders.ts'
 import { assets } from '../market/assets.ts'
 import { $, moveY, setText } from './dom.ts'
 import { money, price, size, clamp, val, levelInput } from '../shared/format.ts'
@@ -99,6 +99,7 @@ function display(chart: Chart, q: Estimate | null | undefined, buy: boolean, has
 
 export default {
   holdingUnits,
+  limitOrder,
   marketOrder,
   watchQuote,
   current,

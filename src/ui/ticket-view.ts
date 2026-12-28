@@ -109,19 +109,15 @@ export function ticketView(preset: (pct: number) => void) {
       label.style.setProperty('--characters', String(text.length + 1))
     }
     const waiting = draft.empty
-    const suffix = draft.isLimit ? (draft.resting ? ' at limit' : ' at market') : ''
+    const suffix = draft.isLimit ? ' at limit' : ''
     // A wallet that isn't there yet has no size to talk about.
     const quiet = waiting || (error && face?.hint)
     setText(hint, quiet ? '' : error || '≈ ' + quantity(symbol, draft.quantity) + suffix)
     const info = $('amountHint')
     const funds = buy ? money(available) : quantity(symbol, available)
-    const crossing = draft.isLimit && !draft.resting
     setText(
       info,
-      face?.hint ??
-        (waiting
-          ? funds + ' available'
-          : error || '≈ ' + size(symbol, draft.quantity) + (crossing ? ' at market' : '')),
+      face?.hint ?? (waiting ? funds + ' available' : error || '≈ ' + size(symbol, draft.quantity)),
     )
     // Without a balance or a market to trade there are no details to open.
     $('amountInfo').disabled = !!face && (disabled || !!face.closed)

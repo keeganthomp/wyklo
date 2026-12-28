@@ -34,7 +34,14 @@ function marker(
 
 // Keep the gesture out of chart pan, pin and shared cursor handling. Measure
 // the plot once on capture. Only the private preview moves during the drag.
-function bindDrag(chart: Chart, item: ReturnType<typeof marker>, actions: Actions, restore: () => void) {
+// The market is as far as it goes, since a limit past it would trade at once.
+function bindDrag(
+  chart: Chart,
+  item: ReturnType<typeof marker>,
+  actions: Actions,
+  restore: () => void,
+  market: () => number | undefined,
+) {
   const { button, line } = item
   let order: PaperOrder | undefined
   let drag: { id: number; top: number; start: number; order: PaperOrder } | undefined
@@ -60,7 +67,11 @@ function bindDrag(chart: Chart, item: ReturnType<typeof marker>, actions: Action
     if (!drag || drag.id !== e.pointerId) return
     if (!moved && Math.abs(e.clientY - drag.start) < 5) return
     moved = true
-    const y = clamp(e.clientY - drag.top, 1, chart.bottom - 1)
+    const mark = market()
+    const edge = mark && chart.y(mark)
+    const top = edge && drag.order.buy ? clamp(edge + 1, 1, chart.bottom - 1) : 1
+    const bottom = edge && !drag.order.buy ? clamp(edge - 1, 1, chart.bottom - 1) : chart.bottom - 1
+    const y = clamp(e.clientY - drag.top, top, bottom)
     const text = levelInput(chart.sym, chart.value(y))
     if (!text) return
     line.classList.add('moving')
@@ -152,7 +163,7 @@ export function paperChart(chart: Chart, actions: Actions) {
   let mark: number | undefined
   let width = 0
   const limits = Array.from({ length: limitSlots }, () =>
-    bindDrag(chart, marker(root, 'limitLevel'), actions, paint),
+    bindDrag(chart, marker(root, 'limitLevel'), actions, paint, () => mark),
   )
   for (const name of ['pointerdown', 'pointermove', 'dblclick', 'keydown'])
     root.addEventListener(name, (e) => e.stopPropagation())

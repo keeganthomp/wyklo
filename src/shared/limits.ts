@@ -1,4 +1,4 @@
-// Every limit on chart rooms and on visitor traffic, and the only place to change one.
+// Every limit on chart rooms, visitor traffic and live limit orders, and the only place to change one.
 // The server enforces them. The browser and the help pages read the same numbers.
 
 // What one room holds. A full room forgets its oldest messages and refuses more drawings.
@@ -121,3 +121,7 @@ export const traffic = {
   pageBytesPerSecond: 4 * 1024 * 1024,
   pageBurstSeconds: 2,
 } satisfies Record<string, Allowance | number>
+
+// Live limit orders. Jupiter sets the least an order can be and how much SOL its costs need, and wants
+// every order to end some day.
+export const limitOrders = { days: 30, dollars: 10, lamports: 10_000_000 }

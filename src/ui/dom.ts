@@ -14,6 +14,7 @@ type ButtonId =
   | 't-undo'
   | 't-redo'
   | 'applyLimit'
+  | 'cancelLimit'
   | 'submit'
   | 'balance'
   | 'amountInfo'

@@ -105,7 +105,7 @@ const guides = [
       ],
       [
         'What changes in Live mode?',
-        `Live trades real money. Tap Paper in the ticket to switch, connect a Solana wallet, enter an amount and approve each trade in the wallet. Your money stays there, and Wyklo never holds it. Orders settle in USDC and fees apply. ${whereStocks} Limit orders are paper only.`,
+        `Live trades real money. Tap Paper in the ticket to switch, connect a Solana wallet, enter an amount and approve each trade in the wallet. Wyklo never holds your money. A market order trades straight from the wallet. While a limit order is open, its money is held by Jupiter, the exchange that fills it. Orders settle in USDC and fees apply. ${whereStocks}`,
       ],
     ],
   },
@@ -447,7 +447,7 @@ Sitemap: ${origin}/sitemap.xml
 - Indicators: ${indicators}
 - Drawing tools: ${tools}
 - Paper trading: market and limit orders with $10,000 in simulated dollars, saved in the browser.
-- Live trading: market orders from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. ${whereStocks} Limit orders are paper only.
+- Live trading: market and limit orders from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. While a limit order is open, Jupiter does. ${whereStocks}
 - Price alerts: each fires once, and can send a notification when Wyklo is closed if you turn that on.
 - Chart rooms: up to ${roomSize.people} people follow one chart, chat and draw for up to ${roomTime.hours} hours. Anyone can start a room at ${origin}/app?share, and anyone with the link can join without an account.
 

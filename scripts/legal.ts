@@ -1,6 +1,6 @@
 import { assets, listed, nameParts } from '../src/market/assets.ts'
 import { repository, siteOrigin } from '../src/shared/hosts.ts'
-import { closedAlerts, roomTime } from '../src/shared/limits.ts'
+import { closedAlerts, limitOrders, roomTime } from '../src/shared/limits.ts'
 
 const link = (href: string, text: string) => `<a href="${href}">${text}</a>`
 const site = siteOrigin.replace('https://', '')
@@ -22,7 +22,7 @@ export const legal = [
     label: 'Terms',
     caption: 'The rules for using Wyklo',
     title: 'Terms of use',
-    updated: '2026-12-27',
+    updated: '2026-12-28',
     description:
       'The rules for using wyklo.com, a free beta with charts, paper trading and trading from your own wallet. It is not financial advice and comes without guarantees.',
     sections: [
@@ -40,7 +40,8 @@ export const legal = [
       ],
       [
         'Live trading',
-        'Live trades use real money from your own wallet. Wyklo prepares each order with a price from Jupiter, an exchange service, and nothing is sent until you approve it in your wallet. Check what the wallet shows you first. An order that has been sent can’t be canceled or undone, by you or by us.',
+        'Live trades use real money from your own wallet. Wyklo prepares each order with a price from Jupiter, an exchange service, and nothing is sent until you approve it in your wallet. Check what the wallet shows you first. A trade that has been sent can’t be canceled or undone, by you or by us.',
+        `A live limit order works differently. When you approve one, its money leaves your wallet for an account that Jupiter opens for you and that Privy, a wallet company, manages for Jupiter. They hold it, not you or us, until the order fills, you cancel it or it expires after ${limitOrders.days} days. Jupiter decides how and when an order fills, and canceling depends on their services working.`,
         'We are not a broker, an exchange or a wallet. We never hold your money, and never see your recovery phrase or private key. You are responsible for your wallet, for each order you approve and for any tax you owe.',
         'Wyklo adds no fee of its own. Jupiter’s fee is part of the price you see. Your wallet also pays the network fee and, the first time it holds a token, sometimes a small account cost. When the order ticket says the network fee is on us, Wyklo pays it instead. We may limit or switch off live trading at any time.',
       ],
@@ -93,7 +94,7 @@ export const legal = [
     label: 'Privacy',
     caption: 'What stays in your browser and what doesn’t',
     title: 'Privacy',
-    updated: '2026-12-27',
+    updated: '2026-12-28',
     description:
       'What wyklo.com stores, what leaves your browser and who receives it. No accounts, no ads and no tracking cookies. Most of your data stays on your device.',
     sections: [
@@ -106,11 +107,12 @@ export const legal = [
       [
         'What stays in your browser',
         'Your paper balance, trades and limit orders, drawings on your own charts, watchlist, alerts and their history, chart settings, the last name you used in a room and the key to the last room you started. We can’t see or recover them.',
-        'If you trade live, your browser also keeps your wallet’s address, what your holdings cost and a note of your latest order, so it is never sent twice. Clear this site’s data in your browser to delete all of this.',
+        'If you trade live, your browser also keeps your wallet’s address, what your holdings cost, whether it has limit orders open and a note of your latest order, so it is never sent twice. Clear this site’s data in your browser to delete all of this.',
       ],
       [
         'When you trade live',
         'Your wallet’s public address goes to our server to read your balances and to check it against the US sanctions list, which happens on our server. For stocks, our server also checks which country your connection comes from, and doesn’t store it. When you approve an order, our server also receives the signed order, its market, side and size, and passes the signed order on to Jupiter.',
+        'Limit orders skip our server. Your browser sends them straight to Jupiter, along with a message you sign to show the wallet is yours. Jupiter keeps your orders and their history, and Privy manages the account that holds their money. If an answer goes missing, our server looks up the transaction’s public signature.',
         'To make sure no order is sent twice, we store coded fingerprints of it, its public transaction signature and the time. They are deleted automatically after seven days, usually within another day. We don’t store your address or the size, but anyone can look up a signature.',
         'Trades happen on a public blockchain. Anyone can see your address, its balances and every trade, permanently, and nobody can delete them. Your wallet app has its own privacy policy.',
       ],
@@ -148,7 +150,7 @@ export const legal = [
       [
         'Who else receives data',
         'Google Cloud, in the United States, runs our server and stores chart rooms, feedback, the alerts you ask us to watch and the live order records described above. Cloudflare carries traffic to the site, protects it, and provides the analytics and room connections described above.',
-        'Jupiter estimates order prices. When you enter an amount on a paper market order, or set an alert on what a sale would bring, your browser asks Jupiter directly. Jupiter receives your IP address, the two tokens and the amount. While Wyklo is closed, our server asks instead, and sends nothing that identifies you. When Wyklo may cover your network fee, our server asks for your live order, with your public address. With a wallet connected for live trading, Jupiter also receives your public address, and the signed order once you approve it.',
+        'Jupiter estimates order prices. When you enter an amount on a paper market order, or set an alert on what a sale would bring, your browser asks Jupiter directly. Jupiter receives your IP address, the two tokens and the amount. While Wyklo is closed, our server asks instead, and sends nothing that identifies you. When Wyklo may cover your network fee, our server asks for your live order, with your public address. With a wallet connected for live trading, Jupiter also receives your public address, and the signed order once you approve it. A limit order also tells Jupiter your price, and Jupiter shares what Privy needs to hold the money.',
         'Helius and Birdeye supply market data to our server. Your browser never contacts them. If you trade live, our server asks Helius for your wallet’s balances and how your order ended, so Helius receives your public address and the transaction signature. Otherwise we send them nothing about you.',
         `Each handles data under its own policy: ${link('https://cloud.google.com/terms/cloud-privacy-notice', 'Google Cloud')}, ${link('https://www.cloudflare.com/privacypolicy/', 'Cloudflare')} and ${link('https://developers.jup.ag/docs/legal/privacy-policy', 'Jupiter')}. They may process it outside your country. We may also share data if the law requires it.`,
       ],
@@ -169,7 +171,7 @@ export const legal = [
     label: 'Risks',
     caption: 'What to know before relying on a chart',
     title: 'Risks',
-    updated: '2026-12-27',
+    updated: '2026-12-28',
     description:
       'Crypto can lose all its value, live trades can’t be undone, prices can be late or wrong, and paper results are not real results. Read this before you rely on anything in Wyklo.',
     sections: [
@@ -179,9 +181,14 @@ export const legal = [
       ],
       [
         'Live trades are final',
-        `Live trading uses real money. Once you approve an order and it is sent, nobody can cancel or reverse it. Wyklo is in beta, and a mistake in its code, in Jupiter’s or in your wallet could cost you money. Start small.`,
+        `Live trading uses real money. Once you approve a trade and it is sent, nobody can cancel or reverse it. Only a limit order that hasn’t filled can be canceled. Wyklo is in beta, and a mistake in its code, in Jupiter’s or in your wallet could cost you money. Start small.`,
         'The price can move while you approve. An order carries the least it may return, which can be less than the estimate, and it fails if the market can’t meet that. A failed order can still cost the network fee. Large orders and thinly traded tokens move the price against you.',
         'Sometimes an answer goes missing after an order is sent. Check your wallet’s activity before you try again. Wyklo’s cost and profit figures cover only orders placed in the same browser, so don’t use them for tax.',
+      ],
+      [
+        'Limit orders leave your wallet',
+        'While a live limit order is open, Jupiter and Privy hold its money, and neither you nor Wyklo controls it. If either is down, you can’t cancel until it is back. If one of them is hacked, fails or freezes the account, you could lose that money or wait a long time for it. Jupiter calls this service a beta. Only put in what you’d accept that risk for.',
+        `The price you set starts the trade. It doesn’t promise what you get. The trade happens at the market, so it can be worse than your price, fill in parts or miss a quick move. After ${limitOrders.days} days an order expires and Jupiter sends the money back. Canceling takes an approval in your wallet, and until you give it the money stays with Jupiter.`,
       ],
       [
         'Your wallet is yours to protect',
