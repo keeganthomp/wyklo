@@ -1,10 +1,10 @@
 import { createHmac, createSecretKey, timingSafeEqual } from 'node:crypto'
-import { roomRates, roomTime, type Allowance } from '../src/shared/limits.ts'
-import { hasKey } from '../src/shared/keys.ts'
-import { isUuid } from '../src/shared/checks.ts'
-import { allowances } from './allowances.ts'
-import { sha256 } from './hash.ts'
-import { expired, slowDown, type Input } from './room-rules.ts'
+import { roomRates, roomTime, type Allowance } from '../../src/shared/limits.ts'
+import { hasKey } from '../../src/shared/keys.ts'
+import { isUuid } from '../../src/shared/checks.ts'
+import { allowances } from '../shared/allowances.ts'
+import { sha256 } from '../shared/hash.ts'
+import { expired, slowDown, type Input } from './rules.ts'
 
 // A network is empty when the visitor's address cannot be trusted.
 type Store = (body: Input, network: string) => Promise<unknown>

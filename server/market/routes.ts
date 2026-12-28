@@ -13,7 +13,7 @@ import {
 } from '../../src/market/timeline.ts'
 import { traffic } from '../../src/shared/limits.ts'
 import { encodeHistory } from '../../src/market/feed.ts'
-import { allowances, occupancy } from '../allowances.ts'
+import { allowances, occupancy } from '../shared/allowances.ts'
 import { SpentError, type History, type historyCache } from './history.ts'
 import type { priceHub } from './prices.ts'
 

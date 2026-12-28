@@ -6,7 +6,7 @@ import { build } from 'esbuild'
 import { basename } from 'node:path'
 import { readFile, readdir } from 'node:fs/promises'
 
-// Keep the current static assets independently cacheable in the single Worker bundle.
+// Keep the current static assets independently cacheable in the server bundle.
 const files: Record<string, [string, string]> = {}
 const types: Record<string, string> = {
   webmanifest: 'application/manifest+json',
@@ -127,26 +127,15 @@ for (const [page, [type, data]] of Object.entries(files))
   if (type === 'text/html')
     for (const [, key] of data.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="\/?([\w-]+\.\w+)"/g))
       if (!Object.hasOwn(files, key)) throw Error(page + ' needs a missing file: ' + key)
-const cloud = process.argv.includes('--cloud')
+// The alert monitor runs as a service of its own, and the local preview wraps the app itself.
 await build({
-  entryPoints: [cloud ? 'server/index.ts' : 'worker/index.ts'],
+  entryPoints: { start: 'server/index.ts', monitor: 'server/monitor.ts', app: 'server/app.ts' },
   bundle: true,
   format: 'esm',
-  platform: cloud ? 'node' : 'browser',
-  packages: cloud ? 'external' : 'bundle',
-  target: cloud ? 'node24' : 'es2022',
-  outfile: cloud ? 'dist/start.mjs' : 'dist/server/index.js',
+  platform: 'node',
+  packages: 'external',
+  target: 'node24',
+  outdir: 'dist',
+  outExtension: { '.js': '.mjs' },
   define: { __FILES__: JSON.stringify(files) },
 })
-
-// The scheduled service is a separate entry point. The public app never starts it.
-if (cloud)
-  await build({
-    entryPoints: ['server/monitor.ts'],
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    packages: 'external',
-    target: 'node24',
-    outfile: 'dist/monitor.mjs',
-  })

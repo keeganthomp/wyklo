@@ -3,18 +3,18 @@ import { once } from 'node:events'
 import { randomBytes } from 'node:crypto'
 import { test } from 'node:test'
 import { createAppServer } from '../server/http.ts'
-import { paperRooms } from '../server/room-access.ts'
+import { paperRooms } from '../server/rooms/access.ts'
 import { demoMarket } from './demo-market.mjs'
 
 const html = '<!doctype html><html><head></head><body>' + 'x'.repeat(2048) + '</body></html>'
 const paper = html.replace('<head>', '<head><meta name="wyklo-paper-only" content="true">')
 globalThis.__FILES__ = { 'index.html': ['text/html', '<h1>Wyklo</h1>'], 'app.html': ['text/html', html] }
-const { default: worker } = await import('../worker/index.ts')
+const { default: site } = await import('../server/app.ts')
 delete globalThis.__FILES__
 // A server that takes real orders. Nothing here may reach its order book.
 const trading = { claims: { claim: assert.fail }, barred: () => false }
 
-async function serve(t, app = worker, options, env = {}) {
+async function serve(t, app = site, options, env = {}) {
   const server = createAppServer(app, env, options)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -91,9 +91,9 @@ test('the preview serves protected compressed static assets and has no rooms or 
 })
 
 test('both APIs reject foreign origins, malformed JSON and oversized chunked UTF-8', async (t) => {
-  const live = await serve(t, worker, {}, { trading })
+  const live = await serve(t, site, {}, { trading })
   assert.equal(await (await fetch(live + '/app')).text(), html)
-  const paperOnly = await serve(t, worker, {}, { rooms: assert.fail })
+  const paperOnly = await serve(t, site, {}, { rooms: assert.fail })
   for (const [base, path] of [
     [paperOnly, '/api/room'],
     [live, '/api/trade'],
@@ -240,7 +240,7 @@ test('public charts reject unauthorized room and trade calls before storage', as
       async close() {},
     }
   })
-  const server = createAppServer(worker, env, { network: 'local' })
+  const server = createAppServer(site, env, { network: 'local' })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => server.close())
@@ -248,7 +248,7 @@ test('public charts reject unauthorized room and trade calls before storage', as
   const page = await (await fetch(base + '/app')).text()
   assert.equal(page, paper.replace('</head>', '<meta name="wyklo-locked-rooms" content="true"></head>'))
   assert.equal((await post(base + '/api/trade', '{}')).status, 403)
-  assert.equal((await worker.fetch(new Request(base + '/api/trade'), env, {})).status, 403)
+  assert.equal((await site.fetch(new Request(base + '/api/trade'), env, {})).status, 403)
   const url = base + '/api/room'
   const create = { op: 'create', secret: crypto.randomUUID() }
   const data = JSON.stringify(create)
@@ -286,7 +286,7 @@ test('one server can host rooms and take orders, and one network cannot use up e
   const edgeKey = 'k'.repeat(43)
   const now = Date.now()
   t.mock.method(Date, 'now', () => now)
-  const base = await serve(t, worker, { edgeKey }, { rooms: async () => ({}), trading })
+  const base = await serve(t, site, { edgeKey }, { rooms: async () => ({}), trading })
   const from = (address) => ({ 'x-wyklo-edge': edgeKey, 'cf-connecting-ip': address, origin: base })
   const page = await (await fetch(base + '/app', { headers: from('192.0.2.1') })).text()
   assert.match(page, /wyklo-locked-rooms/)

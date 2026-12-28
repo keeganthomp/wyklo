@@ -1,7 +1,7 @@
-import { roomRelay } from '../src/shared/limits.ts'
-import type { Relay } from '../src/rooms/protocol.ts'
-import { allowances } from './allowances.ts'
-import type { Input } from './room-rules.ts'
+import { roomRelay } from '../../src/shared/limits.ts'
+import type { Relay } from '../../src/rooms/protocol.ts'
+import { allowances } from '../shared/allowances.ts'
+import type { Input } from './rules.ts'
 
 // Cloudflare's relay carries cursors between browsers, so nobody in a room learns anyone
 // else's address. Rooms work without it, only slower, so every failure here means "not now".

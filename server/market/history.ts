@@ -14,7 +14,7 @@ import {
   type Frame,
 } from '../../src/market/timeline.ts'
 import { traffic } from '../../src/shared/limits.ts'
-import { allowances } from '../allowances.ts'
+import { allowances } from '../shared/allowances.ts'
 import type { recentPrices } from './recent.ts'
 import { copyMs, type Copy, type SharedCharts } from './shared.ts'
 import type { ShareCounts } from './shares.ts'

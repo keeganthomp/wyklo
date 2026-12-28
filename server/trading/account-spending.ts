@@ -1,5 +1,5 @@
-import { type Allowance, coveredAccounts } from '../src/shared/limits.ts'
-import { deadlines, payOff, waitFor } from './allowances.ts'
+import { type Allowance, coveredAccounts } from '../../src/shared/limits.ts'
+import { deadlines, payOff, waitFor } from '../shared/allowances.ts'
 
 // Keeps what opening token accounts for people costs under a ceiling. Whoever closes an account keeps the
 // deposit Wyklo paid, so there are only so many for each wallet, each network and everyone together.

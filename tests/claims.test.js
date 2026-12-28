@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { sqlClaims } from '../worker/claims.ts'
+import { sqlClaims } from '../server/trading/claims.ts'
 import { database } from './db.mjs'
 import { connect, withFirestore } from './firestore.mjs'
 
@@ -71,7 +71,7 @@ test('SQL order claims', async (t) => {
 })
 
 test('Firestore order claims across servers', withFirestore, async (t) => {
-  const { firestoreClaims } = await import('../server/claims.ts')
+  const { firestoreClaims } = await import('../server/trading/firestore-claims.ts')
   const stores = await Promise.all([connect(), connect()])
   t.after(() => Promise.all(stores.map((db) => db.terminate())))
   const [first, second] = stores.map((db) => firestoreClaims(async () => db))

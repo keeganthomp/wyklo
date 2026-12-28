@@ -2,7 +2,7 @@
 
 How to measure Wyklo on your own machine.
 
-After `npm run build`, run `node scripts/bench-browser.mjs` and open the loopback address it prints. The benchmark serves a synthetic market on a separate origin. It measures cold, hovered and cached interval switches and checks that a repeated click during loading preserves the pinned price. To compare a previous build, pass its compiled Worker file and a different port. See [the chart benchmarks](chart-benchmark.md) for the paired results and the optional side-by-side pan replay.
+After `npm run build`, run `node scripts/bench-browser.mjs` and open the loopback address it prints. The benchmark serves a synthetic market on a separate origin. It measures cold, hovered and cached interval switches and checks that a repeated click during loading preserves the pinned price. To compare a previous build, pass its built `dist/app.mjs` and a different port. See [the chart benchmarks](chart-benchmark.md) for the paired results and the optional side-by-side pan replay.
 
 Use `/app?frame=15m&ticket` on a fresh benchmark origin to check Paper ticket layout, time to the next animation frame and quote count across 59 edits. The test uses synthetic prices and submits no orders.
 

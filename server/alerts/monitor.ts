@@ -1,13 +1,13 @@
 import { setTimeout as wait } from 'node:timers/promises'
 import { createServer } from 'node:http'
 import { generateRequestDetails } from 'web-push'
-import { assets, usdc } from '../src/market/assets.ts'
-import { validUntil } from '../src/market/market.ts'
-import type { AlertRule } from '../src/shared/alert.ts'
-import { getOrder } from '../src/trading/orders.ts'
-import { usdValue } from '../src/trading/units.ts'
-import { isSubscription } from './alert-api.ts'
-import { heliusPrices } from './market/helius.ts'
+import { assets, usdc } from '../../src/market/assets.ts'
+import { validUntil } from '../../src/market/market.ts'
+import type { AlertRule } from '../../src/shared/alert.ts'
+import { getOrder } from '../../src/trading/orders.ts'
+import { usdValue } from '../../src/trading/units.ts'
+import { isSubscription } from './api.ts'
+import { heliusPrices } from '../market/helius.ts'
 import {
   active,
   markKey,
@@ -16,7 +16,7 @@ import {
   type Delivery,
   type Marks,
   type Observation,
-} from './alert-store.ts'
+} from './store.ts'
 
 type Store = Pick<ReturnType<typeof alertStore>, 'watched' | 'record' | 'delivered' | 'beat'>
 type Sale = Required<Pick<AlertRule, 's' | 'amount'>>

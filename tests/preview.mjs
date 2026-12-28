@@ -1,15 +1,13 @@
 import { randomBytes } from 'node:crypto'
 import { createAppServer } from '../server/http.ts'
-import { sanctions } from '../server/sanctions.ts'
+import { sanctions } from '../server/trading/sanctions.ts'
 import { marketData } from '../server/market/index.ts'
-import worker from '../dist/server/index.js'
+import app from '../dist/app.mjs'
 import { database } from './db.mjs'
-import { sqlClaims } from '../worker/claims.ts'
+import { sqlClaims } from '../server/trading/claims.ts'
 import { demoMarket } from './demo-market.mjs'
 
 const { env } = process
-// The Worker bundle checks for a secure page before it uses cryptography.
-globalThis.isSecureContext = true
 const real = env.HELIUS_API_KEY && env.BIRDEYE_API_KEY
 const market = real ? marketData(env) : demoMarket()
 const host = env.HOST || '127.0.0.1'
@@ -19,8 +17,8 @@ const port = Number(env.PORT || process.argv[process.argv.indexOf('--port') + 1]
 async function demoStorage() {
   const [{ paperRooms }, { firestoreRooms }, { feedbackApi, feedbackStore }, { connect }] =
     await Promise.all([
-      import('../server/room-access.ts'),
-      import('../server/firestore.ts'),
+      import('../server/rooms/access.ts'),
+      import('../server/rooms/store.ts'),
       import('../server/feedback.ts'),
       import('./firestore.mjs'),
     ])
@@ -43,7 +41,7 @@ const trading =
     : undefined
 
 createAppServer(
-  worker,
+  app,
   { rooms: storage?.rooms, trading },
   {
     market,

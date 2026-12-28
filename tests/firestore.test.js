@@ -18,7 +18,7 @@ const denied = (status) => (error) => error instanceof Response && error.status 
 
 test('Firestore room storage', withFirestore, async (t) => {
   const { Timestamp } = await import('@google-cloud/firestore')
-  const { firestoreRooms } = await import('../server/firestore.ts')
+  const { firestoreRooms } = await import('../server/rooms/store.ts')
   const db = await connect()
   const replica = await connect()
   t.after(() => Promise.all([db.terminate(), replica.terminate()]))

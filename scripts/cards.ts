@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { createCanvas, GlobalFonts, Path2D, type SKRSContext2D } from '@napi-rs/canvas'
-import { cardHeight, cardWidth, drawCandles, startCard } from '../server/card.ts'
+import { cardHeight, cardWidth, drawCandles, startCard } from '../server/market/card.ts'
 import type { Candle } from '../src/market/timeline.ts'
 import { palette } from '../src/shared/palette.ts'
 import { findScene } from '../src/home/scene.ts'

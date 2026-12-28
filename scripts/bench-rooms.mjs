@@ -4,8 +4,8 @@ import assert from 'node:assert/strict'
 import { randomBytes, randomUUID as uuid } from 'node:crypto'
 import { Firestore } from '@google-cloud/firestore'
 import { roomSize } from '../src/shared/limits.ts'
-import { paperRooms } from '../server/room-access.ts'
-import { firestoreRooms } from '../server/firestore.ts'
+import { paperRooms } from '../server/rooms/access.ts'
+import { firestoreRooms } from '../server/rooms/store.ts'
 
 const market = { symbol: 'SOL', frame: '15m' }
 const query = (revision) => ({ revision, delta: true, replay: true })

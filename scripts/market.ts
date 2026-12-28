@@ -7,7 +7,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { createSolanaRpc, isAddress, address } from '@solana/kit'
 import { readPool } from '../server/market/pools.ts'
 import { readScale, sharesIn, transferFee } from '../server/market/shares.ts'
-import { rpcUrl } from '../worker/env.ts'
+import { rpcUrl } from '../server/env.ts'
 import { assets, isTicker, usdc } from '../src/market/assets.ts'
 
 const file = 'src/market/assets.ts'

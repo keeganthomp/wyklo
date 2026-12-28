@@ -11,9 +11,22 @@ What each part of the code does and why it is built that way.
 - [App](../src/app.ts) wires the chart, current market, shortcuts and settings. [UI](../src/ui) owns the order ticket, watchlist, dialogs, alerts and sharing.
 - [Market](../src/market) owns price history, intervals and asset metadata. [Chart](../src/chart) owns canvas painting, indicators, drawing controls and fill markers.
 - [Trading](../src/trading) separates the paper ledger, exact-unit conversions, quote preparation, wallet signing and order recovery. [Instant](../src/instant) is the panel for trading without a wallet popup per order. [vault.ts](../src/instant/vault.ts) is all it needs from a vault, and [attempt.ts](../src/trading/attempt.ts) makes sure every wait ends, for it and for [live orders](live-trading.md). [trigger.ts](../src/trading/trigger.ts) places and cancels live limit orders at Jupiter, straight from the browser. [Rooms](../src/rooms) owns synchronization, cursors and opt-in trade sharing.
-- [Worker](../worker) serves the bundle, handles trading requests and passes room requests on. [Shared](../src/shared) holds formatting and local storage helpers. [base.css](../src/shared/base.css) defines the colors and motion for every page, and [palette.ts](../src/shared/palette.ts) gives canvas code the same colors. Text sizes, corners and panel motion for the app sit at the top of [style.css](../src/style.css). Use those tokens instead of new values.
-- [Server](../server) runs the Worker on Node HTTP, keeps chart rooms, order claims and shared candles in Firestore, and connects PostgreSQL. [Infrastructure](../infra/gcp) covers keyless Paper releases and the separate Cloud SQL Terraform stack.
+- [Shared](../src/shared) holds formatting and local storage helpers. [base.css](../src/shared/base.css) defines the colors and motion for every page, and [palette.ts](../src/shared/palette.ts) gives canvas code the same colors. Text sizes, corners and panel motion for the app sit at the top of [style.css](../src/style.css). Use those tokens instead of new values.
+- [Server](../server) serves the app and everything under `/api`. [The server](#the-server) says what each folder holds. [Infrastructure](../infra/gcp) covers keyless Paper releases and the separate Cloud SQL Terraform stack.
 - [Trading vault](../programs/vault) is a Solana program in Lean for trading without a popup per order, a prototype for local and devnet use that the public app leaves out. [Kora](../infra/kora) pays its network fees, and can pay for [live orders](live-trading.md#when-wyklo-pays-the-network-fee) too.
+
+## The server
+
+Requests arrive in [http.ts](../server/http.ts), which limits them and decides who answers. [app.ts](../server/app.ts) answers with pages and passes trades and room requests on. [index.ts](../server/index.ts) starts it all, and [monitor.ts](../server/monitor.ts) starts the separate [alert monitor](alert-monitor.md).
+
+| Folder                       | Holds                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------ |
+| [market](../server/market)   | Prices, candles, and the pages and previews drawn from them                                |
+| [trading](../server/trading) | Live orders, the checks before one is sent, claims so none is sent twice, and network fees |
+| [rooms](../server/rooms)     | Chart rooms, who may join, and the cursor relay                                            |
+| [alerts](../server/alerts)   | Alerts that work with no tab open                                                          |
+| [storage](../server/storage) | Safe writes to Firestore and PostgreSQL, and the SQL tables                                |
+| [shared](../server/shared)   | Request limits, reading JSON and hashing                                                   |
 
 ## Market data
 
@@ -32,19 +45,20 @@ Prices are in USDC, which counts as one dollar, matching how swaps settle. A pri
 
 ## Builds
 
-- `npm run build` makes the client and the Worker. The local preview serves that build. The Worker gets its rooms and order claims from the server that runs it, and has no price stream or history of its own.
-- `npm run build:cloud` makes the Node service, which shares the client and request handlers with the Worker. The low-cost deployment uses Firestore for chart rooms and shared candles, and for order claims where [live trading](live-trading.md) is on. The separate PostgreSQL deployment keeps order claims in private Cloud SQL with IAM authentication, and has no chart rooms. Both are in the [Cloud Run guide](../infra/gcp/README.md).
+`npm run build` makes the client, the Node server that carries it and the alert monitor. The local preview serves the same build, with its own prices, rooms and order claims.
+
+The low-cost deployment uses Firestore for chart rooms and shared candles, and for order claims where [live trading](live-trading.md) is on. The separate PostgreSQL deployment keeps order claims in private Cloud SQL with IAM authentication, and has no chart rooms. Both are in the [Cloud Run guide](../infra/gcp/README.md).
 
 ## Language choices
 
-| Where                                         | Choice                  | Why                                                                                                                                                                                                                    |
-| --------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Browser and Worker                            | Strict TypeScript       | Symbols, candle tuples, drawing points and order states cross module boundaries. Shared types catch mismatches before deployment. Inputs from wallets, providers, storage and room guests still need runtime checks.   |
-| Shipped client and Worker                     | JavaScript ES modules   | esbuild strips the types, splits modules and hashes assets. Wallets, quotes, alerts and rooms load on demand. The browser runs standard JavaScript with no TypeScript runtime.                                         |
-| Interface                                     | HTML, CSS and Canvas 2D | Native dialogs handle focus. CSS handles responsive layouts and transitions. Separate canvas layers let the crosshair move without redrawing candles. Static icons are rendered during the build.                      |
-| Storage                                       | Firestore and SQL       | Chart rooms and shared candles live in Firestore, which expires them after a day. The order ledger is SQL, where unique constraints stop a signed order from being sent twice. D1 and PostgreSQL share its statements. |
-| Server, build and scripts                     | TypeScript on Node 24   | Node runs the erasable TypeScript sources directly. The market server shares the app's symbols, intervals and candle validation.                                                                                       |
-| Tests, preview, benchmark and credential scan | JavaScript on Node 24   | Tests can feed deliberately invalid values to the real TypeScript modules. The small scripts use Node APIs directly, including dynamic imports of older JavaScript checkouts for comparisons.                          |
+| Where                                         | Choice                  | Why                                                                                                                                                                                                                  |
+| --------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browser and server                            | Strict TypeScript       | Symbols, candle tuples, drawing points and order states cross module boundaries. Shared types catch mismatches before deployment. Inputs from wallets, providers, storage and room guests still need runtime checks. |
+| Shipped client                                | JavaScript ES modules   | esbuild strips the types, splits modules and hashes assets. Wallets, quotes, alerts and rooms load on demand. The browser runs standard JavaScript with no TypeScript runtime.                                       |
+| Interface                                     | HTML, CSS and Canvas 2D | Native dialogs handle focus. CSS handles responsive layouts and transitions. Separate canvas layers let the crosshair move without redrawing candles. Static icons are rendered during the build.                    |
+| Storage                                       | Firestore and SQL       | Chart rooms and shared candles live in Firestore, which expires them after a day. Order claims, which stop a signed order from being sent twice, live in Firestore or PostgreSQL. Tests run the SQL on SQLite.       |
+| Server, build and scripts                     | TypeScript on Node 24   | Node runs the erasable TypeScript sources directly. The market server shares the app's symbols, intervals and candle validation.                                                                                     |
+| Tests, preview, benchmark and credential scan | JavaScript on Node 24   | Tests can feed deliberately invalid values to the real TypeScript modules. The small scripts use Node APIs directly, including dynamic imports of older JavaScript checkouts for comparisons.                        |
 
 ## Font
 

@@ -6,18 +6,18 @@ import {
   type DocumentReference,
   type DocumentSnapshot,
 } from '@google-cloud/firestore'
-import { dayMs } from '../src/market/timeline.ts'
+import { dayMs } from '../../src/market/timeline.ts'
 import {
   crossed,
   sameTarget,
   type AlertEvent,
   type AlertRule,
   type AlertSync,
-} from '../src/shared/alert.ts'
-import { closedAlerts } from '../src/shared/limits.ts'
-import type { Subscription, SyncRequest } from './alert-api.ts'
-import { atomic } from './atomic.ts'
-import { sha256 } from './hash.ts'
+} from '../../src/shared/alert.ts'
+import { closedAlerts } from '../../src/shared/limits.ts'
+import type { Subscription, SyncRequest } from './api.ts'
+import { atomic } from '../storage/atomic.ts'
+import { sha256 } from '../shared/hash.ts'
 
 const retryMs = 45000
 const lease = closedAlerts.days * dayMs

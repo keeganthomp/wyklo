@@ -6,18 +6,16 @@
   "scripts": {
     "dev": "node tests/preview.mjs",
     "build": "node build.ts",
-    "build:cloud": "node build.ts --cloud",
     "market": "node scripts/market.ts",
     "test": "node --test tests/*.test.js",
     "typecheck": "tsc && tsc -p tsconfig.node.json",
-    "lint": "oxlint --deny-warnings src worker server scripts tests build.ts",
+    "lint": "oxlint --deny-warnings src server scripts tests build.ts",
     "unused": "knip --no-progress",
     "format": "prettier --write .",
-    "check": "npm run typecheck && npm run lint && npm run unused && npm run format:check && npm test && npm run build && npm run build:cloud && node scripts/check-secrets.mjs",
+    "check": "npm run typecheck && npm run lint && npm run unused && npm run format:check && npm test && npm run build && node scripts/check-secrets.mjs",
     "format:check": "prettier --check ."
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261217.1",
     "@solana/wallet-standard-features": "1.5.0",
     "@types/node": "24.19.5",
     "@types/pg": "8.23.1",

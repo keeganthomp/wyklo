@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import type { Database } from '../worker/database.ts'
+import type { Database } from './database.ts'
 
 function prepare(pool: Pool, sql: string) {
   // Shared SQL uses ? only for placeholders. Values always travel separately.

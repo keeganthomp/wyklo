@@ -1,7 +1,7 @@
 import { getBase58Decoder, getBase58Encoder } from '@solana/codecs-strings'
 import { getTransactionDecoder, type Transaction } from '@solana/transactions'
-import { fromBase64 } from '../src/shared/bytes.ts'
-import { type Trading, rpcUrl } from './env.ts'
+import { fromBase64 } from '../../src/shared/bytes.ts'
+import { type Trading, rpcUrl } from '../env.ts'
 import type { ReadTables } from './guards.ts'
 
 // What everything that handles orders needs: checking what came in, and asking Jupiter and Solana.

@@ -1,7 +1,7 @@
 import type { Firestore } from '@google-cloud/firestore'
-import { recoveryWindowMs } from '../src/trading/contracts.ts'
-import { type Claims, claimLifeMs, settledBefore } from '../worker/claims.ts'
-import { atomic } from './atomic.ts'
+import { recoveryWindowMs } from '../../src/trading/contracts.ts'
+import { type Claims, claimLifeMs, settledBefore } from './claims.ts'
+import { atomic } from '../storage/atomic.ts'
 
 interface Latest {
   id: string

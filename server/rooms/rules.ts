@@ -1,10 +1,10 @@
 // What a room request must look like, how often one is allowed and how it is refused.
 // The room store and the access check follow these.
 import { randomUUID } from 'node:crypto'
-import { isTicker, type Ticker } from '../src/market/assets.ts'
-import { dayMs, isFrame } from '../src/market/timeline.ts'
-import { shape, type Line } from '../src/rooms/protocol.ts'
-import { roomDrawings, roomSize, roomText } from '../src/shared/limits.ts'
+import { isTicker, type Ticker } from '../../src/market/assets.ts'
+import { dayMs, isFrame } from '../../src/market/timeline.ts'
+import { shape, type Line } from '../../src/rooms/protocol.ts'
+import { roomDrawings, roomSize, roomText } from '../../src/shared/limits.ts'
 
 export type Input = Record<string, unknown>
 

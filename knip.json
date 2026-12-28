@@ -3,7 +3,6 @@
     "src/app.ts!",
     "src/home/home.ts!",
     "src/home/market.ts!",
-    "worker/index.ts!",
     "server/index.ts!",
     "server/monitor.ts!",
     "src/alert-worker.ts!",
@@ -15,13 +14,7 @@
     "tests/*.test.js",
     "tests/{browser,pan,render,switch}.js"
   ],
-  "project": [
-    "src/**/*.{ts,js}!",
-    "worker/**/*.{ts,js}!",
-    "server/**/*.ts!",
-    "scripts/*.{ts,mjs,js}",
-    "tests/*.{ts,js,mjs}"
-  ],
+  "project": ["src/**/*.{ts,js}!", "server/**/*.ts!", "scripts/*.{ts,mjs,js}", "tests/*.{ts,js,mjs}"],
   "ignore": ["infra/kora/**"],
   "ignoreBinaries": ["psql"],
   "include": ["nsExports", "nsTypes"]

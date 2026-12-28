@@ -1,6 +1,6 @@
 import type { SKRSContext2D } from '@napi-rs/canvas'
-import type { Candle } from '../src/market/timeline.ts'
-import { palette } from '../src/shared/palette.ts'
+import type { Candle } from '../../src/market/timeline.ts'
+import { palette } from '../../src/shared/palette.ts'
 
 // What every link preview shares, whether the build draws it or the server does.
 export const cardWidth = 1200

@@ -1,4 +1,4 @@
-import type { Trading } from './env.ts'
+import type { Trading } from '../env.ts'
 import { type Step, changedTrade, messages, stepsOf, tablesOf } from './guards.ts'
 import {
   type Input,
@@ -11,10 +11,10 @@ import {
   tablesFrom,
   upstream,
 } from './solana.ts'
-import { assets, isTicker, usdc, validUnits } from '../src/market/assets.ts'
-import { sameBytes } from '../src/shared/bytes.ts'
-import { type Quote, isAddress } from '../src/trading/contracts.ts'
-import { maxPriorityFee, orderUrl } from '../src/trading/jupiter.ts'
+import { assets, isTicker, usdc, validUnits } from '../../src/market/assets.ts'
+import { sameBytes } from '../../src/shared/bytes.ts'
+import { type Quote, isAddress } from '../../src/trading/contracts.ts'
+import { maxPriorityFee, orderUrl } from '../../src/trading/jupiter.ts'
 import { closedIn } from './regions.ts'
 
 // Decides which orders Wyklo pays the network fee for.

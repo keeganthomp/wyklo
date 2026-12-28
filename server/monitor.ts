@@ -1,8 +1,8 @@
 import { createECDH } from 'node:crypto'
 import { Firestore } from '@google-cloud/firestore'
 import { setVapidDetails } from 'web-push'
-import { alertStore } from './alert-store.ts'
-import { alertMonitor, monitorServer } from './alert-monitor.ts'
+import { alertStore } from './alerts/store.ts'
+import { alertMonitor, monitorServer } from './alerts/monitor.ts'
 
 function start() {
   const {

@@ -1,7 +1,7 @@
-import { dayMs } from '../src/market/timeline.ts'
-import { roomSpending } from '../src/shared/limits.ts'
-import { deadlines } from './allowances.ts'
-import { slowDown } from './room-rules.ts'
+import { dayMs } from '../../src/market/timeline.ts'
+import { roomSpending } from '../../src/shared/limits.ts'
+import { deadlines } from '../shared/allowances.ts'
+import { slowDown } from './rules.ts'
 
 const { serverPerDay, networkPerDay, keptForOpenRooms, perRead, perWrite } = roomSpending
 const retryMs = 60_000

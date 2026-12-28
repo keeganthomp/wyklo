@@ -1,10 +1,10 @@
 import type { Firestore } from '@google-cloud/firestore'
 import { isObject } from '../src/shared/checks.ts'
 import { feedback } from '../src/shared/limits.ts'
-import { isJson, readJson } from '../worker/json.ts'
-import { allowances } from './allowances.ts'
-import { sha256 } from './hash.ts'
-import { slowDown, text } from './room-rules.ts'
+import { isJson, readJson } from './shared/json.ts'
+import { allowances } from './shared/allowances.ts'
+import { sha256 } from './shared/hash.ts'
+import { slowDown, text } from './rooms/rules.ts'
 
 // Firestore's code for a document that is already there.
 const exists = 6

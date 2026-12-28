@@ -1,7 +1,6 @@
-import type { ExecutionContext } from '@cloudflare/workers-types'
-import type { Claims } from './claims.ts'
+import type { Claims } from './trading/claims.ts'
 
-// The wallet that pays network fees for people. Kora holds it, and server/kora.ts reaches it.
+// The wallet that pays network fees for people. Kora holds it, and server/trading/kora.ts reaches it.
 export interface Sponsor {
   wallet: string
   // Whether it can pay right now.
@@ -38,4 +37,7 @@ export interface RuntimeEnv {
   rooms?(body: Record<string, unknown>, network?: string): Promise<unknown>
   trading?: Trading
 }
-export type Lifetime = Pick<ExecutionContext, 'waitUntil'>
+// Work that carries on after the answer, such as saving a receipt.
+export interface Lifetime {
+  waitUntil(task: Promise<unknown>): void
+}

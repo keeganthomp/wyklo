@@ -2,7 +2,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL search_path = pg_catalog;
-\ir ../../server/schema.sql
+\ir ../../server/storage/schema.sql
 
 -- A new IAM login inherits PostgreSQL's PUBLIC privileges.
 REVOKE ALL ON DATABASE :"DBNAME" FROM PUBLIC, :"runtime";

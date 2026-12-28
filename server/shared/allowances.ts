@@ -1,4 +1,4 @@
-import type { Allowance } from '../src/shared/limits.ts'
+import type { Allowance } from '../../src/shared/limits.ts'
 
 // An allowance is kept as the time when everything taken from it is paid off.
 export const payOff = (now: number, paid: number, { everyMs }: Allowance) =>

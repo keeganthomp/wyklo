@@ -6,13 +6,13 @@ import {
   compileTransactionMessage,
   getCompiledTransactionMessageEncoder,
 } from '@solana/transaction-messages'
-import { accountBudget } from '../server/account-spending.ts'
-import { feeWallet } from '../server/kora.ts'
+import { accountBudget } from '../server/trading/account-spending.ts'
+import { feeWallet } from '../server/trading/kora.ts'
 import { assets, usdc } from '../src/market/assets.ts'
 import { dayMs } from '../src/market/timeline.ts'
 import { coveredAccounts } from '../src/shared/limits.ts'
-import { sqlClaims } from '../worker/claims.ts'
-import { trade } from '../worker/trading.ts'
+import { sqlClaims } from '../server/trading/claims.ts'
+import { trade } from '../server/trading/trade.ts'
 import { database } from './db.mjs'
 
 // Orders whose network fee Wyklo pays, up to where Kora signs. infra/kora tests the real one.
