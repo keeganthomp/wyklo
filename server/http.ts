@@ -7,6 +7,7 @@ import { gzip } from 'node:zlib'
 import type { RuntimeEnv, Lifetime } from '../worker/env.ts'
 import type { alertApi } from './alert-api.ts'
 import type { feedbackApi } from './feedback.ts'
+import { accountBudget } from './account-spending.ts'
 import { allowances, deadlines, occupancy, payOff, waitFor } from './allowances.ts'
 import { sha256 } from './hash.ts'
 import type { History } from './market/history.ts'
@@ -149,10 +150,16 @@ export function createAppServer(
   const knowsNetwork = !!(edgeKey || only)
   const hasFeedback = hasRooms && !!feedback && knowsNetwork
   const hasAlerts = hasRooms && !!alerts && knowsNetwork
-  // Rooms charge what they cost to the visitor's network.
+  const budget = accountBudget()
+  // Rooms and covered accounts charge what they cost to the visitor's network.
   const envFor = (network?: string, country?: string): RuntimeEnv => ({
     rooms: rooms && ((body) => rooms(body, network)),
-    trading: trading && { ...trading, country, solPrice: market?.prices.price('SOL') },
+    trading: trading && {
+      ...trading,
+      country,
+      solPrice: market?.prices.price('SOL'),
+      opens: network ? (address, take) => budget.opens(network, address, take) : undefined,
+    },
   })
   const meta =
     (liveTrading ? '' : '<meta name="wyklo-paper-only" content="true">') +

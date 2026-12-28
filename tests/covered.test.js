@@ -6,8 +6,10 @@ import {
   compileTransactionMessage,
   getCompiledTransactionMessageEncoder,
 } from '@solana/transaction-messages'
+import { accountBudget } from '../server/account-spending.ts'
 import { feeWallet } from '../server/kora.ts'
 import { assets, usdc } from '../src/market/assets.ts'
+import { coveredAccounts } from '../src/shared/limits.ts'
 import { sqlClaims } from '../worker/claims.ts'
 import { trade } from '../worker/trading.ts'
 import { database } from './db.mjs'
@@ -114,11 +116,12 @@ function setup(t, { steps = [swap], quote, balance = 1e9, refuses = false, ...ch
       ...body,
     })
   // What the browser sends back once the wallet has signed `after`.
-  async function cover({ cover: { until, seal } }, after = asked, body = {}) {
+  async function cover({ cover: { until, opens, seal } }, after = asked, body = {}) {
     return trade(env, {
       op: 'cover',
       taker: person.address,
       until,
+      opens,
       seal,
       signedTransaction: wire(after, blank, await person.sign(after)),
       ...(after !== asked && { transaction: wire(asked, blank, blank) }),
@@ -165,7 +168,7 @@ test('nothing is offered when Wyklo can’t or won’t pay', async (t) => {
   await assert.rejects(setup(t, { country: 'US' }).order({ symbol: 'NVDA' }), status(451))
 })
 
-test('a deposit is only paid when keeping it would cost more in fees', async (t) => {
+test('past the allowance, a deposit is only paid when keeping it would cost more in fees', async (t) => {
   // About $0.045 to open an account, against 0.1% of the trade.
   const rent = { rentFeeLamports: 754_475 }
   const lamports = 30_000 + 754_475
@@ -187,6 +190,61 @@ test('a deposit is only paid when keeping it would cost more in fees', async (t)
   // Wrapping SOL borrows the same deposit and gives it back.
   const { order } = setup(t, { steps: [open(), swap, pay(wallet, payer)] })
   assert.equal((await order()).cover.lamports, 30_000)
+})
+
+test('the first buy of a token is covered until the allowance runs out, and counts once it is signed', async (t) => {
+  const budget = accountBudget()
+  const opens = (address, take) => budget.opens('home', address, take)
+  const { order, cover, env, calls } = setup(t, {
+    steps: [open(), swap],
+    quote: { rentFeeLamports: 754_475 },
+    opens,
+  })
+  const quote = await order()
+  assert.equal(quote.cover.lamports, 784_475)
+  // Asking for prices uses nothing up.
+  for (let i = 0; i < 20; i++) assert.ok(await order())
+  for (let i = 0; i < coveredAccounts.wallet.burst; i++) assert.ok((await cover(quote)).transaction)
+  assert.equal(await order(), null)
+  assert.deepEqual(await cover(quote), { status: 'Refused' })
+  assert.equal(calls.kora.filter((method) => method === 'signTransaction').length, 5)
+  // A trade that opens nothing is still covered, and so is one that costs more than the deposit.
+  assert.equal((await order({ amount: '46000000' })).cover.opens, false)
+  assert.ok(await setup(t, { opens: env.opens }).order())
+})
+
+test('two accounts in one trade are never covered', async (t) => {
+  const { order } = setup(t, {
+    steps: [open(), open(), swap],
+    quote: { rentFeeLamports: 754_475 },
+    opens: () => true,
+  })
+  assert.equal(await order({ amount: '9000000000' }), null)
+})
+
+test('new wallets don’t get around the network’s share, or new networks around everyone’s', (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const { network, everyone } = coveredAccounts
+  const budget = accountBudget()
+  const spend = (from, tries) =>
+    Array.from({ length: tries }, () => budget.opens(from(), random(), true)).filter(Boolean).length
+  assert.equal(
+    spend(() => 'home', 50),
+    network.burst,
+  )
+  assert.equal(budget.opens('elsewhere', person.address), true)
+  assert.equal(spend(random, 200), everyone.burst - network.burst)
+  assert.equal(budget.opens('elsewhere', person.address), false)
+  now += everyone.everyMs
+  assert.equal(spend(random, 200), 1)
+  // Someone who used up theirs gets one back after a few hours.
+  now += 86_400_000
+  for (let i = 0; i < coveredAccounts.wallet.burst; i++)
+    assert.ok(budget.opens(random(), person.address, true))
+  assert.equal(budget.opens(random(), person.address), false)
+  now += coveredAccounts.wallet.everyMs
+  assert.equal(budget.opens(random(), person.address), true)
 })
 
 test('a trade that reaches the fee wallet in any other way is never offered', async (t) => {
@@ -285,6 +343,9 @@ test('nothing but an offered order is ever signed', async (t) => {
     [{ ...sealed, seal: '0'.repeat(64) }],
     [{ ...sealed, seal: '' }],
     [{ ...sealed, until: sealed.until + 1 }],
+    // Trying to keep it out of the daily allowance.
+    [{ ...sealed, opens: !sealed.opens }],
+    [{ ...sealed, opens: undefined }],
     [{ ...sealed, until: Date.now() - 1 }],
     [sealed, { taker: random() }],
     // Not signed by the wallet it was offered to.

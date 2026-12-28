@@ -1,4 +1,4 @@
-// Every limit on chart rooms, visitor traffic and live limit orders, and the only place to change one.
+// Every limit on chart rooms, visitor traffic, covered accounts and live limit orders, and the only place to change one.
 // The server enforces them. The browser and the help pages read the same numbers.
 
 // What one room holds. A full room forgets its oldest messages and refuses more drawings.
@@ -87,6 +87,17 @@ export const closedAlerts = {
   // Browsers joining, for each network.
   network: { burst: 20, everyMs: 2 * 3_600_000 },
 }
+
+// Token accounts Wyklo opens for people on their first buy of a token, at about 0.0008 SOL each. The
+// server counts them, about 50 a day once the first ones are used up.
+export const coveredAccounts = {
+  // For each wallet, about five a day.
+  wallet: { burst: 5, everyMs: 5 * 3_600_000 },
+  // For each network, about ten a day.
+  network: { burst: 10, everyMs: 2.5 * 3_600_000 },
+  // For each server.
+  everyone: { burst: 30, everyMs: 30 * 60_000 },
+} satisfies Record<string, Allowance>
 
 // Traffic to one server.
 export const traffic = {

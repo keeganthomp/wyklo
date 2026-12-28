@@ -43,7 +43,7 @@ export const legal = [
         'Live trades use real money from your own wallet. Wyklo prepares each order with a price from Jupiter, an exchange service, and nothing is sent until you approve it in your wallet. Check what the wallet shows you first. A trade that has been sent can’t be canceled or undone, by you or by us.',
         `A live limit order works differently. When you approve one, its money leaves your wallet for an account that Jupiter opens for you and that Privy, a wallet company, manages for Jupiter. They hold it, not you or us, until the order fills, you cancel it or it expires after ${limitOrders.days} days. Jupiter decides how and when an order fills, and canceling depends on their services working.`,
         'We are not a broker, an exchange or a wallet. We never hold your money, and never see your recovery phrase or private key. You are responsible for your wallet, for each order you approve and for any tax you owe.',
-        'Wyklo adds no fee of its own. Jupiter’s fee is part of the price you see. Your wallet also pays the network fee and, the first time it holds a token, sometimes a small account cost. When the order ticket says the network fee is on us, Wyklo pays it instead. We may limit or switch off live trading at any time.',
+        'Wyklo adds no fee of its own. Jupiter’s fee is part of the price you see. Your wallet also pays the network fee and, the first time it holds a token, sometimes a small account cost. When the order ticket says the network fee is on us, Wyklo pays both instead. We may limit or switch off live trading at any time.',
       ],
       [
         'Not financial advice',

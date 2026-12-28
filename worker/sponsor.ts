@@ -50,14 +50,15 @@ function accountsLeft(steps: Step[], wallet: string, taker: string): number | un
   return Math.max(0, left)
 }
 
-// Whoever closes a token account keeps the deposit in it. Paying that deposit would pay people to open and
-// close accounts, so it has to be less than what the trade itself costs them in Jupiter's fee.
+// Whoever closes a token account keeps the deposit in it, so paying for one can pay people to open and close
+// accounts. It never does when the trade itself costs them more in Jupiter's fee. Every other account comes out
+// of a daily allowance.
 function worthOpening({ feeBps = 0, rentFeeLamports = 0 }: Quote, dollars: number, solPrice = NaN) {
-  return rentFeeLamports > 0 && (rentFeeLamports * solPrice) / 1e9 < (dollars * feeBps) / 10_000
+  return (rentFeeLamports * solPrice) / 1e9 < (dollars * feeBps) / 10_000
 }
 
-const sealText = async (message: ArrayLike<number>, taker: string, until: number) =>
-  ['cover', await hash(message), taker, until].join()
+const sealText = async (message: ArrayLike<number>, taker: string, until: number, opens: boolean) =>
+  ['cover', await hash(message), taker, until, opens].join()
 
 // Jupiter's order with Wyklo paying the network fee, or null when this one isn't covered. The browser then asks
 // Jupiter itself, and the wallet pays as usual.
@@ -84,25 +85,28 @@ export async function coveredOrder(env: Trading, body: Input) {
   const message = messages.decode(messageBytes)
   const steps = stepsOf(message, await tablesOf([message], tablesFrom(env)))
   const left = accountsLeft(steps, sponsor.wallet, taker)
-  if (left === undefined || (left && !worthOpening(quote, Number(dollars) / 1e6, solPrice))) return null
+  if (left === undefined || left > 1 || (left && !quote.rentFeeLamports)) return null
+  const opens = left > 0 && !worthOpening(quote, Number(dollars) / 1e6, solPrice)
+  if (opens && !env.opens?.(taker)) return null
   const { signatureFeeLamports = NaN, prioritizationFeeLamports = NaN, rentFeeLamports = 0 } = quote
   const lamports = signatureFeeLamports + prioritizationFeeLamports + (left ? rentFeeLamports : 0)
   if (!(lamports <= maxCost)) return null
   const until = Date.now() + sealMs
-  const seal = sponsor.seal(await sealText(messageBytes, taker, until))
-  return { ...quote, cover: { lamports, until, seal } }
+  const seal = sponsor.seal(await sealText(messageBytes, taker, until, opens))
+  return { ...quote, cover: { lamports, until, opens, seal } }
 }
 
 // Add Wyklo's signature to an order the wallet has signed. The browser sends it afterwards, so it knows the
 // transaction's own signature before anything moves.
 export async function coverFee(env: Trading, body: Input) {
   const { sponsor } = env
-  const { taker, signedTransaction, transaction, until, seal } = body
+  const { taker, signedTransaction, transaction, until, opens, seal } = body
   requireInput(sponsor && isAddress(taker) && typeof until === 'number' && typeof seal === 'string')
+  requireInput(typeof opens === 'boolean')
   allow(!env.barred(taker))
   const signed = decode(signedTransaction)
   const asked = transaction === undefined ? signed.messageBytes : decode(transaction).messageBytes
-  requireInput(until > Date.now() && sponsor.sealed(await sealText(asked, taker, until), seal))
+  requireInput(until > Date.now() && sponsor.sealed(await sealText(asked, taker, until, opens), seal))
   await requireSignature(signed, taker)
   if (transaction !== undefined) {
     const [before, after] = [asked, signed.messageBytes].map((bytes) => new Uint8Array(bytes))
@@ -112,6 +116,8 @@ export async function coverFee(env: Trading, body: Input) {
       return { status: 'Changed' }
     }
   }
+  // Someone may have used it up since the offer.
+  if (opens && !env.opens?.(taker, true)) return { status: 'Refused' }
   try {
     const paid = await sponsor.sign(signedTransaction as string, taker)
     // Kora must have added its signature and nothing else.

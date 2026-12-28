@@ -41,6 +41,8 @@ type Fees = Partial<Record<`${'signature' | 'prioritization' | 'rent'}FeeLamport
 interface Cover {
   lamports: number
   until: number
+  // Whether it uses up one of the token accounts Wyklo opens for people.
+  opens: boolean
   seal: string
 }
 export interface Quote extends Fees {

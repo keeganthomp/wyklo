@@ -88,9 +88,9 @@ Wyklo only promises what it can pay. The offer needs Kora to answer and at least
 
 [sponsor.ts](../worker/sponsor.ts) decides what is covered. It has to be worth at least $1, and the fee wallet may only do two things in it: open the token account the trade needs, and get back what wrapping SOL borrowed. A trade that touches the fee wallet in any other way is never offered.
 
-**Opening a token account isn't always covered.** The first time a wallet holds a token, Solana takes a deposit of about 0.0008 SOL. Whoever closes the account keeps it. If Wyklo always paid, people could open and close accounts for profit until the fee wallet was empty. So it only pays when Jupiter's fee on the trade is more than the deposit. Otherwise the person's wallet pays for that order, and Wyklo covers the ones after it.
+**The first buy of a token is covered too, up to a daily limit.** The first time a wallet holds a token, Solana takes a deposit of about 0.0008 SOL. Whoever closes the account keeps it, so people could open and close accounts for profit until the fee wallet was empty. [`coveredAccounts`](../src/shared/limits.ts) allows about five a day for each wallet, ten for each network and 50 for each server, after a slightly larger first day. The [counts](../server/account-spending.ts) are in memory, so a restart begins them again, and an account counts as soon as Wyklo signs for it. Past the limit, Wyklo still pays when Jupiter's fee on the trade is more than the deposit, because then nobody can gain from it. Otherwise the person's wallet pays, as usual. A trade that opens two accounts at once is never covered.
 
-Limit orders and withdrawals are not covered.
+Limit orders and withdrawals are not covered. Jupiter builds the transactions for limit orders, and its API has no way to name who pays.
 
 ## Never twice
 

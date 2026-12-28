@@ -185,7 +185,7 @@ const covered = {
   ...quote,
   signatureFeePayer: base58.decode(payer),
   transaction: Buffer.from([...shared, ...new Uint8Array(128)]).toString('base64'),
-  cover: { lamports: 14_000, until: Date.now() + 60_000, seal: 'sealed' },
+  cover: { lamports: 14_000, until: Date.now() + 60_000, opens: true, seal: 'sealed' },
 }
 // A wallet that signs in second place, and a server that covers fees unless told otherwise.
 async function coveredSetup(t, answers = {}) {
@@ -213,6 +213,7 @@ async function coveredSetup(t, answers = {}) {
       return Response.json({ status: 'Success', signature: base58.decode(paidBy) })
     }
     assert.equal(body.seal, 'sealed')
+    assert.equal(body.opens, true)
     bytes.set(paidBy, shared.length)
     return Response.json({ transaction: bytes.toString('base64') })
   })
