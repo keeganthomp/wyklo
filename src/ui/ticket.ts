@@ -8,7 +8,16 @@ import type { Estimate } from '../trading/orders.ts'
 import type { Trade } from '../rooms/protocol.ts'
 import { assetName, assets, nameParts, type Ticker } from '../market/assets.ts'
 import { fresh, unitsPer, type Market } from '../market/market.ts'
-import { dateTime, money, levelInput, number, price, errorText, shortDate } from '../shared/format.ts'
+import {
+  dateTime,
+  money,
+  levelInput,
+  number,
+  price,
+  errorText,
+  shortDate,
+  val,
+} from '../shared/format.ts'
 import { orderPrefix, read, save, storageKey } from '../shared/storage.ts'
 import {
   type PaperOrder,
@@ -19,6 +28,8 @@ import {
   place,
   settle,
   replaceLimit,
+  limitIssue,
+  suggestLimit,
 } from '../trading/paper.ts'
 import { region } from '../trading/region.ts'
 import { paperDraft } from '../trading/draft.ts'
@@ -27,7 +38,7 @@ import { hasLimits } from '../trading/limit-wallets.ts'
 import { type LimitActions, manageLimit } from './manage-limit.ts'
 import { ticketView, rollAmount, promise } from './ticket-view.ts'
 import { holdingRows, paperHoldings, updateHoldings } from './holdings.ts'
-import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
+import { bindDecimal, decimalText, groupDecimal, ungroupDecimal } from './decimal.ts'
 import { orderKeypad } from './keypad.ts'
 import {
   dialog,
@@ -94,14 +105,15 @@ export function bindTicket(chart: Chart, market: Market) {
   let editing: OpenOrder | undefined
   function edit(order: OpenOrder, target?: string) {
     if (dialog.inert) return
+    const mark = () => fresh(quote(order.symbol))
     if (isLive(order)) {
       if (!live?.limits.has(order)) return
       editing = order
-      return manageLimit(order, target, { ...live.limits, done: notify })
+      return manageLimit(order, target, { ...live.limits, done: notify }, mark)
     }
     if (!paper || !paperLimits.has(order)) return
     editing = order
-    manageLimit(order, target, paperLimits)
+    manageLimit(order, target, paperLimits, mark)
   }
   function syncLayer(s = market.symbol) {
     layer?.reset(paper ? account : { ...empty, orders: openLimits() }, s)
@@ -470,6 +482,8 @@ export function bindTicket(chart: Chart, market: Market) {
     buy = isBuy
     active(buyButton, buy)
     active(sellButton, !buy)
+    // A price that suited the other side doesn't suit this one.
+    if (tradePanel.open && limit) $('limit').value = groupDecimal(restingLimit($('limit').value))
     resetAmount()
     if (tradePanel.open) focusAmount()
   }
@@ -491,8 +505,12 @@ export function bindTicket(chart: Chart, market: Market) {
     if (limit) return prepareLimit(true)
     if (dollars) updateQuote()
   }
-  function marketPrice(s: Ticker) {
-    return quote(s)?.price.toFixed(assets[s].digits) ?? ''
+  // A price that can wait on this side of the market. One that can't gives way to a suggestion.
+  function restingLimit(text = '', symbol = market.symbol) {
+    const mark = quote(symbol)?.price
+    if (!mark || (text && !limitIssue({ symbol, buy, limit: val(ungroupDecimal(text)) }, mark)))
+      return text
+    return suggestLimit(symbol, buy, mark)
   }
   function orderType(value: string, target?: string) {
     limit = value === 'limit'
@@ -500,7 +518,7 @@ export function bindTicket(chart: Chart, market: Market) {
     active($('paperLimit'), limit)
     $('limitLabel').hidden = !limit
     selectField($(limit ? 'limit' : 'amount'), true)
-    if (limit) $('limit').value = groupDecimal(target ?? marketPrice(market.symbol))
+    if (limit) $('limit').value = groupDecimal(target ?? restingLimit())
     refreshTicket()
   }
   on('paperMarket', () => {
@@ -508,7 +526,7 @@ export function bindTicket(chart: Chart, market: Market) {
     focusAmount()
   })
   on('paperLimit', () => {
-    if (!limit) orderType('limit', $('limit').value || undefined)
+    if (!limit) orderType('limit', restingLimit($('limit').value))
     const field = $('limit')
     if (!field.readOnly) field.select()
   })
@@ -534,7 +552,7 @@ export function bindTicket(chart: Chart, market: Market) {
         if (live.face(draft, preview, trouble).disabled) return refreshTicket()
         const order = buildOrder()
         if (limit) {
-          setText($('lockedSide'), buy ? 'Buy at' : 'Sell at')
+          setText($('lockedSide'), `Limit ${buy ? 'buy' : 'sell'} when ${market.symbol} hits`)
           setText($('lockedPrice'), '$' + groupDecimal(decimalText($('limit'))))
           return void live.placeLimit(order)
         }
@@ -858,7 +876,7 @@ export function bindTicket(chart: Chart, market: Market) {
     clearQuote()
     fraction = 0
     $('amount').value = ''
-    $('limit').value = limit ? groupDecimal(marketPrice(s)) : ''
+    $('limit').value = limit ? groupDecimal(restingLimit('', s)) : ''
     showMode(s)
   }
   return {

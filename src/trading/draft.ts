@@ -1,6 +1,6 @@
 import { checkPricePrecision, dollarCents, type Ticker } from '../market/assets.ts'
 import { val, errorText } from '../shared/format.ts'
-import { available, crosses, paperDebit, paperSize, type PaperAccount } from './paper.ts'
+import { available, limitIssue, paperDebit, paperSize, type PaperAccount } from './paper.ts'
 
 interface DraftInput {
   symbol: Ticker
@@ -14,7 +14,7 @@ interface DraftInput {
 const valid = (n: number) => n > 0 && Number.isFinite(n)
 
 // A sale is sized at its limit or reference mark. Its fill price affects
-// proceeds only. A marketable limit fills at the mark, just as in place().
+// proceeds only.
 export function paperDraft(
   account: PaperAccount,
   { symbol, buy, input, limit, mark = NaN, fill, fraction = 0 }: DraftInput,
@@ -24,8 +24,8 @@ export function paperDraft(
   const isLimit = limit !== undefined
   const target = isLimit ? val(limit) : 0
   const price = isLimit ? target : mark
-  const resting = isLimit && !crosses({ buy, limit: target }, mark)
-  const execution = isLimit ? (resting ? target : mark) : (fill ?? mark)
+  const execution = isLimit ? target : (fill ?? mark)
+  const misplaced = isLimit && valid(mark) && limitIssue({ symbol, buy, limit: target }, mark)
   const balance = buy ? funds : valid(price) ? funds * price : NaN
   const preset = fraction !== 0
   const text = preset ? (valid(balance) ? (balance * fraction).toFixed(2) : '') : input
@@ -35,7 +35,6 @@ export function paperDraft(
     fraction,
     mark,
     isLimit,
-    resting,
     quoted: !isLimit && fill !== undefined,
     text,
     balance,
@@ -56,6 +55,8 @@ export function paperDraft(
         : 'No ' + symbol + ' to sell'
   else if (isLimit && !target) draft.error = 'Enter a positive limit price'
   else if (!valid(mark) || !valid(execution)) draft.error = 'Waiting for a fresh price'
+  // Said before an amount is in, since no amount would fix it.
+  else if (misplaced) draft.error = misplaced
   else if (!preset && (!input || Number(input) === 0)) {
     draft.empty = true
     draft.error = 'Enter an amount'

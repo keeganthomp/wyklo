@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { paperDraft } from '../src/trading/draft.ts'
-import { available, newAccount, paperDebit, place } from '../src/trading/paper.ts'
+import { assets } from '../src/market/assets.ts'
+import {
+  available,
+  limitIssue,
+  newAccount,
+  paperDebit,
+  place,
+  suggestLimit,
+} from '../src/trading/paper.ts'
 
 test('new quotes change the expected purchase quantity without resizing a sale', () => {
   const account = newAccount()
@@ -117,21 +125,29 @@ test('incomplete, sub-cent and unpriced requests cannot yield an executable amou
   assert.equal(market('.01', 50).error, '')
 })
 
-test('marketable limits show the same price improvement as the simulated fill', () => {
+test('a limit on the wrong side of the market says where to put it, before any amount', () => {
   const account = newAccount()
   account.funds.SOL = 4
-  for (const buy of [true, false]) {
-    const draft = paperDraft(account, {
-      symbol: 'SOL',
-      buy,
-      input: '100',
-      limit: buy ? '100' : '25',
-      mark: 50,
-    })
-    assert.equal(draft.resting, false)
-    assert.equal(draft.quantity, buy ? 2 : 4)
-    place(account, { symbol: 'SOL', buy, amount: draft.amount, limit: draft.target }, 50)
-    assert.equal(account.history[0].receive, buy ? draft.quantity : draft.quantity * draft.execution)
+  const draft = (buy, limit, input = '') =>
+    paperDraft(account, { symbol: 'SOL', buy, input, limit, mark: 50 })
+  for (const input of ['', '100'])
+    for (const limit of ['50', '50.001', '100'])
+      assert.equal(draft(true, limit, input).error, 'Set a price below $50.000')
+  for (const limit of ['50', '49.999', '25'])
+    assert.equal(draft(false, limit).error, 'Set a price above $50.000')
+  assert.equal(draft(true, '49.999', '100').error, '')
+  assert.equal(draft(false, '50.001', '100').error, '')
+})
+
+test('a suggested limit can always wait on its side of the market', () => {
+  for (const symbol of Object.keys(assets)) {
+    // A price each market can show, from just above its smallest step to a large one.
+    for (const mark of [2000 / 10 ** assets[symbol].digits, 1.005, 100.4, 48546.7])
+      for (const buy of [true, false]) {
+        const limit = Number(suggestLimit(symbol, buy, mark))
+        assert.equal(limitIssue({ symbol, buy, limit }, mark), '')
+        assert.ok(Math.abs(limit / mark - 1) < 0.016, `${symbol} ${mark} ${limit}`)
+      }
   }
 })
 

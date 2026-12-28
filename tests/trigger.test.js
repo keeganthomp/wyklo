@@ -433,7 +433,7 @@ test('a limit only moves to a price the market has not reached', async (t) => {
     'GET /orders/history': pages({ active: [row], past: [] }),
   })
   await limits.show(steps)
-  await assert.rejects(limits.move(limits.orders[0], 61), /below market/)
+  await assert.rejects(limits.move(limits.orders[0], 61), /Set a price below \$60/)
   assert.equal(count('PATCH /orders/price'), 0)
   await limits.move(limits.orders[0], 55)
   assert.equal(limits.orders[0].limit, 55)

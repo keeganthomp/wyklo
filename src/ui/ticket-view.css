@@ -44,7 +44,7 @@
 #tradePanel[data-placing] :is(#limitLabel, #lockedLimit) {
   transform: translateY(var(--limit-middle));
 }
-/* The price can't be edited once it is up for approval, so the field turns into a plain, larger number. */
+/* The price can't be edited once it is up for approval, so the field turns into a plain sentence. */
 #orderTotal {
   position: relative;
 }
@@ -54,14 +54,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   margin: 0;
-  font-size: 24px;
-  letter-spacing: -0.02em;
+  font-size: var(--lead);
   white-space: nowrap;
   color: var(--gray);
   opacity: 0;
-  scale: 0.85;
+  scale: 0.96;
   visibility: hidden;
 }
 #lockedLimit strong {

@@ -1,7 +1,7 @@
 import { checkPricePrecision } from '../market/assets.ts'
 import { dateTime, errorText, money, price, quantity, size, val } from '../shared/format.ts'
 import type { LimitOrder } from '../trading/contracts.ts'
-import type { PaperOrder } from '../trading/paper.ts'
+import { limitIssue, type PaperOrder } from '../trading/paper.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
 import { hasKeyboard, $, on, setText } from './dom.ts'
 import { close, confirmAction, dialog, modal } from './dialogs.ts'
@@ -24,6 +24,7 @@ export function manageLimit<T extends PaperOrder & Partial<LimitOrder>>(
   order: T,
   draft: string | undefined,
   { has, move, cancel, done }: LimitActions<T>,
+  market: () => number | undefined,
 ) {
   const { symbol, buy, amount, limit, expires, state } = order
   const side = buy ? 'Buy' : 'Sell'
@@ -94,14 +95,17 @@ export function manageLimit<T extends PaperOrder & Partial<LimitOrder>>(
     input.value = groupDecimal(value)
     function update() {
       const target = val(decimalText(input))
-      action.disabled = !target || target === limit
+      const mark = market()
+      const issue =
+        target && target !== limit && mark ? limitIssue({ symbol, buy, limit: target }, mark) : ''
+      action.disabled = !target || target === limit || !!issue
       setText($('limitNote'), '')
       setText(
         $('limitGets'),
         target ? '≈ ' + (buy ? size(symbol, amount / target) : money(amount * target)) : '',
       )
-      // The field starts on the price the order has, so the button is where a new one is compared to it.
-      setText(action, action.disabled ? 'Update limit' : 'Update from ' + current)
+      // The button says what to do next, so nothing moves while someone types.
+      setText(action, issue || (action.disabled ? 'Update limit' : 'Update from ' + current))
     }
     bindDecimal(input, update)
     update()

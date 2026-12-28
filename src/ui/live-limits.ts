@@ -1,5 +1,5 @@
 import type { LimitOrder, Order } from '../trading/contracts.ts'
-import { crosses } from '../trading/paper.ts'
+import { limitIssue } from '../trading/paper.ts'
 import type { Ticker } from '../market/assets.ts'
 import {
   type Ended,
@@ -10,7 +10,7 @@ import {
 } from '../trading/trigger.ts'
 import type { Connection, Taker } from '../trading/wallet.ts'
 import { limitOrders } from '../shared/limits.ts'
-import { money, price } from '../shared/format.ts'
+import { money } from '../shared/format.ts'
 import { rememberLimits } from '../trading/limit-wallets.ts'
 import { Stopped } from '../trading/attempt.ts'
 import type { Draft } from './ticket-view.ts'
@@ -18,8 +18,7 @@ import type { Draft } from './ticket-view.ts'
 const checkMs = 8000
 
 // Why Jupiter wouldn't take this limit, before anyone is asked to approve it.
-export function limitProblem({ symbol, buy, mark, resting, amount }: Draft, lamports: string) {
-  if (!resting) return `Set a price ${buy ? 'below' : 'above'} ${price(symbol, mark)}`
+export function limitProblem({ buy, mark, amount }: Draft, lamports: string) {
   if ((buy ? amount : amount * mark) < limitOrders.dollars)
     return `Limit orders start at ${money(limitOrders.dollars, 0)}`
   if (Number(lamports) < limitOrders.lamports)
@@ -139,8 +138,8 @@ export function liveLimits({ connection, shares, mark, changed, ended, returned 
     async move(order: LimitOrder, limit: number) {
       const market = mark(order.symbol)
       if (market === undefined) throw Error('Waiting for a fresh price.')
-      if (crosses({ buy: order.buy, limit }, market))
-        throw Error(order.buy ? 'Choose a price below market.' : 'Choose a price above market.')
+      const issue = limitIssue({ ...order, limit }, market)
+      if (issue) throw Error(issue)
       await required().move(order, limit)
       if (book)
         set({ ...book, orders: book.orders.map((o) => (o.id === order.id ? { ...o, limit } : o)) })
