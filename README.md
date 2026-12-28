@@ -41,8 +41,7 @@ Never set `LIVE_TRADING=true` to test. It sends real orders to mainnet.
 | Folder                           | Holds                                                                                                    |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | [src](src)                       | The browser app and homepage                                                                             |
-| [server](server)                 | Prices, candles and chart rooms, on Node                                                                 |
-| [worker](worker)                 | Request handling, shared by the Node server and a Cloudflare Worker build                                |
+| [server](server)                 | Prices, candles, chart rooms, alerts and live trading, on Node                                           |
 | [programs/vault](programs/vault) | The trading vault, a Solana program in Lean                                                              |
 | [infra](infra)                   | [Google Cloud](infra/gcp/README.md) and [Kora](infra/kora/README.md), which pays network fees for people |
 

@@ -7,9 +7,16 @@ import type {
   Transaction,
   WriteBatch,
 } from '@google-cloud/firestore'
-import { isTicker } from '../src/market/assets.ts'
-import { roomRates, roomSize, roomTime, type Allowance } from '../src/shared/limits.ts'
-import { type Board, type Cursor, type Update, isViewport, point, shape } from '../src/rooms/protocol.ts'
+import { isTicker } from '../../src/market/assets.ts'
+import { roomRates, roomSize, roomTime, type Allowance } from '../../src/shared/limits.ts'
+import {
+  type Board,
+  type Cursor,
+  type Update,
+  isViewport,
+  point,
+  shape,
+} from '../../src/rooms/protocol.ts'
 import {
   chartChanged,
   check,
@@ -33,11 +40,11 @@ import {
   validId,
   view,
   type Input,
-} from './room-rules.ts'
-import { atomic, isConflict } from './atomic.ts'
-import { deadlines, payOff, waitFor } from './allowances.ts'
-import { roomBudget } from './room-spending.ts'
-import { sha256 } from './hash.ts'
+} from './rules.ts'
+import { atomic, isConflict } from '../storage/atomic.ts'
+import { deadlines, payOff, waitFor } from '../shared/allowances.ts'
+import { roomBudget } from './spending.ts'
+import { sha256 } from '../shared/hash.ts'
 
 const roomChanged = 'Room changed. Try again.'
 

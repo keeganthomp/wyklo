@@ -39,7 +39,7 @@ Five paired runs alternated build order. Each used a fresh page, one cold 5m sel
 
 Prefetch moves work into the hover period. A direct cold click still waits for history. The cached batches made no additional history requests. Their p95 times were similar across builds. A separate 390 × 844 viewport test at 1× measured 18.1 ms p95 for the new build. This is a responsive rendering check using programmatic button clicks, without physical touch hardware.
 
-Run `npm run build`, then `node scripts/bench-browser.mjs`. To compare a saved version, run `node scripts/bench-browser.mjs /path/to/baseline.mjs 4181` with a copy of its built `dist/server/index.js`. Open each printed URL in the foreground. The app records `market-paint` when chart commands have been submitted. The harness also samples the next animation callback. Physical screen presentation can occur later.
+Run `npm run build`, then `node scripts/bench-browser.mjs`. To compare a saved version, run `node scripts/bench-browser.mjs /path/to/baseline.mjs 4181` with a copy of its built `dist/app.mjs`. Open each printed URL in the foreground. The app records `market-paint` when chart commands have been submitted. The harness also samples the next animation callback. Physical screen presentation can occur later.
 
 ## Returning to a chart
 

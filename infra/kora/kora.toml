@@ -1,7 +1,7 @@
 # Kora pays network fees for trades and nothing else, from a vault or from someone's own wallet.
 #
 # It is the last check. Wyklo's server decides who gets a free transaction: sponsor.ts here for vaults, and
-# worker/sponsor.ts for wallets. Whatever gets past them, one transaction can cost no more than these limits.
+# server/trading/sponsor.ts for wallets. Whatever gets past them, one transaction can cost no more than these limits.
 
 [kora]
 rate_limit = 50

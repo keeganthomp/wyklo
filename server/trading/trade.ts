@@ -1,17 +1,17 @@
 import { getProgramDerivedAddress, address } from '@solana/addresses'
 import { getSignatureFromTransaction } from '@solana/transactions'
-import type { Trading, Lifetime } from './env.ts'
+import type { Trading, Lifetime } from '../env.ts'
 import {
   type Balances,
   type OrderState,
   type Receipt,
   type Result,
   isAddress,
-} from '../src/trading/contracts.ts'
-import { assets, usdc, isTicker, symbols, type Currency } from '../src/market/assets.ts'
+} from '../../src/trading/contracts.ts'
+import { assets, usdc, isTicker, symbols, type Currency } from '../../src/market/assets.ts'
 import { closedIn } from './regions.ts'
 import { changedTrade } from './guards.ts'
-import { fromBase64 } from '../src/shared/bytes.ts'
+import { fromBase64 } from '../../src/shared/bytes.ts'
 import {
   type Input,
   type Reply,

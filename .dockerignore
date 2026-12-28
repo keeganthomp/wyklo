@@ -13,7 +13,6 @@
 !public/*.txt
 !public/*.woff2
 !server/**/*.ts
-!worker/*.ts
 !src/**/*.ts
 !src/**/*.css
 !src/index.html

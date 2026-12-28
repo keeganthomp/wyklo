@@ -1,4 +1,4 @@
-import { assets, nameParts, symbols } from '../src/market/assets.ts'
+import { assets, nameParts, symbols } from '../../src/market/assets.ts'
 
 const unitedStates = ['US', 'AS', 'GU', 'MP', 'PR', 'UM', 'VI']
 const europe =

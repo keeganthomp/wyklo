@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import { Pool } from 'pg'
-import { postgres } from '../server/postgres.ts'
-import { sqlClaims } from '../worker/claims.ts'
+import { postgres } from '../server/storage/postgres.ts'
+import { sqlClaims } from '../server/trading/claims.ts'
 
 const connectionString = process.env.WYKLO_TEST_DATABASE_URL
 const uuid = () => crypto.randomUUID()

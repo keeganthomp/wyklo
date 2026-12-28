@@ -1,8 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { dayMs } from '../src/market/timeline.ts'
-import { isAddress } from '../src/trading/contracts.ts'
-import type { Sponsor } from '../worker/env.ts'
-import { rpc, upstream } from '../worker/solana.ts'
+import { dayMs } from '../../src/market/timeline.ts'
+import { isAddress } from '../../src/trading/contracts.ts'
+import type { Sponsor } from '../env.ts'
+import { rpc, upstream } from './solana.ts'
 
 // Kora holds the wallet that pays network fees, and signs for it. See infra/kora.
 

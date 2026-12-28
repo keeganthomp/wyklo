@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { relay, relayedRooms } from '../server/relay.ts'
-import { relayedOnly } from '../server/room-rules.ts'
+import { relay, relayedRooms } from '../server/rooms/relay.ts'
+import { relayedOnly } from '../server/rooms/rules.ts'
 import { roomRelay } from '../src/shared/limits.ts'
 
 const key = JSON.stringify({

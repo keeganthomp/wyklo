@@ -1,6 +1,6 @@
 # Wyklo on Google Cloud
 
-Deploy one region per environment, with a dedicated project and database. Start privately in Paper. Choose one path per service. The Firestore release workflow and the Cloud SQL Terraform stack must never manage the same service. Neither migrates existing D1 data.
+Deploy one region per environment, with a dedicated project and database. Start privately in Paper. Choose one path per service. The Firestore release workflow and the Cloud SQL Terraform stack must never manage the same service.
 
 ## Paper with Firestore and chart rooms
 
@@ -154,6 +154,6 @@ Verify authenticated `/app` externally. Reserve `/healthz` for the container pro
 2. Before Live, enable `high_availability` and test regional failover, restore and recovery. Schedule the tier change for a maintenance window. Set `alert_email` and verify the channel. Create the Secret Manager secret `wyklo-jupiter-api-key` outside Terraform and add its numeric version for `JUPITER_API_KEY` to `secret_versions`. Live reads balances and transactions through the same Helius key as the charts. No secret payload belongs in state. Rotate by updating the version, verifying the new revision and retiring the old version after rollback is no longer needed.
 3. Review provider terms, quotas, wallet validation and recovery with inert fixtures. The edge limits anonymous traffic by IP. It does not authenticate users. Confirm the old order path is drained before explicitly setting `live_trading = true`. Cloud Run starts with Paper selected even when Live is available.
 
-**One authoritative order ledger.** An empty database is a fresh install. Do not run independent live writers against D1 and PostgreSQL or split traffic across incompatible modes. For a migration, stop new dispatch, drain requests, reconcile unknown receipts, copy and verify all intent hashes, timestamps and signatures, then switch one writer. Browser locks and recovery records are origin-specific. Never retry an uncertain fill automatically.
+**One authoritative order ledger.** An empty database is a fresh install. Do not run independent live writers against Firestore and PostgreSQL or split traffic across incompatible modes. For a migration, stop new dispatch, drain requests, reconcile unknown receipts, copy and verify all intent hashes, timestamps and signatures, then switch one writer. Browser locks and recovery records are origin-specific. Never retry an uncertain fill automatically.
 
 Roll back a compatible image against the same current database. Retain prior hashed assets for existing tabs or require a safe reload before rollout. A database restore can lose recent claims. Reconcile first. Disabling Live blocks status and cancellation routes and does not cancel existing triggers. Maintain a separate verified recovery and cancellation path. For suspected credential exposure, stop new submissions, rotate affected credentials and review restricted audit logs.

@@ -12,7 +12,6 @@ dist/
 *.log
 *.sqlite*
 *.db
-.wrangler/
 coverage/
 *keypair*.json
 id.json

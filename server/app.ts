@@ -2,8 +2,8 @@ import { fromBase64 } from '../src/shared/bytes.ts'
 import { isObject } from '../src/shared/checks.ts'
 import { chartAddress, missingPage } from '../src/shared/hosts.ts'
 import type { RuntimeEnv, Lifetime } from './env.ts'
-import { isJson, readJson } from './json.ts'
-import { trade } from './trading.ts'
+import { isJson, readJson } from './shared/json.ts'
+import { trade } from './trading/trade.ts'
 
 declare const __FILES__: Record<string, [string, string]>
 const files = __FILES__

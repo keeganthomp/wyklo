@@ -13,7 +13,7 @@ export async function connect(projectId = 'demo-wyklo-test') {
 const market = { symbol: 'SOL', frame: '15m' }
 // Rooms are random, so test files can share one emulator.
 export async function rooms(t) {
-  const { firestoreRooms } = await import('../server/firestore.ts')
+  const { firestoreRooms } = await import('../server/rooms/store.ts')
   const db = await connect()
   t.after(() => db.terminate())
   const handle = firestoreRooms(db)

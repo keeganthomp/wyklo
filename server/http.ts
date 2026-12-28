@@ -4,12 +4,12 @@ import { Readable } from 'node:stream'
 import { setTimeout as wait } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
-import type { RuntimeEnv, Lifetime } from '../worker/env.ts'
-import type { alertApi } from './alert-api.ts'
+import type { RuntimeEnv, Lifetime } from './env.ts'
+import type { alertApi } from './alerts/api.ts'
 import type { feedbackApi } from './feedback.ts'
-import { accountBudget } from './account-spending.ts'
-import { allowances, deadlines, occupancy, payOff, waitFor } from './allowances.ts'
-import { sha256 } from './hash.ts'
+import { accountBudget } from './trading/account-spending.ts'
+import { allowances, deadlines, occupancy, payOff, waitFor } from './shared/allowances.ts'
+import { sha256 } from './shared/hash.ts'
 import type { History } from './market/history.ts'
 import { marketRoutes, type MarketData } from './market/routes.ts'
 import { drawHome, marketQuote } from './market/page.ts'
@@ -96,7 +96,7 @@ function acceptsGzip(value = '') {
 }
 
 export function createAppServer(
-  worker: App,
+  app: App,
   env: RuntimeEnv,
   {
     edgeKey,
@@ -124,7 +124,7 @@ export function createAppServer(
   const serveMarket = market && marketRoutes(market)
   const cards =
     market &&
-    previews(market, (path) => worker.fetch(new Request(siteOrigin + path), {}, { waitUntil: () => {} }))
+    previews(market, (path) => app.fetch(new Request(siteOrigin + path), {}, { waitUntil: () => {} }))
   const edge = edgeKey ? sha256(edgeKey) : undefined
   // The page still stands without its figures, so never hold it up for a slow provider.
   async function quote(path: string) {
@@ -313,7 +313,7 @@ export function createAppServer(
           : note
             ? await feedback!(request, network!)
             : await ((read && cards?.picture(path, network)) ||
-                worker.fetch(request, envFor(network, country), ctx))
+                app.fetch(request, envFor(network, country), ctx))
       } finally {
         while (tasks.length) await Promise.all(tasks.splice(0))
       }

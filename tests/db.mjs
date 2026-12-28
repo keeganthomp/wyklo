@@ -1,9 +1,14 @@
-// Run the same statements and migrations as the Worker, against in-memory SQLite.
+// Run the server's own statements and tables against in-memory SQLite, which has no schemas.
 import { DatabaseSync } from 'node:sqlite'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
+
+const schema = readFileSync(new URL('../server/storage/schema.sql', import.meta.url), 'utf8')
+  .replace(/^CREATE SCHEMA .*$/m, '')
+  .replaceAll('wyklo.', '')
+
 export function database() {
   const db = new DatabaseSync(':memory:')
-  for (const file of readdirSync('drizzle').sort()) db.exec(readFileSync('drizzle/' + file, 'utf8'))
+  db.exec(schema)
   return {
     prepare(sql) {
       const stmt = db.prepare(sql)

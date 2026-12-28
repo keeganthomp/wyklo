@@ -6,9 +6,9 @@ import {
   compressTransactionMessageUsingAddressLookupTables,
   getCompiledTransactionMessageEncoder,
 } from '@solana/transaction-messages'
-import { changedTrade } from '../worker/guards.ts'
-import { trade } from '../worker/trading.ts'
-import { sqlClaims } from '../worker/claims.ts'
+import { changedTrade } from '../server/trading/guards.ts'
+import { trade } from '../server/trading/trade.ts'
+import { sqlClaims } from '../server/trading/claims.ts'
 import { assets, usdc } from '../src/market/assets.ts'
 import { database } from './db.mjs'
 

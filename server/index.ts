@@ -1,15 +1,15 @@
 import type { Server } from 'node:http'
-import { firestoreRooms } from './firestore.ts'
-import { paperRooms } from './room-access.ts'
-import { relay, relayedRooms } from './relay.ts'
-import worker from '../worker/index.ts'
+import { firestoreRooms } from './rooms/store.ts'
+import { paperRooms } from './rooms/access.ts'
+import { relay, relayedRooms } from './rooms/relay.ts'
+import app from './app.ts'
 import { createAppServer } from './http.ts'
-import { postgres } from './postgres.ts'
-import { feeWallet } from './kora.ts'
-import { firestoreClaims } from './claims.ts'
-import { sanctions } from './sanctions.ts'
-import { sqlClaims } from '../worker/claims.ts'
-import { alertApi } from './alert-api.ts'
+import { postgres } from './storage/postgres.ts'
+import { feeWallet } from './trading/kora.ts'
+import { firestoreClaims } from './trading/firestore-claims.ts'
+import { sanctions } from './trading/sanctions.ts'
+import { sqlClaims } from './trading/claims.ts'
+import { alertApi } from './alerts/api.ts'
 import { feedbackApi, feedbackStore } from './feedback.ts'
 import { marketData } from './market/index.ts'
 import { sharedCharts, type SharedCharts } from './market/shared.ts'
@@ -74,7 +74,7 @@ async function start() {
     const key = process.env.ALERTS_PUBLIC_KEY
     const alerts = key
       ? alertApi(key, async () => {
-          const { alertStore } = await import('./alert-store.ts')
+          const { alertStore } = await import('./alerts/store.ts')
           return alertStore(await database())
         })
       : undefined
@@ -91,7 +91,7 @@ async function start() {
         }
       : undefined
     const server = createAppServer(
-      worker,
+      app,
       { rooms, trading },
       { alerts, feedback, market, edgeKey, network: emulator && 'local' },
     )
@@ -141,7 +141,7 @@ async function start() {
         HELIUS_API_KEY,
       }
     : undefined
-  const server = createAppServer(worker, { trading }, { market: openMarket() })
+  const server = createAppServer(app, { trading }, { market: openMarket() })
   server.listen(Number(PORT || 8080), '0.0.0.0')
   process.once('SIGTERM', () => {
     endStreams(server)

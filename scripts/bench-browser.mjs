@@ -1,4 +1,4 @@
-// Run after npm run build. Optionally pass a previously built Wyklo Worker and port.
+// Run after npm run build. Optionally pass a previously built app and port.
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -6,9 +6,9 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
 const pan = process.argv[2] === '--pan'
-const worker = pan
+const app = pan
   ? null
-  : (await import(pathToFileURL(resolve(process.argv[2] || 'dist/server/index.js')))).default
+  : (await import(pathToFileURL(resolve(process.argv[2] || 'dist/app.mjs')))).default
 const comparison =
   pan && (await readFile(resolve(process.argv[3], 'dist/lightweight-charts.standalone.production.js')))
 const template = pan && (await readFile('tests/pan.html'))
@@ -44,7 +44,7 @@ createServer(async (req, res) => {
   }
   if (url.pathname !== '/app' && !/^\/[\w-]+\.(js|css|woff2|svg|png)$/.test(url.pathname))
     return res.writeHead(404).end()
-  const page = await worker.fetch(new Request(url))
+  const page = await app.fetch(new Request(url))
   res.writeHead(page.status, { 'content-type': page.headers.get('content-type') })
   if (url.pathname !== '/app') return res.end(new Uint8Array(await page.arrayBuffer()))
   const html = (await page.text()).replace(/<link rel="preconnect"[^>]+>/g, '')

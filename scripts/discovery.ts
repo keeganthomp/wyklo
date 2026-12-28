@@ -206,7 +206,7 @@ const dot = `M${end.map((at) => at.toFixed(1)).join(' ')}h0`
 const missing = `<svg class="drawing" viewBox="0 60 600 300" preserveAspectRatio="none" aria-hidden="true"><path d="${unknown}" stroke-dasharray="0.1 8"/><path d="${known}"/><path class="ring" d="${dot}"/><path class="hole" d="${dot}"/></svg><h1>Nothing<br>to chart.</h1><div class="intro"><p>This page doesn’t exist, or it has moved.</p><div class="actions"><a class="start" href="/app">Open charts</a><a class="source" href="/">Go home</a></div></div>`
 
 // Browsers, Cloudflare and link previews keep images by address, so a new drawing needs a new one. Cloudflare
-// ignores anything after a question mark, so the version goes in the name. The worker takes it off again.
+// ignores anything after a question mark, so the version goes in the name. The server takes it off again.
 const versioned = (name: string, image: string | Buffer) =>
   name.replace('.', '.' + createHash('sha256').update(image).digest('hex').slice(0, 8) + '.')
 

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { checkSpace, displayName, message, stroke } from '../server/room-rules.ts'
-import { roomBudget } from '../server/room-spending.ts'
+import { checkSpace, displayName, message, stroke } from '../server/rooms/rules.ts'
+import { roomBudget } from '../server/rooms/spending.ts'
 import { roomDrawings, roomSize, roomSpending, roomText, roomTime } from '../src/shared/limits.ts'
 
 const throttled = (error) => error instanceof Response && error.status === 429

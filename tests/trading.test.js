@@ -2,11 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getProgramDerivedAddress } from '@solana/addresses'
 import { getBase58Decoder, getBase58Encoder } from '@solana/codecs-strings'
-import { trade } from '../worker/trading.ts'
-import { sqlClaims } from '../worker/claims.ts'
-import { sanctions } from '../server/sanctions.ts'
+import { trade } from '../server/trading/trade.ts'
+import { sqlClaims } from '../server/trading/claims.ts'
+import { sanctions } from '../server/trading/sanctions.ts'
 import { assets, listed, nameParts, symbols } from '../src/market/assets.ts'
-import { closedIn } from '../worker/regions.ts'
+import { closedIn } from '../server/trading/regions.ts'
 import { database } from './db.mjs'
 import { emptyMessage } from './transaction.mjs'
 import { balancesAfter, positions, updateBasis } from '../src/trading/positions.ts'
@@ -295,7 +295,7 @@ test('distinct deliberate orders can proceed after cooldown, but original IDs ar
   assert.equal(await claims.claim(entry(1), 999999), false)
 })
 
-test('a disconnected client leaves the worker saving its receipt without storing signed bytes', async (t) => {
+test('a disconnected client leaves the server saving its receipt without storing signed bytes', async (t) => {
   const env = trading()
   const { body, signature } = await single()
   const queued = []

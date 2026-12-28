@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomBytes, randomUUID as uuid } from 'node:crypto'
 import { test } from 'node:test'
 import { roomRates } from '../src/shared/limits.ts'
-import { signedRooms, paperRooms } from '../server/room-access.ts'
+import { signedRooms, paperRooms } from '../server/rooms/access.ts'
 
 const code = () => randomBytes(32).toString('base64url')
 const network = '192.0.2.1'

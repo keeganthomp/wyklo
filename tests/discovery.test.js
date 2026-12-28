@@ -23,9 +23,9 @@ const files = {
 }
 discover(files, 'home.css', origin)
 globalThis.__FILES__ = files
-const { default: worker } = await import('../worker/index.ts')
+const { default: app } = await import('../server/app.ts')
 delete globalThis.__FILES__
-const get = (path) => worker.fetch(new Request(origin + path), {})
+const get = (path) => app.fetch(new Request(origin + path), {})
 
 test('a bundled font decodes once and each request gets independent bytes', async (t) => {
   const decode = t.mock.method(globalThis, 'atob')

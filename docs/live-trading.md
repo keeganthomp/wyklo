@@ -52,14 +52,14 @@ If Wyklo is down, try [jup.ag/limit](https://jup.ag/limit) with the same wallet.
 
 Each market trades the same way, whichever Solana token program made its token. Two facts are handled once each, so nothing else has to know:
 
-- **Where a wallet holds it.** The account's address depends on the token's program. [trading.ts](../worker/trading.ts) works it out from [assets.ts](../src/market/assets.ts), and still reads every balance in one request.
+- **Where a wallet holds it.** The account's address depends on the token's program. [trading.ts](../server/trading/trade.ts) works it out from [assets.ts](../src/market/assets.ts), and still reads every balance in one request.
 - **How many shares it is.** A stock token counts as slightly more than one share, and the number changes with dividends and splits. Orders, balances and receipts travel in whole base units. `unitsPer` in [market.ts](../src/market/market.ts) turns them into shares to show, with the count the [server reads](../server/market/shares.ts) from the token itself. Until that count arrives, a stock can't be ordered.
 
 Tokens that charge a fee on transfers aren't listed.
 
 ## Where stocks can trade
 
-Issuers don't offer their stock tokens in every country, and none in this list offers them to US persons. [regions.ts](../worker/regions.ts) holds each issuer's countries. The server reads the visitor's country from Cloudflare, tells the ticket which markets are closed, and refuses an order for one with a 451. It keeps no record of the country. A stock stays closed when the country is unknown, so a server without Cloudflare in front never trades stocks live.
+Issuers don't offer their stock tokens in every country, and none in this list offers them to US persons. [regions.ts](../server/trading/regions.ts) holds each issuer's countries. The server reads the visitor's country from Cloudflare, tells the ticket which markets are closed, and refuses an order for one with a 451. It keeps no record of the country. A stock stays closed when the country is unknown, so a server without Cloudflare in front never trades stocks live.
 
 On a closed market the ticket reads **Paper only**, and in Live it offers **Switch to Paper**. Wyklo never changes the mode by itself. Elsewhere, the order details say that the token tracks the share price and isn't for US persons.
 
@@ -93,23 +93,23 @@ A server started with `COVER_NETWORK_FEES=true` pays the network fee for market 
 
 Wyklo only promises what it can pay. The offer needs Kora to answer and at least 0.01 SOL in the fee wallet. When either is missing, or an order isn't covered, the browser asks Jupiter itself and the person's wallet pays as usual. If Kora refuses after the wallet signed, nothing is sent and the next try is an ordinary order.
 
-[sponsor.ts](../worker/sponsor.ts) decides what is covered. It has to be worth at least $1, and the fee wallet may only do two things in it: open the token account the trade needs, and get back what wrapping SOL borrowed. A trade that touches the fee wallet in any other way is never offered.
+[sponsor.ts](../server/trading/sponsor.ts) decides what is covered. It has to be worth at least $1, and the fee wallet may only do two things in it: open the token account the trade needs, and get back what wrapping SOL borrowed. A trade that touches the fee wallet in any other way is never offered.
 
-**The first buy of a token is covered too, up to a daily limit.** The first time a wallet holds a token, Solana takes a deposit of about 0.0008 SOL. Whoever closes the account keeps it, so people could open and close accounts for profit until the fee wallet was empty. [`coveredAccounts`](../src/shared/limits.ts) allows about five a day for each wallet, ten for each network and 50 for each server, after a slightly larger first day. The [counts](../server/account-spending.ts) are in memory, so a restart begins them again, and an account counts as soon as Wyklo signs for it. Past the limit, Wyklo still pays when Jupiter's fee on the trade is more than the deposit, because then nobody can gain from it. Otherwise the person's wallet pays, as usual. A trade that opens two accounts at once is never covered.
+**The first buy of a token is covered too, up to a daily limit.** The first time a wallet holds a token, Solana takes a deposit of about 0.0008 SOL. Whoever closes the account keeps it, so people could open and close accounts for profit until the fee wallet was empty. [`coveredAccounts`](../src/shared/limits.ts) allows about five a day for each wallet, ten for each network and 50 for each server, after a slightly larger first day. The [counts](../server/trading/account-spending.ts) are in memory, so a restart begins them again, and an account counts as soon as Wyklo signs for it. Past the limit, Wyklo still pays when Jupiter's fee on the trade is more than the deposit, because then nobody can gain from it. Otherwise the person's wallet pays, as usual. A trade that opens two accounts at once is never covered.
 
 Limit orders are not covered because Jupiter builds their transactions, and its API has no way to name who pays.
 
 ## Never twice
 
 1. The browser locks the wallet across tabs and records the order before sending it: an opaque ID, the time and the public signature, never the signed bytes.
-2. The server checks the wallet's signature on the exact message, then claims the order in one atomic write. The intent, Jupiter's request and the message can each be claimed once, so only one copy is ever sent. [Firestore](../server/claims.ts) and [SQL](../worker/claims.ts) keep the same promise. A claim holds hashes, times and the public signature, for seven days.
+2. The server checks the wallet's signature on the exact message, then claims the order in one atomic write. The intent, Jupiter's request and the message can each be claimed once, so only one copy is ever sent. [Firestore](../server/trading/firestore-claims.ts) and [SQL](../server/trading/claims.ts) keep the same promise. A claim holds hashes, times and the public signature, for seven days.
 3. The same wallet, market, side and amount can't be ordered again until the first one ends, or for three minutes if nobody knows how it ended. This can also stop someone who meant to repeat an order that quickly.
 
 Wyklo relies on Jupiter to build the transaction and on the wallet to show what it does.
 
 ## Wallets that add their own checks
 
-Some wallets change a transaction before signing it. Phantom adds [Lighthouse](https://github.com/Jac0xb/lighthouse) checks, which stop the trade if more would leave the wallet than it showed, and [may use a newer blockhash](https://docs.phantom.com/recipes/transactions/send-solana-v1-transaction). The browser then sends the server both versions. [guards.ts](../worker/guards.ts) accepts the signed one only if:
+Some wallets change a transaction before signing it. Phantom adds [Lighthouse](https://github.com/Jac0xb/lighthouse) checks, which stop the trade if more would leave the wallet than it showed, and [may use a newer blockhash](https://docs.phantom.com/recipes/transactions/send-solana-v1-transaction). The browser then sends the server both versions. [guards.ts](../server/trading/guards.ts) accepts the signed one only if:
 
 - every step of the trade is still there, byte for byte and in the same order, with the same accounts
 - anything added is a Lighthouse check
@@ -122,7 +122,7 @@ Jupiter's `/execute` only takes the exact transaction it made. So the server sen
 
 ## Who can't trade
 
-Wallets on the US Treasury's sanctions list can't read balances or place orders, which Jupiter's [API license](https://developers.jup.ag/docs/legal/sdk-api-license-agreement) asks for. [sanctions.ts](../server/sanctions.ts) keeps the list on the server and refreshes it daily from a public copy, so nobody else learns which wallets are checked. If the copy can't be reached, the last list stays.
+Wallets on the US Treasury's sanctions list can't read balances or place orders, which Jupiter's [API license](https://developers.jup.ag/docs/legal/sdk-api-license-agreement) asks for. [sanctions.ts](../server/trading/sanctions.ts) keeps the list on the server and refreshes it daily from a public copy, so nobody else learns which wallets are checked. If the copy can't be reached, the last list stays.
 
 ## When an answer goes missing
 

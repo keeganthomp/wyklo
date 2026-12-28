@@ -1,4 +1,4 @@
-import { isAddress } from '../src/trading/contracts.ts'
+import { isAddress } from '../../src/trading/contracts.ts'
 
 // The Solana wallets on the US Treasury's sanctions list, from a copy that is rebuilt every day.
 const source =

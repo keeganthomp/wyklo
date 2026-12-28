@@ -1,4 +1,4 @@
-// The shared subset of D1 and PostgreSQL used by the request handlers.
+// The shared subset of PostgreSQL and the SQLite that tests and the local preview use.
 interface Result<T> {
   results: T[]
   meta: { changes: number }

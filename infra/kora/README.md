@@ -26,7 +26,7 @@ A vault's transaction passes three checks.
 
 What is left is waste. Someone with a funded vault can make 100 pointless trades a day, which costs at most 0.021 SOL a day and earns them nothing. Opening a vault, approving a key and withdrawing are paid by the owner's wallet, so withdrawals never depend on Kora.
 
-A wallet's order is checked by [worker/sponsor.ts](../../worker/sponsor.ts) and then by `kora.toml`. Kora alone would pay to open an account for anyone, which can be closed for a small profit, so only Wyklo's server may reach it. That server passes on nothing but orders it got from Jupiter itself, and [limits how many accounts](../../docs/live-trading.md#when-wyklo-pays-the-network-fee) it pays to open each day.
+A wallet's order is checked by [server/trading/sponsor.ts](../../server/trading/sponsor.ts) and then by `kora.toml`. Kora alone would pay to open an account for anyone, which can be closed for a small profit, so only Wyklo's server may reach it. That server passes on nothing but orders it got from Jupiter itself, and [limits how many accounts](../../docs/live-trading.md#when-wyklo-pays-the-network-fee) it pays to open each day.
 
 What a person can waste is again 100 orders a day, which costs at most 0.021 SOL and earns nothing. People can earn from the accounts opened for them, but those cost at most about 0.04 SOL a day for each of Wyklo's servers, and 0.06 on its first. Someone with many wallets can waste more. The fee wallet's balance is the most that can be lost, and once it runs low people's own wallets pay.
 

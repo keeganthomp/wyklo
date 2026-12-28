@@ -28,7 +28,11 @@
   "plugins": ["typescript", "unicorn", "oxc", "import"],
   "overrides": [
     {
-      "files": ["src/**/*.ts", "worker/**/*.ts"],
+      "files": [
+        "src/**/*.ts",
+        "server/app.ts",
+        "server/trading/{claims,guards,regions,solana,sponsor,trade}.ts"
+      ],
       "rules": {
         "no-console": "error"
       }
