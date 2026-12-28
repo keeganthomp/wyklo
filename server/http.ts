@@ -152,10 +152,11 @@ export function createAppServer(
   // Rooms charge what they cost to the visitor's network.
   const envFor = (network?: string, country?: string): RuntimeEnv => ({
     rooms: rooms && ((body) => rooms(body, network)),
-    trading: trading && { ...trading, country },
+    trading: trading && { ...trading, country, solPrice: market?.prices.price('SOL') },
   })
   const meta =
     (liveTrading ? '' : '<meta name="wyklo-paper-only" content="true">') +
+    (trading?.sponsor ? '<meta name="wyklo-covers-fees" content="true">' : '') +
     (hasRooms ? '<meta name="wyklo-locked-rooms" content="true">' : '') +
     (hasAlerts ? '<meta name="wyklo-alerts-key" content="' + alerts.key + '">' : '') +
     (hasFeedback ? '<meta name="wyklo-feedback" content="true">' : '')

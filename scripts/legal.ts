@@ -42,7 +42,7 @@ export const legal = [
         'Live trading',
         'Live trades use real money from your own wallet. Wyklo prepares each order with a price from Jupiter, an exchange service, and nothing is sent until you approve it in your wallet. Check what the wallet shows you first. An order that has been sent can’t be canceled or undone, by you or by us.',
         'We are not a broker, an exchange or a wallet. We never hold your money, and never see your recovery phrase or private key. You are responsible for your wallet, for each order you approve and for any tax you owe.',
-        'Wyklo adds no fee of its own. Jupiter’s fee is part of the price you see. Your wallet also pays the network fee and, the first time it holds a token, sometimes a small account cost. We may limit or switch off live trading at any time.',
+        'Wyklo adds no fee of its own. Jupiter’s fee is part of the price you see. Your wallet also pays the network fee and, the first time it holds a token, sometimes a small account cost. When the order ticket says the network fee is on us, Wyklo pays it instead. We may limit or switch off live trading at any time.',
       ],
       [
         'Not financial advice',
@@ -148,7 +148,7 @@ export const legal = [
       [
         'Who else receives data',
         'Google Cloud, in the United States, runs our server and stores chart rooms, feedback, the alerts you ask us to watch and the live order records described above. Cloudflare carries traffic to the site, protects it, and provides the analytics and room connections described above.',
-        'Jupiter estimates order prices. When you enter an amount on a paper market order, or set an alert on what a sale would bring, your browser asks Jupiter directly. Jupiter receives your IP address, the two tokens and the amount. While Wyklo is closed, our server asks instead, and sends nothing that identifies you. With a wallet connected for live trading, it also receives your public address, and the signed order once you approve it.',
+        'Jupiter estimates order prices. When you enter an amount on a paper market order, or set an alert on what a sale would bring, your browser asks Jupiter directly. Jupiter receives your IP address, the two tokens and the amount. While Wyklo is closed, our server asks instead, and sends nothing that identifies you. When Wyklo may cover your network fee, our server asks for your live order, with your public address. With a wallet connected for live trading, Jupiter also receives your public address, and the signed order once you approve it.',
         'Helius and Birdeye supply market data to our server. Your browser never contacts them. If you trade live, our server asks Helius for your wallet’s balances and how your order ended, so Helius receives your public address and the transaction signature. Otherwise we send them nothing about you.',
         `Each handles data under its own policy: ${link('https://cloud.google.com/terms/cloud-privacy-notice', 'Google Cloud')}, ${link('https://www.cloudflare.com/privacypolicy/', 'Cloudflare')} and ${link('https://developers.jup.ag/docs/legal/privacy-policy', 'Jupiter')}. They may process it outside your country. We may also share data if the law requires it.`,
       ],

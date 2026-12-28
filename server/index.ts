@@ -5,6 +5,7 @@ import { relay, relayedRooms } from './relay.ts'
 import worker from '../worker/index.ts'
 import { createAppServer } from './http.ts'
 import { postgres } from './postgres.ts'
+import { feeWallet } from './kora.ts'
 import { firestoreClaims } from './claims.ts'
 import { sanctions } from './sanctions.ts'
 import { sqlClaims } from '../worker/claims.ts'
@@ -29,6 +30,8 @@ async function start() {
   const { INSTANCE_CONNECTION_NAME, DB_USER, JUPITER_API_KEY, HELIUS_API_KEY, LIVE_TRADING, PORT } =
     process.env
   const liveTrading = LIVE_TRADING === 'true'
+  const sponsor = feeWallet(process.env)
+  if (sponsor && !liveTrading) throw Error()
   if (process.env.ROOM_STORE === 'firestore') {
     const emulator = process.env.FIRESTORE_EMULATOR_HOST
     if (
@@ -82,6 +85,7 @@ async function start() {
           claims: firestoreClaims(database),
           barred: sanctions(),
           report: console.info,
+          sponsor,
           JUPITER_API_KEY,
           HELIUS_API_KEY,
         }
@@ -132,6 +136,7 @@ async function start() {
         claims: sqlClaims(postgres(pool)),
         barred: sanctions(),
         report: console.info,
+        sponsor,
         JUPITER_API_KEY,
         HELIUS_API_KEY,
       }

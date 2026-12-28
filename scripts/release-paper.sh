@@ -41,11 +41,19 @@ snapshot() {
           (.value | type == "string" and length == 87 and test("^B[A-Za-z0-9_-]{86}$")));
         def relay: any(.name == "RELAY_KEY");
         def live: any(.name == "LIVE_TRADING" and .value == "true");
+        def value(key; pattern): any(.name == key and .valueFrom == null and
+          (.value | type == "string" and test(pattern)));
+        def covers: any(.name == "COVER_NETWORK_FEES");
         # Unused since rooms opened to everyone. Delete it from the service, then here.
         def oldHosts: any(.name == "ROOM_HOST_HASHES");
-        (length == 6 + (if alerts then 1 else 0 end) + (if oldHosts then 1 else 0 end) + (if relay then 1 else 0 end) +
+        (length == 6 + (if alerts then 1 else 0 end) + (if oldHosts then 1 else 0 end) + (if relay then 1 else 0 end) + (if covers then 5 else 0 end) +
           (if live then 1 else 0 end)) and
         ((relay | not) or pinned("RELAY_KEY")) and
+        # Only a server that takes real orders can cover their fees.
+        ((covers | not) or (value("COVER_NETWORK_FEES"; "^(true|false)$") and
+          (live or value("COVER_NETWORK_FEES"; "^false$")) and
+          value("KORA_URL"; "^https://[a-z0-9.-]+$") and value("KORA_WALLET"; "^[1-9A-HJ-NP-Za-km-z]{32,44}$") and
+          pinned("KORA_API_KEY") and pinned("KORA_HMAC_SECRET"))) and
         any(.name == "ROOM_STORE" and .value == "firestore") and
         # Real orders are an explicit choice, and need a key of their own.
         (if live then pinned("JUPITER_API_KEY") else any(.name == "LIVE_TRADING" and .value == "false") end) and

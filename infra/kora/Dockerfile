@@ -7,4 +7,4 @@ COPY --from=build /kora/bin/kora /usr/local/bin/kora
 WORKDIR /kora
 COPY kora.toml signers.toml ./
 USER nobody
-CMD ["sh", "-c", "sed \"s/VAULT_PROGRAM/$VAULT_PROGRAM/\" kora.toml > /tmp/kora.toml && exec kora --config /tmp/kora.toml --rpc-url \"$SOLANA_RPC_URL\" rpc start --signers-config signers.toml -p 8081"]
+CMD ["sh", "-c", "sed \"s/PAID_PROGRAMS/$PAID_PROGRAMS/; s/NEWER_TOKENS/$NEWER_TOKENS/\" kora.toml > /tmp/kora.toml && exec kora --config /tmp/kora.toml --rpc-url \"$SOLANA_RPC_URL\" rpc start --signers-config signers.toml -p 8081"]

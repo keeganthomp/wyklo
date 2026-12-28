@@ -1,5 +1,16 @@
 import type { Ticker } from '../market/assets.ts'
-import type { Balances, OrderState, Result, Signed, Submission, Ticket } from './contracts.ts'
+import type {
+  Balances,
+  Order,
+  OrderState,
+  Quote,
+  Result,
+  Signable,
+  Signed,
+  Submission,
+  Ticket,
+} from './contracts.ts'
+import type { Taker } from './wallet.ts'
 import { toBase64 } from '../shared/bytes.ts'
 import { HttpError, post } from '../shared/api.ts'
 
@@ -24,6 +35,35 @@ export const readOrder = (order: {
   signature?: string
   lastValidBlockHeight?: number
 }) => api<OrderState>({ op: 'status', ...order })
+
+// Long enough for a sleeping fee wallet to wake.
+const coverPauseMs = 20_000
+let coverAfter = 0
+// Jupiter's order with Wyklo paying the network fee, when it can. Undefined means the wallet pays, as it would
+// without Wyklo, so trouble here never stops a trade.
+export async function coveredOrder({ symbol, buy, amount }: Order, taker: Taker) {
+  if (Date.now() < coverAfter) return undefined
+  const { address, signsV1 } = taker
+  const body = { op: 'order', taker: address, signsV1, symbol, buy, amount }
+  try {
+    return (await api<Quote | null>(body, 4000)) ?? undefined
+  } catch {
+    coverAfter = Date.now() + coverPauseMs
+    return undefined
+  }
+}
+// Wyklo's signature on an order the wallet has signed. Nothing has been sent yet.
+export async function coverFee({ taker, transaction, cover }: Signable, { bytes, adapted }: Signed) {
+  const body = { op: 'cover', taker, until: cover!.until, seal: cover!.seal }
+  const result = await api<{ transaction: string } | { status: 'Changed' | 'Refused' }>({
+    ...body,
+    signedTransaction: toBase64(bytes),
+    ...(adapted && { transaction }),
+  }).catch(() => ({ status: 'Refused' as const }))
+  // The next price comes without the offer, so trying again works.
+  if (!('transaction' in result)) coverAfter = Date.now() + coverPauseMs
+  return result
+}
 
 export async function dispatch(
   q: Submission,

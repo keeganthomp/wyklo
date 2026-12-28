@@ -28,6 +28,12 @@ export interface Order extends Ticket {
 }
 
 type Fees = Partial<Record<`${'signature' | 'prioritization' | 'rent'}FeeLamports`, number>>
+// Wyklo's promise to pay an order's network fee. The seal proves the server made it.
+interface Cover {
+  lamports: number
+  until: number
+  seal: string
+}
 export interface Quote extends Fees {
   value: number
   // When the price on screen is too old to act on.
@@ -45,10 +51,12 @@ export interface Quote extends Fees {
   // Already taken out of what comes back, in hundredths of a percent.
   feeBps?: number
   lastValidBlockHeight?: number
+  cover?: Cover
 }
 export interface Signable {
   taker: string
   transaction: string
+  cover?: Cover
   requestId: string
   signBy: number
 }

@@ -14,7 +14,7 @@ import { newAccount, type PaperAccount } from '../trading/paper.ts'
 import { amountsOf, balancesAfter, decimalsOf, holdings, type Rate } from '../trading/positions.ts'
 import { type TradingWallet, walletLink } from '../trading/wallet.ts'
 import { close, dialog, dismiss, item, modal, notify, tradePanel } from './dialogs.ts'
-import { $, on, rows, touchQuery } from './dom.ts'
+import { $, on, pageSetting, rows, touchQuery } from './dom.ts'
 import { holdingRows, pendingHoldings, rememberLines, updateHoldings } from './holdings.ts'
 import { icon } from './icons.ts'
 import type { Fill } from './paper-chart.ts'
@@ -109,7 +109,7 @@ export function liveTicket(ticket: Ticket) {
     // Anything still waiting for the last wallet's signature is over.
     if (phase === 'wallet') cancel?.abort()
     void refresh()
-  })
+  }, !!pageSetting('covers-fees'))
   const address = () => link.current?.taker.address
   const busy = () => phase !== 'idle' && phase !== 'unsure'
 
@@ -262,7 +262,11 @@ export function liveTicket(ticket: Ticket) {
     go('wallet', prepared && shown ? approving : 'Getting your price')
     try {
       const receipt = await placeOrder(current, order, prepared, {
-        agreed: (q) => q.value >= least && proceeds(order, q.otherAmountThreshold) >= least * 0.97,
+        agreed: (q) =>
+          q.value >= least &&
+          proceeds(order, q.otherAmountThreshold) >= least * 0.97 &&
+          // Nobody pays a fee they were told is covered.
+          !(shown?.covered !== undefined && !q.cover),
         asking: () => go('wallet', approving),
         sent: () => go('sent', side(buy) + symbol),
         cancel: cancel.signal,

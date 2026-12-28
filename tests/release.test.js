@@ -164,6 +164,25 @@ test('a service told to take real orders is checked as one', { skip }, (t) => {
   assert.deepEqual(events, ['push', 'candidate-live', 'promote', 'live'])
 })
 
+const secret = (name, key = '1') => ({ name, valueFrom: { secretKeyRef: { name, key } } })
+const covering = (on = 'true') => [
+  { name: 'COVER_NETWORK_FEES', value: on },
+  { name: 'KORA_URL', value: 'https://kora.example.run.app' },
+  { name: 'KORA_WALLET', value: '9sZbPk5D2W7D5jGA6wDwsU9cFvtQywSeeL2Dn12GGosQ' },
+  secret('KORA_API_KEY'),
+  secret('KORA_HMAC_SECRET'),
+]
+test('a service that covers network fees is checked as one', { skip }, (t) => {
+  const events = run(t, '', (states) => {
+    for (const state of Object.values(states)) {
+      const { env } = state.spec.template.spec.containers[0]
+      env[1].value = 'true'
+      env.push(secret('JUPITER_API_KEY'), ...covering())
+    }
+  })
+  assert.deepEqual(events, ['push', 'candidate-live', 'promote', 'live'])
+})
+
 test('a service with closed-browser alerts updates their monitor last', { skip }, (t) => {
   const alerts = (states) => {
     for (const state of Object.values(states))
@@ -222,6 +241,9 @@ for (const [name, change] of Object.entries({
       name: 'JUPITER_API_KEY',
       valueFrom: { secretKeyRef: { name: 'jupiter', key: '1' } },
     }),
+  'covered fees without real orders': (_, spec) => spec.containers[0].env.push(...covering()),
+  'covered fees with an exposed key': (_, spec) =>
+    spec.containers[0].env.push(...covering('false').with(3, { name: 'KORA_API_KEY', value: 'plain' })),
   'missing edge key': (_, spec) => spec.containers[0].env.splice(5, 1),
   'stale tag': (_, __, traffic) => traffic.push({ tag: 'old', revisionName: previous }),
 })) {

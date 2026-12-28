@@ -38,13 +38,13 @@ Never set `LIVE_TRADING=true` to test. It sends real orders to mainnet.
 
 ## How it fits together
 
-| Folder                           | Holds                                                                                                     |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| [src](src)                       | The browser app and homepage                                                                              |
-| [server](server)                 | Prices, candles and chart rooms, on Node                                                                  |
-| [worker](worker)                 | Request handling, shared by the Node server and a Cloudflare Worker build                                 |
-| [programs/vault](programs/vault) | The trading vault, a Solana program in Lean                                                               |
-| [infra](infra)                   | [Google Cloud](infra/gcp/README.md) and [Kora](infra/kora/README.md), which pays the vault's network fees |
+| Folder                           | Holds                                                                                                    |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| [src](src)                       | The browser app and homepage                                                                             |
+| [server](server)                 | Prices, candles and chart rooms, on Node                                                                 |
+| [worker](worker)                 | Request handling, shared by the Node server and a Cloudflare Worker build                                |
+| [programs/vault](programs/vault) | The trading vault, a Solana program in Lean                                                              |
+| [infra](infra)                   | [Google Cloud](infra/gcp/README.md) and [Kora](infra/kora/README.md), which pays network fees for people |
 
 - [Architecture](docs/architecture.md): where each thing lives, where prices come from and how to add a market.
 - [Using Wyklo](docs/guide.md): controls, rooms, alerts and how every number is calculated.

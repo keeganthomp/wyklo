@@ -2,17 +2,16 @@ import { spendUnits, usdValue } from './units.ts'
 import { type Market, fresh, unitsPer, validUntil } from '../market/market.ts'
 import { type Order, type Quote, quoteHeadroomMs } from './contracts.ts'
 import type { Taker } from './wallet.ts'
+import { coveredOrder } from './execution.ts'
+import { orderUrl } from './jupiter.ts'
 import { errorText } from '../shared/format.ts'
 import { type Ticker, assets, isTicker, usdc, dollarCents, validUnits } from '../market/assets.ts'
 
-const api = 'https://api.jup.ag/swap/v2/'
 const previewLifetimeMs = 8000
 const refreshLeadMs = 2000
 // Solana forgets a transaction about a minute after it was made. Leave time to send it.
 const approvalMs = 45000
 const sendingMs = 5000
-// A cent or two. Jupiter's own choice can cost ten times that on a small SOL order.
-const maxPriorityFee = '200000'
 // Charts, quotes and fills all price assets in USDC, so one USDC counts as a dollar.
 export function liveOrder(
   symbol: Ticker,
@@ -72,32 +71,27 @@ export function estimate(order: Order, q: Quote, solPrice?: number) {
     const cost = q[`${key}Lamports`]
     return sum + (cost !== undefined && Number.isSafeInteger(cost) && cost >= 0 ? cost : NaN)
   }, 0)
-  const network = q.taker
-    ? fees === 0
-      ? 0
-      : solPrice !== undefined && solPrice > 0
-        ? (fees * solPrice) / 1e9
-        : NaN
-    : NaN
+  const dollars = (lamports: number) =>
+    lamports === 0 ? 0 : solPrice !== undefined && solPrice > 0 ? (lamports * solPrice) / 1e9 : NaN
+  const network = !q.taker ? NaN : q.cover ? 0 : dollars(fees)
+  // What Wyklo pays instead of them.
+  const covered = q.cover && dollars(q.cover.lamports)
   const net = q.value - (Number.isFinite(network) ? network : 0)
-  return { input, fill, network, net, difference: net - input }
+  return { input, fill, network, covered, net, difference: net - input }
 }
 
-export async function getOrder(order: Order, signal?: AbortSignal, taker?: Taker) {
-  const { inputMint, outputMint, amount } = order
-  // A market maker has to sign after the wallet does. That is slower, and wallets warn about it.
-  const params = new URLSearchParams({ inputMint, outputMint, amount, excludeRouters: 'jupiterz' })
-  if (taker) {
-    params.set('taker', taker.address)
-    params.set('broadcastFeeType', 'maxCap')
-    params.set('priorityFeeLamports', maxPriorityFee)
-    // Some of Jupiter's routes still answer with version 0, which every wallet can sign.
-    if (taker.signsV1) params.set('maxSupportedTransactionVersion', '1')
-  }
-  const start = Date.now()
+type Answer = Quote & {
+  expireAt?: string
+  errorCode?: number
+  error?: string
+  inputMint: string
+  outputMint: string
+  inAmount: string
+  swapMode?: string
+}
+async function askJupiter(order: Order, signal?: AbortSignal, taker?: Taker): Promise<Answer> {
   const timeout = AbortSignal.timeout(taker ? 7000 : 3000)
-  const started = performance.now()
-  const res = await fetch(api + 'order?' + params, {
+  const res = await fetch(orderUrl(order, taker), {
     cache: 'no-store',
     priority: taker ? 'high' : 'auto',
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -107,15 +101,16 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: Taker
     throw Error('Price requests busy. Try again shortly.')
   }
   if (!res.ok) throw Error('Price unavailable. Try again shortly.')
-  const q: Quote & {
-    expireAt?: string
-    errorCode?: number
-    error?: string
-    inputMint: string
-    outputMint: string
-    inAmount: string
-    swapMode?: string
-  } = await res.json()
+  return res.json()
+}
+
+export async function getOrder(order: Order, signal?: AbortSignal, taker?: Taker) {
+  const { inputMint, outputMint, amount } = order
+  const start = Date.now()
+  const started = performance.now()
+  const covered = taker?.covered ? ((await coveredOrder(order, taker)) as Answer | undefined) : undefined
+  signal?.throwIfAborted()
+  const q = covered ?? (await askJupiter(order, signal, taker))
   // Some prices have a deadline of their own, in seconds.
   const deadline = q.expireAt === undefined ? Infinity : Number(q.expireAt) * 1000
   const expires = Math.min(start + (taker ? 15000 : previewLifetimeMs), deadline)
@@ -130,7 +125,7 @@ export async function getOrder(order: Order, signal?: AbortSignal, taker?: Taker
       : undefined
   if (q.errorCode === 1) throw Error('Not enough in your wallet.')
   // Jupiter pays for some wallets that are low on SOL, but then it has to sign too.
-  if (q.errorCode === 2 || (taker && q.transaction && q.signatureFeePayer !== taker.address))
+  if (q.errorCode === 2 || (taker && q.transaction && !q.cover && q.signatureFeePayer !== taker.address))
     throw Error('Add a little SOL for the network fee.')
   if (
     q.inputMint !== inputMint ||

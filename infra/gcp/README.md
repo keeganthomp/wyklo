@@ -83,6 +83,8 @@ Messages sent from the app land in the Firestore collection `feedback`, each wit
 
 Later releases keep the setting and check it. To switch it off, set `LIVE_TRADING=false` and remove the key in one step. Orders already sent still land.
 
+To pay the network fee for those orders, [run Kora on mainnet](../kora/README.md#deploy-it-to-mainnet), wait until a release that knows these settings is live, then add all five in one step: `COVER_NETWORK_FEES=true`, `KORA_URL`, `KORA_WALLET`, and `KORA_API_KEY` and `KORA_HMAC_SECRET` pinned to numeric versions of Kora's secrets. To switch it off, set `COVER_NETWORK_FEES=false`. People's wallets then pay as before.
+
 ### Keyless delivery
 
 Use a separate release service account. Grant Artifact Registry Writer on the release repository, Service Account User on the runtime account, and Cloud Run Invoker on this service. Grant a custom role on this service with `run.services.get`, `run.services.update`, `run.revisions.get`, `run.revisions.list` and `run.operations.get`. The release account needs no project administration, direct database grants or IAM policy writes.
@@ -91,7 +93,7 @@ Create a dedicated Workload Identity pool using the GitHub Actions OIDC issuer. 
 
 Restrict the GitHub `production` environment to the `main` branch. Store `GCP_PROJECT`, `GCP_RELEASE_ACCOUNT`, `GCP_WORKLOAD_PROVIDER` (full resource name), `GCP_SERVICE_URL` and `WYKLO_EDGE_KEY` in its secrets. Set the repository variable `WYKLO_PAPER_CD` to `enabled` only after testing the initial private revision. Forks and pull requests skip release. CI runs the Firestore emulator on loopback with a disposable project. To reproduce locally, start that emulator and set `FIRESTORE_EMULATOR_HOST=127.0.0.1:8765` for `npm run check`.
 
-After both checks pass, CD builds before cloud authentication. The release script checks service limits, ingress, Invoker IAM enforcement, the six standard environment variables, including `EDGE_KEY`, plus the optional `RELAY_KEY`, the `JUPITER_API_KEY` that [real orders](#real-orders) need and the public key for [closed-browser alerts](../../docs/alert-monitor.md), the pinned secret versions and traffic tags. If settings have drifted, inspect the service before retrying. Only the current candidate may have a tag during staging.
+After both checks pass, CD builds before cloud authentication. The release script checks service limits, ingress, Invoker IAM enforcement, the six standard environment variables, including `EDGE_KEY`, plus the optional `RELAY_KEY`, the `JUPITER_API_KEY` that [real orders](#real-orders) need, the five settings that cover their fees and the public key for [closed-browser alerts](../../docs/alert-monitor.md), the pinned secret versions and traffic tags. If settings have drifted, inspect the service before retrying. Only the current candidate may have a tag during staging.
 
 Each release keeps one instance warm at service level, about $10/month at [list price](https://cloud.google.com/run/pricing) with request-based CPU. To scale to zero again, change `--min` in the release script.
 

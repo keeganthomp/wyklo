@@ -48,8 +48,9 @@ export const phoneQuery = '(max-width: 800px)'
 export const hasKeyboard = () => !matchMedia('(pointer: coarse)').matches
 export const touchQuery = phoneQuery + ', (pointer: coarse)'
 // What the server says about this deployment. See server/http.ts.
-export const pageSetting = (name: 'paper-only' | 'locked-rooms' | 'alerts-key' | 'feedback') =>
-  globalThis.document?.querySelector<HTMLMetaElement>(`meta[name="wyklo-${name}"]`)?.content
+export const pageSetting = (
+  name: 'paper-only' | 'covers-fees' | 'locked-rooms' | 'alerts-key' | 'feedback',
+) => globalThis.document?.querySelector<HTMLMetaElement>(`meta[name="wyklo-${name}"]`)?.content
 export const paperOnly = !!pageSetting('paper-only')
 export const $ = <K extends string>(id: K) => document.getElementById(id) as ElementFor<K>
 export const on = (id: string, fn: (event: MouseEvent) => void) => ($(id).onclick = fn)

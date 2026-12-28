@@ -1,6 +1,17 @@
 import type { ExecutionContext } from '@cloudflare/workers-types'
 import type { Claims } from './claims.ts'
 
+// The wallet that pays network fees for people. Kora holds it, and server/kora.ts reaches it.
+export interface Sponsor {
+  wallet: string
+  // Whether it can pay right now.
+  ready(): Promise<boolean>
+  // Sign a transaction as the one who pays, counted against `user`. Rejects if Kora won't.
+  sign(transaction: string, user: string): Promise<string>
+  // Proof that this server wrote a text, to check when it comes back.
+  seal(text: string): string
+  sealed(text: string, seal: string): boolean
+}
 export interface Trading {
   claims: Claims
   // Whether a wallet may not trade here.
@@ -9,6 +20,10 @@ export interface Trading {
   country?: string
   // Keeps a line in the server's log.
   report?(line: string): void
+  // Pays the network fee for orders, when it is on.
+  sponsor?: Sponsor
+  // What one SOL costs in dollars, if anyone knows right now.
+  solPrice?: number
   HELIUS_API_KEY?: string
   JUPITER_API_KEY?: string
 }

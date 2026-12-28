@@ -7,14 +7,14 @@ import { getCompiledTransactionMessageDecoder } from '@solana/transaction-messag
 const lighthouse = 'L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95'
 const computeBudget = 'ComputeBudget111111111111111111111111111111'
 // The most a wallet may set as the priority fee, in lamports.
-const maxPriorityFee = 1_000_000n
+const maxWalletFee = 1_000_000n
 const maxComputeUnits = 1_400_000n
 const tableHeader = 56
 
-const messages = getCompiledTransactionMessageDecoder()
+export const messages = getCompiledTransactionMessageDecoder()
 const base58 = getBase58Decoder()
-type Message = ReturnType<typeof messages.decode>
-interface Step {
+export type Message = ReturnType<typeof messages.decode>
+export interface Step {
   program: string
   accounts: string[]
   data: Uint8Array
@@ -25,7 +25,7 @@ export type ReadTables = (addresses: string[]) => Promise<Tables>
 const lookupsOf = (message: Message) => (message.version === 0 && message.addressTableLookups) || []
 
 // What a message does, with every address written out. Two messages can order them differently.
-function stepsOf(message: Message, tables: Tables): Step[] {
+export function stepsOf(message: Message, tables: Tables): Step[] {
   const inTable = (table: Address, index: number) => {
     const at = tableHeader + index * 32
     const found = tables.get(table)?.slice(at, at + 32)
@@ -68,6 +68,13 @@ function priorityFee(message: Message, steps: Step[]) {
   return (units * price) / 1_000_000n
 }
 
+const signersOf = ({ header, staticAccounts }: Message) =>
+  staticAccounts.slice(0, header.numSignerAccounts).join()
+// Every address table that some messages refer to.
+export async function tablesOf(all: Message[], read: ReadTables): Promise<Tables> {
+  const used = new Set<string>(all.flatMap((m) => lookupsOf(m).map((l) => l.lookupTableAddress)))
+  return used.size ? read([...used]) : new Map()
+}
 const describe = ({ program, accounts, data }: Step) => JSON.stringify([program, accounts, [...data]])
 
 // Why a signed message is not the trade that was asked for, or undefined if it is.
@@ -77,12 +84,11 @@ export async function changedTrade(
   asked: Uint8Array,
   signed: Uint8Array,
   read: ReadTables,
+  maxPriorityFee = maxWalletFee,
 ): Promise<string | undefined> {
   const [before, after] = [asked, signed].map((bytes) => messages.decode(bytes))
-  if (after.header.numSignerAccounts !== 1 || after.staticAccounts[0] !== before.staticAccounts[0])
-    return 'signer'
-  const used = [before, after].flatMap((m) => lookupsOf(m).map((l) => l.lookupTableAddress))
-  const tables = used.length ? await read([...new Set<string>(used)]) : new Map()
+  if (signersOf(after) !== signersOf(before)) return 'signer'
+  const tables = await tablesOf([before, after], read)
   const steps = stepsOf(after, tables)
   if (priorityFee(after, steps) > maxPriorityFee) return 'fee'
   const wanted = stepsOf(before, tables)

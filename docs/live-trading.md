@@ -38,7 +38,24 @@ Wyklo asks for version 1 transactions when the wallet can sign them. Jupiter sti
 
 ## One signer
 
-Only the person's wallet signs an order. Wyklo leaves out Jupiter's market makers and refuses an order that anyone else pays for, because both need a second signature. That takes longer, and wallets [warn about it](https://docs.phantom.com/developer-powertools/domain-and-transaction-warnings). So a wallet needs a little SOL for the network fee, and Wyklo caps the priority part at 0.0002 SOL.
+Only the person's wallet signs an order, unless [Wyklo covers the fee](#when-wyklo-pays-the-network-fee). Wyklo leaves out Jupiter's market makers and refuses an order that anyone else pays for, because both need a second signature. That takes longer, and wallets [warn about it](https://docs.phantom.com/developer-powertools/domain-and-transaction-warnings). So a wallet needs a little SOL for the network fee, and Wyklo caps the priority part at 0.0002 SOL.
+
+## When Wyklo pays the network fee
+
+A server started with `COVER_NETWORK_FEES=true` pays the network fee for market orders, so nobody needs SOL to trade. It is off by default. [Kora](../infra/kora/README.md) holds the fee wallet and signs for it.
+
+1. While someone types, the browser asks Wyklo's server for the order. The server asks Jupiter with the fee wallet as `payer`, checks what came back and seals it. The ticket then says what the fee is and that it is on us.
+2. The person's wallet signs first, because [Phantom warns](https://docs.phantom.com/developer-powertools/domain-and-transaction-warnings) when it isn't the first.
+3. The browser sends that to the server. Only a sealed order goes on to Kora, which adds the fee wallet's signature. Nothing has been sent yet.
+4. The order carries on like any other, under the fee wallet's signature.
+
+Wyklo only promises what it can pay. The offer needs Kora to answer and at least 0.01 SOL in the fee wallet. When either is missing, or an order isn't covered, the browser asks Jupiter itself and the person's wallet pays as usual. If Kora refuses after the wallet signed, nothing is sent and the next try is an ordinary order.
+
+[sponsor.ts](../worker/sponsor.ts) decides what is covered. It has to be worth at least $1, and the fee wallet may only do two things in it: open the token account the trade needs, and get back what wrapping SOL borrowed. A trade that touches the fee wallet in any other way is never offered.
+
+**Opening a token account isn't always covered.** The first time a wallet holds a token, Solana takes a deposit of about 0.0008 SOL. Whoever closes the account keeps it. If Wyklo always paid, people could open and close accounts for profit until the fee wallet was empty. So it only pays when Jupiter's fee on the trade is more than the deposit. Otherwise the person's wallet pays for that order, and Wyklo covers the ones after it.
+
+Limit orders and withdrawals are not covered.
 
 ## Never twice
 

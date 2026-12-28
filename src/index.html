@@ -240,7 +240,7 @@
           <span>Jupiter fee, included</span><span id="swapFee"></span>
         </div>
         <div class="between" id="networkRow" hidden>
-          <span>Network costs, up to</span><span id="network"></span>
+          <span id="networkLabel"></span><span id="network"></span>
         </div>
         <div id="difference" hidden></div>
       </div>
@@ -313,7 +313,7 @@
                 autocomplete="off"
               /><strong>USD</strong></label
             >
-            <small id="credit">Powered by Jupiter</small>
+            <small id="credit">Powered by Jupiter<span id="covered"></span></small>
           </div>
           <div id="keypad" role="group" hidden><!-- keypad --></div>
           <button class="primary" id="submit"><span id="submitLabel">Buy SOL</span></button>
