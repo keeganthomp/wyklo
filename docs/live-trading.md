@@ -77,7 +77,14 @@ Only the person's wallet signs a market order, unless [Wyklo covers the fee](#wh
 
 ## When Wyklo pays the network fee
 
-A server started with `COVER_NETWORK_FEES=true` pays the network fee for market orders, so nobody needs SOL to trade. It is off by default. [Kora](../infra/kora/README.md) holds the fee wallet and signs for it.
+A server started with `COVER_NETWORK_FEES=true` pays the network fee for market orders, so most people don't need SOL to trade. It is off by default in the code. [Kora](../infra/kora/README.md) holds the fee wallet and signs for it.
+
+| Covered                                                                 | Not covered, so the person's wallet pays                      |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------- |
+| The network fee on market buys and sells of $1 or more                  | Smaller orders                                                |
+| The deposit for a token's account on its first buy, up to a daily limit | First buys past that limit, and trades that open two accounts |
+|                                                                         | Placing and canceling [limit orders](#limit-orders)           |
+|                                                                         | [Jupiter's fee](#prices), which is part of the price          |
 
 1. While someone types, the browser asks Wyklo's server for the order. The server asks Jupiter with the fee wallet as `payer`, checks what came back and seals it. The ticket then says what the fee is and that it is on us.
 2. The person's wallet signs first, because [Phantom warns](https://docs.phantom.com/developer-powertools/domain-and-transaction-warnings) when it isn't the first.
@@ -90,7 +97,7 @@ Wyklo only promises what it can pay. The offer needs Kora to answer and at least
 
 **The first buy of a token is covered too, up to a daily limit.** The first time a wallet holds a token, Solana takes a deposit of about 0.0008 SOL. Whoever closes the account keeps it, so people could open and close accounts for profit until the fee wallet was empty. [`coveredAccounts`](../src/shared/limits.ts) allows about five a day for each wallet, ten for each network and 50 for each server, after a slightly larger first day. The [counts](../server/account-spending.ts) are in memory, so a restart begins them again, and an account counts as soon as Wyklo signs for it. Past the limit, Wyklo still pays when Jupiter's fee on the trade is more than the deposit, because then nobody can gain from it. Otherwise the person's wallet pays, as usual. A trade that opens two accounts at once is never covered.
 
-Limit orders and withdrawals are not covered. Jupiter builds the transactions for limit orders, and its API has no way to name who pays.
+Limit orders are not covered because Jupiter builds their transactions, and its API has no way to name who pays.
 
 ## Never twice
 
