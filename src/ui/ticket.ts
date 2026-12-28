@@ -8,7 +8,7 @@ import type { Estimate } from '../trading/orders.ts'
 import type { Trade } from '../rooms/protocol.ts'
 import { assetName, assets, nameParts, type Ticker } from '../market/assets.ts'
 import { fresh, unitsPer, type Market } from '../market/market.ts'
-import { money, levelInput, number, price, errorText, shortDate } from '../shared/format.ts'
+import { dateTime, money, levelInput, number, price, errorText, shortDate } from '../shared/format.ts'
 import { orderPrefix, read, save, storageKey } from '../shared/storage.ts'
 import {
   type PaperOrder,
@@ -444,9 +444,9 @@ export function bindTicket(chart: Chart, market: Market) {
     const face = paper ? undefined : (live?.face(order, preview, trouble) ?? opening)
     showDraft(order, fresh(quote(market.symbol)) === undefined, face)
     $('stockNote').hidden = paper || !assets[market.symbol].stock || !allowed(market.symbol)
-    const wallet = $('wallet')
-    wallet.hidden = paper || !live?.wallet()
-    if (!wallet.hidden) setText(wallet.querySelector('span')!, live!.wallet())
+    const wallet = paper ? '' : live?.wallet()
+    $('walletRow').hidden = !wallet
+    setText($('wallet'), wallet || '')
     return order.error ? 0 : order.dollars
   }
   function preset(pct: number) {
@@ -533,7 +533,11 @@ export function bindTicket(chart: Chart, market: Market) {
         // The price can move past the limit between the last look and the tap.
         if (live.face(draft, preview, trouble).disabled) return refreshTicket()
         const order = buildOrder()
-        if (limit) return void live.placeLimit(order)
+        if (limit) {
+          setText($('lockedSide'), buy ? 'Buy at' : 'Sell at')
+          setText($('lockedPrice'), '$' + groupDecimal(decimalText($('limit'))))
+          return void live.placeLimit(order)
+        }
         const shown = preview
         return void live.place(order, clearQuote(true), shown)
       }
@@ -567,7 +571,10 @@ export function bindTicket(chart: Chart, market: Market) {
     mode.onclick = () => setMode(!paper)
     mode.onpointerenter = () => void loadLive().catch(() => {})
   }
-  on('wallet', livePortfolio)
+  on('wallet', () => {
+    closeDetails()
+    void livePortfolio()
+  })
   // The ticket names the money it uses before any order. A market that Live can't trade here says so, and
   // only the person ever changes the mode.
   function showMode(s = market.symbol) {
@@ -621,7 +628,6 @@ export function bindTicket(chart: Chart, market: Market) {
       notify('Your wallet isn’t available. Reload to try again.')
     }
   }
-  let orderDate: Intl.DateTimeFormat
   function portfolio() {
     if (!paper) return void livePortfolio()
     paperPortfolio()
@@ -709,18 +715,12 @@ export function bindTicket(chart: Chart, market: Market) {
     void showLiveLimits()
   }
   function paperPortfolio() {
-    orderDate ??= new Intl.DateTimeFormat('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    })
     const holdings = paperHoldings(account.funds, quote)
     const page = orderPage(true, account.orders)
     const pastOrders = rows(
       account.history,
       (o) => `<div class="between"><span>${describe(o)}</span>
-        <span style="text-align:right">@ ${price(o.symbol, o.mark)}<small>${orderDate.format(o.at)}</small></span></div>`,
+        <span style="text-align:right">@ ${price(o.symbol, o.mark)}<small>${dateTime(o.at)}</small></span></div>`,
     )
     modal(
       'Paper portfolio',

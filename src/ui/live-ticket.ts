@@ -93,10 +93,13 @@ function settle(busy: boolean, ordering: boolean) {
     const block = $('amountBlock').getBoundingClientRect()
     const from = $('orderTitle').getBoundingClientRect().bottom
     const to = $('submit').getBoundingClientRect().top
-    tradePanel.style.setProperty(
-      '--middle',
-      Math.round((from + to - block.top - block.bottom) / 2) + 'px',
-    )
+    const terms = $('orderTotal').getBoundingClientRect()
+    const middle = (from + to - block.top - block.bottom) / 2
+    // The limit follows the amount down, or lines up with it from the next column.
+    const aside = terms.top < block.bottom - 1
+    const level = aside ? (from + to - terms.top - terms.bottom) / 2 : middle
+    tradePanel.style.setProperty('--middle', Math.round(middle) + 'px')
+    tradePanel.style.setProperty('--limit-middle', Math.round(level) + 'px')
   }
   tradePanel.toggleAttribute('data-placing', placing)
   // Typing carries on where it was.

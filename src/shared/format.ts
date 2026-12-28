@@ -35,6 +35,14 @@ export function levelInput(sym: Ticker, value: number) {
 }
 const calendar = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 export const shortDate = (time: number) => calendar.format(time)
+// In the reader's own time zone.
+const moment = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+})
+export const dateTime = (time: number) => moment.format(time)
 export const percent = (v: number) =>
   Number.isFinite(v) ? (v >= 0 ? '+' : '') + number(v || 0) + '%' : '—'
 // A price beside what it was 24 hours ago.

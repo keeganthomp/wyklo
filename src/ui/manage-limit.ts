@@ -1,5 +1,5 @@
 import { checkPricePrecision } from '../market/assets.ts'
-import { errorText, money, price, quantity, shortDate, val } from '../shared/format.ts'
+import { dateTime, errorText, money, price, quantity, size, val } from '../shared/format.ts'
 import type { LimitOrder } from '../trading/contracts.ts'
 import type { PaperOrder } from '../trading/paper.ts'
 import { bindDecimal, decimalText, groupDecimal } from './decimal.ts'
@@ -81,10 +81,9 @@ export function manageLimit<T extends PaperOrder & Partial<LimitOrder>>(
   function open(value = draft ?? current.slice(1)) {
     modal(
       side + ' ' + symbol + ' limit',
-      `${line('Current limit', current)}
-       ${line('Reserved', held)}
-       ${expires ? line('Expires', shortDate(expires)) : ''}
-       <label class="field">New price<input id="newLimit" inputmode="decimal" autocomplete="off" aria-describedby="limitNote">USD</label>
+      `${line('Amount', held + ' <span id="limitGets"></span>')}
+       ${expires ? line('Expires', dateTime(expires)) : ''}
+       <label class="field">Limit price<input id="newLimit" inputmode="decimal" autocomplete="off" aria-describedby="limitNote">USD</label>
        <p id="limitNote" role="status"></p>
        <button id="applyLimit" class="primary">Update limit</button>
        <button id="cancelLimit">Cancel order</button>`,
@@ -96,14 +95,13 @@ export function manageLimit<T extends PaperOrder & Partial<LimitOrder>>(
     function update() {
       const target = val(decimalText(input))
       action.disabled = !target || target === limit
+      setText($('limitNote'), '')
       setText(
-        $('limitNote'),
-        !target
-          ? 'Enter a positive price.'
-          : (buy
-              ? 'Buy about ' + quantity(symbol, amount / target)
-              : 'Sell for about ' + money(amount * target)) + ' at this limit.',
+        $('limitGets'),
+        target ? '≈ ' + (buy ? size(symbol, amount / target) : money(amount * target)) : '',
       )
+      // The field starts on the price the order has, so the button is where a new one is compared to it.
+      setText(action, action.disabled ? 'Update limit' : 'Update from ' + current)
     }
     bindDecimal(input, update)
     update()

@@ -2,21 +2,6 @@
 #amountBlock {
   display: contents;
 }
-#wallet[hidden] {
-  display: none;
-}
-#wallet {
-  margin-left: auto;
-  height: 32px;
-  padding: 0 8px 0 12px;
-  gap: 4px;
-  font-size: var(--body);
-  background: var(--tint);
-}
-#wallet .i {
-  width: 14px;
-  color: var(--gray);
-}
 .walletRow {
   height: 52px;
   font-size: var(--lead);
@@ -45,13 +30,51 @@
 }
 #amountBlock,
 #tradePanel #limitLabel,
+#lockedLimit,
 #amountHint {
   transition:
     transform 420ms var(--ease),
+    opacity var(--base),
+    scale 420ms var(--ease),
     --shade 420ms;
 }
-#tradePanel[data-placing] :is(#amountBlock, #limitLabel) {
+#tradePanel[data-placing] #amountBlock {
   transform: translateY(var(--middle));
+}
+#tradePanel[data-placing] :is(#limitLabel, #lockedLimit) {
+  transform: translateY(var(--limit-middle));
+}
+/* The price can't be edited once it is up for approval, so the field turns into a plain, larger number. */
+#orderTotal {
+  position: relative;
+}
+#lockedLimit {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  color: var(--gray);
+  opacity: 0;
+  scale: 0.85;
+  visibility: hidden;
+}
+#lockedLimit strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+#tradePanel[data-placing] #limitLabel:not([hidden]) {
+  opacity: 0;
+}
+#tradePanel[data-placing] #limitLabel:not([hidden]) ~ #lockedLimit {
+  opacity: 1;
+  scale: 1;
+  visibility: visible;
 }
 /* Half the arrow's room, now that it is gone. */
 #tradePanel[data-placing] #limitLabel {
@@ -115,6 +138,7 @@
 }
 #tradePanel.paper #ticket .dismiss {
   background: none;
+  margin-right: -8px;
 }
 #tradePanel.paper #ticket .dismiss .i {
   width: 18px;
@@ -129,13 +153,21 @@
 #tradePanel.paper #orderOptions {
   gap: 10px;
 }
+/* Words, not a box. The side is the bigger choice, so only it gets a line. */
 #tradePanel.paper #paperTypes {
-  margin-left: auto;
-  flex: 0 1 142px;
-  font-size: var(--body);
+  background: none;
+  padding: 0;
+  margin: 0 -8px 0 auto;
+  flex: none;
+  grid-template-columns: auto auto;
+}
+#tradePanel.paper #paperTypes:before {
+  content: none;
 }
 #tradePanel.paper #paperTypes button {
-  height: 32px;
+  height: 40px;
+  padding: 0 8px 4px;
+  font-size: var(--body);
 }
 #tradePanel.paper .switch button {
   min-width: 0;
@@ -349,13 +381,17 @@
   text-align: right;
   overflow-wrap: anywhere;
 }
-#paperDetails #balance {
+#paperDetails :is(#balance, #wallet) {
   min-height: 34px;
   white-space: normal;
 }
 #paperDetails #orders {
   justify-content: space-between;
   padding: 0 3px 0 0;
+}
+/* Two tappable rows in a row would sit further apart than the rest. */
+#walletRow {
+  margin-top: -8px;
 }
 #stockNote {
   padding-top: 12px;
@@ -491,7 +527,7 @@
   #tradePanel.paper.touch #orderOptions {
     gap: 4px;
   }
-  #tradePanel.paper.touch #side button {
+  #tradePanel.paper.touch :is(#side, #paperTypes) button {
     font-size: var(--body);
     height: 32px;
   }

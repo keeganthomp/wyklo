@@ -1027,6 +1027,7 @@ button#mode {
   font-weight: 500;
 }
 #balance,
+#wallet,
 #get {
   font-weight: 500;
   color: var(--ink);

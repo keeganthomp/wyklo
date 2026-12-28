@@ -67,6 +67,9 @@ function setup(t, answers = {}) {
   ])
   wallet.features['solana:signTransaction'] = { signTransaction: sign }
   wallet.features['solana:signMessage'] = { signMessage: say }
+  // Orders in the same millisecond count as one tap, so time moves on with every look.
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => ++now)
   const calls = []
   let tokens = 0
   const usual = {
@@ -150,15 +153,12 @@ test('a sale waits above the market', async (t) => {
 })
 
 test('a deposit made while typing is used once, and only for the same order', async (t) => {
-  const { desk, calls, count, steps } = setup(t)
+  const { desk, count, steps } = setup(t)
   await desk.signIn(steps)
   desk.prepare(order)
   desk.prepare(order)
   await desk.place(order, steps)
   assert.equal(count('POST /deposit/craft'), 1)
-  // Orders in the same millisecond count as one tap.
-  const now = Date.now()
-  t.mock.method(Date, 'now', () => now + calls.length)
   await desk.place(order, steps)
   assert.equal(count('POST /deposit/craft'), 2)
   desk.prepare(order)
