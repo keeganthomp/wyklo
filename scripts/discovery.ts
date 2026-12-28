@@ -447,7 +447,7 @@ Sitemap: ${origin}/sitemap.xml
 - Indicators: ${indicators}
 - Drawing tools: ${tools}
 - Paper trading: market and limit orders with $10,000 in simulated dollars, saved in the browser.
-- Live trading: market and limit orders from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. While a limit order is open, Jupiter does. Wyklo adds no fee of its own. It pays the network fee on most market orders of $1 or more, and the ticket says so before anyone signs. It doesn’t pay Jupiter’s fee or anything for limit orders, which need a little SOL. ${whereStocks}
+- Live trading: market and limit orders from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. While a limit order is open, Jupiter does. Wyklo adds no fee of its own. It pays the network fee on market orders, and the ticket says so before anyone signs. Orders under $1 aren’t covered, and neither are limit orders, which need a little SOL. Jupiter’s fee is part of the price. ${whereStocks}
 - Price alerts: each fires once, and can send a notification when Wyklo is closed if you turn that on.
 - Chart rooms: up to ${roomSize.people} people follow one chart, chat and draw for up to ${roomTime.hours} hours. Anyone can start a room at ${origin}/app?share, and anyone with the link can join without an account.
 
