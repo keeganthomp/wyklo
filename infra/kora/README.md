@@ -26,9 +26,9 @@ A vault's transaction passes three checks.
 
 What is left is waste. Someone with a funded vault can make 100 pointless trades a day, which costs at most 0.021 SOL a day and earns them nothing. Opening a vault, approving a key and withdrawing are paid by the owner's wallet, so withdrawals never depend on Kora.
 
-A wallet's order is checked by [worker/sponsor.ts](../../worker/sponsor.ts) and then by `kora.toml`. Kora alone would pay to open an account for anyone, which can be closed for a small profit, so only Wyklo's server may reach it. That server passes on nothing but orders it got from Jupiter itself, and [pays for an account](../../docs/live-trading.md#when-wyklo-pays-the-network-fee) only when the trade costs more than the account is worth.
+A wallet's order is checked by [worker/sponsor.ts](../../worker/sponsor.ts) and then by `kora.toml`. Kora alone would pay to open an account for anyone, which can be closed for a small profit, so only Wyklo's server may reach it. That server passes on nothing but orders it got from Jupiter itself, and [limits how many accounts](../../docs/live-trading.md#when-wyklo-pays-the-network-fee) it pays to open each day.
 
-What a person can waste is again 100 orders a day, which costs at most 0.021 SOL and earns nothing. Someone with many wallets can waste more. The fee wallet's balance is the most that can be lost, and once it runs low people's own wallets pay.
+What a person can waste is again 100 orders a day, which costs at most 0.021 SOL and earns nothing. People can earn from the accounts opened for them, but those cost at most about 0.04 SOL a day for each of Wyklo's servers, and 0.06 on its first. Someone with many wallets can waste more. The fee wallet's balance is the most that can be lost, and once it runs low people's own wallets pay.
 
 ## The gate
 
@@ -60,7 +60,7 @@ GCP_PROJECT=<project> KORA_WALLET=<address> KORA_KMS_KEY=<key version name> CALL
   SOLANA_RPC_URL_SECRET=<secret holding an RPC address> ./deploy.sh mainnet
 ```
 
-Use a new key, not devnet's. Then send the fee wallet some SOL and [tell the server to cover fees](../gcp/README.md#real-orders). An ordinary order costs 0.00001 SOL plus a priority fee of at most 0.0002, so 0.1 SOL covers from about 450 to several thousand.
+Use a new key, not devnet's. Then send the fee wallet some SOL and [tell the server to cover fees](../gcp/README.md#real-orders). An ordinary order costs 0.00001 SOL plus a priority fee of at most 0.0002, so 0.1 SOL covers from about 450 to several thousand. The first buy of a token costs about 0.0008 more.
 
 Kora sleeps when nobody trades, and the first person after that pays their own fee for a few seconds while it wakes. The count of free trades then starts again from zero. Run the command again after adding a stock, because Kora only signs for the newer kind of token when it is on its list. Vault trades need signed prices and a lasting Redis before they can use it.
 

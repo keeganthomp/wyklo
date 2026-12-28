@@ -54,7 +54,8 @@ export async function coveredOrder({ symbol, buy, amount }: Order, taker: Taker)
 }
 // Wyklo's signature on an order the wallet has signed. Nothing has been sent yet.
 export async function coverFee({ taker, transaction, cover }: Signable, { bytes, adapted }: Signed) {
-  const body = { op: 'cover', taker, until: cover!.until, seal: cover!.seal }
+  const { until, opens, seal } = cover!
+  const body = { op: 'cover', taker, until, opens, seal }
   const result = await api<{ transaction: string } | { status: 'Changed' | 'Refused' }>({
     ...body,
     signedTransaction: toBase64(bytes),

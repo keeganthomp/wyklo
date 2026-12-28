@@ -22,6 +22,8 @@ export interface Trading {
   report?(line: string): void
   // Pays the network fee for orders, when it is on.
   sponsor?: Sponsor
+  // Whether it can pay to open one more token account for a wallet. `take` counts it as paid.
+  opens?(address: string, take?: boolean): boolean
   // What one SOL costs in dollars, if anyone knows right now.
   solPrice?: number
   HELIUS_API_KEY?: string
