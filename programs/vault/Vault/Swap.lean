@@ -27,8 +27,9 @@ def Memory.exchange (mem : Memory) (infos : Ptr) (i count : UInt64) : SolanaM Un
   if h : i < count then
     let acc ← mem.account i
     SolanaM.require (acc != (← mem.account 1)) Error.badRoute
-    if acc == (← mem.account 0) then mem.pass infos (i - swapAccounts) acc 0 1
-    else mem.pass infos (i - swapAccounts) acc (← rawLoadU8 (acc + ABI.accIsWritableOffset)) 0
+    let writable ← rawLoadU8 (acc + ABI.accIsWritableOffset)
+    let isTrader := acc == (← mem.account 0)
+    mem.pass infos (i - swapAccounts) acc (if isTrader then 0 else writable) (if isTrader then 1 else 0)
     mem.exchange infos (i + 1) count
   else mem.invoke infos ((i - swapAccounts) &&& 63) 0
 termination_by count.toNat - i.toNat
@@ -69,8 +70,8 @@ exchange's data. -/
   requireListing listing mint (data + len)
   let activeAt ← listing.readDataU64 ListingField.activeAt
   let minimumOut ← loadU64 data 10
-  SolanaM.require (TokenField.size ≤ (← vaultUsdc.dataLen)) Error.badTokenAccount
-  SolanaM.require (TokenField.size ≤ (← vaultToken.dataLen)) Error.badTokenAccount
+  requireTokenAccount vaultUsdc
+  requireTokenAccount vaultToken
   let usdcBefore ← held vaultUsdc
   let tokenBefore ← held vaultToken
   let now ← unixTime
@@ -82,25 +83,23 @@ exchange's data. -/
 
   let tokenUpdate ← mem.account 4
   let usdcUpdate ← mem.account 5
-  let quoted ← readPrice vault tokenUpdate now (!buying)
+  let quoted ← readPrice vault tokenUpdate Field.tokenPricedAt now (!buying)
   SolanaM.require (← pubkeyEq (field tokenUpdate PriceField.feed) (field listing ListingField.feed)) Error.badPrice
   let tokenPrice ← perToken mint listing now quoted (!buying)
-  let usdcPrice ← readPrice vault usdcUpdate now buying
+  let usdcPrice ← readPrice vault usdcUpdate Field.usdcPricedAt now buying
   SolanaM.require (← keyIs (field usdcUpdate PriceField.feed) usdcFeed) Error.badPrice
   SolanaM.require ((← usdcUpdate.readDataU32 PriceField.exponent) == usdcExponent) Error.badPrice
   let tens ← scaleOf mint tokenUpdate
   rememberPrices vault tokenUpdate usdcUpdate
 
   let sold := if buying then vaultUsdc else vaultToken
-  SolanaM.require (← isTokenProgram sold.ownerPtr) Error.badTokenAccount
   mem.signAsVault (field vault Field.owner) (field vault Field.bump)
-  pubkeyCopy mem.program sold.ownerPtr
   storeU8 mem.data 0 TokenTag.approve
   storeU64 mem.data 1 (← loadU64 data 2)
   mem.pass infos 0 sold 1 0
   mem.pass infos 1 trader 0 0
   mem.pass infos 2 vault 0 1
-  mem.call infos mem.program 3 mem.data 9
+  mem.call infos sold.ownerPtr 3 mem.data 9
 
   writeKey mem.program exchangeProgram
   CPI.writeInstruction mem.header mem.program mem.metas (count - swapAccounts) (data + swapSize) (len - swapSize)

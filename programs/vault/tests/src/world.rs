@@ -89,6 +89,7 @@ pub const VAULT_SIZE: usize = 121;
 pub mod field {
     pub const LOSS_LEFT: usize = 88;
     pub const VOLUME_LEFT: usize = 96;
+    /// When the last prices used were published: the token's in four bytes, then USDC's in four.
     pub const PRICED_AT: usize = 112;
 }
 

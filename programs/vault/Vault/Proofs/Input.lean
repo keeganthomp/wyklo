@@ -39,6 +39,10 @@ structure Input where
   start : SvmState
   slot : Nat → Ptr
 
+/-- A byte of `acc`'s owner, length or data. -/
+def Stored (s : SvmState) (acc : AccountView) (x : UInt64) : Prop :=
+  acc.toNat + 40 ≤ x.toNat ∧ x.toNat < acc.toNat + 72 ∨ acc.toNat + 80 ≤ x.toNat ∧ x.toNat < acc.toNat + 88 + size s acc
+
 namespace Input
 
 def count (input : Input) : Nat := (input.start.readU64 inputStart).toNat
@@ -74,6 +78,12 @@ structure Laid (input : Input) : Prop where
     (memReadU64 mem (info.infoPtr + 16)).toNat ≤ input.room acc → (memReadU64 mem (acc + 80)).toNat ≤ input.room acc →
     (memReadU64 (input.start.cpiHandler mem inv).2 (info.infoPtr + 16)).toNat ≤ input.room acc ∧
     (memReadU64 (input.start.cpiHandler mem inv).2 (acc + 80)).toNat ≤ input.room acc
+
+/-- No program called writes to an account that belongs to `program`. Solana lets only the program itself do that, and
+never runs it again inside a call that it made. -/
+def Guarded (input : Input) (program : Key) : Prop :=
+  ∀ {s : SvmState} {inv acc x}, input.Has acc → key s acc.ownerPtr = program → Stored s acc x →
+    (input.start.cpiHandler s.mem inv).2 x = s.mem x
 
 variable {input : Input}
 

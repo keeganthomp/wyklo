@@ -25,8 +25,9 @@ abbrev volumeCap : UInt64 := 80
 abbrev lossLeft : UInt64 := 88
 abbrev volumeLeft : UInt64 := 96
 abbrev refilledAt : UInt64 := 104
-/-- When the older of the last two prices used was published. -/
-abbrev pricedAt : UInt64 := 112
+/-! When the last two prices used were published. These have four bytes, which is enough until 2106. -/
+abbrev tokenPricedAt : UInt64 := 112
+abbrev usdcPricedAt : UInt64 := 116
 abbrev bump : UInt64 := 120
 end Field
 

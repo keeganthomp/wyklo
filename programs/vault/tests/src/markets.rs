@@ -304,6 +304,29 @@ fn refuses_tokens_of_an_unknown_program() {
     refused(world.swap(burn(&world, DOLLAR)), code::BAD_TOKEN_ACCOUNT);
 }
 
+/// A program can make a blank account where the vault's tokens would be if it were a token program, then give it to
+/// the real one during a trade. The tokens would be the vault's, but where its owner would never look.
+#[test]
+fn refuses_an_account_that_becomes_a_token_account() {
+    let market = &MARKETS[1];
+    let mut world = world_for(market);
+    let impostor = Address::new_unique();
+    let build = concat!(env!("CARGO_MANIFEST_DIR"), "/../build/");
+    world.svm.add_program_from_file(impostor, format!("{build}impostor.so")).unwrap();
+    let vault = world.vault.address;
+    let (hidden, bump) = associated(vault, market.mint, impostor);
+    world.svm.set_account(hidden, rent_free(vec![0; 165], impostor)).unwrap();
+    (world.vault.sol, world.vault.sol_bump) = (hidden, bump);
+    let bought = units(market, 100.0);
+    let route = world
+        .route()
+        .transfer(world.vault.usdc, world.pool_usdc, world.trader.pubkey(), 100 * DOLLAR)
+        .call(impostor, &[(hidden, true, false)], &[])
+        .call(TOKEN, &[(hidden, true, false), (market.mint, false, false)], &[&[18][..], vault.as_ref()].concat())
+        .transfer(world.pool_sol, hidden, world.pool, bought);
+    refused(world.swap(world.trade(Side::Buy, 100 * DOLLAR, route)), code::BAD_TOKEN_ACCOUNT);
+}
+
 /// An issuer can add a "transfer hook" that every transfer has to bring along. It must not trap anyone's tokens.
 #[test]
 fn withdraws_a_token_with_a_transfer_hook() {

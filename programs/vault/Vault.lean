@@ -23,6 +23,7 @@ end Tag
 
 def entrypoint (mem : Memory) : SolanaM Unit := do
   let count ← loadU64 mem 0
+  SolanaM.require (count ≤ Memory.maxAccounts) Error.wrongAccounts
   let accountsEnd ← mem.index (mem + 8) 0 count
   let len ← loadU64 accountsEnd 0
   let data := accountsEnd + 8

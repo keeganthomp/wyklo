@@ -92,10 +92,21 @@ theorem isTokenProgram_reads {p : Ptr} : Reads (isTokenProgram p) fun s known =>
   · cases h; exact ⟨rfl, fun _ => .inl (old (by assumption))⟩
   · obtain ⟨rfl, new⟩ := keyIs_reads.ok h; exact ⟨rfl, fun known => .inr (new known)⟩
 
-/-- No one but `owner` can move, freeze or close the token account `acc`, going by the account itself. -/
-structure SoleControl (s : SvmState) (acc owner : AccountView) : Prop where
+/-- `acc` belongs to a token program and is long enough to be a token account. -/
+structure TokenAccount (s : SvmState) (acc : AccountView) : Prop where
   program : TokenProgram s acc.ownerPtr
   size : TokenField.size ≤ s.readU64 (acc + 80)
+
+theorem requireTokenAccount_reads {acc : AccountView} : Reads (requireTokenAccount acc) fun s _ =>
+    TokenAccount s acc := by
+  unfold requireTokenAccount AccountView.dataLen
+  refine Reads.imp (isTokenProgram_reads.bind fun _ => Reads.require.bind fun _ => Reads.load64.bind fun _ =>
+    Reads.require) ?_
+  rintro s _ ⟨_, program, -, rfl, _, rfl, size⟩
+  exact ⟨program rfl, by simpa [ABI.accDataLenOffset] using size⟩
+
+/-- No one but `owner` can move, freeze or close the token account `acc`, going by the account itself. -/
+structure SoleControl (s : SvmState) (acc owner : AccountView) : Prop extends TokenAccount s acc where
   owner : key s (field acc TokenField.owner) = key s owner.keyPtr
   initialized : s.readU8 (acc + (88 + TokenField.state)) = 1
   noDelegate : s.readU32 (acc + (88 + TokenField.delegateTag)) = 0
@@ -103,14 +114,13 @@ structure SoleControl (s : SvmState) (acc owner : AccountView) : Prop where
 
 theorem requireSoleControl_reads {acc owner : AccountView} :
     Reads (requireSoleControl acc owner) fun s _ => SoleControl s acc owner := by
-  unfold requireSoleControl AccountView.dataLen AccountView.readDataU8 AccountView.readDataU32
-  refine Reads.imp (isTokenProgram_reads.bind fun _ => Reads.require.bind fun _ => Reads.load64.bind fun _ =>
-    Reads.require.bind fun _ => pubkeyEq_reads.bind fun _ => Reads.require.bind fun _ => Reads.load8.bind fun _ =>
-    Reads.require.bind fun _ => Reads.load32.bind fun _ => Reads.require.bind fun _ => Reads.load32.bind fun _ =>
-    Reads.require) ?_
-  rintro s _ ⟨_, program, -, rfl, _, rfl, -, size, _, owner, -, rfl, _, rfl, -, state, _, rfl, -, delegate, _, rfl, closer⟩
-  exact ⟨program rfl, by simpa [ABI.accDataLenOffset] using size, owner rfl, by simpa [ABI.accDataOffset] using state,
-    by simpa [ABI.accDataOffset] using delegate, by simpa [ABI.accDataOffset] using closer⟩
+  unfold requireSoleControl AccountView.readDataU8 AccountView.readDataU32
+  refine Reads.imp (requireTokenAccount_reads.bind fun _ => pubkeyEq_reads.bind fun _ => Reads.require.bind fun _ =>
+    Reads.load8.bind fun _ => Reads.require.bind fun _ => Reads.load32.bind fun _ => Reads.require.bind fun _ =>
+    Reads.load32.bind fun _ => Reads.require) ?_
+  rintro s _ ⟨_, known, _, owner, -, rfl, _, rfl, -, state, _, rfl, -, delegate, _, rfl, closer⟩
+  exact ⟨known, owner rfl, by simpa [ABI.accDataOffset] using state, by simpa [ABI.accDataOffset] using delegate,
+    by simpa [ABI.accDataOffset] using closer⟩
 
 /-- How much is in the token account `acc`: SOL if it is wrapped, its own count if not. -/
 def balance (s : SvmState) (acc : AccountView) : UInt64 :=

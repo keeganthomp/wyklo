@@ -76,7 +76,7 @@ theorem withdraw_safe {count : UInt64} (g : Begun input infos data len s) (all :
   refine (transfer_safe (i := withdrawAccounts) r₅ b all (Nat.le_refl 7) (by rw [all]; exact enough) header
     (d.described.header b (by decide) d.ready r₅ w) tok (data_kept 10 (by decide) (by decide))).bind fun _ s₆ ⟨r₆, c⟩ =>
         ?_
-  have first := c.asked b same
+  have first := c.asked r.laid b same
   rw [r₅.keys t] at first
   have said : memReadBytes s₅.mem dataAt 10 = _ := (bytes_same w.mem
       (header_covers (data_kept 10 (by decide) (by decide))
@@ -94,7 +94,7 @@ theorem withdraw_safe {count : UInt64} (g : Begun input infos data len s) (all :
     refine (call_safe d.ready b (n := 3) (by decide) rfl d.described ?_ ?_).imp fun _ s' ⟨_, c⟩ => ?_
     · exact header_covers tok (.inr (Nat.le_trans (by decide) (keys_handed r.laid t |>.2 _ (Nat.le_refl _) (by omega))))
     · exact header_covers (data_kept 1 (by decide) (by decide)) (.inr (by rw [data_nat]; decide))
-    have second := c.asked b ((f.kept.sub data_handed).trans (Kept.handed d.kept))
+    have second := c.asked r.laid b ((f.kept.sub data_handed).trans (Kept.handed d.kept))
     rw [d.ready.keys t, show (1 : UInt64).toNat = 1 from rfl, said] at second
     exact ⟨s₆, first, .inr ⟨closing, second⟩⟩
 

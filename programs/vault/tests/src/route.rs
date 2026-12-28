@@ -55,6 +55,20 @@ fn cannot_leave_anything_approved() {
     }
 }
 
+/// The trading key pays network fees, and the exchange has its signature. It still can't take that SOL.
+#[test]
+fn cannot_take_the_trading_keys_sol() {
+    let mut world = World::new();
+    world.payer = world.trader.insecure_clone();
+    let (trader, thief) = (world.trader.pubkey(), world.thief.pubkey());
+    world.svm.airdrop(&trader, 10 * ONE_SOL).unwrap();
+    let transfer = [&2u32.to_le_bytes()[..], &ONE_SOL.to_le_bytes()].concat();
+    let accounts = [(trader, true, true), (thief, true, false)];
+    let theft = fair_then(&world, |route| route.call(Address::default(), &accounts, &transfer));
+    refused_by_runtime(world.swap(theft));
+    world.swap_fairly(BUY, 100 * DOLLAR).unwrap();
+}
+
 /// Being allowed to spend from an account gives no say over it.
 #[test]
 fn cannot_take_over_a_token_account() {

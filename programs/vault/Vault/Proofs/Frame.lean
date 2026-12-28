@@ -172,12 +172,14 @@ def Passing.accounts (input : Input) (pass : Passing) (n : Nat) : List (Key × B
     (key input.start (pass j).account.keyPtr, (pass j).writable != 0, (pass j).signer != 0)
 
 /-- **A call changes nothing else.** After it, all of memory is as it was but for the accounts passed as writable and
-the descriptions themselves. The call is the one described. -/
+the descriptions themselves, and even there only what the program called changed. The call is the one described. -/
 theorem invoke_frame {infos : Ptr} {signers : UInt64} {pass : Passing} {s' : SvmState} {u : Unit}
     {program data len : UInt64} (r : Ready input sizes sp s) (top : infos.toNat + 3584 ≤ stackTop) (few : n ≤ 64)
     (described : Described input s infos pass n) (header : Header s program (.ofNat n) data len)
     (h : Memory.invoke inputStart infos (.ofNat n) signers s = .ok u s') :
-    (∀ x, Spares input infos pass n x → s'.mem x = s.mem x) ∧ (∀ {acc}, input.Has acc → size s' acc ≤ input.room acc) ∧
+    (∀ x, Spares input infos pass n x → s'.mem x = s.mem x) ∧
+    (∀ x, (∀ inv, (input.start.cpiHandler s.mem inv).2 x = s.mem x) → s'.mem x = s.mem x) ∧
+    (∀ {acc}, input.Has acc → size s' acc ≤ input.room acc) ∧
     s'.stackSp = s.stackSp ∧ s'.cpiHandler = s.cpiHandler ∧
     ∃ call, s'.cpiCalls = s.cpiCalls ++ [call] ∧
       Asks call (key s program) (pass.accounts input n) (memReadBytes s.mem data len.toNat) := by
@@ -186,7 +188,8 @@ theorem invoke_frame {infos : Ptr} {signers : UInt64} {pass : Passing} {s' : Svm
   unfold sysInvokeSignedC at e
   have grows := @Input.Laid.grows _ r.laid
   rw [← r.solana] at grows
-  generalize same : s.cpiHandler = handler at e grows
+  rw [← r.solana]
+  generalize same : s.cpiHandler = handler at e grows ⊢
   split at e
   · cases e
   dsimp only at e
@@ -260,6 +263,7 @@ theorem invoke_frame {infos : Ptr} {signers : UInt64} {pass : Passing} {s' : Svm
       rw [length]; exact fits
     · exact Nat.zero_le _
   generalize (cpiActiveInfos s.mem inv).filterMap _ = all at *
+  have left : ∀ x, (∀ inv, (handler s.mem inv).2 x = s.mem x) → (handler s.mem inv).2 x = s.mem x := fun _ h => h inv
   generalize (handler s.mem inv).2 = proposed at *
   have places : ∀ w ∈ all, ∀ x : UInt64, w.contains x = true → ∃ j < n, CanWrite pass n (pass j).account ∧
       w.lamportsPtr = (pass j).account + 72 ∧
@@ -289,7 +293,7 @@ theorem invoke_frame {infos : Ptr} {signers : UInt64} {pass : Passing} {s' : Svm
     · have := within_sub t (by rw [h80]; simp; omega); simp only [UInt64.reduceToNat] at this
       exact .inr (.inr ⟨own, by omega, by omega⟩)
     · have := within_sub t (by rw [h88]; omega); exact .inr (.inr ⟨own, by omega, by omega⟩)
-  refine ⟨fun x ⟨buffer, _, _, spared⟩ => ?_, fun {acc} has => ?_, rfl, rfl, _, rfl, ?_⟩
+  refine ⟨fun x ⟨buffer, _, _, spared⟩ => ?_, fun x h => ?_, fun {acc} has => ?_, rfl, rfl, _, rfl, ?_⟩
   · show (if _ then _ else _) = _
     split
     · rename_i touched
@@ -298,6 +302,10 @@ theorem invoke_frame {infos : Ptr} {signers : UInt64} {pass : Passing} {s' : Svm
       have := spared _ writes
       unfold Outside at buffer
       omega
+    · rfl
+  · show (if _ then _ else _) = _
+    split
+    · exact left x h
     · rfl
   · have b := r.laid.bounds has
     have at_ : (acc + 80).toNat = acc.toNat + 80 := by place

@@ -110,7 +110,7 @@ fn never_goes_back_to_an_older_price() {
     world.swap_fairly(Side::Buy, DOLLAR).unwrap();
 }
 
-/// The older of the two sets the limit, or one price that is a little behind would hold up every trade after it.
+/// Each of the two has a limit of its own, or one price that is a little behind would hold up every trade after it.
 #[test]
 fn takes_two_prices_of_different_ages() {
     let mut world = World::new();
@@ -119,6 +119,30 @@ fn takes_two_prices_of_different_ages() {
         world.swap_fairly(Side::Buy, DOLLAR).unwrap();
     }
     world.set_usdc_price(Price::new(USDC_FEED, PRICE_DOLLAR, world.now - 6));
+    refused(world.swap_fairly(Side::Buy, DOLLAR), code::STALE_PRICE);
+}
+
+/// SOL was at $101 five seconds ago and is at $100 now. A thief who could go back and forth between the two would
+/// buy at the first and sell at the second for as long as both were fresh, and each trade would look fair. Holding
+/// the other price back must not let them.
+#[test]
+fn cannot_go_back_and_forth_between_two_prices() {
+    let old = |world: &World| Price::new(SOL_FEED, 101 * PRICE_DOLLAR, world.now - 5);
+    let mut world = World::new();
+    world.set_usdc_price(Price::new(USDC_FEED, PRICE_DOLLAR, world.now - 9));
+    world.set_sol_price(old(&world));
+    world.swap_for(Side::Buy, 101 * DOLLAR, ONE_SOL).unwrap();
+    world.set_sol_price(Price::new(SOL_FEED, 100 * PRICE_DOLLAR, world.now));
+    world.swap_for(Side::Sell, ONE_SOL, 100 * DOLLAR).unwrap();
+    // One dollar gone, and none of it counted as a loss. That can happen once, but not again.
+    assert_eq!(world.state(field::LOSS_LEFT), LIMITS.loss_cap);
+    world.set_sol_price(old(&world));
+    refused(world.swap_for(Side::Buy, 101 * DOLLAR, ONE_SOL), code::STALE_PRICE);
+    // The same with USDC's price, holding SOL's back.
+    let mut world = World::new();
+    world.set_sol_price(Price::new(SOL_FEED, 100 * PRICE_DOLLAR, world.now - 9));
+    world.swap_fairly(Side::Buy, DOLLAR).unwrap();
+    world.set_usdc_price(Price::new(USDC_FEED, PRICE_DOLLAR, world.now - 5));
     refused(world.swap_fairly(Side::Buy, DOLLAR), code::STALE_PRICE);
 }
 

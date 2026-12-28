@@ -15,18 +15,24 @@ open LeanSVM LeanSVM.Verify
 
 variable {input : Input} {s s' : SvmState}
 
-/-- What each instruction did, from `s` to `s'`. -/
-inductive Did (input : Input) (data : Ptr) (len : UInt64) (s s' : SvmState) : Prop
-  | approve : s.readU8 data = Tag.approve → Settles input (input.account 1) vaultSize (key s (data + len)) s s' →
-      Did input data len s s'
-  | revoke : s.readU8 data = Tag.revoke → Same (Beyond input [input.account 1]) s s' → Did input data len s s'
-  | withdraw : s.readU8 data = Tag.withdraw → Withdrew input (s.readU64 (data + 1)) s s' → Did input data len s s'
-  | close : s.readU8 data = Tag.close → Same (Beyond input [input.account 0, input.account 1]) s s' →
-      Did input data len s s'
-  | swap {priced lent after tens tokenPrice usdcPrice valueIn valueOut} : s.readU8 data = Tag.swap →
-      Traded input data len s s' priced lent after tens tokenPrice usdcPrice valueIn valueOut → Did input data len s s'
-  | list : s.readU8 data = Tag.list → Settles input (input.account 3) listingSize (key s (data + len)) s s' →
-      Did input data len s s'
+/-- The instruction that ran, and what it did, from `s` to `s'`. -/
+inductive Did (input : Input) (infos data : Ptr) (len : UInt64) (s s' : SvmState) : Prop
+  | approve : s.readU8 data = Tag.approve → input.count = 4 →
+      approve inputStart infos data (data + len) s = .ok () s' →
+      Settles input (input.account 1) vaultSize (key s (data + len)) s s' → Did input infos data len s s'
+  | revoke : s.readU8 data = Tag.revoke → input.count = 2 → revoke inputStart (data + len) s = .ok () s' →
+      Same (Except (input.account 1) Field.tradingKey 32) s s' → Did input infos data len s s'
+  | withdraw : s.readU8 data = Tag.withdraw → Withdrew input (s.readU64 (data + 1)) s s' →
+      Did input infos data len s s'
+  | close : s.readU8 data = Tag.close → input.count = 3 → close inputStart (data + len) s = .ok () s' →
+      Same (fun x => Beyond input [input.account 1] x ∧ Outside (input.account 0 + 72) 8 x) s s' →
+      Did input infos data len s s'
+  | swap {priced remembered lent after tens tokenPrice usdcPrice valueIn valueOut} : s.readU8 data = Tag.swap →
+      8 < input.count →
+      Traded input data len s s' priced remembered lent after tens tokenPrice usdcPrice valueIn valueOut →
+      Did input infos data len s s'
+  | list : s.readU8 data = Tag.list → input.count = 6 → list inputStart infos data (data + len) s = .ok () s' →
+      Settles input (input.account 3) listingSize (key s (data + len)) s s' → Did input infos data len s s'
 
 /-- Where the instruction's data is, and how long. -/
 def Input.data (input : Input) : Ptr := input.slot input.count + 8
@@ -66,7 +72,7 @@ theorem requireShape_safe {count len accounts size : UInt64} :
 Solana handed over is still as it was, and no call was made. -/
 theorem entrypoint_safe (laid : input.Laid) :
     Safe input (entrypoint inputStart) input.start fun _ s' =>
-      ∃ s, Same Handed input.start s ∧ Did input input.data input.len s s' := by
+      ∃ infos s, Begun input infos input.data input.len s ∧ Did input infos input.data input.len s s' := by
   have low := laid.low (Nat.le_refl input.count)
   have fits := laid.fits
   unfold Input.finish at fits
@@ -74,8 +80,9 @@ theorem entrypoint_safe (laid : input.Laid) :
   unfold entrypoint loadU64 loadU8 stackAlloc
   rw [first]
   simp only [UInt64.add_zero]
-  refine .load64 ⟨by decide, _, _, .count, by decide, by decide⟩ ?_
-  refine (index_safe laid rfl ⟨⟨.refl, rfl, rfl⟩, fun _ h => absurd h (Nat.not_lt_zero _), by decide⟩
+  refine .load64 ⟨by decide, _, _, .count, by decide, by decide⟩ <| .check fun few => ?_
+  refine (index_safe laid rfl (UInt64.le_iff_toNat_le.mp (of_decide_eq_true few))
+    ⟨⟨.refl, rfl, rfl⟩, fun _ h => absurd h (Nat.not_lt_zero _), by decide⟩
       (Nat.zero_le _)).bind
     fun accountsEnd s₁ ⟨e, x⟩ => ?_
   subst e
@@ -99,14 +106,18 @@ theorem entrypoint_safe (laid : input.Laid) :
     refine .check fun many => .check fun long => ?_
     refine (swap_safe g rfl (UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true many))
         (UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true long))).imp ?_
-    exact fun _ _ ⟨_, _, _, _, _, _, _, _, h⟩ => ⟨s, g.fresh, .swap (beq_iff_eq.mp is) h⟩
+    exact fun _ _ ⟨_, _, _, _, _, _, _, _, _, h⟩ =>
+      ⟨infos, s, g, .swap (beq_iff_eq.mp is) (UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true many)) h⟩
   have shaped : ∀ {accounts size : UInt64} {m : SolanaM Unit} {Q : SvmState → Prop},
       (input.count = accounts.toNat → input.len = size → Safe input m s fun _ s' => Q s') →
-      (∀ {s'}, Q s' → Did input input.data input.len s s') →
+      (∀ {s'}, input.count = accounts.toNat → m s = .ok () s' → Q s' → Did input infos input.data input.len s s') →
       Safe input (requireShape (input.start.readU64 inputStart) input.len accounts size >>= fun _ => m) s fun _ s' =>
-        ∃ s, Same Handed input.start s ∧ Did input input.data input.len s s' := fun safe did =>
-    requireShape_safe.bind fun _ _ ⟨e, count, long⟩ =>
-      e ▸ (safe (congrArg UInt64.toNat count) long).imp fun _ _ h => ⟨s, g.fresh, did h⟩
+        ∃ infos s, Begun input infos input.data input.len s ∧ Did input infos input.data input.len s s' :=
+    fun safe did => requireShape_safe.bind fun _ _ ⟨e, count, long⟩ => by
+      subst e
+      have count := congrArg UInt64.toNat count
+      have safe := safe count long
+      exact ⟨safe.1, fun ran => ⟨infos, _, g, did count ran (safe.2 ran)⟩⟩
   split
   case isTrue is => exact shaped (approve_safe g) (.approve (beq_iff_eq.mp is))
   split
@@ -115,7 +126,7 @@ theorem entrypoint_safe (laid : input.Laid) :
   case isTrue is =>
     refine .check fun many => .check fun long => ?_
     exact (withdraw_safe g rfl (UInt64.le_iff_toNat_le.mp (of_decide_eq_true many)) (beq_iff_eq.mp long)).imp
-      fun _ _ h => ⟨s, g.fresh, .withdraw (beq_iff_eq.mp is) h⟩
+      fun _ _ h => ⟨infos, s, g, .withdraw (beq_iff_eq.mp is) h⟩
   split
   case isTrue is => exact shaped (fun count _ => close_safe g count) (.close (beq_iff_eq.mp is))
   split

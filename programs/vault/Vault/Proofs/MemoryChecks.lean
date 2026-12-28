@@ -103,15 +103,24 @@ theorem isTokenProgram_inside (a : Allowed input s p 32) : Inside input (isToken
   · exact .pure
   · exact keyIs_inside a
 
+theorem requireTokenAccount_inside {acc : AccountView} (r : Ready input sizes sp s) (a : input.Has acc) :
+    Inside input (requireTokenAccount acc) s := by
+  suffices Safe input (requireTokenAccount acc) s fun _ _ => True from this.1
+  unfold requireTokenAccount
+  refine .read isTokenProgram_reads (isTokenProgram_inside (r.allow (a.header r.laid _ 32))) fun _ _ => .check fun _ =>
+      ?_
+  exact r.length a fun _ _ => .last
+
+theorem TokenAccount.long {acc : AccountView} (t : TokenAccount s acc) (r : Ready input sizes sp s)
+    (a : input.Has acc) : 165 ≤ sizes acc := by
+  rw [← r.sizes a]; exact UInt64.le_iff_toNat_le.mp t.size
+
 theorem requireSoleControl_inside {acc owner : AccountView} (r : Ready input sizes sp s) (a : input.Has acc)
     (o : input.Has owner) : Inside input (requireSoleControl acc owner) s := by
   suffices Safe input (requireSoleControl acc owner) s fun _ _ => True from this.1
   unfold requireSoleControl
-  refine .read isTokenProgram_reads (isTokenProgram_inside (r.allow (a.header r.laid _ 32))) fun _ _ => .check fun _ =>
-      ?_
-  refine r.length a fun len e => .check fun full => ?_
-  have full := UInt64.le_iff_toNat_le.mp (of_decide_eq_true full)
-  have : 165 ≤ sizes acc := by rw [← e]; exact full
+  refine .read requireTokenAccount_reads (requireTokenAccount_inside r a) fun _ t => ?_
+  have := t.long r a
   refine r.compare (a.field r.laid _ 32 (Nat.le_trans (by decide) this)) (o.header r.laid _ 32) fun _ => .check fun _ =>
       ?_
   refine .load8 (r.allow (a.data r.laid _ 1 (Nat.le_trans (by decide) this))) <| .check fun _ => ?_
@@ -129,11 +138,13 @@ theorem held_inside {acc : AccountView} (r : Ready input sizes sp s) (a : input.
 
 /-! ## Prices -/
 
-theorem readPrice_inside {vault update : AccountView} {now : UInt64} {highest : Bool} (r : Ready input sizes sp s)
-    (v : input.Has vault) (open_ : sizes vault = 121) (u : input.Has update) :
-    Safe input (readPrice vault update now highest) s fun price s' =>
-      s = s' ∧ Priced s vault update (key s (field update PriceField.feed)) now highest price ∧ sizes update = 134 := by
-  suffices Safe input (readPrice vault update now highest) s fun _ _ => sizes update = 134 from
+theorem readPrice_inside {vault update : AccountView} {last now : UInt64} {highest : Bool}
+    (r : Ready input sizes sp s) (v : input.Has vault) (open_ : sizes vault = 121) (u : input.Has update)
+    (h : last.toNat + 4 ≤ 121 := by decide) :
+    Safe input (readPrice vault update last now highest) s fun price s' =>
+      s = s' ∧ Priced s vault update last (key s (field update PriceField.feed)) now highest price ∧
+        sizes update = 134 := by
+  suffices Safe input (readPrice vault update last now highest) s fun _ _ => sizes update = 134 from
     ⟨this.1, fun h => ⟨(readPrice_ok h).1, (readPrice_ok h).2, this.2 h⟩⟩
   unfold readPrice
   refine r.is (u.header r.laid _ 32) fun _ _ => .check fun _ => r.length u fun len e => .check fun full => ?_
@@ -143,7 +154,7 @@ theorem readPrice_inside {vault update : AccountView} {now : UInt64} {highest : 
   refine .load64 (at_ _ 8 (by decide)) <| .check fun _ => .load8 (at_ _ 1 (by decide)) <| .check fun _ => ?_
   refine .load64 (at_ _ 8 (by decide)) <| .check fun _ => .load64 (at_ _ 8 (by decide)) <| .check fun _ => ?_
   refine .load64 (at_ _ 8 (by decide)) <| .check fun _ => .check fun _ => ?_
-  exact .load64 (r.allow (v.data r.laid _ 8 (by rw [open_]; decide))) <| .check fun _ => .any full
+  exact .load32 (r.allow (v.data r.laid _ 4 (by rw [open_]; exact h) (by omega))) <| .check fun _ => .any full
 
 theorem mulDiv64_inside {a b d : UInt64} : Inside input (Math.mulDiv64 a b d) s := by
   -- No loads or stores: it is always one answer or one error.

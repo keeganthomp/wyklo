@@ -30,3 +30,8 @@ srcDir = "tests"
 [[lean_lib]]
 name = "TransferHook"
 srcDir = "tests"
+
+# Stands in for a false token program in tests.
+[[lean_lib]]
+name = "Impostor"
+srcDir = "tests"
