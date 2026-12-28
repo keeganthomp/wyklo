@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { dayMs } from '../src/market/timeline.ts'
 import { isAddress } from '../src/trading/contracts.ts'
 import type { Sponsor } from '../worker/env.ts'
 import { rpc, upstream } from '../worker/solana.ts'
@@ -7,6 +8,8 @@ import { rpc, upstream } from '../worker/solana.ts'
 
 // Stop well before it is empty, so an order that was offered as covered still is.
 const reserveLamports = 10_000_000
+// Enough for a day of the most first buys one server covers, or thousands of ordinary orders.
+const lowLamports = 50_000_000
 const checkMs = 15_000
 const signMs = 8000
 const wakeMs = 1500
@@ -69,12 +72,22 @@ export function feeWallet(env: NodeJS.ProcessEnv): Sponsor | undefined {
     return result
   }
 
+  let reminded = -Infinity
+  // scripts/alerts.sh emails the owner when it sees this line. Only orders empty the wallet, and each one looks
+  // here first.
+  function remind(lamports: number) {
+    if (lamports >= lowLamports || Date.now() < reminded + dayMs) return
+    reminded = Date.now()
+    console.info('The fee wallet is low.')
+  }
+
   // Asking also wakes Kora when nobody has used it for a while. Orders aren't covered until it answers.
   async function check() {
     const [signer, balance] = await Promise.all([
       call<{ signer_address: string }>('getPayerSigner', undefined, wakeMs),
       rpc<{ value: number }>({ HELIUS_API_KEY }, 'getBalance', [KORA_WALLET]),
     ])
+    remind(balance.value)
     return signer.signer_address === KORA_WALLET && balance.value >= reserveLamports
   }
   let checked: Promise<boolean> | undefined
