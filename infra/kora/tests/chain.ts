@@ -29,6 +29,7 @@ import {
   type Rpc,
 } from '@solana/kit'
 import { Surfnet } from '@solana/surfpool'
+import { assets } from '../../../src/market/assets.ts'
 import { buildTransaction as build, type Options } from '../../../src/instant/transaction.ts'
 
 export const SYSTEM = address('11111111111111111111111111111111')
@@ -237,6 +238,52 @@ export class Chain {
     }
   }
 
+  /** Someone's own wallet with 1,000 USDC, no SOL and nowhere to hold any. */
+  async openWallet() {
+    const owner = await newSigner()
+    const usdc = this.fund(owner.address, USDC, 1_000 * DOLLAR)
+    return { owner, usdc, token: address(this.surfnet.getAta(owner.address, SOL, TOKEN)) }
+  }
+
+  /** Open the account in which `owner` holds a token, at `payer`'s cost. */
+  async openAccount(payer: Address, owner: Address, mint: Address): Promise<Instruction> {
+    return {
+      programAddress: ASSOCIATED,
+      accounts: [
+        { address: payer, role: AccountRole.WRITABLE_SIGNER },
+        write(address(this.surfnet.getAta(owner, mint, TOKEN))),
+        read(owner),
+        read(mint),
+        read(SYSTEM),
+        read(TOKEN),
+      ],
+      data: Uint8Array.of(1),
+    }
+  }
+
+  /** What the exchange moves for a trade of `amount` USDC, as `trader` with these accounts. */
+  private route(trader: Address, usdc: Address, token: Address, amount: number) {
+    const keys = [TOKEN, usdc, this.poolUsdc, trader, this.poolSol, token, this.pool]
+    const transfer = (from: number, to: number, authority: number, sum: number) => [
+      ...[0, 3, 9, from, 1, to, 1, authority, 2, 3],
+      ...u64(sum),
+    ]
+    return {
+      accounts: keys.map((key, at) => ([1, 2, 4, 5].includes(at) ? write(key) : read(key))),
+      data: [this.poolBump, ...transfer(1, 2, 3, amount), ...transfer(4, 5, 6, amount * 10)],
+    }
+  }
+
+  /** As `buy`, from someone's own wallet and without a vault. */
+  order({ owner, usdc, token }: Awaited<ReturnType<Chain['openWallet']>>, amount: number): Instruction {
+    const { accounts, data } = this.route(owner.address, usdc, token, amount)
+    return {
+      programAddress: EXCHANGE,
+      accounts: accounts.map((key) => (key.address === owner.address ? signs(key.address) : key)),
+      data: Uint8Array.from(data),
+    }
+  }
+
   /** Spend `amount` of USDC on SOL at the feed's price, through the dishonest exchange. It then makes `calls`, which
    * number the accounts in `extra` from 7. */
   buy(
@@ -244,20 +291,15 @@ export class Chain {
     amount: number,
     { extra = [] as AccountMeta[], calls = [] as number[], minimumOut = 0 } = {},
   ): Instruction {
-    const trader = vault.trader.address
-    const keys = [TOKEN, vault.usdc, this.poolUsdc, trader, this.poolSol, vault.token, this.pool]
-    const transfer = (from: number, to: number, authority: number, sum: number) => [
-      ...[0, 3, 9, from, 1, to, 1, authority, 2, 3],
-      ...u64(sum),
-    ]
-    const route = keys.map((key, at) => ([1, 2, 4, 5].includes(at) ? write(key) : read(key)))
-    const data = [
-      this.poolBump,
-      ...transfer(1, 2, 3, amount),
-      ...transfer(4, 5, 6, amount * 10),
-      ...calls,
-    ]
-    return this.swap(vault, 'buy', amount, minimumOut, [...route, ...extra], data)
+    const route = this.route(vault.trader.address, vault.usdc, vault.token, amount)
+    return this.swap(
+      vault,
+      'buy',
+      amount,
+      minimumOut,
+      [...route.accounts, ...extra],
+      [...route.data, ...calls],
+    )
   }
 
   /** Trade `amount` of USDC or the token through the exchange, which gets `route` and `data`. */
@@ -353,6 +395,8 @@ export async function buildTransaction(
   return Buffer.from(bytes).toString('base64') as Base64EncodedWireTransaction
 }
 
+const newerTokens = Object.values(assets).flatMap(({ mint, token2022 }) => (token2022 ? [mint] : []))
+
 export const freePort = () =>
   new Promise<number>((resolve) => {
     const server = createServer().listen(0, '127.0.0.1', () => {
@@ -369,7 +413,8 @@ export async function startKora(
   const folder = mkdtempSync(join(tmpdir(), 'wyklo-kora-'))
   const [port, metrics, redisPort] = await Promise.all([freePort(), freePort(), freePort()])
   const settings = readFileSync(join(infra, 'kora.toml'), 'utf8')
-    .replace('VAULT_PROGRAM', program)
+    .replace('PAID_PROGRAMS', [EXCHANGE, program].join('", "'))
+    .replace('NEWER_TOKENS', newerTokens.join('", "'))
     .replace('max = 100', `max = ${tradesPerDay}`)
     .replace('port = 8080', `port = ${metrics}`)
   writeFileSync(join(folder, 'kora.toml'), settings)

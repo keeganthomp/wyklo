@@ -1,5 +1,6 @@
 import { getProgramDerivedAddress, address } from '@solana/addresses'
-import { rpcUrl, type Trading, type Lifetime } from './env.ts'
+import { getSignatureFromTransaction } from '@solana/transactions'
+import type { Trading, Lifetime } from './env.ts'
 import {
   type Balances,
   type OrderState,
@@ -7,65 +8,28 @@ import {
   type Result,
   isAddress,
 } from '../src/trading/contracts.ts'
-import { getTransactionDecoder } from '@solana/transactions'
-import { getBase58Encoder, getBase58Decoder } from '@solana/codecs-strings'
 import { assets, usdc, isTicker, symbols, type Currency } from '../src/market/assets.ts'
 import { closedIn } from './regions.ts'
-import { type ReadTables, changedTrade } from './guards.ts'
+import { changedTrade } from './guards.ts'
 import { fromBase64 } from '../src/shared/bytes.ts'
+import {
+  type Input,
+  type Reply,
+  allow,
+  ask,
+  base58,
+  decode,
+  hash,
+  jupiterKey,
+  requireInput,
+  requireSignature,
+  rpc,
+  tablesFrom,
+  upstream,
+} from './solana.ts'
+import { coveredOrder, coverFee } from './sponsor.ts'
 
-type Input = Record<string, unknown>
-type HeadersMap = Record<string, string>
-
-// The 4,096 bytes a version 1 transaction can hold, in base64.
-const maxTransaction = 5464
-const base58 = getBase58Encoder()
-const encode = getBase58Decoder()
-const decoder = getTransactionDecoder()
 const validId = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9_-]{8,128}$/.test(v)
-const hash = async (value: string | ArrayLike<number>) =>
-  encode.decode(
-    new Uint8Array(
-      await crypto.subtle.digest(
-        'SHA-256',
-        typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value),
-      ),
-    ),
-  )
-function requireInput(ok: unknown): asserts ok {
-  if (!ok) throw new Response('Invalid request', { status: 400 })
-}
-function allow(ok: boolean) {
-  if (!ok) throw new Response(null, { status: 451 })
-}
-const headers = { 'Content-Type': 'application/json' }
-async function upstream<T>(
-  url: string,
-  body: unknown,
-  extra: HeadersMap = {},
-  timeout = 12000,
-): Promise<T> {
-  const response = await fetch(url, {
-    method: body ? 'POST' : 'GET',
-    headers: { ...headers, ...extra },
-    body: body ? JSON.stringify(body) : undefined,
-    redirect: 'error',
-    signal: AbortSignal.timeout(timeout),
-  })
-  if (!response.ok) throw new Response(null, { status: response.status })
-  return response.json()
-}
-interface Reply<T> {
-  result?: T
-  error?: { code: number }
-}
-const ask = <T>(env: Trading, method: string, params: unknown[]) =>
-  upstream<Reply<T>>(rpcUrl(env.HELIUS_API_KEY), { jsonrpc: '2.0', id: 1, method, params })
-async function rpc<T>(env: Trading, method: string, params: unknown[]): Promise<T> {
-  const { result } = await ask<T>(env, method, params)
-  if (result === undefined) throw new Response(null, { status: 502 })
-  return result
-}
 
 // A wallet holds each token in an account made by the program that made the token.
 const tokenProgram = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
@@ -153,25 +117,14 @@ async function signed(env: Trading, body: Input) {
       cents > 0,
   )
   allow(!env.barred(taker) && !closedIn(env.country).includes(symbol))
-  const decode = (wire: unknown) => {
-    requireInput(typeof wire === 'string' && wire.length <= maxTransaction)
-    return decoder.decode(fromBase64(wire))
-  }
   const tx = decode(signedTransaction)
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new Uint8Array(base58.encode(taker)),
-    'Ed25519',
-    false,
-    ['verify'],
-  )
-  const sig = tx.signatures[taker as keyof typeof tx.signatures]
-  // The wallet pays for its own order, so its signature is the only one, and names the transaction.
+  // The person's wallet signs every order. The only other signature can be Wyklo's, when it covers the fee.
+  const signers = Object.keys(tx.signatures)
   requireInput(
-    sig &&
-      Object.keys(tx.signatures).length === 1 &&
-      (await crypto.subtle.verify('Ed25519', key, new Uint8Array(sig), new Uint8Array(tx.messageBytes))),
+    signers.length <= 2 && signers.every((signer) => signer === taker || signer === env.sponsor?.wallet),
   )
+  requireInput(Object.values(tx.signatures).every(Boolean))
+  await requireSignature(tx, taker)
   const [id, request, message, fingerprint] = await Promise.all(
     [intent, requestId, tx.messageBytes, JSON.stringify([taker, symbol, buy, cents])].map(hash),
   )
@@ -181,22 +134,12 @@ async function signed(env: Trading, body: Input) {
     message,
     fingerprint,
     started: body.started,
-    signature: encode.decode(sig),
+    signature: getSignatureFromTransaction(tx),
   }
   // Sent along only when the wallet signed something else.
   const asked = transaction === undefined ? undefined : decode(transaction).messageBytes
-  return { record, taker, symbol, buy, asked, message: tx.messageBytes }
+  return { record, taker, symbol, buy, asked, message: tx.messageBytes, covered: signers[0] !== taker }
 }
-
-const tablesFrom =
-  (env: Trading): ReadTables =>
-  async (addresses) => {
-    const { value } = await rpc<{ value: ({ data: [string] } | null)[] }>(env, 'getMultipleAccounts', [
-      addresses,
-      { commitment: 'confirmed', encoding: 'base64' },
-    ])
-    return new Map(value.flatMap((v, i) => (v ? [[addresses[i], fromBase64(v.data[0])]] : [])))
-  }
 
 const execute = 'https://api.jup.ag/swap/v2/execute'
 // Jupiter turned these down before sending anything.
@@ -207,6 +150,8 @@ export async function trade(env: Trading, body: Input, ctx?: Lifetime) {
   if (op === 'closed') return closedIn(env.country)
   if (op === 'balances') return balances(env, body.address)
   if (op === 'status') return status(env, body)
+  if (op === 'order') return coveredOrder(env, body)
+  if (op === 'cover') return coverFee(env, body)
   requireInput(op === 'market')
   const order = await signed(env, body)
   const { record, asked, message } = order
@@ -250,17 +195,18 @@ interface Landed {
   }
 }
 // How much of each side of the trade left or reached the wallet, from Solana's own record.
-function amounts({ taker, symbol, buy }: Signed, { meta }: Landed) {
+function amounts({ taker, symbol, buy, covered }: Signed, { meta }: Landed) {
   const before = (meta.preTokenBalances ?? []).filter((h) => h.owner === taker)
   const after = (meta.postTokenBalances ?? []).filter((h) => h.owner === taker)
   const total = (held: Holding[], mint: string) =>
     held.reduce((sum, h) => sum + (h.mint === mint ? BigInt(h.uiTokenAmount.amount) : 0n), 0n)
   const token = (mint: string) => total(after, mint) - total(before, mint)
   // SOL kept in the wallet's token accounts is still its own. The network fee is not part of the trade.
+  // Whoever pays that fee comes first, and the wallet is next when Wyklo does.
   const native = () =>
-    [...new Set([0, ...[...before, ...after].map((h) => h.accountIndex)])].reduce(
+    [...new Set([covered ? 1 : 0, ...[...before, ...after].map((h) => h.accountIndex)])].reduce(
       (sum, i) => sum + BigInt(meta.postBalances[i]) - BigInt(meta.preBalances[i]),
-      BigInt(meta.fee),
+      covered ? 0n : BigInt(meta.fee),
     )
   const asset = symbol === 'SOL' ? native() : token(assets[symbol].mint)
   const [input, output] = buy ? [token(usdc), asset] : [asset, token(usdc)]
@@ -304,19 +250,20 @@ async function land(env: Trading, order: Signed, wire: unknown): Promise<Result>
   return { status: 'Unconfirmed' }
 }
 
-async function settle(
-  { claims, JUPITER_API_KEY }: Trading,
-  record: Signed['record'],
-  payload: object,
-): Promise<Result> {
-  const key: HeadersMap = JUPITER_API_KEY ? { 'x-api-key': JUPITER_API_KEY } : {}
+async function settle(env: Trading, record: Signed['record'], payload: object): Promise<Result> {
+  const { claims } = env
   async function refuse(): Promise<Result> {
     await claims.release(record.id)
     return { status: 'Refused' }
   }
   let result
   try {
-    result = await upstream<Partial<Receipt> & { code?: number }>(execute, payload, key, 40000)
+    result = await upstream<Partial<Receipt> & { code?: number }>(
+      execute,
+      payload,
+      jupiterKey(env),
+      40000,
+    )
   } catch (e) {
     // It never accepted the order. Any other failure could have come after sending.
     if (e instanceof Response && [400, 401, 403, 422, 429].includes(e.status)) return refuse()

@@ -459,7 +459,9 @@ export function bindTicket(chart: Chart, market: Market) {
     const wallet = paper ? '' : live?.wallet()
     $('walletRow').hidden = !wallet
     setText($('wallet'), wallet || '')
-    return order.error ? 0 : order.dollars
+    const dollars = order.error ? 0 : order.dollars
+    pricing?.showCovered(paper || limit || !dollars ? null : preview)
+    return dollars
   }
   function preset(pct: number) {
     closeDetails()

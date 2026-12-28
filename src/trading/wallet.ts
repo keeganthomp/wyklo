@@ -14,6 +14,7 @@ import { fromBase64, sameBytes } from '../shared/bytes.ts'
 import { read, save } from '../shared/storage.ts'
 import { Stopped } from './attempt.ts'
 import { isAddress, type Signable, type Signed } from './contracts.ts'
+import { coverFee } from './execution.ts'
 
 export type TradingWallet = WalletWithFeatures<
   StandardConnectFeature &
@@ -28,6 +29,8 @@ export interface Connection {
 export interface Taker {
   readonly address: string
   readonly signsV1: boolean
+  // Whether to ask Wyklo to pay this wallet's network fees.
+  readonly covered?: boolean
 }
 export const signing = 'solana:signTransaction'
 export const signsV1 = (wallet: TradingWallet) =>
@@ -39,12 +42,16 @@ const usable = (account: WalletAccount) =>
   account.chains.includes(mainnet) && account.features.includes(signing) && isAddress(account.address)
 
 // The one wallet this tab trades from. Any app that follows the Wallet Standard can be it.
-export function walletLink(changed: () => void) {
+export function walletLink(changed: () => void, covered = false) {
   let current: (Connection & { taker: Taker }) | undefined
   let unsubscribe: (() => void) | undefined
 
   function use(wallet: TradingWallet, account?: WalletAccount) {
-    const taker = account && { address: account.address, signsV1: signsV1(wallet) }
+    const taker = account && {
+      address: account.address,
+      signsV1: signsV1(wallet),
+      ...(covered && { covered }),
+    }
     current = taker && { wallet, account, taker }
   }
   function drop() {
@@ -122,7 +129,9 @@ export async function signOrder(
   const transaction = fromBase64(quote.transaction)
   const before = decoder.decode(transaction)
   const signer = account.address as keyof typeof before.signatures
-  if (before.signatures[signer] !== null || (!shared && Object.keys(before.signatures).length > 1))
+  // Wyklo signs after the wallet does, and only when it covers the fee.
+  const signers = Object.keys(before.signatures).length
+  if (before.signatures[signer] !== null || (!shared && signers !== (quote.cover ? 2 : 1)))
     throw new Stopped('failed', 'Unexpected signer.')
   const [signed] = await wallet.features[signing].signTransaction({
     account,
@@ -136,7 +145,20 @@ export async function signOrder(
   if (!connected()) throw changedWallet()
   // Some wallets add checks of their own. The server compares the two before it sends anything.
   const adapted = !sameBytes(before.messageBytes, after.messageBytes)
-  // The first signature names a transaction, and may be another signer's.
-  const named = Object.values(after.signatures)[0]
-  return { bytes, signature: named ? getSignatureFromTransaction(after) : '', adapted }
+  if (!quote.cover) {
+    // The first signature names a transaction, and may be another signer's.
+    const named = Object.values(after.signatures)[0]
+    return { bytes, signature: named ? getSignatureFromTransaction(after) : '', adapted }
+  }
+  // Whoever pays the fee names the transaction, so its signature is only known once Wyklo has signed.
+  const result = await coverFee(quote, { bytes, signature: '', adapted })
+  if (!('transaction' in result))
+    throw new Stopped(
+      'failed',
+      result.status === 'Changed'
+        ? 'The wallet changed the trade.'
+        : 'Wyklo couldn’t cover the fee. Try again.',
+    )
+  const paid = fromBase64(result.transaction)
+  return { bytes: paid, signature: getSignatureFromTransaction(decoder.decode(paid)), adapted }
 }

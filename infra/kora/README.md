@@ -1,12 +1,12 @@
 # Free trades with Kora
 
-[Kora](https://github.com/solana-foundation/kora) 3.1 pays Solana's network fee for trades from a [trading vault](../../programs/vault), so nobody needs SOL for fees. It holds one **fee wallet** and nothing that belongs to users.
+[Kora](https://github.com/solana-foundation/kora) 3.1 pays Solana's network fee for trades, from a [trading vault](../../programs/vault) or from [someone's own wallet](../../docs/live-trading.md#when-wyklo-pays-the-network-fee), so nobody needs SOL for fees. It holds one **fee wallet** and nothing that belongs to users.
 
-> For local and devnet use. Only a build made for it calls it, never the public app.
+> Off until a server is told to use it. The vault is on devnet only, so on mainnet Kora pays for wallets, and for the vault once it has an address there.
 
 ## Fee wallet
 
-Wyklo's fee wallet is `9sZbPk5D2W7D5jGA6wDwsU9cFvtQywSeeL2Dn12GGosQ`. Its key was made in Google Cloud KMS and cannot be exported. It pays for trades on devnet only, so do not send it real SOL.
+Wyklo's devnet fee wallet is `9sZbPk5D2W7D5jGA6wDwsU9cFvtQywSeeL2Dn12GGosQ`. Its key was made in Google Cloud KMS and cannot be exported. It pays for trades on devnet only, so do not send it real SOL.
 
 To check its balance:
 
@@ -18,13 +18,17 @@ This prints the address to send SOL to, its balance and about how many trades th
 
 ## Why it is hard to game
 
-A transaction passes three checks. Each one alone keeps the fee wallet's SOL from going anywhere but fees.
+A vault's transaction passes three checks.
 
 1. **[sponsor.ts](sponsor.ts)**, in Wyklo's server, accepts one trade worth at least 1 USDC, or one log out. The vault's own trading key must have signed it, and each is paid for once.
-2. **[kora.toml](kora.toml)** refuses any transaction that uses the fee wallet for something other than the fee, skips the vault, pays a high priority fee or would fail. It allows 100 a day for each vault.
+2. **[kora.toml](kora.toml)** refuses any transaction that sends the fee wallet's SOL or tokens anywhere, trades nothing, costs more than 0.0011 SOL or would fail. The one thing it lets the fee wallet do is open a token account. It allows 100 a day for each vault or wallet.
 3. **The vault** passes no signature but the trading key's to an exchange, so a trade cannot use the fee wallet's.
 
-What is left is waste. Someone with a funded vault can make 100 pointless trades a day, which costs at most 0.006 SOL a day and earns them nothing. Opening a vault, approving a key and withdrawing are paid by the owner's wallet, so withdrawals never depend on Kora.
+What is left is waste. Someone with a funded vault can make 100 pointless trades a day, which costs at most 0.021 SOL a day and earns them nothing. Opening a vault, approving a key and withdrawing are paid by the owner's wallet, so withdrawals never depend on Kora.
+
+A wallet's order is checked by [worker/sponsor.ts](../../worker/sponsor.ts) and then by `kora.toml`. Kora alone would pay to open an account for anyone, which can be closed for a small profit, so only Wyklo's server may reach it. That server passes on nothing but orders it got from Jupiter itself, and [pays for an account](../../docs/live-trading.md#when-wyklo-pays-the-network-fee) only when the trade costs more than the account is worth.
+
+What a person can waste is again 100 orders a day, which costs at most 0.021 SOL and earns nothing. Someone with many wallets can waste more. The fee wallet's balance is the most that can be lost, and once it runs low people's own wallets pay.
 
 ## The gate
 
@@ -45,7 +49,20 @@ GCP_PROJECT=<project> KORA_WALLET=<address> KORA_KMS_KEY=<key version name> ORIG
 
 It needs `npm ci` in the top folder and here, `gcloud`, signed in, and an Ed25519 signing key in Google Cloud KMS. Kora gets its own account, which may sign with that key and read its own three secrets, and nothing else. Browsers reach only the gate. The vault's address comes from [programs/vault/networks](../../programs/vault/networks), so [deploy the vault](../../programs/vault/README.md) first.
 
-The first run compiles Kora, which can take an hour. Then send a little devnet SOL to the fee wallet and to the wallet that posts prices, whose address is in the gate's log. It all shuts down when nobody uses it, and the count of free trades starts again from zero. Mainnet needs signed prices and a lasting Redis, so the command does not offer it.
+The first run compiles Kora, which can take an hour. Then send a little devnet SOL to the fee wallet and to the wallet that posts prices, whose address is in the gate's log. It all shuts down when nobody uses it, and the count of free trades starts again from zero.
+
+## Deploy it to mainnet
+
+The same command runs Kora and Redis for real orders, with no gate. It is private: only the account that Wyklo's server runs as can reach it.
+
+```sh
+GCP_PROJECT=<project> KORA_WALLET=<address> KORA_KMS_KEY=<key version name> CALLER=<server's service account> \
+  SOLANA_RPC_URL_SECRET=<secret holding an RPC address> ./deploy.sh mainnet
+```
+
+Use a new key, not devnet's. Then send the fee wallet some SOL and [tell the server to cover fees](../gcp/README.md#real-orders). An ordinary order costs 0.00001 SOL plus a priority fee of at most 0.0002, so 0.1 SOL covers from about 450 to several thousand.
+
+Kora sleeps when nobody trades, and the first person after that pays their own fee for a few seconds while it wakes. The count of free trades then starts again from zero. Run the command again after adding a stock, because Kora only signs for the newer kind of token when it is on its list. Vault trades need signed prices and a lasting Redis before they can use it.
 
 ## Add a market on devnet
 
@@ -61,7 +78,7 @@ It skips markets that are already there, so run it again whenever that file chan
 
 Install Kora with `cargo install kora-cli --version 3.1.0 --locked`. It also needs Redis, shared by every copy of Kora, to count trades.
 
-1. Deploy the vault to devnet and put its address in `kora.toml` in place of `VAULT_PROGRAM`. Kora will not start without it.
+1. Deploy the vault to devnet and put its address in `kora.toml` in place of `PAID_PROGRAMS`, and set `allowed_tokens` to `[]`. Kora will not start without the address.
 2. Create an Ed25519 signing key in Google Cloud KMS, or use the one above. Let the account Kora runs as sign with that key only, by granting it `roles/cloudkms.signerVerifier` on the key and not on the project.
 3. Set these from a secret store:
 

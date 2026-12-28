@@ -120,7 +120,7 @@ test('a price the person did not agree to never reaches their wallet', async (t)
   const { place, send, wallet } = await setup(t)
   await assert.rejects(
     place((q) => q.value > 100),
-    { reason: 'failed', message: /just moved/ },
+    { reason: 'failed', message: /just changed/ },
   )
   assert.equal(wallet.sign.callCount() + send.callCount(), 0)
 })
@@ -174,4 +174,87 @@ test('a wallet comes back without asking, follows account changes and forgets on
   next.disconnect()
   await walletLink(changed).reconnect()
   assert.equal(wallet.connect.callCount(), 2)
+})
+
+// The same order with a second signer ahead of the wallet, who pays the fee.
+const payer = new Uint8Array(32).fill(7)
+const shared = emptyMessage(payer, undefined, [new Uint8Array(32).fill(1)])
+shared[1] = 2
+const paidBy = new Uint8Array(64).fill(4)
+const covered = {
+  ...quote,
+  signatureFeePayer: base58.decode(payer),
+  transaction: Buffer.from([...shared, ...new Uint8Array(128)]).toString('base64'),
+  cover: { lamports: 14_000, until: Date.now() + 60_000, seal: 'sealed' },
+}
+// A wallet that signs in second place, and a server that covers fees unless told otherwise.
+async function coveredSetup(t, answers = {}) {
+  const wallet = mockWallet(t)
+  const link = walletLink(() => {}, true)
+  await link.connect(link.candidates()[0])
+  t.mock.method(
+    link.current.wallet.features['solana:signTransaction'],
+    'signTransaction',
+    async ({ transaction }) => {
+      transaction.set(signature, shared.length + 64)
+      return [{ signedTransaction: transaction }]
+    },
+  )
+  const asked = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url !== '/api/trade') return asked.push('jupiter') && Response.json(quote)
+    const body = JSON.parse(options.body)
+    asked.push(body.op)
+    if (body.op in answers) return answers[body.op](body)
+    if (body.op === 'order') return Response.json(covered)
+    const bytes = Buffer.from(body.signedTransaction, 'base64')
+    if (body.op === 'market') {
+      assert.deepEqual([...bytes.subarray(shared.length)], [...paidBy, ...signature])
+      return Response.json({ status: 'Success', signature: base58.decode(paidBy) })
+    }
+    assert.equal(body.seal, 'sealed')
+    bytes.set(paidBy, shared.length)
+    return Response.json({ transaction: bytes.toString('base64') })
+  })
+  const place = (agreed = () => true) =>
+    placeOrder(link.current, order, undefined, {
+      agreed,
+      asking() {},
+      sent() {},
+      cancel: new AbortController().signal,
+    })
+  return { asked, place, wallet }
+}
+
+test('a covered order is signed by the wallet, then by Wyklo, and followed by Wyklo’s signature', async (t) => {
+  const { asked, place } = await coveredSetup(t)
+  const { signature: known } = await place((q) => q.cover.lamports === 14_000)
+  assert.equal(known, base58.decode(paidBy))
+  assert.deepEqual(asked, ['order', 'cover', 'market'])
+  assert.equal(outstanding(), undefined)
+})
+
+test('trouble covering a fee never stops a trade, and never sends one', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  // This order isn't covered, so the wallet is asked to pay.
+  const uncovered = await coveredSetup(t, { order: () => Response.json(null) })
+  await assert.rejects(uncovered.place((q) => q.cover))
+  assert.deepEqual(uncovered.asked, ['order', 'jupiter'])
+  t.mock.restoreAll()
+  for (const answer of [
+    () => Response.json({ status: 'Refused' }),
+    () => {
+      throw Error('dropped')
+    },
+  ]) {
+    const refused = await coveredSetup(t, { cover: answer })
+    await assert.rejects(refused.place(), { reason: 'failed', message: /couldn’t cover/ })
+    assert.deepEqual(refused.asked, ['order', 'cover'])
+    assert.equal(outstanding(), undefined)
+    // The next try goes straight to Jupiter for a while.
+    await assert.rejects(refused.place((q) => q.cover))
+    assert.equal(refused.asked.at(-1), 'jupiter')
+    t.mock.timers.tick(20_001)
+    t.mock.restoreAll()
+  }
 })

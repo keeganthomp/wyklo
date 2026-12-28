@@ -118,6 +118,8 @@ export function priceHub(
   }
 
   return {
+    // What one share costs right now, if anyone is watching.
+    price: (symbol: Ticker) => (current() && latest.has(symbol) ? share(symbol) : undefined),
     get viewers() {
       return viewers.size
     },

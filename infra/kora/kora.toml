@@ -1,7 +1,7 @@
-# Kora pays network fees for vault transactions and nothing else.
+# Kora pays network fees for trades and nothing else, from a vault or from someone's own wallet.
 #
-# It is the last of three checks. sponsor.ts decides who gets a free transaction, and the vault program
-# refuses to hand any signer to an exchange. Each one alone keeps the fee wallet from being drained.
+# It is the last check. Wyklo's server decides who gets a free transaction: sponsor.ts here for vaults, and
+# worker/sponsor.ts for wallets. Whatever gets past them, one transaction can cost no more than these limits.
 
 [kora]
 rate_limit = 50
@@ -19,14 +19,15 @@ max_timestamp_age = 30
 liveness = true
 get_payer_signer = true
 sign_and_send_transaction = true
-sign_transaction = false
+# Orders from a wallet are only signed here. Jupiter sends them.
+sign_transaction = true
 estimate_transaction_fee = false
 get_supported_tokens = false
 get_blockhash = false
 get_config = false
 get_version = false
 
-# sponsor.ts sends the vault's address as the user, so this counts per vault and not per login.
+# The user is the vault's or the wallet's address, so this counts for each of them and not per login.
 [kora.usage_limit]
 enabled = true
 fallback_if_unavailable = false
@@ -37,33 +38,46 @@ max = 100
 window_seconds = 86400
 
 [validation]
-# The most one transaction can cost, in lamports: two signatures and the priority fee.
-max_allowed_lamports = 60000
-max_priority_fee_lamports = 50000
-# The fee wallet and the trading key or owner.
+# The most one transaction can cost, in lamports: two signatures, the priority fee and one token account.
+max_allowed_lamports = 1100000
+max_priority_fee_lamports = 200000
+# The fee wallet and the trading key, owner or wallet.
 max_signatures = 2
-allowed_transaction_versions = [1]
+# Some of Jupiter's routes, and some wallets, still need version 0.
+allowed_transaction_versions = [0, 1]
 allow_durable_transactions = false
 price_source = "Mock"
-allowed_tokens = []
+# Only what transfer_hook_policy below needs. deploy.sh lists the tokens Wyklo trades.
+allowed_tokens = ["NEWER_TOKENS"]
 allowed_spl_paid_tokens = []
 disallowed_accounts = []
 
-# No program may touch the fee wallet, at the top level or inside a call. Exchange routes pass through many
-# programs, so any may run, as long as the vault is called and the fee wallet stays out of it.
-allowed_programs = []
+# Only these may touch the fee wallet, at the top level or inside a call: System, Associated Token and the two
+# token programs. Between them they open the token account a trade needs, and the policy below stops the rest.
+# Exchange routes pass through many programs, so any may run, as long as the fee wallet stays out
+# of them and the transaction calls a program that trades.
+allowed_programs = [
+  "11111111111111111111111111111111",
+  "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+  "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+]
 sponsor_only_programs = "All"
-# The vault program's address. It has none until it is deployed.
-require_one_of_programs = ["VAULT_PROGRAM"]
+# Jupiter, the vault program, or both. deploy.sh fills them in for each network.
+require_one_of_programs = ["PAID_PROGRAMS"]
 
 [validation.price]
 type = "free"
 
 [validation.token_2022]
-transfer_hook_policy = "deny_all"
+# Whoever issues a stock token may add a program that runs on every transfer, and Kora refuses such tokens unless
+# they are listed above. That program could not reach the fee wallet either: none may but the four above.
+transfer_hook_policy = "allow_all"
 
-# Everything the fee wallet could be asked to sign for. Kora's defaults allow none of it, so none is listed.
-[validation.fee_payer_policy]
+# Everything the fee wallet could be asked to sign for. Kora's defaults allow none of it, so sending SOL or
+# tokens stays impossible. Opening a token account is all it may do.
+[validation.fee_payer_policy.system]
+allow_create_account = true
 
 [metrics]
 enabled = true

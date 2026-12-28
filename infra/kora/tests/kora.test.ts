@@ -14,11 +14,12 @@ import {
   setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash,
   type Address,
+  type Base64EncodedWireTransaction,
   type Instruction,
 } from '@solana/kit'
 import { KoraClient } from '@solana/kora'
 import { Refused, sponsor, type Sponsor } from '../sponsor.ts'
-import { Chain, DOLLAR, newAddress, newSigner, startKora, SYSTEM, type Vault } from './chain.ts'
+import { Chain, DOLLAR, newAddress, newSigner, SOL, startKora, SYSTEM, type Vault } from './chain.ts'
 
 /** The vault's own error, as in programs/vault/Vault/Errors.lean. */
 const TOO_LITTLE_RECEIVED = /custom program error: 0xc/
@@ -110,14 +111,8 @@ test('a trade too large for the old transaction format lands, and only the fee i
 })
 
 test('Kora will not let anything take from the fee wallet', async () => {
-  await refusedByKora(
-    await build([transfer(kora.feeWallet, 1_000_000n)], {}, []),
-    /Fee payer participates/,
-  )
-  await refusedByKora(
-    await build([buy(), transfer(kora.feeWallet, 1_000_000n)]),
-    /Fee payer participates/,
-  )
+  await refusedByKora(await build([transfer(kora.feeWallet, 1_000_000n)], {}, []), /required programs/)
+  await refusedByKora(await build([buy(), transfer(kora.feeWallet, 1_000_000n)]), /System Transfer/)
 })
 
 test('a trade route cannot spend from the fee wallet', async () => {
@@ -132,17 +127,16 @@ test('a trade route cannot spend from the fee wallet', async () => {
   await refusedByKora(await build([buy(10 * DOLLAR, { extra, calls })]), /unauthorized signer/)
 })
 
-test('Kora will not pay when the vault is not called', async () => {
+test('Kora will not pay when nothing is traded', async () => {
   const from = await newSigner()
   await refusedByKora(await build([transfer(from.address, 0n)], {}, [from]), /required programs/)
 })
 
 test('Kora will not pay an inflated priority fee', async () => {
-  await refusedByKora(await build([buy()], { priorityFee: 50_001n }), /Priority fee/)
+  await refusedByKora(await build([buy()], { priorityFee: 200_001n }), /Priority fee/)
 })
 
-test('Kora only takes version 1 transactions', async () => {
-  await refusedByKora(await old(0), /version/)
+test('Kora takes no transactions from before version 0', async () => {
   await refusedByKora(await old('legacy'), /version/)
 })
 
@@ -166,7 +160,36 @@ test('Kora only answers Wyklo', async () => {
     const stranger = new KoraClient({ rpcUrl: kora.url, ...keys })
     await assert.rejects(stranger.signAndSendTransaction({ transaction, user_id: vault.address }))
   }
-  await assert.rejects(client.signTransaction({ transaction, user_id: vault.address }))
+})
+
+test('Kora signs for an order from a wallet, and opens the account it needs but nothing more', async () => {
+  const person = await chain.openWallet()
+  const { address: user_id } = person.owner
+  const sign = async (instructions: Instruction[], signers = [person.owner]) =>
+    client.signTransaction({ transaction: await build(instructions, {}, signers), user_id })
+  const open = (owner = user_id, mint = SOL) => chain.openAccount(kora.feeWallet, owner, mint)
+  const order = chain.order(person, 10 * DOLLAR)
+
+  const { signed_transaction } = await sign([await open(), order])
+  const before = await chain.balance(kora.feeWallet)
+  await chain.rpc
+    .sendTransaction(signed_transaction as Base64EncodedWireTransaction, { encoding: 'base64' })
+    .send()
+  const spent = before - (await chain.balance(kora.feeWallet))
+  assert.ok(spent > 10_000n && spent <= 1_100_000n, `${spent}`)
+  assert.equal(await chain.tokens(person.token), 100_000_000n)
+
+  const strangers = await Promise.all([newAddress(), newAddress()])
+  const more = await Promise.all(strangers.map((owner) => open(owner)))
+  await assert.rejects(sign([...more, order]), /exceeds maximum/)
+  await assert.rejects(sign(more.slice(0, 1)), /required programs/)
+  await assert.rejects(sign([order, transfer(kora.feeWallet, 1n)]), /System Transfer/)
+  // Handing the fee wallet to the exchange lets it spend, so the exchange may not even see it.
+  const seen = {
+    ...order,
+    accounts: [...order.accounts!, { address: kora.feeWallet, role: AccountRole.READONLY }],
+  }
+  await assert.rejects(sign([seen]), /Fee payer participates/)
 })
 
 test('a trade copied from the chain cannot be sent again to use up free trades', async () => {

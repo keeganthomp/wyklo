@@ -45,13 +45,14 @@ export function placeOrder(
       const quote = await reviewOrder(prepared, order, step.signal, taker).catch((e: Error) => {
         throw e.name === 'Error' ? new Stopped('failed', e.message) : e
       })
-      if (!agreed(quote)) throw new Stopped('failed', 'The price just moved. Have another look.')
-      const { transaction, requestId, signBy, lastValidBlockHeight } = quote
+      if (!agreed(quote)) throw new Stopped('failed', 'The cost just changed. Have another look.')
+      const { transaction, requestId, signBy, lastValidBlockHeight, cover } = quote
       const submission = {
         taker: taker.address,
         transaction: transaction!,
         requestId: requestId!,
         signBy,
+        cover,
         lastValidBlockHeight,
         intent: crypto.randomUUID(),
         started,

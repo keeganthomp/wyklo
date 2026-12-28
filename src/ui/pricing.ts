@@ -39,13 +39,26 @@ function limitGuide(chart: Chart, buy: boolean, text: string) {
   project(chart)
 }
 
+// Fees are a fraction of a cent, so say exactly how small.
+const tiny = (v: number) => (v < 0.01 ? money(Math.max(v, 0.0001), 4) : money(v))
+// What Wyklo pays for this order, said before the wallet opens. It stays while a new price is on its way.
+function showCovered(q: Estimate | null | undefined) {
+  if (q === undefined) return
+  const fee = current(q) ? q.covered : undefined
+  setText(
+    $('covered'),
+    fee === undefined || Number.isNaN(fee) ? '' : ` · ${tiny(fee)} network fee on us`,
+  )
+}
+
 function display(chart: Chart, q: Estimate | null | undefined, buy: boolean, hasAmount = true) {
   const ready = current(q)
   const least = ready && buy && q.minimum ? size(chart.sym, q.minimum / q.order.mark) : undefined
   setText($('minimum'), least ?? money(ready ? q.minimum : undefined))
   // Only costs the quote itself names.
   $('swapFeeRow').hidden = !ready || !((q.feeBps ?? -1) >= 0)
-  $('networkRow').hidden = !ready || !Number.isFinite(q.network)
+  const network = ready ? (q.covered ?? q.network) : NaN
+  $('networkRow').hidden = !Number.isFinite(network)
   if (!ready) {
     hide()
     setText($('get'), '—')
@@ -58,7 +71,12 @@ function display(chart: Chart, q: Estimate | null | undefined, buy: boolean, has
   bell.hidden = buy || !!assets[chart.sym].stock
   setText($('get'), money(q.value))
   setText($('swapFee'), (q.feeBps ?? 0) / 100 + '%')
-  setText($('network'), q.network > 0 && q.network < 0.01 ? 'Under $0.01' : money(q.network))
+  const covered = q.covered !== undefined
+  setText($('networkLabel'), covered ? 'Network fee, on us' : 'Network costs, up to')
+  setText(
+    $('network'),
+    covered ? tiny(network) : network > 0 && network < 0.01 ? 'Under $0.01' : money(network),
+  )
   const target = price(chart.sym, q.fill)
   label = 'Est. fill  ' + target
   setText($('fillPrice'), target)
@@ -89,4 +107,5 @@ export default {
   project,
   limitGuide,
   display,
+  showCovered,
 }
