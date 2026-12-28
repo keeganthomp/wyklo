@@ -16,6 +16,8 @@ import { Stopped } from '../trading/attempt.ts'
 import type { Draft } from './ticket-view.ts'
 
 const checkMs = 8000
+// An order placed elsewhere can fail and still hold money, so look through the past now and then too.
+const thoroughMs = 5 * 60_000
 
 // Why Jupiter wouldn't take this limit, before anyone is asked to approve it.
 export function limitProblem({ buy, mark, amount }: Draft, lamports: string) {
@@ -44,12 +46,14 @@ export function liveLimits({ connection, shares, mark, changed, ended, returned 
   let book: OpenLimits | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let reads = 0
+  let thorough = 0
 
   function current() {
     const wallet = connection()
     if (desk?.address !== wallet?.taker.address) {
       desk = wallet && limitDesk(wallet)
       book = undefined
+      thorough = 0
       clearTimeout(timer)
     }
     return desk
@@ -79,22 +83,36 @@ export function liveLimits({ connection, shares, mark, changed, ended, returned 
     const reading = ++reads
     const latest = () => mine === desk && reading === reads
     try {
-      const { orders, others } = await mine.open(shares, !book)
-      const gone = book?.orders.filter((o) => !orders.some(({ id }) => id === o.id)) ?? []
-      const ends = await Promise.all(gone.map((o) => mine.ended(o.id).catch(() => undefined)))
+      const started = Date.now()
+      const all = started - thorough > thoroughMs
+      const listed = book?.orders ?? []
+      const {
+        orders,
+        others,
+        ended: ends,
+      } = await mine.open(
+        shares,
+        listed.map(({ id }) => id),
+        all,
+      )
       if (!latest()) return
+      if (all) thorough = started
+      const gone = listed.filter((o) => !orders.some(({ id }) => id === o.id))
       // An order that is in neither list yet is still somebody's money, so it stays.
-      const all = [...gone.filter((_, i) => !ends[i]), ...orders]
+      const held = [...gone.filter(({ id }) => !ends.has(id)), ...orders]
       // Whoever is editing an order holds on to the object, so keep the ones that didn't change.
       const same = (a: LimitOrder, b: LimitOrder) => JSON.stringify(a) === JSON.stringify(b)
-      const next = all.map((o) => book?.orders.find((old) => same(old, o)) ?? o)
+      const next = held.map((o) => book?.orders.find((old) => same(old, o)) ?? o)
       const news =
         !book ||
         others !== book.others ||
         next.length !== book.orders.length ||
         next.some((o, i) => o !== book!.orders[i])
       if (news) set({ orders: next, others })
-      gone.forEach((order, i) => ends[i] && ended(order, ends[i]))
+      for (const order of gone) {
+        const how = ends.get(order.id)
+        if (how) ended(order, how)
+      }
     } finally {
       if (latest()) schedule()
     }

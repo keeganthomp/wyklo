@@ -17,7 +17,7 @@ const api = 'https://api.jup.ag/trigger/v2'
 const timeoutMs = 20000
 // Jupiter's transactions expire about a minute after they are made.
 const approvalMs = 45000
-// How long a sign-in is good for without asking.
+// How long after its last use a sign-in is trusted without asking.
 const freshMs = 10 * 60_000
 // How long a deposit made ahead of the tap stays good, with time left to approve it.
 const preparedMs = 12000
@@ -32,7 +32,8 @@ type Input = Record<string, unknown>
 interface Session {
   access: string
   refresh: string
-  renewed: number
+  // When Jupiter last accepted it.
+  proven: number
 }
 export interface Steps {
   // The wallet is about to open, to sign in or to approve.
@@ -85,15 +86,29 @@ function reason(e: unknown): never {
   throw e
 }
 
+// Jupiter counts requests per network over about ten seconds. These waits outlast that, so a busy moment
+// delays an order or a cancel instead of stopping it.
+const busyWaits = [2000, 4000, 6000]
+async function patient<T>(send: () => Promise<T>): Promise<T> {
+  for (const ms of busyWaits) {
+    try {
+      return await send()
+    } catch (e) {
+      if (!isStatus(e, 429)) throw e
+      await wait(ms)
+    }
+  }
+  return send()
+}
 // Sending the same signed step again can't move money twice, so a lost answer is worth asking for again.
 async function insist<T>(send: () => Promise<T>): Promise<T> {
   for (let tries = 1; ; tries++) {
     try {
-      return await send()
+      return await patient(send)
     } catch (e) {
       if (tries === 1 && refused(e)) throw e
       // An earlier try may have gone through, so a no now proves nothing.
-      if (tries === 4 || (refused(e) && !isStatus(e, 429))) throw new Stopped('unknown')
+      if (tries === 4 || refused(e)) throw new Stopped('unknown')
       await wait(tries * 1000)
     }
   }
@@ -159,7 +174,7 @@ export function limitDesk(connection: Connection & { taker: Taker }) {
   function keep(answer: Input) {
     const { accessToken, refreshToken } = answer
     if (typeof accessToken !== 'string' || typeof refreshToken !== 'string') return invalid()
-    session = { access: accessToken, refresh: refreshToken, renewed: Date.now() }
+    session = { access: accessToken, refresh: refreshToken, proven: Date.now() }
   }
   // Each renewal retires the last token, so two at once would end the session.
   function renew() {
@@ -176,7 +191,9 @@ export function limitDesk(connection: Connection & { taker: Taker }) {
   async function call<T>(method: string, path: string, body?: object): Promise<T> {
     const used = session?.access
     try {
-      return await request<T>(method, path, body, used)
+      const answer = await request<T>(method, path, body, used)
+      if (session) session.proven = Date.now()
+      return answer
     } catch (e) {
       if (!isStatus(e, 401) || !session) throw e
       if (session.access === used) await renew()
@@ -194,7 +211,7 @@ export function limitDesk(connection: Connection & { taker: Taker }) {
     return asked.words
   }
   async function signIn(signal: AbortSignal, asking: Steps['asking']) {
-    if (session && Date.now() - session.renewed < freshMs) return
+    if (session && Date.now() - session.proven < freshMs) return
     if (session) {
       // Find out now, not halfway through an order, whether Jupiter still knows this visit.
       await call('GET', '/orders/history?state=active&limit=1').catch((e) => {
@@ -297,25 +314,28 @@ export function limitDesk(connection: Connection & { taker: Taker }) {
     signIn: ({ asking, sent, cancel }: Steps) =>
       attempt((step) => signIn(step.signal, asking).catch(reason), sent, cancel),
 
-    // Everything that still holds money. The first look goes all the way back.
-    async open(shares: (symbol: Ticker) => number | undefined, first: boolean): Promise<OpenLimits> {
-      const [active, past] = await Promise.all([
-        history('active'),
-        history('past', first ? Infinity : pageSize),
-      ])
+    // Everything that still holds money, and how the known orders that are over ended. A thorough look
+    // goes all the way back. Others only read the past when a known order is no longer active, so watching
+    // costs one request each time.
+    async open(
+      shares: (symbol: Ticker) => number | undefined,
+      known: readonly string[],
+      thorough: boolean,
+    ): Promise<OpenLimits & { ended: Map<string, Ended> }> {
+      const active = await history('active')
+      const gone = known.filter((id) => !active.some((row) => row.id === id))
+      const past = thorough || gone.length ? await history('past', thorough ? Infinity : pageSize) : []
       const rows = [...active, ...past.filter(stranded)]
       const orders = rows.map((row) => readLimit(row, shares)).filter((o) => o !== undefined)
-      return { orders, others: rows.length - orders.length }
-    },
-    async ended(id: string): Promise<Ended | undefined> {
-      const row = (await history('past', pageSize)).find((o) => o.id === id)
-      return (
-        row && {
-          state: String(row.orderState),
-          input: units(row.inputUsed),
-          output: units(row.outputAmount),
-        }
-      )
+      const ended = new Map<string, Ended>()
+      for (const row of past)
+        if (gone.includes(String(row.id)) && !stranded(row))
+          ended.set(String(row.id), {
+            state: String(row.orderState),
+            input: units(row.inputUsed),
+            output: units(row.outputAmount),
+          })
+      return { orders, others: rows.length - orders.length, ended }
     },
 
     // Get the deposit ready before it is asked for, so a tap goes straight to the wallet.
@@ -337,7 +357,7 @@ export function limitDesk(connection: Connection & { taker: Taker }) {
       async function deposited(signal: AbortSignal) {
         await signIn(signal, asking)
         const ahead = await take(order)?.catch(() => undefined)
-        const deposit = ahead ?? (await craft(order))
+        const deposit = ahead ?? (await patient(() => craft(order)))
         signal.throwIfAborted()
         return deposit
       }
@@ -399,7 +419,7 @@ export function limitDesk(connection: Connection & { taker: Taker }) {
       return attempt(
         async (step) => {
           const withdrawal = await signIn(step.signal, asking)
-            .then(() => call<Input>('POST', '/orders/price/cancel/' + id))
+            .then(() => patient(() => call<Input>('POST', '/orders/price/cancel/' + id)))
             .then(toSign)
             .catch(reason)
           step.signal.throwIfAborted()

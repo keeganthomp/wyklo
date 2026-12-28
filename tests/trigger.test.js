@@ -274,7 +274,7 @@ test('an old sign-in renews itself once, however many ask', async (t) => {
         : { orders: [row], pagination: { total: 1 } },
   })
   await desk.signIn(steps)
-  const { orders } = await desk.open(one, true)
+  const { orders } = await desk.open(one, [], true)
   assert.equal(orders.length, 1)
   assert.equal(count('POST /auth/refresh'), 1)
   assert.ok(desk.signedIn)
@@ -293,7 +293,7 @@ test('every order that holds money is listed, on every page and after a failure'
     },
   })
   await desk.signIn(steps)
-  const { orders, others } = await desk.open(one, true)
+  const { orders, others } = await desk.open(one, [], true)
   assert.equal(orders.length, 131)
   assert.equal(others, 1)
   assert.equal(orders.at(-1).state, 'returning')
@@ -377,6 +377,45 @@ test('an order stays listed until Jupiter says how it ended', async (t) => {
     [[first, { state: 'filled', input: '100000000', output: '2000000000' }]],
   )
   assert.ok(!hasLimits(address))
+})
+
+test('watching an order costs one request, and money stuck elsewhere is still found', async (t) => {
+  const lists = { active: [], past: [] }
+  const { limits, steps, count } = listed(t, { 'GET /orders/history': pages(lists) })
+  // Placing first must not stand in for a look through the past.
+  const placed = await limits.place(order, steps)
+  lists.active = [row]
+  const events = [{ type: 'deposit', state: 'success' }]
+  lists.past = [{ ...row, id: id.slice(0, -3) + '900', orderState: 'failed', events }]
+  assert.equal(placed.id, row.id)
+  await limits.refresh()
+  assert.deepEqual(
+    limits.orders.map((o) => o.state),
+    ['open', 'returning'],
+  )
+  lists.past = []
+  lists.active.push({ ...row, id: id.slice(0, -3) + '900', orderState: 'pending_withdraw' })
+  await limits.refresh()
+  const before = count('GET /orders/history')
+  await limits.refresh()
+  assert.equal(count('GET /orders/history'), before + 1)
+})
+
+test('a busy Jupiter delays a cancel or an order, and never stops it', async (t) => {
+  const busy = (then) => {
+    let tries = 0
+    return (...given) => (++tries < 4 ? no('Too many requests', 429) : then(...given))
+  }
+  const { desk, steps, count, sign } = setup(t, {
+    'POST /orders/price': busy(() => ({ id, txSignature: base58.decode(signature) })),
+    'POST /orders/price/cancel': busy(() => ({ transaction: unsigned, requestId: 'back-1' })),
+    'POST /orders/price/confirm-cancel': busy(() => ({ id })),
+  })
+  const placed = await desk.place(order, steps)
+  await desk.cancel(placed, steps)
+  assert.equal(count('POST /orders/price'), 4)
+  assert.equal(count('POST /orders/price/confirm-cancel'), 4)
+  assert.equal(sign.callCount(), 2)
 })
 
 test('a failed read never empties the list', async (t) => {

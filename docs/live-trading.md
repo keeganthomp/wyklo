@@ -41,11 +41,12 @@ If Wyklo is down, try [jup.ag/limit](https://jup.ag/limit) with the same wallet.
 
 ### How the code works
 
-[trigger.ts](../src/trading/trigger.ts) is the only file that talks to this API, and [live-limits.ts](../src/ui/live-limits.ts) keeps the list current while someone is looking. Three things to know before changing them:
+[trigger.ts](../src/trading/trigger.ts) is the only file that talks to this API, and [live-limits.ts](../src/ui/live-limits.ts) keeps the list current while someone is looking. Four things to know before changing them:
 
 - The sign-in lives in memory and ends with the page. A stolen one could cancel or move orders, though it can't withdraw or place any. Never save it.
 - Before the wallet opens, the deposit has to name this wallet's own account, token and amount. Wyklo relies on Jupiter for the rest of the transaction, and on the wallet to show it.
 - The sign-in message and the deposit are fetched while someone types, so the wallet opens on the tap.
+- Jupiter allows a limited number of requests per network without an API key: [30 a minute](https://developers.jup.ag/docs/portal/rate-limits) on paper, and about 20 every 10 seconds when we measured it. So watching open orders costs one request every eight seconds, and an order or a cancel waits and tries again when Jupiter is busy. Each visitor uses their own allowance, and Wyklo's server isn't involved, but people behind one shared address share it.
 
 ## Every kind of token
 
