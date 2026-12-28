@@ -1486,7 +1486,7 @@ dialog[data-view='chart'] #content button {
     flex: 1;
   }
 }
-#content .primary[aria-busy='true'] {
+#content :is(.primary, #cancelLimit)[aria-busy='true'] {
   color: var(--ink);
   background: none;
   pointer-events: none;
@@ -2280,6 +2280,8 @@ dialog[open][inert]::backdrop {
     width: 100%;
   }
   #openOrders {
+    /* After the market's note, at the edge. */
+    order: 1;
     margin-inline: auto -8px;
   }
 }

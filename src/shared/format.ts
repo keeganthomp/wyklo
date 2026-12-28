@@ -33,6 +33,8 @@ export function levelInput(sym: Ticker, value: number) {
   const units = Math.round(Number(text) * 10 ** digits)
   return units > 0 && Number.isSafeInteger(units) ? text : ''
 }
+const calendar = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+export const shortDate = (time: number) => calendar.format(time)
 export const percent = (v: number) =>
   Number.isFinite(v) ? (v >= 0 ? '+' : '') + number(v || 0) + '%' : '—'
 // A price beside what it was 24 hours ago.

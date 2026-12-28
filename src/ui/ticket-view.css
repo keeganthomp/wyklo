@@ -2,8 +2,6 @@
 #amountBlock {
   display: contents;
 }
-/* Real orders fill at the market. The wallet takes the place of the other order type. */
-#tradePanel[data-live] #paperTypes,
 #wallet[hidden] {
   display: none;
 }
@@ -46,15 +44,19 @@
   opacity: 0;
 }
 #amountBlock,
+#tradePanel #limitLabel,
 #amountHint {
   transition:
     transform 420ms var(--ease),
     --shade 420ms;
 }
-#tradePanel[data-placing] #amountBlock {
+#tradePanel[data-placing] :is(#amountBlock, #limitLabel) {
   transform: translateY(var(--middle));
 }
 /* Half the arrow's room, now that it is gone. */
+#tradePanel[data-placing] #limitLabel {
+  pointer-events: none;
+}
 #tradePanel[data-placing] #amountHint {
   transform: translateX(9px);
 }

@@ -53,6 +53,18 @@ export function marketOrder(
   const order = liveOrder(symbol, buy, input, shares && fresh(asset), fixedSale, shares)
   return { ...order, validUntil: validUntil(asset) }
 }
+// The same order at a price of the person's choosing.
+export function limitOrder(
+  market: Market,
+  symbol: Ticker,
+  buy: boolean,
+  input: string,
+  limit: number,
+  fixedSale?: string,
+) {
+  const shares = unitsPer(symbol, market.quotes[symbol])
+  return liveOrder(symbol, buy, input, shares && limit, fixedSale, shares)
+}
 function dollarValue(order: Order, units: unknown, assetSide: boolean) {
   if (!validUnits(units)) return NaN
   const decimals = assetSide ? assets[order.symbol].decimals : 6

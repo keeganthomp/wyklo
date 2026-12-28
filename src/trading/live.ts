@@ -7,7 +7,11 @@ import { recordBasis } from './positions.ts'
 import { type Connection, type Taker, signOrder } from './wallet.ts'
 
 // Wait for the wallet only while its answer is still of use. A signature that comes later is dropped.
-function inTime<T>(answer: Promise<T>, { signBy }: Signable, signal: AbortSignal) {
+export function inTime<T>(
+  answer: Promise<T>,
+  { signBy }: Pick<Signable, 'signBy'>,
+  signal: AbortSignal,
+) {
   return new Promise<T>((resolve, reject) => {
     const late = () => reject(new Stopped('silent'))
     const timer = setTimeout(late, signBy - Date.now())

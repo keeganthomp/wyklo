@@ -4,18 +4,21 @@ import type {
   StandardDisconnectFeature,
   StandardEventsFeature,
 } from '@wallet-standard/features'
-import type { SolanaSignTransactionFeature } from '@solana/wallet-standard-features'
+import type {
+  SolanaSignMessageFeature,
+  SolanaSignTransactionFeature,
+} from '@solana/wallet-standard-features'
 import { getSignatureFromTransaction, getTransactionDecoder } from '@solana/transactions'
 import { getWallets } from '@wallet-standard/app'
 import { fromBase64, sameBytes } from '../shared/bytes.ts'
 import { read, save } from '../shared/storage.ts'
 import { Stopped } from './attempt.ts'
-import { isAddress, type Signable } from './contracts.ts'
+import { isAddress, type Signable, type Signed } from './contracts.ts'
 
 export type TradingWallet = WalletWithFeatures<
   StandardConnectFeature &
     SolanaSignTransactionFeature &
-    Partial<StandardEventsFeature & StandardDisconnectFeature>
+    Partial<StandardEventsFeature & StandardDisconnectFeature & SolanaSignMessageFeature>
 >
 export interface Connection {
   wallet: TradingWallet
@@ -95,17 +98,31 @@ export function walletLink(changed: () => void) {
 }
 
 const decoder = getTransactionDecoder()
-const expired = () => new Stopped('failed', 'That took a while, so the price expired.')
+const expired = () => new Stopped('failed', 'That took too long, so it expired.')
 const changedWallet = () => new Stopped('failed', 'The wallet changed. Try again.')
 
-export async function signOrder({ wallet, account }: Connection, quote: Signable) {
+// Prove who is asking, with words instead of a transaction. It can't move money.
+export async function signMessage({ wallet, account }: Connection, text: string) {
+  const feature = wallet.features['solana:signMessage']
+  if (!feature) throw new Stopped('failed', 'This wallet can’t sign in for limit orders.')
+  const message = new TextEncoder().encode(text)
+  const [{ signature }] = await feature.signMessage({ account, message })
+  return signature
+}
+
+// `shared` allows other signers. Money on its way back is signed for by whoever holds it too.
+export async function signOrder(
+  { wallet, account }: Connection,
+  quote: Signable,
+  shared = false,
+): Promise<Signed & { adapted: boolean }> {
   const connected = () => wallet.accounts.some((a) => a.address === account.address)
   if (Date.now() >= quote.signBy) throw expired()
   if (account.address !== quote.taker || !connected()) throw changedWallet()
   const transaction = fromBase64(quote.transaction)
   const before = decoder.decode(transaction)
   const signer = account.address as keyof typeof before.signatures
-  if (before.signatures[signer] !== null || Object.keys(before.signatures).length > 1)
+  if (before.signatures[signer] !== null || (!shared && Object.keys(before.signatures).length > 1))
     throw new Stopped('failed', 'Unexpected signer.')
   const [signed] = await wallet.features[signing].signTransaction({
     account,
@@ -119,5 +136,7 @@ export async function signOrder({ wallet, account }: Connection, quote: Signable
   if (!connected()) throw changedWallet()
   // Some wallets add checks of their own. The server compares the two before it sends anything.
   const adapted = !sameBytes(before.messageBytes, after.messageBytes)
-  return { bytes, signature: getSignatureFromTransaction(after), adapted }
+  // The first signature names a transaction, and may be another signer's.
+  const named = Object.values(after.signatures)[0]
+  return { bytes, signature: named ? getSignatureFromTransaction(after) : '', adapted }
 }

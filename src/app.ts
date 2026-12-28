@@ -720,8 +720,10 @@ if (entry.searchParams.get('alerts') === '1' && !entry.hash.startsWith(roomHash)
   void ticket.alertAt(undefined, true)
 }
 const straightToLive = entry.searchParams.has('live')
-if (straightToLive) history.replaceState(history.state, '', '/app')
+const straightToLimits = entry.searchParams.has('limits')
+if (straightToLive || straightToLimits) history.replaceState(history.state, '', '/app')
 ticket.resumeMode(straightToLive)
+if (straightToLimits) void ticket.showLiveLimits()
 setInterval(clock, 1000)
 
 const share = $('share')

@@ -568,8 +568,8 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   ticket.switchMarket('BTC')
   ticket.orderAt(45321.005, true)
   assert.match(get('mode').getAttribute('aria-label'), /^Live/)
-  assert.equal(get('tradePanel').open, false)
-  assert.match(get('toast').textContent, /only in Paper/)
+  assert.equal(get('tradePanel').open, true)
+  assert.equal(get('limit').value, '45,321.01')
   assert.equal(written(), 1)
 
   get('tradePanel').close()

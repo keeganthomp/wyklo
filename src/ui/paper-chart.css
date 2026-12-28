@@ -113,7 +113,7 @@ body:has(#tradePanel[open]:not([inert])) #paperLevels {
     opacity: 0;
   }
 }
-#cancelLimit {
+#cancelLimit:not(.primary) {
   color: var(--down);
   min-height: 40px;
 }
