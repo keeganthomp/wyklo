@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Email someone when wyklo.com goes down, starts failing or gets feedback. Run it once, or again
+# Email someone when wyklo.com goes down, starts failing, gets feedback or runs low on money for fees. Run it once, or again
 # after changing a rule here: PROJECT=my-project ALERT_EMAIL=me@example.com bash scripts/alerts.sh
 # Leave ALERT_EMAIL out to keep whoever already gets them.
 set -euo pipefail
@@ -88,6 +88,9 @@ policy 'Wyklo is logging errors' "$(above \
 # The server logs this line for each new message. Other lines share the same log.
 policy 'Wyklo has new feedback' "$(jq -n --arg filter "$(of wyklo) AND textPayload = \"New feedback.\"" \
   '{ conditionMatchedLog: { filter: $filter } }')" "Someone wrote in. Read [the messages](https://console.cloud.google.com/firestore/databases/-default-/data/panel/feedback?project=$PROJECT)."
+# The server logs this line once a day while the balance is low.
+policy 'Wyklo fee wallet is low' "$(jq -n --arg filter "$(of wyklo) AND textPayload = \"The fee wallet is low.\"" \
+  '{ conditionMatchedLog: { filter: $filter } }')" "Under 0.05 SOL is left to pay people's network fees. Send SOL to the address in KORA_WALLET, under [the server's settings](https://console.cloud.google.com/run/detail/us-central1/wyklo/revisions?project=$PROJECT). Below 0.01, their own wallets pay again."
 # A check runs every minute. Watching for the good ones catches a stopped schedule as well as errors.
 policy 'Wyklo alerts are not being checked' "$(missing \
   "$(of wyklo-alert-monitor) AND metric.type = \"run.googleapis.com/request_count\" AND metric.labels.response_code_class = \"2xx\"" \

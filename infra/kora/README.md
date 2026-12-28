@@ -92,7 +92,7 @@ Install Kora with `cargo install kora-cli --version 3.1.0 --locked`. It also nee
 kora --config kora.toml --rpc-url "$SOLANA_RPC_URL" rpc start --signers-config signers.toml
 ```
 
-Keep Kora private, reachable by Wyklo's server alone. Alert on the fee wallet balance it reports at `/metrics`.
+Keep Kora private, reachable by Wyklo's server alone. That server watches the fee wallet's balance, and an [alert](../gcp/README.md#outage-and-error-alerts) emails you when it is low.
 
 ## Test it
 

@@ -9,6 +9,7 @@ import {
 import { accountBudget } from '../server/account-spending.ts'
 import { feeWallet } from '../server/kora.ts'
 import { assets, usdc } from '../src/market/assets.ts'
+import { dayMs } from '../src/market/timeline.ts'
 import { coveredAccounts } from '../src/shared/limits.ts'
 import { sqlClaims } from '../worker/claims.ts'
 import { trade } from '../worker/trading.ts'
@@ -371,6 +372,24 @@ test('when Kora refuses, nothing is signed and the reason stays on the server', 
   const { order, cover, report } = setup(t, { refuses: true })
   assert.deepEqual(await cover(await order()), { status: 'Refused' })
   assert.doesNotMatch(report.calls[0].arguments[0], new RegExp(person.address))
+})
+
+test('a low fee wallet is logged once a day, and still pays', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const info = t.mock.method(console, 'info', () => {})
+  assert.ok(await setup(t, { balance: 50_000_000 }).order())
+  assert.equal(info.mock.callCount(), 0)
+  const { order } = setup(t, { balance: 49_999_999 })
+  assert.ok(await order())
+  t.mock.timers.tick(60_000)
+  assert.ok(await order())
+  assert.deepEqual(
+    info.mock.calls.map((call) => call.arguments),
+    [['The fee wallet is low.']],
+  )
+  t.mock.timers.tick(dayMs)
+  await order()
+  assert.equal(info.mock.callCount(), 2)
 })
 
 test('covering fees is off unless every setting is right', () => {
