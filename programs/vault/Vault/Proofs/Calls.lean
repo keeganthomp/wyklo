@@ -15,7 +15,8 @@ open LeanSVM
 structure Calls {α : Type} (m : SolanaM α) (n : Nat) : Prop where
   ok : ∀ {s s' a}, m s = .ok a s' → ∃ calls, s'.cpiCalls = s.cpiCalls ++ calls ∧ calls.length = n
 
-theorem Calls.quiet {α : Type} {m : SolanaM α} (h : ∀ {s s' a}, m s = .ok a s' → s'.cpiCalls = s.cpiCalls) : Calls m 0 :=
+theorem Calls.quiet {α : Type} {m : SolanaM α} (h : ∀ {s s' a}, m s = .ok a s' → s'.cpiCalls = s.cpiCalls) :
+    Calls m 0 :=
   ⟨fun e => ⟨[], by rw [h e, List.append_nil], rfl⟩⟩
 
 theorem Calls.none {α : Type} {m : SolanaM α} (h : Calls m 0) {s s' : SvmState} {a : α} (e : m s = .ok a s') :
@@ -88,7 +89,7 @@ theorem requireAssociated_quiet {acc owner : AccountView} {mint : Ptr} {bump : U
   all_goals quiet
 
 theorem rememberPrices_quiet {vault token usdc : AccountView} : Calls (rememberPrices vault token usdc) 0 := by
-  unfold rememberPrices AccountView.readDataU64 AccountView.writeDataU64
+  unfold rememberPrices AccountView.readDataU32 AccountView.writeDataU32
   quiet
 
 theorem pass_quiet {mem : Memory} {infos : Ptr} {i : UInt64} {acc : AccountView} {writable signer : UInt8} :
@@ -180,13 +181,10 @@ theorem exchange_calls {mem : Memory} {infos : Ptr} {i count : UInt64} {s s' : S
     step e h; have c₁ := (Calls.reads account_reads).none e
     step e h; have c₂ := (Calls.reads account_reads).none e
     step e h; have c₃ := (Calls.reads Reads.require).none e
-    step e h; have c₄ := (Calls.reads account_reads).none e
-    split at h
-    · step e h; have c₅ := pass_quiet.none e
-      rw [← c₁, ← c₂, ← c₃, ← c₄, ← c₅]; exact ih h
-    · step e h; have c₅ := (Calls.reads Reads.load8).none e
-      step e h; have c₆ := pass_quiet.none e
-      rw [← c₁, ← c₂, ← c₃, ← c₄, ← c₅, ← c₆]; exact ih h
+    step e h; have c₄ := (Calls.reads Reads.load8).none e
+    step e h; have c₅ := (Calls.reads account_reads).none e
+    step e h; have c₆ := pass_quiet.none e
+    rw [← c₁, ← c₂, ← c₃, ← c₄, ← c₅, ← c₆]; exact ih h
   | case2 i done =>
     rw [Memory.exchange, dite_eq_right done] at h
     obtain ⟨c, e, unsigned⟩ := invoke_calls h

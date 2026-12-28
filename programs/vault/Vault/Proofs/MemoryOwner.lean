@@ -142,9 +142,10 @@ theorem approve_safe (g : Begun input infos data len s) (count : input.count = 4
     refine (r.putData64 v _ (by rw [full]; decide)).imp fun _ _ ⟨r, w₇⟩ => ?_
     exact none.next (w₁.trans (w₂.trans (w₃.trans (w₄.trans (w₅.trans (w₆.trans w₇))))))
 
-/-- **Turning trading off** changes nothing but the vault. -/
+/-- **Turning trading off** changes nothing but the vault's trading key. -/
 theorem revoke_safe (g : Begun input infos data len s) (count : input.count = 2) :
-    Safe input (revoke inputStart (data + len)) s fun _ s' => Same (Beyond input [input.account 1]) s s' := by
+    Safe input (revoke inputStart (data + len)) s fun _ s' =>
+      Same (Except (input.account 1) Field.tradingKey 32) s s' := by
   have r := g.ready
   unfold revoke
   refine r.account 0 0 (by omega) fun a => r.account 1 1 (by omega) fun v => r.length v fun len e => .check fun full =>
@@ -152,7 +153,8 @@ theorem revoke_safe (g : Begun input infos data len s) (count : input.count = 2)
   have full : size input.start (input.account 1) = 121 := by rw [← e, beq_iff_eq.mp full]; rfl
   refine r.compare (a.header r.laid _ 32) (v.field r.laid _ 32 (by rw [full]; decide)) fun owner => ?_
   refine .read requireVault_reads (requireVault_inside r v a g.program (by cases owner <;> decide)) fun _ _ => ?_
-  exact (r.setData v 32 (by rw [full]; decide)).imp fun _ _ h => h.2
+  exact (writeKey_safe r (v.freeField r.laid _ 32 (by rw [full]; decide))).imp
+    fun _ _ h => h.2.toSame.sub fun _ h => h.2
 
 /-- Writing to an account's header, whatever else has changed. -/
 theorem putHeader {acc : AccountView} {accounts : List AccountView} {v : UInt64} (laid : input.Laid)
@@ -165,10 +167,10 @@ theorem putHeader {acc : AccountView} {accounts : List AccountView} {v : UInt64}
   cases h
   exact (Wrote.store64 (by omega)).beyond here (by omega) (by omega)
 
-/-- **Closing** changes nothing but the owner's account and the vault. -/
+/-- **Closing** changes nothing but the vault and how much SOL the owner has. -/
 theorem close_safe (g : Begun input infos data len s) (count : input.count = 3) :
     Safe input (close inputStart (data + len)) s fun _ s' =>
-      Same (Beyond input [input.account 0, input.account 1]) s s' := by
+      Same (fun x => Beyond input [input.account 1] x ∧ Outside (input.account 0 + 72) 8 x) s s' := by
   have r := g.ready
   have laid := r.laid
   unfold close AccountView.setLamports AccountView.lamports storeU64 writeKey storeU64
@@ -176,14 +178,19 @@ theorem close_safe (g : Begun input infos data len s) (count : input.count = 3) 
   refine .read requireDirectCall_reads (requireDirectCall_inside r g.fresh i g.program) fun _ _ => ?_
   refine .read requireVault_reads (requireVault_inside r v o g.program (by decide)) fun _ _ => ?_
   refine .load64 (r.allow (o.header laid _ 8)) <| .load64 (r.allow (v.header laid _ 8)) ?_
-  have first : input.account 0 ∈ [input.account 0, input.account 1] := List.mem_cons_self
-  have second : input.account 1 ∈ [input.account 0, input.account 1] := List.mem_cons_of_mem _ List.mem_cons_self
   have owner : ∀ k : UInt64, (input.account 1).ownerPtr + k = input.account 1 + (40 + k) := fun k =>
       UInt64.add_assoc _ _ _
   simp only [owner]
-  refine (putHeader laid o first _).bind fun _ _ a => (putHeader laid v second _).bind fun _ _ b => ?_
-  refine (putHeader laid v second _).bind fun _ _ c => (putHeader laid v second _).bind fun _ _ d => ?_
-  refine (putHeader laid v second _).bind fun _ _ e => (putHeader laid v second _).bind fun _ _ f => ?_
-  exact (putHeader laid v second _).imp fun _ _ g => a.trans (b.trans (c.trans (d.trans (e.trans (f.trans g)))))
+  have put := fun (k v' : UInt64) (low : 40 ≤ k.toNat) (high : k.toNat + 8 ≤ 88) (s : SvmState) =>
+    putHeader (s := s) (v := v') laid v (List.mem_cons_self (l := [])) k low high
+  have b := laid.bounds o
+  have paid : ∀ {v : UInt64}, Safe input (rawStoreU64 (input.account 0 + ABI.accLamportsOffset) v) s fun _ s' =>
+      Wrote (input.account 0 + 72) 8 s s' := ⟨.store64 (o.header laid _ 8), fun h => by
+        cases h; exact .store64 (by rw [add_nat (by change _ + 72 < _; omega)]; change _ + 72 + 8 ≤ _; omega)⟩
+  refine paid.bind fun _ _ a => (put _ _ (by decide) (by decide) _).bind fun _ _ b => ?_
+  refine (put _ _ (by decide) (by decide) _).bind fun _ _ c => (put _ _ (by decide) (by decide) _).bind fun _ _ d => ?_
+  refine (put _ _ (by decide) (by decide) _).bind fun _ _ e => (put _ _ (by decide) (by decide) _).bind fun _ _ f => ?_
+  exact (put _ _ (by decide) (by decide) _).imp fun _ _ g =>
+    (a.toSame.sub fun _ h => h.2).trans ((b.trans (c.trans (d.trans (e.trans (f.trans g))))).sub fun _ h => h.1)
 
 end Vault

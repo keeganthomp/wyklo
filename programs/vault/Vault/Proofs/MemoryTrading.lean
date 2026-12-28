@@ -9,26 +9,44 @@ open LeanSVM LeanSVM.Verify
 variable {input : Input} {sizes : AccountView → Nat} {sp : Nat} {s : SvmState} {p q : Ptr} {n : Nat}
   {infos data : Ptr} {len : UInt64}
 
-/-- `x` is something Solana handed over, but not one of the `n` bytes from `offset` in the vault's data. -/
-def Except (vault : AccountView) (offset : UInt64) (n : Nat) (x : UInt64) : Prop :=
-  Handed x ∧ Outside (field vault offset) n x
+/-- From `s` to `s'` the vault noted when these prices were published, and nothing else changed. -/
+structure Remembered (s s' : SvmState) (vault token usdc : AccountView) : Prop where
+  same : Same (Except vault Field.tokenPricedAt 8) s s'
+  token : s'.readU32 (vault + (88 + Field.tokenPricedAt)) = s.readU32 (token + (88 + PriceField.publishedAt))
+  usdc : s'.readU32 (vault + (88 + Field.usdcPricedAt)) = s.readU32 (usdc + (88 + PriceField.publishedAt))
 
 section
 variable {vault : AccountView} (r : Ready input sizes sp s) (v : input.Has vault) (full : sizes vault = 121)
 include r v full
 
-/-- `rememberPrices` writes `pricedAt`. -/
+/-- `rememberPrices` writes the two times. -/
 theorem rememberPrices_safe {a b : AccountView} (ha : input.Has a) (hb : input.Has b) (fa : sizes a = 134)
     (fb : sizes b = 134) :
-    Safe input (rememberPrices vault a b) s fun _ s' =>
-      Ready input sizes sp s' ∧ Same (Except vault Field.pricedAt 8) s s' := by
+    Safe input (rememberPrices vault a b) s fun _ s' => Ready input sizes sp s' ∧ Remembered s s' vault a b := by
+  have vb := r.laid.bounds v
+  have at_ : ∀ k : UInt64, k.toNat ≤ 121 → (vault + (88 + k)).toNat = vault.toNat + 88 + k.toNat := fun k h => by
+    rw [show vault + (88 + k) = field vault k from offset_field]; unfold field; place
+  have put : ∀ {s : SvmState} (k : UInt64) (time : UInt32), Ready input sizes sp s → k.toNat + 4 ≤ 121 →
+      Safe input (vault.writeDataU32 k time) s fun _ s' =>
+        Ready input sizes sp s' ∧ Wrote (vault + (88 + k)) 4 s s' ∧ s'.readU32 (vault + (88 + k)) = time :=
+    fun k _ r h => Writes.leaves (r.store32 (v.freeData r.laid k 4 (by omega) (by omega))) fun h => by
+      cases h; exact readU32_writeU32_same _ _ _
+  have first := at_ Field.tokenPricedAt (by decide)
+  have second := at_ Field.usdcPricedAt (by decide)
+  rw [show Field.tokenPricedAt.toNat = 112 from rfl] at first
+  rw [show Field.usdcPricedAt.toNat = 116 from rfl] at second
+  have start := first
+  rw [show vault + (88 + Field.tokenPricedAt) = field vault Field.tokenPricedAt from offset_field] at start
   unfold rememberPrices
-  refine .load64 (r.allow (ha.data r.laid _ 8 (by rw [fa]; decide))) ?_
-  refine .load64 (r.allow (hb.data r.laid _ 8 (by rw [fb]; decide))) ?_
-  unfold AccountView.writeDataU64
-  rw [offset_field]
-  exact (r.store64 (v.freeField r.laid _ 8 (by rw [full]; decide))).imp fun _ _ ⟨r, w⟩ =>
-      ⟨r, w.toSame.sub fun _ h => h.2⟩
+  refine .load32 (r.allow (ha.data r.laid _ 4 (by rw [fa]; decide))) ?_
+  refine .load32 (r.allow (hb.data r.laid _ 4 (by rw [fb]; decide))) ?_
+  refine (put _ _ r (by decide)).bind fun _ s₁ ⟨r, w₁, e₁⟩ => (put _ _ r (by decide)).imp fun _ s₂ ⟨r, w₂, e₂⟩ => ?_
+  refine ⟨r, (w₁.toSame.sub fun _ h => ?_).trans (w₂.toSame.sub fun _ h => ?_), ?_, e₂⟩
+  · have : Outside (field vault Field.tokenPricedAt) 8 _ := h.2
+    unfold Outside at *; omega
+  · have : Outside (field vault Field.tokenPricedAt) 8 _ := h.2
+    unfold Outside at *; omega
+  · exact (w₂.readU32 (by omega) (by omega)).trans e₁
 
 /-- `charge` writes the two allowances and when they were refilled. -/
 theorem charge_safe {now valueIn valueOut : UInt64} :
@@ -42,7 +60,8 @@ theorem charge_safe {now valueIn valueOut : UInt64} :
     intro s k v' r low high
     unfold AccountView.writeDataU64
     rw [offset_field]
-    refine (r.store64 (v.freeField r.laid k 8 (by omega) (by omega))).imp fun _ _ ⟨r, w⟩ => ⟨r, w.toSame.sub fun x h => ?_⟩
+    refine (r.store64 (v.freeField r.laid k 8 (by omega) (by omega))).imp
+      fun _ _ ⟨r, w⟩ => ⟨r, w.toSame.sub fun x h => ?_⟩
     have h₁ : (field vault k).toNat = vault.toNat + 88 + k.toNat := by place
     have h₂ : (field vault Field.lossLeft).toNat = vault.toNat + 88 + 88 := by
       have : Field.lossLeft.toNat = 88 := rfl
@@ -89,24 +108,29 @@ def Inner (input : Input) (x : UInt64) : Prop :=
 def Ours (s : SvmState) (vault acc : AccountView) (mint : Key) (bump : UInt8) : Prop :=
   (key s acc.keyPtr).bytes = Sha256.hash (associated (key s vault.keyPtr) (key s acc.ownerPtr) mint bump)
 
-/-- **A trade from end to end.** `priced`, `lent` and `after` are the moments when the prices are read, when the trading
-key may spend, and when the exchange is done. -/
-structure Traded (input : Input) (data : Ptr) (len : UInt64) (s s' priced lent after : SvmState)
+/-- **A trade from end to end.** `priced`, `remembered`, `lent` and `after` are the moments when the prices are read,
+when the vault has noted their times, when the trading key may spend, and when the exchange is done. -/
+structure Traded (input : Input) (data : Ptr) (len : UInt64) (s s' priced remembered lent after : SvmState)
     (tens tokenPrice usdcPrice valueIn valueOut : UInt64) : Prop where
+  signed : SignedBy s (input.account 1) (input.account 0) Field.tradingKey (data + len)
+  /-- Both token accounts belonged to a token program before the exchange ran, and are the vault's own. -/
+  usdcKnown : TokenAccount s (input.account 2)
+  tokenKnown : TokenAccount s (input.account 3)
   usdc : Ours s (input.account 1) (input.account 2) usdcMint (s.readU8 (data + 18))
   token : Ours s (input.account 1) (input.account 3) (key s (input.account 7).keyPtr) (s.readU8 (data + 19))
   unmoved : Same Handed s priced
   prices : Quoted priced (input.account 1) (input.account 4) (input.account 5) (input.account 6) (input.account 7)
     s.unixTimestamp (s.readU8 (data + 1) == buy) tens tokenPrice usdcPrice
+  /-- No older price can be used after these. -/
+  times : Remembered priced remembered (input.account 1) (input.account 4) (input.account 5)
   /-- The vault signs for this one amount, to the program that the account sold from belongs to. -/
-  lend : ∃ remembered, Same (Except (input.account 1) Field.pricedAt 8) s remembered ∧
-    Asked input (lending input (s.readU8 (data + 1) == buy)) 3
+  lend : Asked input (lending input (s.readU8 (data + 1) == buy)) 3
       (key s (selling input (s.readU8 (data + 1) == buy)).ownerPtr)
       ([TokenTag.approve] ++ littleEndian (s.readU64 (data + 2))) remembered lent
   exchange : Asked input (route input) (input.count - 8) exchangeProgram
     (memReadBytes s.mem (data + swapSize) (len - swapSize).toNat) lent after
   /-- Neither call could write to the vault. -/
-  outOfReach : ∀ x, Inner input x → Except (input.account 1) Field.pricedAt 8 x → after.mem x = s.mem x
+  outOfReach : ∀ x, Inner input x → after.mem x = remembered.mem x
   counted : Counted s after after (input.account 2) (input.account 3) (s.readU8 (data + 1) == buy) tens
     (s.readU64 (data + 10)) tokenPrice usdcPrice valueIn valueOut
   charged : charge (input.account 1) s.unixTimestamp valueIn valueOut after = .ok () s'
@@ -115,19 +139,22 @@ structure Traded (input : Input) (data : Ptr) (len : UInt64) (s s' priced lent a
 
 /-- **The limits hold for real trades.** The exchange left them alone and the trade was charged for, so a trade is one
 step of what `stolen_key_loss_bounded` is about. -/
-theorem Traded.trades {s' priced lent after : SvmState} {tens tokenPrice usdcPrice valueIn valueOut : UInt64}
-    (laid : input.Laid) (few : 1 < input.count)
-    (h : Traded input data len s s' priced lent after tens tokenPrice usdcPrice valueIn valueOut) :
-    Trades (input.account 1) s [⟨valueIn, valueOut⟩] s' := by
+theorem Traded.charges {s' priced remembered lent after : SvmState}
+    {tens tokenPrice usdcPrice valueIn valueOut : UInt64} (laid : input.Laid) (few : 1 < input.count)
+    (h : Traded input data len s s' priced remembered lent after tens tokenPrice usdcPrice valueIn valueOut) :
+    Charged (ledger (input.account 1) s) (ledger (input.account 1) s') valueIn.toNat valueOut.toNat := by
   have b := laid.bounds (laid.has few)
-  have pricedAt : (field (input.account 1) Field.pricedAt).toNat = (input.account 1).toNat + 200 := by
-    have : Field.pricedAt.toNat = 112 := rfl
+  have pricedAt : (field (input.account 1) Field.tokenPricedAt).toNat = (input.account 1).toNat + 200 := by
+    have : Field.tokenPricedAt.toNat = 112 := rfl
     unfold field; place
   have room : 10240 ≤ input.room (input.account 1) := Nat.le_add_left _ _
-  refine .next (ledger_same (by omega) fun x low high => h.outOfReach x ⟨by omega, by omega⟩ ⟨?_, ?_⟩) h.charged
-      (.none rfl)
-  · unfold Handed; omega
-  · unfold Outside; omega
+  have before : ledger (input.account 1) after = ledger (input.account 1) s := by
+    refine ledger_same (by omega) fun x low high => (h.outOfReach x ⟨by omega, by omega⟩).trans ?_
+    refine (h.times.same.mem x ⟨?_, ?_⟩).trans (h.unmoved.mem x ?_)
+    · unfold Handed; omega
+    · unfold Outside; omega
+    · unfold Handed; omega
+  exact before ▸ charge_ok (by unfold InMemory; omega) h.charged
 
 theorem checkedSub_safe {a b e : UInt64} :
     Safe input (checkedSub64 a b e) s fun c s' => s = s' ∧ b ≤ a ∧ c = a - b :=
@@ -136,8 +163,8 @@ theorem checkedSub_safe {a b e : UInt64} :
 theorem swap_safe {count : UInt64} (g : Begun input infos data len s) (all : count.toNat = input.count)
     (enough : 8 < input.count) (long : 20 < len.toNat) :
     Safe input (swap inputStart infos data len count) s fun _ s' =>
-      ∃ priced lent after tens tokenPrice usdcPrice valueIn valueOut,
-        Traded input data len s s' priced lent after tens tokenPrice usdcPrice valueIn valueOut := by
+      ∃ priced remembered lent after tens tokenPrice usdcPrice valueIn valueOut,
+        Traded input data len s s' priced remembered lent after tens tokenPrice usdcPrice valueIn valueOut := by
   obtain ⟨r, b, fresh, -, -, apart⟩ := id g
   have at_ : ∀ {sizes sp} (k : UInt64) (n : Nat), k.toNat + n ≤ 20 → Within input sizes sp (data + k) n := fun k n h =>
     (g.within _ _).part k n (by omega)
@@ -157,10 +184,10 @@ theorem swap_safe {count : UInt64} (g : Begun input infos data len s) (all : cou
       (r.sizes l).symm.trans (congrArg UInt64.toNat listed.size)
   refine .load64 (r.allow (l.data r.laid _ 8 (by rw [listingFull]; decide))) ?_
   refine .load64 (r.allow (at_ 10 8 (by decide))) ?_
-  refine r.length u fun _ e => .check fun full => ?_
-  have usdcFull := UInt64.le_iff_toNat_le.mp (of_decide_eq_true full); rw [e] at usdcFull; clear e full
-  refine r.length t fun _ e => .check fun full => ?_
-  have tokenFull := UInt64.le_iff_toNat_le.mp (of_decide_eq_true full); rw [e] at tokenFull; clear e full
+  refine .read requireTokenAccount_reads (requireTokenAccount_inside r u) fun _ usdcKnown => ?_
+  refine .read requireTokenAccount_reads (requireTokenAccount_inside r t) fun _ tokenKnown => ?_
+  have usdcFull := usdcKnown.long r u
+  have tokenFull := tokenKnown.long r t
   refine .read held_reads (held_inside r u usdcFull) fun _ e => ?_; subst e
   refine .read held_reads (held_inside r t tokenFull) fun _ e => ?_; subst e
   -- The clock, and whose the token accounts are.
@@ -198,8 +225,8 @@ theorem swap_safe {count : UInt64} (g : Begun input infos data len s) (all : cou
   have prices : Quoted s₄ (input.account 1) (input.account 4) (input.account 5) (input.account 6)
       (input.account 7) _ _ _ _ _ :=
     ⟨quoted, tokenPriced, usdcPriced, beq_iff_eq.mp exponent, per, scaled⟩
-  refine (rememberPrices_safe r₄ v vaultFull tu uu tuFull uuFull).bind fun _ s₅ ⟨r₅, w₅⟩ => ?_
-  have h₅ := (h₄.sub (L := Except (input.account 1) Field.pricedAt 8) fun _ h => h.1).trans w₅
+  refine (rememberPrices_safe r₄ v vaultFull tu uu tuFull uuFull).bind fun _ s₅ ⟨r₅, times⟩ => ?_
+  have h₅ := (h₄.sub (L := Except (input.account 1) Field.tokenPricedAt 8) fun _ h => h.1).trans times.same
   -- The account sold from is not the vault, which is smaller than any token account.
   generalize side : (s.readU8 (data + 1) == buy) = buying at *
   have sold : input.Has (selling input buying) := by unfold selling; split <;> assumption
@@ -207,32 +234,24 @@ theorem swap_safe {count : UInt64} (g : Begun input infos data len s) (all : cou
     have full : 165 ≤ size input.start (selling input buying) := by unfold selling; split <;> assumption
     rw [e, vaultFull] at full; exact absurd full (by decide)
   have vb := r.laid.bounds v
-  have pricedAt : (field (input.account 1) Field.pricedAt).toNat = (input.account 1).toNat + 200 := by
-    have : Field.pricedAt.toNat = 112 := rfl
+  have pricedAt : (field (input.account 1) Field.tokenPricedAt).toNat = (input.account 1).toNat + 200 := by
+    have : Field.tokenPricedAt.toNat = 112 := rfl
     unfold field; place
   have roomy : 121 ≤ input.room (input.account 1) := vaultFull ▸ r.fits v
-  have beyondVault : ∀ x : UInt64, data.toNat ≤ x.toNat → Except (input.account 1) Field.pricedAt 8 x := fun x h => by
+  have beyondVault : ∀ x : UInt64, data.toNat ≤ x.toNat → Except (input.account 1) Field.tokenPricedAt 8 x :=
+    fun x h => by
     have := apart v
     exact ⟨by unfold Handed; omega, by unfold Outside; omega⟩
   have dataFits := g.handed.1
   have place_ : ∀ k : UInt64, k.toNat ≤ len.toNat → (data + k).toNat = data.toNat + k.toNat := fun k h =>
       add_nat (by omega)
   -- The first call.
-  refine .read isTokenProgram_reads (isTokenProgram_inside (r₅.allow (sold.header r.laid _ 32))) fun _ _ =>
-      .check fun _ => ?_
   refine Safe.bind (signAsVault_safe r₅) fun _ s₆ ⟨r₆, w₆⟩ => ?_
   have h₆ := w₆.handed (by rw [seeds_nat]; decide)
-  have sb := r.laid.bounds sold
-  have ownerAt : (selling input buying).ownerPtr.toNat = (selling input buying).toNat + 40 := by place
   have ownerHanded := owner_handed r.laid sold
-  refine (copyKey_safe (p := programAt) (q := (selling input buying).ownerPtr) r₆ (free_scratch 0x160 32)
-    (sold.header r.laid _ 32) (.inl (by rw [program_nat, ownerAt]; omega))).bind fun _ s₇ ⟨r₇, w₇, program⟩ => ?_
-  have h₇ := h₆.trans (w₇.handed (by rw [program_nat]; decide))
-  rw [h₆.key ownerHanded, h₅.key ⟨ownerHanded.1, fun x low high => ⟨ownerHanded.2 x low high, by
-    have := r.laid.apart sold v ne; unfold Outside; omega⟩⟩] at program
-  refine (r₇.empty.more 0 1 (r₇.puts8 (free_data 0 1))).bind fun _ s₈ f => ?_
+  refine (r₆.empty.more 0 1 (r₆.puts8 (free_data 0 1))).bind fun _ s₈ f => ?_
   refine .load64 (f.ready.allow (at_ 2 8 (by decide))) ?_
-  have h₈ := h₅.trans ((h₇.trans (f.kept.sub data_handed)).sub fun _ h => h.1)
+  have h₈ := h₅.trans ((h₆.trans (f.kept.sub data_handed)).sub fun _ h => h.1)
   rw [h₈.readU64 ⟨by rw [place_ 2 (by simp; omega)]; simp only [UInt64.reduceToNat]; omega, fun x low _ =>
     beyondVault x (by rw [place_ 2 (by simp; omega)] at low; omega)⟩]
   refine (f.more 1 8 (f.ready.puts64 (free_data 1 8))).bind fun _ s₉ f => ?_
@@ -240,14 +259,17 @@ theorem swap_safe {count : UInt64} (g : Begun input infos data len s) (all : cou
   refine (f.ready.describe.pass (pass := lending input buying) b sold).bind fun _ _ d => ?_
   refine (d.pass b g₀).bind fun _ _ d => (d.pass b v).bind fun _ s₁₀ d => ?_
   refine (call_safe d.ready b (n := 3) (by decide) rfl d.described
-    (header_covers program_kept (.inr (by rw [program_nat]; decide)))
+    (header_covers (ownerHanded.sub fun _ h => .inr h)
+      (.inr (Nat.le_trans (by decide) (ownerHanded.2 _ (Nat.le_refl _) (by omega)))))
     (header_covers (data_kept 9 (by decide) (by decide)) (.inr (by rw [data_nat]; decide)))).bind fun _ lent ⟨rl, c⟩ =>
         ?_
-  have first := c.asked b (h₇.trans ((f.kept.sub data_handed).trans (Kept.handed d.kept)))
-  rw [d.kept.key program_kept, f.kept.key (outside_covers (by rw [program_nat]; decide)
-      (by rw [program_nat, data_nat]; decide)),
-    program, show (9 : UInt64).toNat = 9 from rfl, bytes_same d.kept.mem (data_kept 9 (by decide) (by decide)),
-        f.holds] at first
+  have same := h₆.trans ((f.kept.sub data_handed).trans (Kept.handed d.kept))
+  have first := c.asked r.laid b same
+  rw [same.key ownerHanded, h₅.key ⟨ownerHanded.1, fun x low high => ⟨ownerHanded.2 x low high, by
+      have := r.laid.bounds sold; have := r.laid.apart sold v ne
+      have : (selling input buying).ownerPtr.toNat = (selling input buying).toNat + 40 := by place
+      unfold Outside; omega⟩⟩, show (9 : UInt64).toNat = 9 from rfl,
+    bytes_same d.kept.mem (data_kept 9 (by decide) (by decide)), f.holds] at first
   have inRoom : ∀ {pass : Passing} {n : Nat} (x : UInt64), Inner input x →
       (∀ acc, CanWrite pass n acc → input.Has acc ∧ acc ≠ input.account 1) → Handed x ∧ Untouched input pass n x :=
     fun x h others => ⟨by have := h.1; unfold Handed; omega, fun acc w => by
@@ -264,7 +286,7 @@ theorem swap_safe {count : UInt64} (g : Begun input infos data len s) (all : cou
   refine (exchange_safe (i := swapAccounts) r₁₂ b all (Nat.le_refl 8) (by rw [all]; exact Nat.le_of_lt enough) header
     (fun _ h => absurd h (Nat.not_lt_zero _)) program_kept (routeHanded.sub fun _ h => .inr h)
     (fun k low high => absurd high (Nat.not_lt.mpr low))).bind fun _ after ⟨ra, c, others⟩ => ?_
-  have second := c.asked b h₁₂
+  have second := c.asked r.laid b h₁₂
   rw [w₁₂.toSame.key (header_covers program_kept (.inr (by rw [program_nat]; decide))), exchangeKey,
       bytes_same h₁₂.mem routeHanded] at second
   -- Neither call was given the vault to write to.
@@ -275,14 +297,14 @@ theorem swap_safe {count : UInt64} (g : Begun input infos data len s) (all : cou
     | 1 | _ + 2 => absurd rfl writes
   have routes : ∀ acc, CanWrite (route input) (input.count - 8) acc → input.Has acc ∧ acc ≠ input.account 1 :=
     fun acc ⟨j, few, same, _⟩ => by
-      have : (route input j).account = input.account (j + 8) := by unfold route routed; dsimp only; split <;> rfl
+      have : (route input j).account = input.account (j + 8) := rfl
       rw [← same, this]
       exact ⟨r.laid.has (by omega), others _ (by omega) (by omega)⟩
-  have outOfReach : ∀ x, Inner input x → Except (input.account 1) Field.pricedAt 8 x → after.mem x = s.mem x := by
-    intro x h k
+  have outOfReach : ∀ x, Inner input x → after.mem x = s₅.mem x := by
+    intro x h
     have ⟨a, b⟩ := inRoom x h routes
     have ⟨_, d⟩ := inRoom x h fun acc w => (lends acc w ▸ ⟨sold, ne⟩ : input.Has acc ∧ acc ≠ input.account 1)
-    exact (second.kept x a b).trans ((first.kept x a d).trans (h₅.mem x k))
+    exact (second.kept x a b).trans (first.kept x a d)
   have said : memReadBytes lent.mem (data + swapSize) (len - swapSize).toNat = memReadBytes s.mem (data + swapSize)
       (len - swapSize).toNat := by
     have start : (data + swapSize).toNat = data.toNat + 20 := place_ _ (Nat.le_of_lt long)
@@ -297,7 +319,8 @@ theorem swap_safe {count : UInt64} (g : Begun input infos data len s) (all : cou
           add_nat (by simp only [UInt64.reduceToNat]; omega)
     · omega
     · simp only [UInt64.reduceToNat] at high
-      exact outOfReach x ⟨by omega, by omega⟩ ⟨by unfold Handed; omega, by unfold Outside; omega⟩
+      exact (outOfReach x ⟨by omega, by omega⟩).trans
+        (h₅.mem x ⟨by unfold Handed; omega, by unfold Outside; omega⟩)
   refine .read requireSoleControl_reads (requireSoleControl_inside ra u v) fun _ usdc => ?_
   refine .read requireSoleControl_reads (requireSoleControl_inside ra t v) fun _ token => ?_
   refine .read held_reads (held_inside ra u (Nat.le_trans (UInt64.le_iff_toNat_le.mp usdc.size)
@@ -310,13 +333,14 @@ theorem swap_safe {count : UInt64} (g : Begun input infos data len s) (all : cou
       (s.readU64 (data + 10))
       tokenPrice usdcPrice valueIn valueOut → Safe input (charge
           (input.account 1) s.unixTimestamp valueIn valueOut) after fun _ s' =>
-        ∃ priced lent after tens tokenPrice usdcPrice valueIn valueOut,
-          Traded input data len s s' priced lent after tens tokenPrice usdcPrice valueIn valueOut := by
+        ∃ priced remembered lent after tens tokenPrice usdcPrice valueIn valueOut,
+          Traded input data len s s' priced remembered lent after tens tokenPrice usdcPrice valueIn valueOut := by
     intro valueIn valueOut counted
     have charged := charge_safe ra v vaultFull' (now := s.unixTimestamp) (valueIn := valueIn) (valueOut := valueOut)
-    refine ⟨charged.1, fun h => ⟨s₄, lent, after, tens, tokenPrice, usdcPrice, valueIn, valueOut, ?_⟩⟩
+    refine ⟨charged.1, fun h => ⟨s₄, s₅, lent, after, tens, tokenPrice, usdcPrice, valueIn, valueOut, ?_⟩⟩
     subst side
-    refine ⟨?_, ?_, h₄, prices, ⟨s₅, h₅, first⟩, second, outOfReach, counted, h, charged.2 h⟩
+    refine ⟨signed, usdcKnown, tokenKnown, ?_, ?_, h₄, prices, times, first, second, outOfReach, counted, h,
+      charged.2 h⟩
     · rw [Ours, ← h₂.key (keys_handed r.laid u), ← h₂.key (keys_handed r.laid v), ← h₂.key (owner_handed r.laid u),
         ← wrote]
       exact usdcOurs

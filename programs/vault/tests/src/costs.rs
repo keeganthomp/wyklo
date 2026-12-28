@@ -39,18 +39,18 @@ fn stays_cheap() {
     let buy_stock = trade(&stocks, stock, Side::Buy, 100 * DOLLAR, hundred);
     let sell_stock = trade(&stocks, stock, Side::Sell, hundred, 100 * DOLLAR);
     let costs = [
-        ("open", cost(world.approve(LIMITS)), 1_740),
-        ("approve", cost(world.approve(LIMITS)), 540),
-        ("buy", cost(world.swap_fairly(Side::Buy, 100 * DOLLAR)), 4_710),
-        ("sell", cost(world.swap_fairly(Side::Sell, ONE_SOL)), 4_750),
-        ("buy a stock", cost(stocks.swap(buy_stock)), 5_220),
-        ("sell a stock", cost(stocks.swap(sell_stock)), 6_290),
-        ("withdraw", cost(world.as_owner(some)), 1_660),
-        ("withdraw everything", cost(world.as_owner(everything)), 2_830),
+        ("open", cost(world.approve(LIMITS)), 1_730),
+        ("approve", cost(world.approve(LIMITS)), 520),
+        ("buy", cost(world.swap_fairly(Side::Buy, 100 * DOLLAR)), 4_700),
+        ("sell", cost(world.swap_fairly(Side::Sell, ONE_SOL)), 4_740),
+        ("buy a stock", cost(stocks.swap(buy_stock)), 5_200),
+        ("sell a stock", cost(stocks.swap(sell_stock)), 6_270),
+        ("withdraw", cost(world.as_owner(some)), 1_640),
+        ("withdraw everything", cost(world.as_owner(everything)), 2_810),
         ("revoke", cost(world.revoke(&trader)), 200),
-        ("close", cost(world.as_owner(world.close_instruction())), 280),
-        ("list again", cost(world.list(SOL_FEED, 0)), 590),
-        ("list", cost(list_new(&mut world)), 3_310),
+        ("close", cost(world.as_owner(world.close_instruction())), 270),
+        ("list again", cost(world.list(SOL_FEED, 0)), 580),
+        ("list", cost(list_new(&mut world)), 3_300),
     ];
     for (name, used, limit) in costs {
         println!("{name}: {used}");

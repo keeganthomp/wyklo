@@ -38,24 +38,30 @@ abbrev maxAccounts : UInt64 := 64
 @[inline] def account (mem : Memory) (i : UInt64) : SolanaM AccountView := do
   return mem + (← loadU32 (mem.table + i * 4) 0).toUInt64
 
-/-- Note where accounts `i` up to `count` are, and return where they end. Solana writes an account passed twice as a
-reference to its first appearance. The table resolves those, so one account always has one address in memory and
-comparing pointers compares accounts. -/
+/-- Note where accounts `i` up to `count` are, and return where they end. Callers check `count` against `maxAccounts`
+first. Solana writes an account passed twice as a reference to its first appearance. The table resolves those, so one
+account always has one address in memory and comparing pointers compares accounts. -/
 def index (mem : Memory) (cursor : Ptr) (i count : UInt64) : SolanaM Ptr := do
   if h : i < count then
-    SolanaM.require (i < maxAccounts) Error.wrongAccounts
     let marker ← loadU8 cursor 0
-    let acc ← if marker == ABI.nonDupMarker then pure cursor else mem.account marker.toUInt64
-    storeU32 (mem.table + (i &&& 63) * 4) 0 (acc - mem).toUInt32
-    mem.index (← AccountView.nextCursor cursor) (i + 1) count
+    let entry := mem.table + (i &&& 63) * 4
+    if marker == ABI.nonDupMarker then
+      storeU32 entry 0 (cursor - mem).toUInt32
+      -- After its data are 10 KB of room to grow, then the next account, at a multiple of 8.
+      let len ← loadU64 cursor ABI.accDataLenOffset
+      mem.index (cursor + ((len + ABI.accStrideRoundAdd) &&& ABI.align8Mask)) (i + 1) count
+    else
+      storeU32 entry 0 (← loadU32 (mem.table + marker.toUInt64 * 4) 0)
+      mem.index (cursor + 8) (i + 1) count
   else
     return cursor
 termination_by count.toNat - i.toNat
 decreasing_by
-  have := UInt64.lt_iff_toNat_lt.mp h
-  have := count.toNat_lt
-  rw [UInt64.toNat_add, UInt64.toNat_one]
-  omega
+  all_goals
+    have := UInt64.lt_iff_toNat_lt.mp h
+    have := count.toNat_lt
+    rw [UInt64.toNat_add, UInt64.toNat_one]
+    omega
 
 end Memory
 

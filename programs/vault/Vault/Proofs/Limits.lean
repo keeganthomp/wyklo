@@ -121,53 +121,44 @@ structure Seen where
 
 def total (f : Seen → Nat) (trades : List Seen) : Nat := (trades.map f).sum
 
-/-- The vault goes from `s` to `s'` through these trades, in this order. Anything else may happen in between as long
-as it leaves the limits alone. Solana lets no other program write to the vault's account, and in this one only an
-approval by the owner changes them. -/
-inductive Trades (vault : AccountView) : SvmState → List Seen → SvmState → Prop
-  | none {s s'} : ledger vault s' = ledger vault s → Trades vault s [] s'
-  | next {s s₁ s₂ s'} {now : UInt64} {t : Seen} {ts : List Seen} :
-      ledger vault s₁ = ledger vault s → charge vault now t.valueIn t.valueOut s₁ = .ok () s₂ →
-      Trades vault s₂ ts s' → Trades vault s (t :: ts) s'
+/-- The limits go from `a` to `c` through these trades, in this order. Nothing else can happen to them while the owner
+stays away: `account_ok` proves that every run of the program leaves them alone but for a trade, which charges them. -/
+inductive Trades : Ledger → List Seen → Ledger → Prop
+  | none {a} : Trades a [] a
+  | next {a b c} {t : Seen} {ts : List Seen} :
+      Charged a b t.valueIn.toNat t.valueOut.toNat → Trades b ts c → Trades a (t :: ts) c
 
-theorem Trades.spent {vault : AccountView} {s s' : SvmState} {ts : List Seen} (hm : InMemory vault)
-    (h : Trades vault s ts s') :
-    let a := ledger vault s; let b := ledger vault s'
-    a.refilledAt ≤ b.refilledAt ∧
-    day * (b.lossLeft + total (fun t => t.valueIn.toNat - t.valueOut.toNat) ts) ≤
-      day * a.lossLeft + a.lossCap * (b.refilledAt - a.refilledAt) ∧
-    day * (b.volumeLeft + total (·.valueIn.toNat) ts) ≤
-      day * a.volumeLeft + a.volumeCap * (b.refilledAt - a.refilledAt) := by
+theorem Trades.spent {a c : Ledger} {ts : List Seen} (h : Trades a ts c) :
+    a.refilledAt ≤ c.refilledAt ∧
+    day * (c.lossLeft + total (fun t => t.valueIn.toNat - t.valueOut.toNat) ts) ≤
+      day * a.lossLeft + a.lossCap * (c.refilledAt - a.refilledAt) ∧
+    day * (c.volumeLeft + total (·.valueIn.toNat) ts) ≤
+      day * a.volumeLeft + a.volumeCap * (c.refilledAt - a.refilledAt) := by
   induction h with
-  | none e => simp [e, total]
-  | @next s s₁ s₂ s' now t ts e c _ ih =>
-    have c := charge_ok hm c
-    rw [e] at c
+  | none => simp [total]
+  | @next a b c t ts charged _ ih =>
     obtain ⟨time, loss, volume⟩ := ih
-    rw [c.lossCap] at loss
-    rw [c.volumeCap] at volume
-    have split_time : (ledger vault s').refilledAt - (ledger vault s).refilledAt =
-        ((ledger vault s₂).refilledAt - (ledger vault s).refilledAt) +
-        ((ledger vault s').refilledAt - (ledger vault s₂).refilledAt) := by have := c.time; omega
-    have cl := c.loss
-    have cv := c.volume
+    rw [charged.lossCap] at loss
+    rw [charged.volumeCap] at volume
+    have split_time : c.refilledAt - a.refilledAt = (b.refilledAt - a.refilledAt) + (c.refilledAt - b.refilledAt) := by
+      have := charged.time; omega
+    have cl := charged.loss
+    have cv := charged.volume
     simp only [total, List.map_cons, List.sum_cons, Nat.mul_add] at loss volume cl cv ⊢
     rw [split_time, Nat.mul_add, Nat.mul_add]
-    refine ⟨Nat.le_trans c.time time, ?_, ?_⟩ <;> omega
+    refine ⟨Nat.le_trans charged.time time, ?_, ?_⟩ <;> omega
 
 /-- **The limit.** Start from an approval, which fills both allowances. Let `lost t` be what trade `t` really
 cost, and suppose the prices the vault read were off by at most `eps` basis points of the value traded. Then
 whatever the trades were, they cost no more than a cap on the first day and a cap for each day after it, pro rata. -/
-theorem stolen_key_loss_bounded {vault : AccountView} {s s' : SvmState} {ts : List Seen} (eps : Nat)
-    (lost : Seen → Nat) (hm : InMemory vault) (h : Trades vault s ts s')
-    (full : (ledger vault s).lossLeft = (ledger vault s).lossCap ∧
-      (ledger vault s).volumeLeft = (ledger vault s).volumeCap)
+theorem stolen_key_loss_bounded {limits after : Ledger} {ts : List Seen} (eps : Nat) (lost : Seen → Nat)
+    (h : Trades limits ts after)
+    (full : limits.lossLeft = limits.lossCap ∧ limits.volumeLeft = limits.volumeCap)
     (prices : ∀ t ∈ ts, 10000 * lost t ≤
       10000 * (t.valueIn.toNat - t.valueOut.toNat) + eps * t.valueIn.toNat) :
-    let limits := ledger vault s
-    let seconds := (ledger vault s').refilledAt - limits.refilledAt
+    let seconds := after.refilledAt - limits.refilledAt
     day * (10000 * total lost ts) ≤ (day + seconds) * (10000 * limits.lossCap + eps * limits.volumeCap) := by
-  obtain ⟨-, loss, volume⟩ := h.spent hm
+  obtain ⟨-, loss, volume⟩ := h.spent
   rw [full.1] at loss
   rw [full.2] at volume
   have sum : 10000 * total lost ts ≤ 10000 * total (fun t => t.valueIn.toNat - t.valueOut.toNat) ts +
@@ -181,16 +172,16 @@ theorem stolen_key_loss_bounded {vault : AccountView} {s s' : SvmState} {ts : Li
       simp only [total, List.map_cons, List.sum_cons, Nat.mul_add] at *
       omega
   dsimp only
-  generalize (ledger vault s').refilledAt - (ledger vault s).refilledAt = seconds at *
+  generalize after.refilledAt - limits.refilledAt = seconds at *
   generalize total (fun t => t.valueIn.toNat - t.valueOut.toNat) ts = l at *
   generalize total (·.valueIn.toNat) ts = v at *
-  have loss : day * l ≤ (day + seconds) * (ledger vault s).lossCap := by
+  have loss : day * l ≤ (day + seconds) * limits.lossCap := by
     rw [Nat.add_mul, Nat.mul_comm seconds]; rw [Nat.mul_add] at loss; omega
-  have volume : day * v ≤ (day + seconds) * (ledger vault s).volumeCap := by
+  have volume : day * v ≤ (day + seconds) * limits.volumeCap := by
     rw [Nat.add_mul, Nat.mul_comm seconds]; rw [Nat.mul_add] at volume; omega
   calc day * (10000 * total lost ts) ≤ day * (10000 * l + eps * v) := Nat.mul_le_mul_left _ sum
     _ = 10000 * (day * l) + eps * (day * v) := by rw [Nat.mul_add, Nat.mul_left_comm, Nat.mul_left_comm day eps]
-    _ ≤ 10000 * ((day + seconds) * (ledger vault s).lossCap) + eps * ((day + seconds) * (ledger vault s).volumeCap) :=
+    _ ≤ 10000 * ((day + seconds) * limits.lossCap) + eps * ((day + seconds) * limits.volumeCap) :=
         Nat.add_le_add (Nat.mul_le_mul_left _ loss) (Nat.mul_le_mul_left _ volume)
     _ = _ := by rw [Nat.mul_add, Nat.mul_left_comm, Nat.mul_left_comm eps]
 

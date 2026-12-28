@@ -6,7 +6,7 @@ import Vault.Token
 
 Anyone can post a signed Pyth price, so whoever sends a trade picks which one it uses. These checks leave
 little to pick from: the price must be fully verified, seconds old, certain, and no older than the last one
-this vault used.
+this vault used. Without the last, a thief could go back and forth between a high price and a low one.
 -/
 
 namespace Vault
@@ -31,8 +31,9 @@ abbrev fullyVerified : UInt8 := 1
 /-- About $2.8 million at USDC's scale. Keeps the arithmetic on prices from overflowing. -/
 abbrev maxPrice : UInt64 := 0x1000000000000
 
-/-- The highest the true price in `update` may be, or the lowest. The caller checks whose price it is. -/
-@[noinline] def readPrice (vault update : AccountView) (now : UInt64) (highest : Bool) : SolanaM UInt64 := do
+/-- The highest the true price in `update` may be, or the lowest. The caller checks whose price it is. `vault` has the
+time of the last one at `last`. -/
+@[noinline] def readPrice (vault update : AccountView) (last now : UInt64) (highest : Bool) : SolanaM UInt64 := do
   SolanaM.require (← keyIs update.ownerPtr priceProgram) Error.badPrice
   SolanaM.require ((← update.dataLen) == PriceField.size) Error.badPrice
   SolanaM.require ((← update.readDataU64 PriceField.discriminator) == priceDiscriminator) Error.badPrice
@@ -45,14 +46,15 @@ abbrev maxPrice : UInt64 := 0x1000000000000
   let publishedAt ← update.readDataU64 PriceField.publishedAt
   SolanaM.require (publishedAt ≤ now + maxClockLag) Error.stalePrice
   SolanaM.require (now ≤ publishedAt + maxPriceAge) Error.stalePrice
-  SolanaM.require ((← vault.readDataU64 Field.pricedAt) ≤ publishedAt) Error.stalePrice
+  SolanaM.require ((← vault.readDataU32 last).toUInt64 ≤ publishedAt) Error.stalePrice
   return if highest then price + confidence else price - confidence
 
-/-- Remember when the older of these prices was published, so that no older one can be used after it. -/
+/-- Remember when these prices were published, so that no older one can be used after either. -/
 @[inline] def rememberPrices (vault token usdc : AccountView) : SolanaM Unit := do
-  let a ← token.readDataU64 PriceField.publishedAt
-  let b ← usdc.readDataU64 PriceField.publishedAt
-  vault.writeDataU64 Field.pricedAt (if a ≤ b then a else b)
+  let tokenAt ← token.readDataU32 PriceField.publishedAt
+  let usdcAt ← usdc.readDataU32 PriceField.publishedAt
+  vault.writeDataU32 Field.tokenPricedAt tokenAt
+  vault.writeDataU32 Field.usdcPricedAt usdcAt
 
 /-! ## Shares and tokens
 

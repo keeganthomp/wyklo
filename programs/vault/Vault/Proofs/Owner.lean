@@ -66,13 +66,14 @@ theorem revoke_ok {mem : Memory} {programId : Ptr} {s s' : SvmState} {u : Unit}
 
 /-- **Letting a key trade** takes the owner's signature on an instruction their wallet showed. The key is not the
 owner's own, its limits are no higher than the program's ceilings, and they start full. `opened` is the moment after
-the vault was created, if there was none. -/
+the vault was created if there was none, and the start if there was one. -/
 theorem approve_ok {mem : Memory} {infos data programId : Ptr} {s s' : SvmState} {u : Unit}
     (h : approve mem infos data programId s = .ok u s') (hm : InMemory (accountAt mem s 1)) :
     let owner := accountAt mem s 0
     let vault := accountAt mem s 1
     CalledDirectly s (accountAt mem s 2) programId ∧
-    ∃ opened, SignedBy opened vault owner Field.owner programId ∧
+    ∃ opened, (key s vault.ownerPtr = key s programId → opened = s) ∧
+      SignedBy opened vault owner Field.owner programId ∧
       key opened (data + 1) ≠ key opened owner.keyPtr ∧
       let limits := ledger vault s'
       limits.lossCap ≤ maxLossCap.toNat ∧ limits.volumeCap ≤ maxVolumeCap.toNat ∧
@@ -82,9 +83,10 @@ theorem approve_ok {mem : Memory} {infos data programId : Ptr} {s s' : SvmState}
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
   step e h; obtain ⟨rfl, direct⟩ := requireDirectCall_reads.ok e
-  step e h; obtain ⟨rfl, -⟩ := pubkeyEq_reads.ok e
+  step e h; have ours := pubkeyEq_same e; obtain ⟨rfl, -⟩ := pubkeyEq_reads.ok e
   split at h
-  case' isTrue => iterate 5 step _e h
+  case' isTrue new => iterate 5 step _e h
+  case' isFalse new => skip
   all_goals
     step e h; obtain ⟨rfl, signed⟩ := requireVault_reads.ok e
     step e h; have same := pubkeyEq_same e; obtain ⟨rfl, -⟩ := pubkeyEq_reads.ok e
@@ -99,7 +101,7 @@ theorem approve_ok {mem : Memory} {infos data programId : Ptr} {s s' : SvmState}
     iterate 5 step e h; cases e
     cases h
     simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le] at caps
-    refine ⟨direct, _, signed, fun k => by simp [same k] at other, ?_⟩
+    refine ⟨direct, _, fun k => by simp_all [ours k], signed, fun k => by simp [same k] at other, ?_⟩
     unfold InMemory at hm
     simp (disch := apart) only [ledger, ABI.accDataOffset, SvmState.readU64_writeU64_disjoint, SvmState.readU64_writeU64_same]
     exact ⟨caps.1, caps.2, trivial, trivial⟩
@@ -136,12 +138,15 @@ theorem close_ok {mem : Memory} {programId : Ptr} {s s' : SvmState} {u : Unit}
 /-! ## The list of tokens -/
 
 /-- **Listing a token** takes the signature of whoever can upgrade the program, and it cannot be traded until the wait
-is over. The listing stays the one for its mint. `opened` is the moment after it was created, if there was none. -/
+is over. The listing stays the one for its mint. `timed` is the moment after reading the clock. `opened` is the moment
+after the listing was created if there was none, and `timed` if there was one. -/
 theorem list_ok {mem : Memory} {infos data programId : Ptr} {s s' : SvmState} {u : Unit}
     (h : list mem infos data programId s = .ok u s') (hm : InMemory (accountAt mem s 3)) :
     Upgrader s (accountAt mem s 0) (accountAt mem s 1) (accountAt mem s 2) programId ∧
     let listing := accountAt mem s 3
-    ∃ opened, Listed opened listing (accountAt mem s 4) programId ∧
+    ∃ timed opened, unixTime s = .ok s.unixTimestamp timed ∧
+      (key timed listing.ownerPtr = key timed programId → opened = timed) ∧
+      Listed opened listing (accountAt mem s 4) programId ∧
       key s' (field listing ListingField.mint) = key opened (field listing ListingField.mint) ∧
       s'.readU64 (listing + (88 + ListingField.activeAt)) = s.unixTimestamp + listingDelay := by
   unfold list AccountView.writeDataU64 at h
@@ -151,11 +156,12 @@ theorem list_ok {mem : Memory} {infos data programId : Ptr} {s s' : SvmState} {u
   step e h; obtain ⟨rfl, upgrader⟩ := requireUpgrader_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
   step e h; obtain ⟨rfl, rfl⟩ := account_reads.ok e
-  step e h; obtain rfl := unixTime_ok e
-  step e h; obtain ⟨rfl, -⟩ := pubkeyEq_reads.ok e
+  step clock h; obtain rfl := unixTime_ok clock
+  step e h; have ours := pubkeyEq_same e; obtain ⟨rfl, -⟩ := pubkeyEq_reads.ok e
   refine ⟨upgrader, ?_⟩
   split at h
-  case' isTrue => iterate 7 step _e h
+  case' isTrue new => iterate 7 step _e h
+  case' isFalse new => skip
   all_goals
     step e h; obtain ⟨rfl, listed⟩ := requireListing_reads.ok e
     step copy h
@@ -164,7 +170,8 @@ theorem list_ok {mem : Memory} {infos data programId : Ptr} {s s' : SvmState} {u
     cases copy
     iterate 2 step e h; cases e
     cases h
-    refine ⟨_, listed, ?_⟩
+    refine ⟨_, _, clock, ?_, listed, ?_⟩
+    · exact fun k => by simp_all [ours k]
     unfold InMemory at hm
     simp (disch := apart) only [key, ABI.accDataOffset, SvmState.readU64_writeU64_disjoint,
       SvmState.readU64_writeU64_same, and_self]
@@ -181,6 +188,7 @@ theorem entrypoint_ok {mem : Memory} {s s' : SvmState} {u : Unit} (h : entrypoin
       (close mem (data + len) start = .ok () s' ∧ count = closeAccounts ∧ len = closeSize) ∨
       (list mem infos data (data + len) start = .ok () s' ∧ count = listAccounts ∧ len = listSize) := by
   unfold entrypoint requireShape at h
+  step e h
   step e h
   step e h
   step e h

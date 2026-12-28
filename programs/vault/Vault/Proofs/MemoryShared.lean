@@ -9,27 +9,9 @@ open LeanSVM LeanSVM.Verify
 variable {input : Input} {sizes : AccountView → Nat} {sp : Nat} {s : SvmState} {p q : Ptr} {n : Nat}
   {infos program data : Ptr} {len : UInt64}
 
-/-- The bytes that Solana handed over: the accounts and the instruction's data. -/
-def Handed (x : UInt64) : Prop := 0x400000000 ≤ x.toNat
-
-theorem keys_handed {acc : AccountView} (laid : input.Laid) (has : input.Has acc) : Covers Handed acc.keyPtr 32 := by
-  have b := laid.bounds has
-  have : acc.keyPtr.toNat = acc.toNat + 8 := by place
-  exact ⟨by omega, fun x _ _ => by unfold Handed; omega⟩
-
-theorem owner_handed {acc : AccountView} (laid : input.Laid) (has : input.Has acc) : Covers Handed acc.ownerPtr 32 := by
-  have b := laid.bounds has
-  have : acc.ownerPtr.toNat = acc.toNat + 40 := by place
-  exact ⟨by omega, fun x _ _ => by unfold Handed; omega⟩
-
-theorem offset_field {acc : AccountView} {k : UInt64} : acc + (ABI.accDataOffset + k) = field acc k :=
-  (UInt64.add_assoc acc _ k).symm
-
-theorem field_handed {acc : AccountView} (laid : input.Laid) (has : input.Has acc) (k : UInt64) (n : Nat)
-    (h : k.toNat + n ≤ 2 ^ 32 := by decide) : Covers Handed (field acc k) n := by
-  have b := laid.bounds has
-  have : (field acc k).toNat = acc.toNat + 88 + k.toNat := by unfold field; place
-  exact ⟨by omega, fun x _ _ => by unfold Handed; omega⟩
+/-- `x` is something Solana handed over, but not one of the `n` bytes from `offset` in a vault's data. -/
+def Except (vault : AccountView) (offset : UInt64) (n : Nat) (x : UInt64) : Prop :=
+  Handed x ∧ Outside (field vault offset) n x
 
 theorem requireDirectCall_inside {instructions : AccountView} {programId : Ptr} (r : Ready input sizes sp s)
     (fresh : Same Handed input.start s) (has : input.Has instructions) (self : Within input sizes sp programId 32) :
@@ -102,13 +84,16 @@ given as writable can have changed. -/
 structure Asked (input : Input) (pass : Passing) (n : Nat) (program : Key) (data : List UInt8) (s s' : SvmState) :
     Prop where
   kept : ∀ x, Handed x → Untouched input pass n x → s'.mem x = s.mem x
+  leaves : Leaves input s s'
   made : ∃ call, s'.cpiCalls = s.cpiCalls ++ [call] ∧ Asks call program (pass.accounts input n) data
 
-theorem Called.asked {pass : Passing} {program : Key} {data : List UInt8} {s₁ s' : SvmState} (b : Buffer infos sp)
+theorem Called.asked {pass : Passing} {program : Key} {data : List UInt8} {s₁ s' : SvmState} (laid : input.Laid)
+    (b : Buffer infos sp)
     (c : Called input infos pass n program data s₁ s') (same : Same Handed s s₁) :
     Asked input pass n program data s s' := by
   have := b.high
-  refine ⟨fun x h u => (c.kept x ⟨?_, ?_, ?_, u⟩).trans (same.mem x h), by rw [← same.calls]; exact c.made⟩ <;>
+  refine ⟨fun x h u => (c.kept x ⟨?_, ?_, ?_, u⟩).trans (same.mem x h),
+    Leaves.trans laid (same.leaves laid fun _ h => h) c.leaves, by rw [← same.calls]; exact c.made⟩ <;>
     unfold Handed at h <;> unfold Outside
   · omega
   · rw [header_nat]; omega
@@ -233,7 +218,7 @@ theorem create_safe {acc : AccountView} {size_ : UInt64} {programId : Ptr} (r : 
   subst e'
   have all : Same Handed s s₄ := p₁.trans ((f'.kept.sub data_handed).trans (Kept.handed d.kept))
   refine ⟨r₅, by rw [← beq_iff_eq.mp yes]; exact e.symm, ?_⟩
-  have asked := c.asked b all
+  have asked := c.asked r₅.laid b all
   have pk : key s₄ programAt = zeroKey := by
     rw [d.kept.key program_kept, f'.kept.key (outside_covers (by rw [program_nat]; decide)
         (by rw [program_nat, data_nat]; decide)), k₁]
