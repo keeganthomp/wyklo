@@ -205,6 +205,7 @@ function showHistory(show: boolean) {
 }
 store.changed = () => {
   background.changed()
+  panel.changed()
   for (const id of checked.keys()) if (!store.book.active.some((a) => a.id === id)) checked.delete(id)
   renderList()
 }
@@ -385,5 +386,16 @@ function start(market: Market) {
     if (current !== undefined) observe(s, current)
   }
 }
-const panel = { tick: observe, poll, open, ready, start, at, toggleAt, move, openHistory: () => {} }
+const panel = {
+  tick: observe,
+  poll,
+  open,
+  ready,
+  start,
+  at,
+  toggleAt,
+  move,
+  openHistory: () => {},
+  changed: () => {},
+}
 export default panel

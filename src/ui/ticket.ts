@@ -806,6 +806,8 @@ export function bindTicket(chart: Chart, market: Market) {
       await module.ready
       if (!alerts) module.start(market)
       module.openHistory = () => void alertAt(undefined, true)
+      // A line's bell follows its alert, however that was moved, removed or set off.
+      module.changed = () => chart.render()
       alerts = module
       return alerts
     } catch {
