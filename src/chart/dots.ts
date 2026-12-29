@@ -35,7 +35,7 @@ function visibleDots(chart: Chart): Dot[] {
       if (!side) {
         dots.push({ line, visit, x, y })
         if (news && !covered()) review(look, line, frame, visit)
-      } else if (news && !selection && visit.last >= (away.get(side)?.visit.last ?? 0)) {
+      } else if (news && !selection && visit.time >= (away.get(side)?.visit.time ?? 0)) {
         if (!isUnread(look, line, frame, visit)) continue
         away.set(side, {
           line,

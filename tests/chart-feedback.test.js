@@ -391,6 +391,18 @@ test('news stays new until it has been on screen, and an arrow points to it mean
   assert.deepEqual(look(0), { away: [undefined], unread: false })
   // Panning back again points nowhere, because it has been seen.
   assert.deepEqual(look(60).away, [])
+
+  // Of two, the arrow leads to the one that happened last, not the one touched last.
+  const [third, second] = [bars.at(-3)[0], bars.at(-2)[0]]
+  const older = { ...visit, start: third, time: third, last: bars.at(-1)[0] }
+  const newer = { ...visit, start: second, time: second, last: second }
+  chart.drawings = ['newer', 'older'].map((key) => ({ ...chart.drawings[0], key }))
+  chart.replayed = new Map([
+    [chart.drawings[0], [newer]],
+    [chart.drawings[1], [older]],
+  ])
+  assert.deepEqual(look(60).away, ['right'])
+  assert.equal(chart.dots[0].line.key, 'newer')
 })
 
 test('looks are remembered for a person’s own chart, never for the homepage or a room', (t) => {
