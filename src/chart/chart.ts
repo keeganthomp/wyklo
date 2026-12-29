@@ -8,7 +8,6 @@ import {
   candleIndex,
   daySeconds,
   historySize,
-  lastSettled,
   latestCandle,
   timeline,
   frames,
@@ -35,17 +34,8 @@ import { updateLegend } from './legend.ts'
 import { paintPanels, panelTypes, type Panel } from './panels.ts'
 import { paintBadges, paintPrices, placeBadges } from './price-axis.ts'
 import { markers } from './markers.ts'
-import {
-  dated,
-  earliest,
-  endOf,
-  isNews,
-  leaveMarket,
-  newsFrom,
-  visits,
-  type Scene,
-  type Visit,
-} from './visits.ts'
+import { dated, earliest, visits, type Scene, type Visit } from './visits.ts'
+import { leaveMarket, lookAt, readReviews, reviewsKey, type Look } from './reviews.ts'
 import { viewEnd, type View as SharedView } from './view.ts'
 import { label, line, paintStroke } from './ink.ts'
 import { timeLabels } from './time-axis.ts'
@@ -163,11 +153,8 @@ export class Chart {
   private whole = false
   // When the provider last answered for these candles.
   confirmed = 0
-  newsFrom = 0
+  look?: Look
   dots?: Dot[]
-  // Visits that have been on screen, by drawing and edge. On another interval the same moment has
-  // other candles, so each is kept as the time it covered.
-  private readonly shown = new Map<string, Map<number, number>>()
   dotLayer?: HTMLElement
   declare painted?: { projection: unknown[]; lines: Drawing[]; omit?: Drawing } | null
   declare projection: unknown[]
@@ -277,11 +264,15 @@ export class Chart {
     // Reload another tab's edits on the next switch, never midway through a gesture.
     document.defaultView?.addEventListener('storage', ({ key }) => {
       if (key === null || key === storageKey('lines' + this.sym)) this.drawingsStale = true
+      if (this.look && (key === null || key === storageKey(reviewsKey(this.sym)))) {
+        this.look.reviews = readReviews(this.sym)
+        this.render()
+      }
     })
     document.addEventListener?.('visibilitychange', () => {
       if (document.hidden) return this.leave()
       if (!this.sym) return
-      this.newsFrom = newsFrom(this.sym)
+      this.look = lookAt(this.sym)
       // Another tab may have drawn here meanwhile. Saving over its lines would lose them.
       if (this.drawingsStale && !this.points.length && !this.room) this.resetDrawings(true)
       this.render()
@@ -459,7 +450,7 @@ export class Chart {
       if (!sameMarket) {
         this.axisChars = 0
         this.leave()
-        this.newsFrom = newsFrom(s)
+        this.look = lookAt(s)
       }
       this.awaitingProjection = true
       this.enabled = null
@@ -851,28 +842,9 @@ export class Chart {
   private get own() {
     return !this.room && !this.shared && !this.inPage
   }
-  show(drawing: Drawing, visit: Visit) {
-    const name = drawing.key + (visit.edge ?? '')
-    const times = this.shown.get(name) ?? new Map<number, number>()
-    this.shown.set(name, times.set(visit.start * 1000, endOf(visit, frames[this.frame])))
-  }
-  hasShown(drawing: Drawing, visit: Visit) {
-    const end = endOf(visit, frames[this.frame])
-    const times = this.shown.get(drawing.key + (visit.edge ?? ''))
-    return !!times && [...times].some(([start, until]) => start < end && end <= until)
-  }
-  // Remember how far this person has seen. Anything new that never came on screen stays new.
+  // Remember when this look ended. Whatever never came on screen is still unread.
   private leave() {
-    const { sym, own, bars, confirmed, newsFrom: from } = this
-    if (!sym || !own) return
-    const step = frames[this.frame]
-    const newest = bars[lastSettled(bars, step, confirmed)]
-    let seen = newest ? (newest[0] + step) * 1000 : from
-    for (const [drawing, list] of this.lineVisits)
-      for (const visit of list)
-        if (isNews(visit, step, from) && !this.hasShown(drawing, visit))
-          seen = Math.min(seen, endOf(visit, step) - 1)
-    leaveMarket(sym, from, Math.max(from, seen))
+    if (this.look && this.own) leaveMarket(this.look)
   }
   // Open a market at its newest candles, whatever was last looked at there.
   forgetPosition(symbol: Ticker) {

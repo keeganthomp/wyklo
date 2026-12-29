@@ -358,15 +358,16 @@ const ruleAt = (s: Ticker, target: number, mark: number): AlertRule => ({
 const at = (s: Ticker, target: number) =>
   store.book.active.filter((a) => a.s === s && a.target === target && !a.amount)
 // One tap on a line's bell, with no form to fill in. The bell is lit while any alert is set there,
-// so a tap can never add a second one.
+// so a tap never adds a second one. It only ever removes the line's own.
 async function toggleLine(key: string, s: Ticker, market: Market, target: number) {
-  const set = at(s, target)
-  if (set.length) {
-    if (await store.remove(...set.map((a) => a.id)))
-      notify(s + (set.length > 1 ? ' alerts' : ' alert') + ' removed')
-    else toast(store.error || 'This alert already changed.')
-    return
+  const own = store.ofLine(key)
+  if (own?.target === target) {
+    if (!(await store.remove(own.id))) return toast(store.error || 'This alert already changed.')
+    const others = at(s, target).length
+    return notify(s + ' alert removed' + (others ? '. Another is still set here' : ''))
   }
+  // Set some other way, so it is for them to remove from the list.
+  if (at(s, target).length) return open(s, market, undefined, target)
   const mark = fresh(market.quotes[s])
   if (mark === undefined) return toast('Wait for a fresh ' + s + ' price and try again.')
   if (price(s, target) === price(s, mark)) return toast(s + ' is at this price now.')
@@ -380,12 +381,9 @@ async function moveLine(key: string, s: Ticker, market: Market, from: number, to
   if (from === to) return
   const mark = market.quotes[s]?.price
   // Without a price there is no telling which side of the market it starts on.
-  if (!mark || !store.ofLine(key)) {
-    if (at(s, from).length) toast(s + ' alert stays at ' + price(s, from))
-    return
-  }
-  const issue = await store.setLine(key, ruleAt(s, to, mark), true)
+  const issue = mark && (await store.setLine(key, ruleAt(s, to, mark), true))
   if (issue) toast(issue)
+  else if (at(s, from).length) toast(s + ' alert stays at ' + price(s, from))
 }
 // The first market tick can arrive before the lazy module and its database.
 function start(market: Market) {

@@ -2,7 +2,7 @@ import type { Ticker } from '../market/assets.ts'
 import { candleIndex, lastSettled, reachSize, type timeline } from '../market/timeline.ts'
 import type { ChartHistory } from '../market/feed.ts'
 import { serverTime } from '../shared/clock.ts'
-import { read, save } from '../shared/storage.ts'
+import { read } from '../shared/storage.ts'
 import type { Drawing } from './drawings.ts'
 
 // What price did each time it came to a drawing.
@@ -172,37 +172,10 @@ export function describeVisit({ above, outcome, edge }: Visit) {
   return (edge ? 'Broke' + what : above ? 'Broke below' : 'Broke above') + ', came back'
 }
 
-// When someone last looked at each market, so that coming back shows only what they missed.
-// `from` is where that look's own news began, and `seen` is the time up to which nothing
-// new was missed.
-type Looks = Partial<Record<Ticker, { from: number; left: number; seen?: number }>>
-// Glancing at another tab or market keeps the same news on screen.
-const glanceMs = 5 * 60_000
-export function newsFrom(symbol: Ticker, now = Date.now()) {
-  const look = read<Looks>('looks', {})[symbol]
-  if (!look) return 0
-  return now - look.left < glanceMs ? look.from : seenOf(look)
-}
-const seenOf = ({ left, seen = left }: NonNullable<Looks[Ticker]>) => seen
-export const leaveMarket = (symbol: Ticker, from: number, seen: number) =>
-  save('looks', { ...read<Looks>('looks', {}), [symbol]: { from, left: Date.now(), seen } })
-
+// When its newest candle finished, in milliseconds.
 export const endOf = ({ last }: Visit, step: number) => (last + step) * 1000
-export const isNews = (visit: Visit, step: number, from: number) => endOf(visit, step) > from
-
 export const hasLines = (symbol: Ticker) =>
   read<Drawing[]>('lines' + symbol, []).some(({ kind }) => released[kind])
-// Whether a market not on screen has met one of its drawings since someone last looked, and how far
-// back to read before that can be told.
-export function newsOf(symbol: Ticker, scene: Scene) {
-  const look = read<Looks>('looks', {})[symbol]
-  const from = look ? seenOf(look) : 0
-  const lines = read<Drawing[]>('lines' + symbol, [])
-  return {
-    news: lines.some((line) => visits(line, scene)?.some((v) => isNews(v, scene.step, from))),
-    missing: earliest(lines, scene),
-  }
-}
 export function earliest(lines: Drawing[], scene: Scene) {
   const times = lines.map((line) => missing(line, scene)).filter((time) => time !== undefined)
   return times.length ? Math.min(...times) : undefined

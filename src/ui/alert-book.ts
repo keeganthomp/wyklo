@@ -237,10 +237,10 @@ export class AlertStore {
     })
     return saved || moved ? issue : issue || this.error
   }
-  remove(...ids: string[]) {
+  remove(id: string) {
     return this.update((b) => {
       const old = b.active.length
-      b.active = b.active.filter((a) => !ids.includes(a.id))
+      b.active = b.active.filter((a) => a.id !== id)
       return b.active.length !== old
     })
   }

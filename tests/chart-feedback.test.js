@@ -6,6 +6,7 @@ import { bindControls, snapTarget } from '../src/chart/controls.ts'
 import { position } from '../src/rooms/pointers.ts'
 import { Chart } from '../src/chart/chart.ts'
 import { paintDots } from '../src/chart/dots.ts'
+import { isUnread, lookAt } from '../src/chart/reviews.ts'
 import { read, saveLater } from '../src/shared/storage.ts'
 import { fixtureBars } from './fixtures.js'
 import { studies } from '../src/chart/indicators.ts'
@@ -346,7 +347,8 @@ test('only the line that moved reports it, through undo, redo and lines at the s
 })
 
 test('news stays new until it has been on screen, and an arrow points to it meanwhile', (t) => {
-  frames(t)
+  const flush = frames(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const { chart } = renderedChart()
   const saved = new Map()
   globalThis.localStorage = {
@@ -357,8 +359,10 @@ test('news stays new until it has been on screen, and an arrow points to it mean
   let dialog = null
   globalThis.document = { createElement() {}, querySelector: () => dialog }
   chart.paintDrawings = () => {}
-  chart.shown = new Map()
+  chart.look = lookAt('SOL')
   t.after(() => {
+    flush()
+    t.mock.timers.tick(1)
     delete globalThis.localStorage
     delete globalThis.document
   })
@@ -374,20 +378,17 @@ test('news stays new until it has been on screen, and an arrow points to it mean
     chart.offset = offset
     chart.paint()
     paintDots(chart)
-    chart.leave()
-    return { away: chart.dots.map((dot) => dot.away), seen: read('looks', {}).SOL.seen }
+    return {
+      away: chart.dots.map((dot) => dot.away),
+      unread: isUnread(lookAt('SOL'), chart.drawings[0], '15m', visit),
+    }
   }
-  const end = (visit.last + 900) * 1000
-  const missed = look(60)
-  assert.deepEqual(missed.away, ['right'])
-  assert.ok(missed.seen < end)
+  assert.deepEqual(look(60), { away: ['right'], unread: true })
   // Behind a dialog, being on screen doesn't count.
   dialog = {}
-  assert.ok(look(0).seen < end)
+  assert.equal(look(0).unread, true)
   dialog = null
-  const found = look(0)
-  assert.deepEqual(found.away, [undefined])
-  assert.equal(found.seen, bars.at(-1)[0] * 1000)
+  assert.deepEqual(look(0), { away: [undefined], unread: false })
   // Panning back again points nowhere, because it has been seen.
   assert.deepEqual(look(60).away, [])
 })
@@ -401,6 +402,7 @@ test('looks are remembered for a person’s own chart, never for the homepage or
   }
   t.after(() => delete globalThis.localStorage)
   const looked = () => {
+    chart.look = lookAt('SOL')
     chart.leave()
     return 'SOL' in read('looks', {})
   }

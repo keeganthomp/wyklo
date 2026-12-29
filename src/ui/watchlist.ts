@@ -8,7 +8,8 @@ import { icon } from './icons.ts'
 import { watchPanel, showPanel, modal, item, close } from './dialogs.ts'
 import type { Chart } from '../chart/chart.ts'
 import { chartOptions } from '../chart/options.ts'
-import { hasLines, newsOf } from '../chart/visits.ts'
+import { newsOf } from '../chart/reviews.ts'
+import { hasLines } from '../chart/visits.ts'
 import { $, on, html, rows, setText, toggle } from './dom.ts'
 
 function spark(s: Ticker) {
@@ -190,7 +191,7 @@ export function bindWatchlist(
     let news = false
     if (history?.bars.length && s !== market.symbol && !chart.hidden) {
       const step = frames[frame]
-      const found = newsOf(s, { ...history, axis: timeline(history.bars, step), step, log })
+      const found = newsOf(s, frame, { ...history, axis: timeline(history.bars, step), step, log })
       news = found.news
       if (found.missing !== undefined) void market.deepen(s, frame, found.missing)
       // Ask again until a sloped line can be placed.
