@@ -175,6 +175,8 @@ test('a close through one edge outranks a wick to the other on the same candle',
   // A breakout that fails is newer than the close through the other edge before it.
   assert.equal(last(97, 97, 101, [101, 97, 99], 99), 'Broke top, came back')
   assert.equal(last(101, 101, 97, [101, 97, 99], 99), 'Broke bottom, came back')
+  // Another touch of the bottom doesn't make the close through it newer than the failed breakout.
+  assert.equal(last(97, 97, 101, 99, [99, 97.5, 99], 99), 'Broke top, came back')
   // Straight through both, the far edge says where price ended up.
   assert.equal(last(105, 105, [105, 95, 96], 95), 'Closed below bottom')
   assert.equal(last(95, 95, [105, 95, 104], 105), 'Closed above top')
