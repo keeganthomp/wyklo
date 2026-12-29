@@ -13,7 +13,7 @@ export interface Dot {
   away?: boolean
 }
 const awayInset = 14
-const nameOf = ({ key }: Drawing, { start }: Visit) => key + ':' + start
+const nameOf = ({ key }: Drawing, { id }: Visit) => key + ':' + id
 
 // What is new on every line, and everything on the selected one.
 function visibleDots(chart: Chart): Dot[] {
@@ -40,19 +40,40 @@ function visibleDots(chart: Chart): Dot[] {
   return dots
 }
 
+// Drawings are watched past where they end. Show where, for the selected one and any with news.
+function ahead({ selection, lineVisits, tx, y, W }: Chart, dots: Dot[]) {
+  const lines = new Set(dots.map((dot) => dot.line))
+  if (selection && !selection.moving && lineVisits.has(selection.line)) lines.add(selection.line)
+  let path = ''
+  for (const { kind, points } of lines) {
+    if (!points[1]) continue
+    const [[x, top], [end, bottom]] = points
+      .map(([time, price]) => [tx(time), y(price)])
+      .toSorted((a, b) => a[0] - b[0])
+    if (end >= W || (kind === 'trend' && end === x)) continue
+    if (kind === 'rect') path += `M${end} ${top}H${W}M${end} ${bottom}H${W}`
+    else path += `M${end} ${bottom}L${W} ${bottom + ((bottom - top) / (end - x)) * (W - end)}`
+  }
+  return path
+}
+
 // Like trade markers, these are personal, so they stay off the canvas that images are saved from.
 export function paintDots(chart: Chart) {
   const dots = (chart.dots = visibleDots(chart))
-  if (!dots.length && !chart.dotLayer) return
+  const path = ahead(chart, dots)
+  if (!dots.length && !path && !chart.dotLayer) return
   if (!chart.dotLayer) {
     chart.dotLayer = document.createElement('div')
     chart.dotLayer.className = 'dots'
+    chart.dotLayer.innerHTML = '<svg><path/></svg>'
     chart.legend.before(chart.dotLayer)
   }
   const nodes = chart.dotLayer.children as HTMLCollectionOf<HTMLElement>
-  while (nodes.length > dots.length) nodes[nodes.length - 1].remove()
+  const trail = nodes[0].firstElementChild!
+  if (trail.getAttribute('d') !== path) trail.setAttribute('d', path)
+  while (nodes.length > dots.length + 1) nodes[nodes.length - 1].remove()
   dots.forEach(({ line, visit, x, y, away }, i) => {
-    const node = nodes[i] ?? chart.dotLayer!.appendChild(document.createElement('span'))
+    const node = nodes[i + 1] ?? chart.dotLayer!.appendChild(document.createElement('span'))
     const chosen = chart.selection?.line === line && chart.chosenVisit === visit
     const name = away ? 'away' : (visit.outcome === 'closed' ? 'closed' : '') + (chosen ? ' chosen' : '')
     if (node.className !== name) node.className = name

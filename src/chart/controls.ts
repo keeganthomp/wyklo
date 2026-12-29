@@ -319,7 +319,7 @@ export function bindControls(chart: Chart) {
       if (line) {
         const reveal = dot?.away
         const held = line === stroke && !reveal ? anchor : null
-        chart.selection = { line, anchor: held, moving: false, visit: dot?.visit.start, reveal }
+        chart.selection = { line, anchor: held, moving: false, visit: dot?.visit.id, reveal }
         drawingClick = true
       }
     }

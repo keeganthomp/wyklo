@@ -1,12 +1,13 @@
 import { showChange, showPrice } from '../shared/motion.ts'
 import { assetName, assets, isTicker, listed, type Ticker } from '../market/assets.ts'
 import { fresh, stats, windowStart, type Market } from '../market/market.ts'
-import { frames, type Candle, type Frame } from '../market/timeline.ts'
+import { frames, timeline, type Candle, type Frame } from '../market/timeline.ts'
 import { dayChange, price, tone } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
 import { icon } from './icons.ts'
 import { watchPanel, showPanel, modal, item, close } from './dialogs.ts'
-import { hasLines, hasNews } from '../chart/visits.ts'
+import { chartOptions } from '../chart/options.ts'
+import { hasLines, newsOf } from '../chart/visits.ts'
 import { $, on, html, rows, setText, toggle } from './dom.ts'
 
 function spark(s: Ticker) {
@@ -129,7 +130,7 @@ export function bindWatchlist(
       rows(
         watch,
         (s) => `<button id="watch${s}" title="${assetName(s)}" class="watchrow">
-    <span>${s}<i class="news" role="img" aria-label="Price met your line" hidden></i><span role="img" aria-label="Cached price" title="Cached price" hidden>${icon('clock')}</span></span>
+    <span>${s}<i class="news" role="img" aria-label="Price met your drawing" hidden></i><span role="img" aria-label="Cached price" title="Cached price" hidden>${icon('clock')}</span></span>
     <span class="spark">${spark(s)}</span><span></span><span></span>
     <small>${assets[s].name}</small></button>`,
       ) || '<button class="minor" id="empty">Add a market</button>',
@@ -169,10 +170,18 @@ export function bindWatchlist(
     const frame = frameFor(s)
     const history = market.cache.get(s + frame)
     if (s !== market.symbol && market.behind(s, frame) && hasLines(s)) market.keepUp(s, frame)
-    const version = [market.symbol, frame, history?.confirmed, history?.updated].join()
+    const { log } = chartOptions(read('options', {}))
+    const version = [market.symbol, frame, log, history?.confirmed, history?.bars[0]?.[0]].join()
     if (asset.dataset.v === version) return
-    asset.dataset.v = version
-    const news = !!history && s !== market.symbol && hasNews(s, history, frames[frame])
+    let news = false
+    if (history?.bars.length && s !== market.symbol) {
+      const step = frames[frame]
+      const found = newsOf(s, { ...history, axis: timeline(history.bars, step), step, log })
+      news = found.news
+      if (found.missing !== undefined) void market.deepen(s, frame, found.missing)
+      // Ask again until a sloped line can be placed.
+      else asset.dataset.v = version
+    } else asset.dataset.v = version
     asset.firstElementChild!.toggleAttribute('hidden', !news)
   }
   function toggleWatch(s: Ticker) {

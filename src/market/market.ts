@@ -10,7 +10,7 @@ import {
   daySeconds,
   hasTrades,
   pageOf,
-  pageSize,
+  reachSize,
   warmupSize,
   frameKeys,
   historySize,
@@ -65,8 +65,6 @@ declare global {
 }
 
 const watchConcurrency = 2
-// Returning to an earlier time may read this many candles at once. Any further is a new search.
-const reachSize = 5 * pageSize
 const olderRetryMs = 5000
 const empty: never[] = []
 export const savedPath = (symbol: Ticker, frame: Frame) => '/data/' + symbol + '-' + frame + '.json'
@@ -262,6 +260,9 @@ export class Market {
   }
   get bars() {
     return this.current?.bars || empty
+  }
+  get whole() {
+    return this.current?.whole
   }
   get confirmed() {
     return this.current?.confirmed ?? 0
@@ -473,6 +474,24 @@ export class Market {
     if (this.pending.size >= watchConcurrency || !backgroundAllowed()) return
     this.asked.set(key, now)
     void this.load(symbol, frame, true, 'watch').then(() => this.update())
+  }
+  // Read back to an earlier time on a chart that isn't open, so a sloped line there can be placed.
+  async deepen(symbol: Ticker, frame: Frame, time: number) {
+    const key = symbol + frame
+    const held = this.cache.get(key)
+    const step = frames[frame]
+    const again = key + ':older'
+    const now = Date.now()
+    if (!held?.updated || !canReach(held, time, step) || !backgroundAllowed()) return
+    if (now - (this.asked.get(again) ?? 0) < refreshMs) return
+    this.asked.set(again, now)
+    const end = oldest(held)
+    const signal = AbortSignal.timeout(refreshMs)
+    const more = await readOlder(symbol, frame, end, before(time, step), signal).catch(() => {})
+    const entry = this.cache.get(key)
+    if (!more || !entry || oldest(entry) !== end) return
+    this.cache.set(key, prepend(entry, more))
+    this.update()
   }
   private readonly asked = new Map<string, number>()
   private drainWatch() {

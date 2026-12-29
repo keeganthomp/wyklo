@@ -20,6 +20,8 @@ export const historySize = 400
 // Older candles come in pages on a fixed grid, so every visitor reads the same ones.
 // One page is just under a price step at Birdeye, with room for a candle at each end.
 export const pageSize = 960
+// Returning to an earlier time may read this many candles at once. Any further is a new search.
+export const reachSize = 5 * pageSize
 // Solana's first block. No market has a candle before it.
 const genesis = Date.UTC(2020, 2, 16) / 1000
 export type Frame = keyof typeof frames

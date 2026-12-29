@@ -8,7 +8,7 @@ Chart together. An open source charting platform where you send a link, see each
 
 - **Chart rooms.** Send a link to chat and draw on the same live chart. Nobody needs an account.
 - **Charts.** Seven intervals, indicators and drawing tools, on a plain Canvas 2D engine with no UI framework.
-- **Lines that remember.** Draw a horizontal line and leave. When you come back, [dots show](docs/guide.md#lines-that-remember) where price held it or closed through it.
+- **Lines that remember.** Draw a horizontal line, a trend line or a box and leave. When you come back, [dots show](docs/guide.md#lines-that-remember) where price held it or closed through it.
 - **Paper trading.** Market and limit orders with simulated dollars. No account and no wallet.
 - **Live trading.** Buy and sell from your own Solana wallet. You approve each trade, and Wyklo never holds your money. Jupiter does while a [limit order](docs/live-trading.md#limit-orders) is open. Any market, stocks included where their issuers allow it. wyklo.com [covers the network fee](docs/live-trading.md#when-wyklo-pays-the-network-fee) on market orders.
 - **Alerts.** Price targets, set from the bell or a line on the chart, that can notify you even when Wyklo is closed.
