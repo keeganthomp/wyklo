@@ -802,9 +802,10 @@ export class Chart {
     if (this.o) paintDots(this)
     this.events?.select?.()
   }
-  // This person's own lines, and not a room's or a shared link's.
+  // This person's own lines, and not a room's or a shared link's. The homepage's chart only shows
+  // the market, so a visit there never counts as having looked.
   private get own() {
-    return !this.room && !this.shared
+    return !this.room && !this.shared && !this.inPage
   }
   // Remember how far this person has seen.
   private leave() {

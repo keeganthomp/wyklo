@@ -309,6 +309,27 @@ test('private undo and redo restore clear-all in one step and discard the abando
   assert.equal(read('linesSOL', []), chart.drawings)
 })
 
+test('looks are remembered for a person’s own chart, never for the homepage or a room', (t) => {
+  const chart = historyChart(t)
+  const saved = new Map()
+  globalThis.localStorage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+  }
+  t.after(() => delete globalThis.localStorage)
+  const looked = () => {
+    chart.leave()
+    return 'SOL' in read('looks', {})
+  }
+  chart.room = {}
+  assert.equal(looked(), false)
+  chart.room = null
+  chart.inPage = () => {}
+  assert.equal(looked(), false)
+  chart.inPage = undefined
+  assert.equal(looked(), true)
+})
+
 test('undo cancels a draft without touching redo, and changing market drops redo', (t) => {
   const chart = historyChart(t)
   const line = { kind: 'horizontal', points: [[1, 40]] }

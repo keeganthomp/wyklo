@@ -94,7 +94,7 @@ export const legal = [
     label: 'Privacy',
     caption: 'What stays in your browser and what doesn’t',
     title: 'Privacy',
-    updated: '2026-12-28',
+    updated: '2026-12-29',
     description:
       'What wyklo.com stores, what leaves your browser and who receives it. No accounts, no ads and no tracking cookies. Most of your data stays on your device.',
     sections: [
@@ -106,7 +106,7 @@ export const legal = [
       ],
       [
         'What stays in your browser',
-        'Your paper balance, trades and limit orders, drawings on your own charts, watchlist, alerts and their history, chart settings, the last name you used in a room and the key to the last room you started. We can’t see or recover them.',
+        'Your paper balance, trades and limit orders, drawings on your own charts, watchlist, alerts and their history, when you last looked at each market, chart settings, the last name you used in a room and the key to the last room you started. We can’t see or recover them.',
         'If you trade live, your browser also keeps your wallet’s address, what your holdings cost, whether it has limit orders open and a note of your latest order, so it is never sent twice. Clear this site’s data in your browser to delete all of this.',
       ],
       [

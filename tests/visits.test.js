@@ -57,6 +57,11 @@ test('only finished candles that opened after the line was drawn count', () => {
   assert.deepEqual(read([]), [])
 })
 
+test('a line snapped to the last close still knows which side price came from', () => {
+  const bars = candles(105, 100, [106, 100, 105], 105)
+  assert.deepEqual(read(bars, 1.5 * step * 1000), [[2, 'Held above']])
+})
+
 test('lines from before this was released count from that day', () => {
   const day = Date.UTC(2026, 11, 29) / 1000
   const touch = [106, 99, 105]

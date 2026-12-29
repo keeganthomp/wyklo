@@ -34,18 +34,26 @@ const clearCandles = 4
 // Lines from before Wyklo watched them count from the day this was released.
 const released = Date.UTC(2026, 11, 29)
 
+// Closing inside a range, or exactly on a line, takes no side.
+const sideOf = ([, , , , close]: Candle, [floor, ceiling]: [number, number]) =>
+  close > ceiling ? 1 : close < floor ? -1 : 0
+
 // Replays the finished candles that opened after `since`, in milliseconds. The newest one is still
 // moving, so it waits. A gap between candles most likely had no trades, so the last close stands.
 export function replay(band: Band, bars: Candle[], since: number): Visit[] {
   const found: Visit[] = []
   const first = candleIndex(bars, since / 1000) + 1
+  // Lines snap to closes, so look back for the last one that shows where price came from.
+  let start = Math.max(0, first - 1)
+  while (start > 0 && !sideOf(bars[start], band(start))) start--
   let side = 0
   let touched = 0
-  for (let i = Math.max(0, first - 1); i < bars.length - 1; i++) {
-    const [time, , high, low, close] = bars[i]
-    const [floor, ceiling] = band(i)
-    // Closing inside a band, or exactly on a line, settles nothing.
-    const next = close > ceiling ? 1 : close < floor ? -1 : side
+  for (let i = start; i < bars.length - 1; i++) {
+    const bar = bars[i]
+    const [time, , high, low] = bar
+    const range = band(i)
+    const [floor, ceiling] = range
+    const next = sideOf(bar, range) || side
     const crossed = next !== side
     if (i >= first && side && (crossed || (low <= ceiling && high >= floor))) {
       const level = side > 0 ? ceiling : floor
