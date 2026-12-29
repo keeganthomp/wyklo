@@ -177,7 +177,7 @@ test('a selected line reads its visit, toggles its alert and hides during a drag
   const { get } = page(t)
   const { bindLevels } = await import('../src/ui/levels.ts')
   get('levelStory').children = [get('words'), get('when')]
-  const line = { kind: 'horizontal', points: [[1, 60]] }
+  const line = { kind: 'horizontal', points: [[1, 60]], key: 'mine' }
   const visit = { index: 5, time: 86400 * 365 + 3600, above: true, outcome: 'held' }
   const chart = {
     sym: 'SOL',
@@ -190,9 +190,7 @@ test('a selected line reads its visit, toggles its alert and hides during a drag
     y: () => 100,
     selection: { line, anchor: null, moving: false },
     chosenVisit: visit,
-    offsetAt: () => 70,
-    moveTo: t.mock.fn(),
-    events: { custom() {} },
+    showVisit: t.mock.fn(),
   }
   let set = false
   const ticket = { hasAlert: () => set, toggleAlert: t.mock.fn(async () => (set = !set)) }
@@ -202,13 +200,13 @@ test('a selected line reads its visit, toggles its alert and hides during a drag
   assert.equal(get('words').textContent, 'Held above')
   assert.equal(get('levelStory').dataset.away, 'before')
   get('levelStory').onclick()
-  assert.deepEqual(chart.moveTo.mock.calls[0].arguments, [50])
+  assert.equal(chart.showVisit.mock.callCount(), 1)
 
   assert.equal(get('levelAlert').ariaPressed, 'false')
   await get('levelAlert').onclick()
   // The change to the alert repaints the chart, which refreshes the tray.
   levels.position()
-  assert.deepEqual(ticket.toggleAlert.mock.calls[0].arguments, [60])
+  assert.deepEqual(ticket.toggleAlert.mock.calls[0].arguments, ['mine', 60])
   assert.equal(get('levelAlert').ariaPressed, 'true')
 
   chart.selection.moving = true
@@ -1008,21 +1006,32 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     chart.sym = 'SOL'
     alerts.changed = t.mock.fn()
     const source = { quotes: { SOL: { price: 65, tickTime: Date.now() } } }
-    await alerts.toggleAt('SOL', source, 60)
-    const { id, above } = alerts.at('SOL', 60)
-    assert.equal(above, false)
-    assert.equal(ticket.hasAlert(60), true)
-    // A moved alert can end up on the other side of the price, and is new to the server.
-    const { length: before } = alerts.changed.mock.calls
-    await alerts.move('SOL', source, 60, 70)
-    assert.ok(alerts.changed.mock.callCount() > before)
-    assert.equal(alerts.at('SOL', 60), undefined)
-    assert.equal(alerts.at('SOL', 70).above, true)
-    assert.notEqual(alerts.at('SOL', 70).id, id)
-    await alerts.toggleAt('SOL', source, 70)
-    assert.equal(ticket.hasAlert(70), false)
+    const own = { id: crypto.randomUUID(), s: 'SOL', target: 60, above: false, waiting: false }
+    await new AlertStore().add(own)
+    const targets = async () => {
+      const book = new AlertStore()
+      await book.init()
+      return book.book.active.filter((a) => a.s === 'SOL').map((a) => a.target)
+    }
+    const before = await targets()
+    // An alert made by hand at the line's price is not the line's.
+    assert.equal(ticket.hasAlert('line', 60), false)
+    await alerts.moveLine('line', 'SOL', source, 70)
+    assert.deepEqual(await targets(), before)
+    await alerts.toggleLine('line', 'SOL', source, 60)
+    assert.equal(ticket.hasAlert('line', 60), true)
+    assert.equal(ticket.hasAlert('other', 60), false)
+    const { length: calls } = alerts.changed.mock.calls
+    await alerts.moveLine('line', 'SOL', source, 70)
+    assert.ok(alerts.changed.mock.callCount() > calls)
+    assert.equal(ticket.hasAlert('line', 60), false)
+    assert.equal(ticket.hasAlert('line', 70), true)
+    assert.deepEqual(await targets(), [...before, 70])
+    await alerts.toggleLine('line', 'SOL', source, 70)
+    assert.equal(ticket.hasAlert('line', 70), false)
+    assert.deepEqual(await targets(), before)
     // Without a fresh price there is no telling which side it starts on.
-    await alerts.toggleAt('SOL', { quotes: {} }, 60)
-    assert.equal(ticket.hasAlert(60), false)
+    await alerts.toggleLine('line', 'SOL', { quotes: {} }, 60)
+    assert.equal(ticket.hasAlert('line', 60), false)
   })
 })

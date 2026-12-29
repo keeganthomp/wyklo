@@ -6,7 +6,7 @@ import { decodeHistory, encodeHistory, type ChartHistory } from '../../src/marke
 import { dayMs, frames, normalize, type Frame } from '../../src/market/timeline.ts'
 
 // A chart as the provider sent it, before live prices.
-export interface Copy extends ChartHistory {
+export interface Copy extends Omit<ChartHistory, 'confirmed'> {
   // How many shares one token counted as.
   per: number
   // When every candle was last read, not only the newest.
@@ -44,9 +44,9 @@ export function sharedCharts(open: () => Promise<Firestore>) {
     const stored = (await (await chart(symbol, frame)).get()).data() as Stored | undefined
     // Firestore can take a day to delete what has expired.
     if (!stored || Date.now() >= stored.whole + copyMs) return undefined
-    const history = decodeHistory(JSON.parse(String(await expand(stored.body))))
-    if (!normalize(history.bars, frames[frame])) return undefined
-    return { ...history, per: stored.per, whole: stored.whole }
+    const { updated, bars, warmup } = decodeHistory(JSON.parse(String(await expand(stored.body))))
+    if (!normalize(bars, frames[frame])) return undefined
+    return { updated, bars, warmup, per: stored.per, whole: stored.whole }
   }
 
   return {

@@ -47,6 +47,11 @@ export const periods = {
 } as const satisfies Record<string, readonly [Frame, number]>
 export const frameKeys = keys(frames)
 // Intervals line up with UTC, and weeks open on Monday. The Unix epoch was a Thursday.
+// The provider can take a moment to finish a candle.
+export const settledMs = 2000
+// The newest candle that had finished by the time the provider answered, or -1.
+export const lastSettled = (bars: Candle[], step: number, confirmed: number) =>
+  candleIndex(bars, (confirmed - settledMs) / 1000 - step)
 export function latestCandle(time: number, step: number) {
   const opens = step === frames['1W'] ? 4 * daySeconds : 0
   return Math.floor((time - opens) / step) * step + opens

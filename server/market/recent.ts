@@ -4,6 +4,7 @@ import { daySeconds, type Candle } from '../../src/market/timeline.ts'
 type Minute = [time: number, high: number, low: number, close: number]
 // Losing a few seconds to a reconnection is fine. The next history read corrects them.
 const breakMs = 30000
+const settleSeconds = 2
 
 // A day of live prices, one row a minute. They carry each chart forward from its
 // last history read, so prices stay current while exact volume can wait.
@@ -45,10 +46,13 @@ export function recentPrices() {
     extend(symbol: Ticker, bars: Candle[], step: number, read: number) {
       const next = bars.slice(0, -1)
       let bar = bars.at(-1)!.slice() as Candle
+      const [last] = bar
       const from = Math.floor(read / 60000) * 60 - 120
+      // A candle read after it closed is final, and a live price must not stretch it.
+      const closed = bar[0] + step + settleSeconds <= read / 1000
       for (const [minute, high, low, close] of held.get(symbol)?.minutes ?? []) {
         const time = Math.floor((minute - bar[0]) / step) * step + bar[0]
-        if (minute < from || time < bar[0]) continue
+        if (minute < from || time < bar[0] || (closed && time === last)) continue
         if (time > bar[0]) {
           next.push(bar)
           const open = bar[4]

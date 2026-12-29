@@ -99,7 +99,7 @@ export function marketRoutes({ prices, history }: MarketData) {
     const entry = await history.read(symbol, frame, page, network)
     // A reader with live prices already has everything since the provider's last answer.
     // Cloudflare compresses again, which only a weak tag survives.
-    const etag = `W/"${entry.read}"`
+    const etag = `W/"${entry.confirmed}"`
     res.setHeader('etag', etag)
     res.setHeader('cache-control', entry.settled ? 'private, max-age=86400' : 'no-cache')
     if (req.headers['if-none-match'] === etag) return void res.writeHead(304).end()

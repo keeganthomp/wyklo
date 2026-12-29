@@ -346,8 +346,6 @@ function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'a
     notify(s + (sale ? ' proceeds' : ' price') + ' alert created')
   })
 }
-const at = (s: Ticker, target: number) =>
-  store.book.active.find((a) => a.s === s && a.target === target && !a.amount)
 const ruleAt = (s: Ticker, target: number, mark: number): AlertRule => ({
   id: crypto.randomUUID(),
   s,
@@ -355,27 +353,27 @@ const ruleAt = (s: Ticker, target: number, mark: number): AlertRule => ({
   above: target > mark,
   waiting: false,
 })
+// Whether a line's own alert is set where the line is now.
+const onLine = (key: string, target: number) => store.ofLine(key)?.target === target
 // One tap on a line's bell, with no form to fill in.
-async function toggleAt(s: Ticker, market: Market, target: number) {
-  const old = at(s, target)
-  if (old) {
-    if (await store.remove(old.id)) notify(s + ' alert removed')
+async function toggleLine(key: string, s: Ticker, market: Market, target: number) {
+  if (onLine(key, target)) {
+    if (await store.remove(store.ofLine(key)!.id)) notify(s + ' alert removed')
     else toast(store.error || 'This alert already changed.')
     return
   }
   const mark = fresh(market.quotes[s])
   if (mark === undefined) return toast('Wait for a fresh ' + s + ' price and try again.')
   if (price(s, target) === price(s, mark)) return toast(s + ' is at this price now.')
-  const issue = await store.add(ruleAt(s, target, mark))
+  const issue = await store.setLine(key, ruleAt(s, target, mark))
   if (issue) return toast(issue)
   const reach = store.book.push === 'on' ? '' : ' while Wyklo is open'
   notify(s + ' alert on' + reach)
 }
-async function move(s: Ticker, market: Market, from: number, to: number) {
-  const old = at(s, from)
+async function moveLine(key: string, s: Ticker, market: Market, target: number) {
   const mark = market.quotes[s]?.price
-  if (!old || !mark || from === to) return
-  const issue = await store.replace(old.id, ruleAt(s, to, mark))
+  if (!mark || !store.ofLine(key)) return
+  const issue = await store.setLine(key, ruleAt(s, target, mark), true)
   if (issue) toast(issue)
 }
 // The first market tick can arrive before the lazy module and its database.
@@ -392,9 +390,9 @@ const panel = {
   open,
   ready,
   start,
-  at,
-  toggleAt,
-  move,
+  onLine,
+  toggleLine,
+  moveLine,
   openHistory: () => {},
   changed: () => {},
 }

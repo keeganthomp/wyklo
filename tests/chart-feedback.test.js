@@ -275,13 +275,14 @@ test('private undo and redo restore clear-all in one step and discard the abando
   const chart = historyChart(t)
   t.mock.method(Date, 'now', () => 5000)
   // A horizontal line remembers when it was drawn.
-  const a = { kind: 'horizontal', points: [[1, 40]], at: 5000 }
+  const a = { kind: 'horizontal', points: [[1, 40]], at: 5000, key: 'a' }
   const b = {
     kind: 'brush',
     points: [
       [1, 40],
       [2, 60],
     ],
+    key: 'b',
   }
   chart.add(a)
   chart.add(b)
@@ -307,6 +308,27 @@ test('private undo and redo restore clear-all in one step and discard the abando
     ['horizontal', 'horizontal'],
   )
   assert.equal(read('linesSOL', []), chart.drawings)
+})
+
+test('only the line that moved reports it, through undo, redo and lines at the same price', (t) => {
+  const chart = historyChart(t)
+  const moved = t.mock.fn()
+  chart.events = { ...chart.events, moved }
+  const last = () => moved.mock.calls.at(-1)?.arguments
+  chart.add({ kind: 'horizontal', points: [[1, 40]] })
+  chart.add({ kind: 'horizontal', points: [[1, 40]] })
+  const [a, b] = chart.drawings
+  assert.notEqual(a.key, b.key)
+  chart.storeDrawings([a, { ...b, points: [[1, 45]] }])
+  assert.deepEqual(last(), [b.key, 45])
+  chart.remove()
+  assert.deepEqual(last(), [b.key, 40])
+  chart.redo()
+  assert.deepEqual(last(), [b.key, 45])
+  // Removing a line, or bringing it back, moves nothing.
+  chart.storeDrawings([chart.drawings[1]])
+  chart.remove()
+  assert.equal(moved.mock.callCount(), 3)
 })
 
 test('looks are remembered for a person’s own chart, never for the homepage or a room', (t) => {

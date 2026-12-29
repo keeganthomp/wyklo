@@ -258,7 +258,7 @@ test('watchlist restores even queued rows before the network without creating li
   market.watch(rows)
   await new Promise(setImmediate)
   assert.deepEqual([...market.pending.keys()], ['BTC15m', 'ETH15m'])
-  assert.deepEqual(market.cache.get('JUP15m'), { bars, warmup: [], updated: 0, known: 0 })
+  assert.deepEqual(market.cache.get('JUP15m'), { bars, warmup: [], updated: 0, known: 0, confirmed: 0 })
   assert.equal(market.quotes.JUP, undefined)
 
   requests[0].send(12)
@@ -436,4 +436,22 @@ test('a page with a single chart never asks for the others', async (t) => {
   market.select('SOL', '15m')
   t.mock.timers.tick(5000)
   assert.equal(prepare.mock.callCount(), 0)
+})
+
+test('a market with lines is read again once per finished candle, on the interval it opens at', async (t) => {
+  const { market, requests } = setup(t)
+  assert.equal(market.behind('ETH', '1h'), true)
+  market.keepUp('ETH', '1h')
+  market.keepUp('ETH', '1h')
+  assert.equal(requests.length, 1)
+  market.cache.set('ETH1h', {
+    bars: [],
+    warmup: [],
+    updated: 1,
+    known: 0,
+    confirmed: Date.now() - 7200_000,
+  })
+  assert.equal(market.behind('ETH', '1h'), true)
+  market.cache.get('ETH1h').confirmed = Date.now()
+  assert.equal(market.behind('ETH', '1h'), false)
 })

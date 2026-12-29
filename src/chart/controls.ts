@@ -313,10 +313,13 @@ export function bindControls(chart: Chart) {
     if (chart.tool === 'cross' && chart.drawings?.length) {
       const anchor = hitAnchor(chart, p, chart.touching)
       const index = anchor?.index ?? hitStroke(chart, p, chart.touching)
-      if (index >= 0) {
-        const line = chart.drawings[index]
-        const visit = hitDot(chart, line, p, chart.touching)?.start
-        chart.selection = { line, anchor, moving: false, visit }
+      const stroke = chart.drawings[index]
+      const dot = hitDot(chart, p, chart.touching, stroke)
+      const line = dot?.line ?? stroke
+      if (line) {
+        const reveal = dot?.away
+        const held = line === stroke && !reveal ? anchor : null
+        chart.selection = { line, anchor: held, moving: false, visit: dot?.visit.start, reveal }
         drawingClick = true
       }
     }
@@ -482,6 +485,7 @@ export function bindControls(chart: Chart) {
         chart.room?.viewport?.()
       }
       chart.selected()
+      if (chart.selection?.reveal) chart.showVisit()
       chart.cursor = chart.touching ? null : p
       refresh()
       return
