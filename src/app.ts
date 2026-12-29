@@ -109,7 +109,7 @@ const chart: Chart = new Chart(settings, {
   paint: () => {
     ticket.paint()
     scrollBack()
-    if (chart.pinned) levels.position()
+    if (chart.pinned || chart.selection) levels.position()
     const { auto } = chart
     if (auto !== automatic) {
       automatic = auto
@@ -121,7 +121,9 @@ const chart: Chart = new Chart(settings, {
     selectionStart = undefined
   },
   tool: selectTool,
-  level: (value) => levels.show(value),
+  level: () => levels.show(),
+  select: () => levels.show(),
+  moved: (from, to) => ticket.moveAlert(from, to),
   unavailable: (f) => toast('That time isn’t available on ' + f + '. Showing the nearest history.'),
   history(canUndo, canRedo) {
     $('t-undo').disabled = !canUndo

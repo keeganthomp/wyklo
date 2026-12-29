@@ -1,15 +1,50 @@
 import { reducedMotion } from '../shared/motion.ts'
 import type { Chart } from '../chart/chart.ts'
 import type { bindTicket } from './ticket.ts'
-import { price, levelInput } from '../shared/format.ts'
+import { clamp, price, levelInput } from '../shared/format.ts'
+import { describeVisit } from '../chart/visits.ts'
+import { fullTime } from '../chart/time-axis.ts'
 import { $, on, setText } from './dom.ts'
+
+const dayOf = (seconds: number) => Math.floor(seconds / 86400)
 
 export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) {
   const actions = $('levelActions')
+  const story = $('levelStory') as HTMLButtonElement
+  const bell = $('levelAlert')
   let high = false
+  // The price the tray is about: a pinned one, or a selected horizontal line.
+  function current() {
+    if (chart.pinned) return chart.pinned[1]
+    const { line, moving } = chart.selection ?? {}
+    return line?.kind === 'horizontal' && !moving ? line.points[0][1] : undefined
+  }
+  // A line says what price last did there, and one tap on its bell is enough.
+  function describe(level: number) {
+    const lined = !chart.pinned
+    const visit = lined ? chart.chosenVisit : undefined
+    const set = lined && ticket.hasAlert(level)
+    actions.classList.toggle('lined', lined)
+    bell.classList.toggle('set', set)
+    if (lined) bell.ariaPressed = String(set)
+    else bell.removeAttribute('aria-pressed')
+    bell.ariaHasPopup = lined ? null : 'dialog'
+    bell.title = lined ? 'Alert at this line' : 'Set price alert (A)'
+    $('levelPrice').hidden = !!visit
+    story.hidden = !visit
+    if (!visit) return
+    const away = visit.index < chart.first ? 'before' : visit.index > chart.last ? 'after' : ''
+    if (story.dataset.away !== away) story.dataset.away = away
+    story.disabled = !away
+    const [words, time] = story.children as HTMLCollectionOf<HTMLElement>
+    setText(words, describeVisit(visit))
+    const today = dayOf(visit.time) === dayOf(Date.now() / 1000)
+    setText(time, today ? fullTime(visit.time).slice(-5) : fullTime(visit.time))
+  }
   function position() {
-    const level = chart.pinned?.[1]
+    const level = current()
     if (!level) return
+    describe(level)
     const y = chart.y(level)
     // Switch edges only when the current tray would cover the selected price.
     const next = high ? y > Math.min(98, chart.h / 2) : y > Math.max(chart.h - 105, chart.h / 2)
@@ -35,26 +70,41 @@ export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) 
       actions.classList.toggle('high', high)
     }
   }
-  function show(value?: number) {
+  function show() {
+    const level = current()
     setText($('chartReadout'), '')
-    if (value === undefined || !chart.pinned || !levelInput(chart.sym, value)) {
+    if (level === undefined || !levelInput(chart.sym, level)) {
       if (document.activeElement && actions.contains(document.activeElement))
         chart.el.focus({ preventScroll: true })
-      // A visual exit can outlive the pin. Disable every action immediately.
+      // A visual exit can outlive the price. Disable every action immediately.
       actions.inert = true
       actions.hidden = true
       return
     }
     position()
-    $('roomPin').hidden = !chart.room
-    setText($('levelPrice'), price(chart.sym, value))
+    $('roomPin').hidden = !chart.room || !chart.pinned
+    setText($('levelPrice'), price(chart.sym, level))
     actions.inert = false
     actions.hidden = false
   }
-  on('levelClose', () => chart.unpin())
-  on('levelAlert', () => {
-    const level = chart.pinned?.[1]
-    return level ? ticket.alertAt(level) : undefined
+  on('levelClose', () => {
+    if (chart.pinned) return chart.unpin()
+    chart.deselect()
+    chart.hover()
+  })
+  on('levelAlert', async () => {
+    const level = current()
+    if (!level) return
+    if (chart.pinned) return ticket.alertAt(level)
+    await ticket.toggleAlert(level)
+    if (current() === level) describe(level)
+  })
+  // Bring a visit that is off screen into view, and keep reading it.
+  on('levelStory', () => {
+    const visit = chart.chosenVisit
+    if (!visit) return
+    chart.events.custom()
+    chart.moveTo(clamp(chart.offsetAt(visit.index, chart.visible), 0, chart.bars.length - chart.visible))
   })
   for (const id of ['levelBuy', 'levelSell'])
     on(id, () => {

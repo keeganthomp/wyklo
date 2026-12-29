@@ -273,7 +273,9 @@ function historyChart(t) {
 
 test('private undo and redo restore clear-all in one step and discard the abandoned branch', (t) => {
   const chart = historyChart(t)
-  const a = { kind: 'horizontal', points: [[1, 40]] }
+  t.mock.method(Date, 'now', () => 5000)
+  // A horizontal line remembers when it was drawn.
+  const a = { kind: 'horizontal', points: [[1, 40]], at: 5000 }
   const b = {
     kind: 'brush',
     points: [
@@ -305,6 +307,27 @@ test('private undo and redo restore clear-all in one step and discard the abando
     ['horizontal', 'horizontal'],
   )
   assert.equal(read('linesSOL', []), chart.drawings)
+})
+
+test('looks are remembered for a person’s own chart, never for the homepage or a room', (t) => {
+  const chart = historyChart(t)
+  const saved = new Map()
+  globalThis.localStorage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+  }
+  t.after(() => delete globalThis.localStorage)
+  const looked = () => {
+    chart.leave()
+    return 'SOL' in read('looks', {})
+  }
+  chart.room = {}
+  assert.equal(looked(), false)
+  chart.room = null
+  chart.inPage = () => {}
+  assert.equal(looked(), false)
+  chart.inPage = undefined
+  assert.equal(looked(), true)
 })
 
 test('undo cancels a draft without touching redo, and changing market drops redo', (t) => {
@@ -364,8 +387,8 @@ test('private interval switches reuse strokes and undo until another tab changes
   }
   const changed = (key) => view.dispatchEvent(Object.assign(new Event('storage'), { key }))
   switchTo('15m')
-  const line = { kind: 'horizontal', points: [[1, 40]] }
-  chart.add(line)
+  chart.add({ kind: 'horizontal', points: [[1, 40]] })
+  const [line] = chart.drawings
   flush()
   t.mock.timers.tick(1)
   const reads = storage.getItem.mock.callCount()

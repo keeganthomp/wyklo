@@ -18,7 +18,20 @@ With the chart focused, press Left or Right to step between candles, Up or Down 
 
 Drag a mobile sheet down by its handle or header. A quick downward flick or a longer pull dismisses it. Short, slow pulls return it to its open position. The body scrolls independently.
 
-Pin a price to open **Buy** (B), **Sell** (S) or **Alert** (A) at that price. You can also press A on a selected horizontal line or endpoint to set an alert. Alerts wait for a fresh market price. Buy and Sell open a limit order at that price with a blank amount, and never submit an order.
+Pin a price to open **Buy** (B), **Sell** (S) or **Alert** (A) at that price. You can also press A on a selected drawing’s endpoint or line to choose the price yourself. Alerts wait for a fresh market price. Buy and Sell open a limit order at that price with a blank amount, and never submit an order.
+
+## Lines that remember
+
+Draw a horizontal line and leave. When you come back, small dots mark where price met it while you were away. A hollow dot means price held the line, or broke it and came back. A filled one means a candle closed through it and stayed there. Tap a dot or the line to read what happened and when, in UTC like the time scale. If that part of the chart is off screen, tap the words to go there.
+
+Tap the bell beside the line to turn a price alert on or off there. The alert moves with the line, and stays if you delete the line.
+
+- One dot covers one visit, which ends once four candles in a row stay clear of the line.
+- Only finished candles count, starting with the first to open after you draw or move the line. Lines from before December 29, 2026 count from that day.
+- Dots follow the interval on screen and the candles loaded, so 15m and 1h can tell a line’s story differently. Missing candles are skipped, and the last close stands.
+- Dots you have seen are gone the next time you come back. Select the line to see them all again. Looking away for less than five minutes keeps them.
+- The watchlist marks other markets where price met one of your lines, using 15m candles.
+- Your browser works all of this out and keeps it. Dots leave out rooms, shared charts and saved images.
 
 ## Data and execution
 

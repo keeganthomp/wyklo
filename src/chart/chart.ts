@@ -16,6 +16,7 @@ import { autoRange, type Fit } from './autoscale.ts'
 import {
   brushOutside,
   brushPreview,
+  dated,
   outside,
   sameStroke,
   type Drawing,
@@ -27,10 +28,12 @@ import { type Study, type Series, type SeriesKey, createSeries } from './indicat
 import { paintCandles, type Pane } from './candles.ts'
 import { bindControls, clampScale, type snapTarget } from './controls.ts'
 import { clearCrosshair, paintCrosshair } from './crosshair.ts'
+import { paintDots, type Dot } from './dots.ts'
 import { updateLegend } from './legend.ts'
 import { paintPanels, panelTypes, type Panel } from './panels.ts'
 import { paintBadges, paintPrices, placeBadges } from './price-axis.ts'
 import { markers } from './markers.ts'
+import { leaveMarket, newsFrom, visits, type Visit } from './visits.ts'
 import { viewEnd, type View as SharedView } from './view.ts'
 import { label, line, paintStroke } from './ink.ts'
 import { timeLabels } from './time-axis.ts'
@@ -106,6 +109,10 @@ interface ChartEvents {
   trades(): Trade[]
   paint?(): void
   history?(canUndo: boolean, canRedo: boolean): void
+  // A drawing was selected or let go.
+  select?(): void
+  // A horizontal line went to another price.
+  moved?(from: number, to: number): void
 }
 export class Chart {
   readonly opts: ChartOptions
@@ -130,7 +137,12 @@ export class Chart {
   declare drawings: Drawing[]
   // Drawings from a shared link. They stand in for this person's own, which stay as they were.
   private shared?: Drawing[]
-  declare selection?: { line: Drawing; anchor: Anchor | null; moving: boolean }
+  // `visit` is the start of the one being read. The newest one is until a dot is pressed.
+  declare selection?: { line: Drawing; anchor: Anchor | null; moving: boolean; visit?: number }
+  private replayed?: Map<Drawing, Visit[]>
+  newsFrom = 0
+  dots?: Dot[]
+  dotLayer?: HTMLElement
   declare painted?: { projection: unknown[]; lines: Drawing[]; omit?: Drawing } | null
   declare projection: unknown[]
   declare enabled: Study[] | null
@@ -240,6 +252,13 @@ export class Chart {
     document.defaultView?.addEventListener('storage', ({ key }) => {
       if (key === null || key === storageKey('lines' + this.sym)) this.drawingsStale = true
     })
+    document.addEventListener?.('visibilitychange', () => {
+      if (document.hidden) return this.leave()
+      if (!this.sym) return
+      this.newsFrom = newsFrom(this.sym)
+      this.render()
+    })
+    document.defaultView?.addEventListener('pagehide', () => this.leave())
     bindControls(this)
   }
   // Safari doesn't report a move to a sharper screen as a change of size.
@@ -399,7 +418,11 @@ export class Chart {
     if (!bars.length && this.bars?.length) this.unpin(false)
     if (s !== this.sym || f !== this.frame) {
       const sameMarket = s === this.sym
-      if (!sameMarket) this.axisChars = 0
+      if (!sameMarket) {
+        this.axisChars = 0
+        this.leave()
+        this.newsFrom = newsFrom(s)
+      }
       this.awaitingProjection = true
       this.enabled = null
       this.sym = s
@@ -415,7 +438,7 @@ export class Chart {
       if (last) this.follow(this.live?.bar ?? this.lastBar!, this.live?.slide)
       this.readouts[bars.length - 1] = this.panelValues[bars.length - 1] = null
     } else {
-      this.live = undefined
+      this.live = this.replayed = undefined
       if (last && bars === this.bars && bars.length === this.size + 1) {
         const [time, open] = last
         this.follow([time, open, open, open, open, 0], this.offset || this.motion ? 0 : 1)
@@ -708,6 +731,7 @@ export class Chart {
     if (this.latest.hidden !== atLatest) this.latest.hidden = atLatest
     paintPanels(this, panels)
     this.projectDrawings()
+    paintDots(this)
     if (!this.fills && (this.opts.trades || this.room?.trades?.length))
       this.fills = markers(this, this.events.trades())
     this.fills?.paint()
@@ -771,6 +795,36 @@ export class Chart {
     if (!previous) return
     this.selection = undefined
     if (previous.moving) this.updateDrawings()
+    this.selected()
+  }
+  // Dots and the tray follow whichever line is held.
+  selected() {
+    if (this.o) paintDots(this)
+    this.events?.select?.()
+  }
+  // This person's own lines, and not a room's or a shared link's. The homepage's chart only shows
+  // the market, so a visit there never counts as having looked.
+  private get own() {
+    return !this.room && !this.shared && !this.inPage
+  }
+  // Remember how far this person has seen.
+  private leave() {
+    if (this.sym && this.own) leaveMarket(this.sym, this.newsFrom)
+  }
+  get lineVisits() {
+    if (this.replayed) return this.replayed
+    this.replayed = new Map()
+    if (this.own && !this.hidden)
+      for (const drawing of this.drawings ?? []) {
+        const list = visits(drawing, this.bars)
+        if (list) this.replayed.set(drawing, list)
+      }
+    return this.replayed
+  }
+  get chosenVisit() {
+    const { selection } = this
+    const list = selection && this.lineVisits.get(selection.line)
+    return list?.find((v) => v.start === selection!.visit) ?? list?.at(-1)
   }
   // Commit once, against the stroke that was grabbed, never a replacement
   // that happened to inherit the same array position while the pointer was down.
@@ -791,8 +845,8 @@ export class Chart {
         selected.line = updated
         this.selection = selected
       } else {
-        selected.line = next
-        this.storeDrawings(this.drawings.with(index, next))
+        selected.line = dated(next)
+        this.storeDrawings(this.drawings.with(index, selected.line))
       }
     }
     if (moving && next === original) this.updateDrawings()
@@ -800,6 +854,7 @@ export class Chart {
   // Allocate only on the first drawing. Pending strokes and their server
   // acknowledgements share a uid, so confirming a stroke costs no canvas work.
   updateDrawings() {
+    this.replayed = undefined
     const selected = this.selection
     if (
       selected &&
@@ -809,6 +864,7 @@ export class Chart {
     ) {
       this.selection = undefined
       this.hover()
+      this.selected()
     }
     this.historyChanged()
     const { levels = [] } = this
@@ -818,6 +874,7 @@ export class Chart {
     this.inkFrame = requestAnimationFrame(() => {
       this.inkFrame = 0
       this.paintDrawings()
+      if (this.o) paintDots(this)
     })
   }
   // Every horizontal line keeps its price on the axis. One being dragged shows it at the cursor instead.
@@ -902,6 +959,7 @@ export class Chart {
     return kind !== 'ruler' || b < 0 || b > this.bottom + 28
   }
   setRoom(room: ChartRoom | null) {
+    this.leave()
     this.stopMotion()
     this.room = room
     this.switching = false
@@ -911,6 +969,7 @@ export class Chart {
   // Show a shared chart's drawings, or go back to this person's own.
   share(lines?: Drawing[]) {
     if (!lines && !this.shared) return
+    this.leave()
     this.shared = lines
     this.resetDrawings()
     this.updateDrawings()
@@ -938,6 +997,7 @@ export class Chart {
       this.past = []
       this.future = []
       this.drawings = this.room ? [] : (this.shared ?? read('lines' + this.sym, []))
+      this.replayed = undefined
       this.drawingsStale = false
     }
     this.cursor = this.snapped = this.preview = null
@@ -973,7 +1033,7 @@ export class Chart {
   }
   add(obj: Drawing) {
     if (this.room) this.room.edit('add', obj)
-    else this.storeDrawings([...this.drawings, obj])
+    else this.storeDrawings([...this.drawings, dated(obj)])
     this.setTool('cross')
     const added = this.drawings.at(-1)
     if (obj.kind === 'horizontal' && added?.points === obj.points) {
@@ -983,6 +1043,7 @@ export class Chart {
         moving: false,
       }
       this.hover()
+      this.selected()
     }
   }
   remove(all = false) {
@@ -1007,11 +1068,17 @@ export class Chart {
     if (action === 'edit') this.future.length = 0
     const stack = action === 'undo' ? this.future : this.past
     if (stack.length === 64) stack.shift()
-    stack.push(this.drawings)
+    const before = this.drawings
+    stack.push(before)
     this.drawings = lines
     if (this.shared) this.shared = lines
     else saveLater('lines' + this.sym, lines)
     this.updateDrawings()
+    if (before.length !== lines.length) return
+    for (const [i, { kind, points }] of lines.entries()) {
+      const from = before[i].points[0][1]
+      if (kind === 'horizontal' && points[0][1] !== from) this.events?.moved?.(from, points[0][1])
+    }
   }
   stopMotion() {
     this.glide = null

@@ -244,3 +244,16 @@ test('the newest 100 hits survive reload and the oldest drop out', async (t) => 
   assert.ok(reloaded.book.history.every((h) => h.value === 60 && h.at === 103))
   assert.deepEqual(reloaded.book.active, [])
 })
+
+test('moving an alert keeps one per price and cannot revive one that already fired', async (t) => {
+  fixture(t)
+  const store = new AlertStore()
+  await store.init()
+  const [a, b] = [rule(), rule({ target: 60 })]
+  await store.add(a)
+  await store.add(b)
+  assert.equal(await store.replace(a.id, rule({ target: 60 })), '')
+  assert.deepEqual(store.book.active, [b])
+  assert.notEqual(await store.replace(a.id, rule({ target: 70 })), '')
+  assert.deepEqual(store.book.active, [b])
+})
