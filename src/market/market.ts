@@ -269,7 +269,6 @@ export class Market {
   get warmup() {
     return this.current?.warmup || empty
   }
-  // The time by the server's clock.
   get current() {
     return this.cache.get(this.key)
   }
