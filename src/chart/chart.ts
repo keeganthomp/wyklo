@@ -8,6 +8,7 @@ import {
   candleIndex,
   daySeconds,
   historySize,
+  lastSettled,
   latestCandle,
   timeline,
   frames,
@@ -34,7 +35,17 @@ import { updateLegend } from './legend.ts'
 import { paintPanels, panelTypes, type Panel } from './panels.ts'
 import { paintBadges, paintPrices, placeBadges } from './price-axis.ts'
 import { markers } from './markers.ts'
-import { dated, earliest, leaveMarket, newsFrom, visits, type Scene, type Visit } from './visits.ts'
+import {
+  dated,
+  earliest,
+  endOf,
+  isNews,
+  leaveMarket,
+  newsFrom,
+  visits,
+  type Scene,
+  type Visit,
+} from './visits.ts'
 import { viewEnd, type View as SharedView } from './view.ts'
 import { label, line, paintStroke } from './ink.ts'
 import { timeLabels } from './time-axis.ts'
@@ -113,7 +124,7 @@ interface ChartEvents {
   // A drawing was selected or let go.
   select?(): void
   // A horizontal line went to another price.
-  moved?(key: string, price: number): void
+  moved?(key: string, from: number, to: number): void
 }
 export class Chart {
   readonly opts: ChartOptions
@@ -154,8 +165,9 @@ export class Chart {
   confirmed = 0
   newsFrom = 0
   dots?: Dot[]
-  // Visits that have been on screen, so nothing points to them again.
-  shown = new Set<string>()
+  // Visits that have been on screen, by drawing and edge. On another interval the same moment has
+  // other candles, so each is kept as the time it covered.
+  private readonly shown = new Map<string, Map<number, number>>()
   dotLayer?: HTMLElement
   declare painted?: { projection: unknown[]; lines: Drawing[]; omit?: Drawing } | null
   declare projection: unknown[]
@@ -275,6 +287,8 @@ export class Chart {
       this.render()
     })
     document.defaultView?.addEventListener('pagehide', () => this.leave())
+    // Nothing counts as seen behind a dialog, so look again once it closes.
+    document.addEventListener?.('close', () => this.render(), true)
     bindControls(this)
   }
   // Safari doesn't report a move to a sharper screen as a change of size.
@@ -837,16 +851,40 @@ export class Chart {
   private get own() {
     return !this.room && !this.shared && !this.inPage
   }
-  // Remember how far this person has seen.
+  show(drawing: Drawing, visit: Visit) {
+    const name = drawing.key + (visit.edge ?? '')
+    const times = this.shown.get(name) ?? new Map<number, number>()
+    this.shown.set(name, times.set(visit.start * 1000, endOf(visit, frames[this.frame])))
+  }
+  hasShown(drawing: Drawing, visit: Visit) {
+    const end = endOf(visit, frames[this.frame])
+    const times = this.shown.get(drawing.key + (visit.edge ?? ''))
+    return !!times && [...times].some(([start, until]) => start < end && end <= until)
+  }
+  // Remember how far this person has seen. Anything new that never came on screen stays new.
   private leave() {
-    if (this.sym && this.own) leaveMarket(this.sym, this.newsFrom, this.confirmed)
+    const { sym, own, bars, confirmed, newsFrom: from } = this
+    if (!sym || !own) return
+    const step = frames[this.frame]
+    const newest = bars[lastSettled(bars, step, confirmed)]
+    let seen = newest ? (newest[0] + step) * 1000 : from
+    for (const [drawing, list] of this.lineVisits)
+      for (const visit of list)
+        if (isNews(visit, step, from) && !this.hasShown(drawing, visit))
+          seen = Math.min(seen, endOf(visit, step) - 1)
+    leaveMarket(sym, from, Math.max(from, seen))
+  }
+  // Open a market at its newest candles, whatever was last looked at there.
+  forgetPosition(symbol: Ticker) {
+    const view = this.views?.get(symbol)
+    if (view) this.views!.set(symbol, { frame: view.frame, count: view.count, scale: 1, panY: 0 })
   }
   get lineVisits() {
     const { log } = this.opts
     if (this.replayed && this.replayedLog === log) return this.replayed
     this.replayed = new Map()
     this.replayedLog = log
-    if (!this.own || this.hidden || !this.bars.length) return this.replayed
+    if (!this.own || !this.bars.length) return this.replayed
     const { bars, axisTime: axis, confirmed, whole } = this
     const scene = { bars, axis, step: frames[this.frame], log, confirmed, whole }
     for (const drawing of this.drawings ?? []) {
@@ -874,7 +912,10 @@ export class Chart {
     const visit = this.chosenVisit
     if (!visit) return
     this.events.custom()
-    this.moveTo(clamp(this.offsetAt(visit.index, this.visible), 0, this.bars.length - this.visible))
+    const y = this.y(visit.level)
+    const fits = y >= 0 && y < this.bottom
+    const offset = clamp(this.offsetAt(visit.index, this.visible), 0, this.bars.length - this.visible)
+    this.moveTo(offset, this.visible, fits ? this.scale : 1, fits ? this.panY : 0)
   }
   // Commit once, against the stroke that was grabbed, never a replacement
   // that happened to inherit the same array position while the pointer was down.
@@ -1135,7 +1176,9 @@ export class Chart {
     this.updateDrawings()
     for (const { kind, key, points } of lines) {
       const old = kind === 'horizontal' && key && before.find((l) => l.key === key)
-      if (old && old.points[0][1] !== points[0][1]) this.events?.moved?.(key, points[0][1])
+      if (!old) continue
+      const [from, to] = [old.points[0][1], points[0][1]]
+      if (from !== to) this.events?.moved?.(key, from, to)
     }
   }
   stopMotion() {

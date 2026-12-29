@@ -124,7 +124,7 @@ const chart: Chart = new Chart(settings, {
   tool: selectTool,
   level: () => levels.show(),
   select: () => levels.show(),
-  moved: (key, level) => ticket.moveAlert(key, level),
+  moved: (key, from, to) => void ticket.moveAlert(key, from, to),
   unavailable: (f) => toast('That time isn’t available on ' + f + '. Showing the nearest history.'),
   history(canUndo, canRedo) {
     $('t-undo').disabled = !canUndo
@@ -157,7 +157,7 @@ const chart: Chart = new Chart(settings, {
 })
 const market: Market = new Market(schedule, (s, p) => ticket.checkTick(s, p))
 const ticket = bindTicket(chart, market)
-const watchlist = bindWatchlist(market, select, (s) => chart.marketFrame(s))
+const watchlist = bindWatchlist(market, select, chart)
 const levels = bindLevels(chart, ticket)
 // Read ahead while a full screen of candles is still off to the left, so a drag rarely
 // has to wait. Only someone already at the edge sees that more is coming.

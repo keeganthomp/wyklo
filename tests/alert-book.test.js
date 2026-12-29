@@ -254,12 +254,15 @@ test('a line moves only its own alert, never another at the same price', async (
   // Dragging a line that has no alert touches nothing.
   assert.equal(await store.setLine('line', rule({ target: 70 }), true), '')
   assert.deepEqual(store.book.active, [mine])
-  const [first, moved] = [rule({ target: 60 }), rule({ target: 70 })]
+  // There is already one here, so the line can't add a second. It can bring its own.
+  const [first, moved] = [rule({ target: 65 }), rule({ target: 60 })]
+  assert.match(await store.setLine('line', rule({ target: 60 })), /already/)
+  assert.deepEqual(store.book.active, [mine])
   assert.equal(await store.setLine('line', first), '')
   assert.equal(store.ofLine('line').id, first.id)
   assert.equal(await store.setLine('line', moved, true), '')
   assert.deepEqual(store.book.active, [mine, moved])
-  // Two lines at one price each keep their own.
+  // Each line keeps its own.
   const other = rule({ target: 70 })
   assert.equal(await store.setLine('other', other), '')
   await store.remove(moved.id)

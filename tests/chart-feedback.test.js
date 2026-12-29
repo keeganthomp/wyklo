@@ -5,6 +5,7 @@ import { createCanvas } from '@napi-rs/canvas'
 import { bindControls, snapTarget } from '../src/chart/controls.ts'
 import { position } from '../src/rooms/pointers.ts'
 import { Chart } from '../src/chart/chart.ts'
+import { paintDots } from '../src/chart/dots.ts'
 import { read, saveLater } from '../src/shared/storage.ts'
 import { fixtureBars } from './fixtures.js'
 import { studies } from '../src/chart/indicators.ts'
@@ -333,15 +334,62 @@ test('only the line that moved reports it, through undo, redo and lines at the s
   const [a, b] = chart.drawings
   assert.notEqual(a.key, b.key)
   chart.storeDrawings([a, { ...b, points: [[1, 45]] }])
-  assert.deepEqual(last(), [b.key, 45])
+  assert.deepEqual(last(), [b.key, 40, 45])
   chart.remove()
-  assert.deepEqual(last(), [b.key, 40])
+  assert.deepEqual(last(), [b.key, 45, 40])
   chart.redo()
-  assert.deepEqual(last(), [b.key, 45])
+  assert.deepEqual(last(), [b.key, 40, 45])
   // Removing a line, or bringing it back, moves nothing.
   chart.storeDrawings([chart.drawings[1]])
   chart.remove()
   assert.equal(moved.mock.callCount(), 3)
+})
+
+test('news stays new until it has been on screen, and an arrow points to it meanwhile', (t) => {
+  frames(t)
+  const { chart } = renderedChart()
+  const saved = new Map()
+  globalThis.localStorage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+  }
+  chart.dotLayer.appendChild = () => ({ style: {} })
+  let dialog = null
+  globalThis.document = { createElement() {}, querySelector: () => dialog }
+  chart.paintDrawings = () => {}
+  chart.shown = new Map()
+  t.after(() => {
+    delete globalThis.localStorage
+    delete globalThis.document
+  })
+  const { bars } = chart
+  const [time, , high, low] = bars.at(-3)
+  chart.drawings = [
+    { kind: 'horizontal', points: [[time, (high + low) / 2]], at: (time - 1) * 1000, key: 'mine' },
+  ]
+  chart.confirmed = bars.at(-1)[0] * 1000 + 2000
+  chart.updateDrawings()
+  const [visit] = chart.lineVisits.get(chart.drawings[0])
+  const look = (offset) => {
+    chart.offset = offset
+    chart.paint()
+    paintDots(chart)
+    chart.leave()
+    return { away: chart.dots.map((dot) => dot.away), seen: read('looks', {}).SOL.seen }
+  }
+  const end = (visit.last + 900) * 1000
+  const missed = look(60)
+  assert.deepEqual(missed.away, ['right'])
+  assert.ok(missed.seen < end)
+  // Behind a dialog, being on screen doesn't count.
+  dialog = {}
+  assert.ok(look(0).seen < end)
+  dialog = null
+  const found = look(0)
+  assert.deepEqual(found.away, [undefined])
+  assert.equal(found.seen, bars.at(-1)[0] * 1000)
+  // Panning back again points nowhere, because it has been seen.
+  assert.deepEqual(look(60).away, [])
 })
 
 test('looks are remembered for a person’s own chart, never for the homepage or a room', (t) => {

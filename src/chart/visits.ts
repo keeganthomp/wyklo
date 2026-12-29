@@ -1,5 +1,5 @@
 import type { Ticker } from '../market/assets.ts'
-import { candleIndex, lastSettled, reachSize, settledMs, type timeline } from '../market/timeline.ts'
+import { candleIndex, lastSettled, reachSize, type timeline } from '../market/timeline.ts'
 import type { ChartHistory } from '../market/feed.ts'
 import { serverTime } from '../shared/clock.ts'
 import { read, save } from '../shared/storage.ts'
@@ -9,6 +9,8 @@ import type { Drawing } from './drawings.ts'
 export interface Visit {
   // Names the visit as later candles join it.
   id: string
+  // The candle that first touched it.
+  start: number
   // The newest candle to touch or cross it.
   last: number
   // The candle that settled it, by place and by time, and where the drawing was then.
@@ -118,7 +120,17 @@ function replay(
       if (!visit || i - touched > clearCandles) {
         const above = side > 0
         const id = (name ?? '') + time
-        visit = { id, last: time, index: i, time, level: at, above, outcome: 'held', edge: name }
+        visit = {
+          id,
+          start: time,
+          last: time,
+          index: i,
+          time,
+          level: at,
+          above,
+          outcome: 'held',
+          edge: name,
+        }
         found.push(visit)
       }
       if (crossed) {
@@ -135,13 +147,21 @@ function replay(
   return found
 }
 
+const weight = { held: 0, returned: 1, closed: 2 }
+// Oldest first. One candle can meet both edges of a box. Then a close through an edge outranks a
+// wick to the other, and after closes through both, the one price ended up beyond comes last.
+const inOrder = (a: Visit, b: Visit) =>
+  a.last - b.last ||
+  weight[a.outcome] - weight[b.outcome] ||
+  (a.above ? b.level - a.level : a.level - b.level)
+
 // Everything price did at a drawing since it was drawn, oldest first. Undefined if it isn't watched.
 export function visits(drawing: Drawing, scene: Scene) {
   const since = drawing.at ?? released[drawing.kind]
   if (!since || !released[drawing.kind]) return
   return edgesOf(drawing, scene)
     .flatMap((edge) => replay(edge, scene, since))
-    .sort((a, b) => a.last - b.last)
+    .sort(inOrder)
 }
 
 export function describeVisit({ above, outcome, edge }: Visit) {
@@ -153,7 +173,8 @@ export function describeVisit({ above, outcome, edge }: Visit) {
 }
 
 // When someone last looked at each market, so that coming back shows only what they missed.
-// `from` is where that look's own news began, and `seen` is how far its finished candles went.
+// `from` is where that look's own news began, and `seen` is the time up to which nothing
+// new was missed.
 type Looks = Partial<Record<Ticker, { from: number; left: number; seen?: number }>>
 // Glancing at another tab or market keeps the same news on screen.
 const glanceMs = 5 * 60_000
@@ -163,13 +184,11 @@ export function newsFrom(symbol: Ticker, now = Date.now()) {
   return now - look.left < glanceMs ? look.from : seenOf(look)
 }
 const seenOf = ({ left, seen = left }: NonNullable<Looks[Ticker]>) => seen
-// Leaving before the candles arrive shows nothing, so it counts as seeing nothing.
-export function leaveMarket(symbol: Ticker, from: number, known: number) {
-  const seen = Math.max(from, known - settledMs)
+export const leaveMarket = (symbol: Ticker, from: number, seen: number) =>
   save('looks', { ...read<Looks>('looks', {}), [symbol]: { from, left: Date.now(), seen } })
-}
 
-export const isNews = ({ last }: Visit, step: number, from: number) => (last + step) * 1000 > from
+export const endOf = ({ last }: Visit, step: number) => (last + step) * 1000
+export const isNews = (visit: Visit, step: number, from: number) => endOf(visit, step) > from
 
 export const hasLines = (symbol: Ticker) =>
   read<Drawing[]>('lines' + symbol, []).some(({ kind }) => released[kind])
