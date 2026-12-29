@@ -827,11 +827,15 @@ export function bindTicket(chart: Chart, market: Market) {
     )
     on('reloadAlerts', () => location.reload())
   }
-  try {
-    if (localStorage.getItem(storageKey('alertBook')) || read('alerts', []).length) void resumeAlerts()
-  } catch {
-    // The dialog explains unavailable storage when the user opens it.
+  function savedAlerts() {
+    try {
+      return !!localStorage.getItem(storageKey('alertBook')) || read('alerts', []).length > 0
+    } catch {
+      // The dialog explains unavailable storage when the user opens it.
+      return false
+    }
   }
+  if (savedAlerts()) void resumeAlerts()
   // The explicit Alert command can use a handle without opening the order tray.
   function alertLevel() {
     if (chart.pinned) return chart.pinned[1]
@@ -896,12 +900,12 @@ export function bindTicket(chart: Chart, market: Market) {
     showLiveLimits,
     alertAt,
     toggleAlert,
-    hasAlert: (key: string, level: number) =>
-      !!alerts?.onLine(key, Number(levelInput(chart.sym, level))),
+    hasAlert: (level: number) => !!alerts?.at(chart.sym, Number(levelInput(chart.sym, level))).length,
     // An alert set from a line goes where the line goes.
-    moveAlert(key: string, level: number) {
+    async moveAlert(key: string, from: number, to: number) {
       const s = chart.sym
-      void alerts?.moveLine(key, s, market, Number(levelInput(s, level)))
+      const panel = alerts ?? (savedAlerts() ? await loadAlerts() : undefined)
+      await panel?.moveLine(key, s, market, Number(levelInput(s, from)), Number(levelInput(s, to)))
     },
     orderAt,
     sharedDraft(level: number) {

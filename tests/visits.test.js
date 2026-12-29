@@ -163,6 +163,19 @@ test('each edge of a box tells its own story', () => {
   assert.equal(visits({ kind: 'fib', points: box, at: 1 }, known(candles(1, 2))), undefined)
 })
 
+test('a close through one edge outranks a wick to the other on the same candle', () => {
+  const box = [
+    [0, 98],
+    [step, 100],
+  ]
+  const last = (...rows) => story('rect', box, known(candles(...rows))).at(-1)[2]
+  assert.equal(last(99, 99, [103, 97, 102], 103), 'Closed above top')
+  assert.equal(last(99, 99, [103, 95, 96], 95), 'Closed below bottom')
+  // Straight through both, the far edge says where price ended up.
+  assert.equal(last(105, 105, [105, 95, 96], 95), 'Closed below bottom')
+  assert.equal(last(95, 95, [105, 95, 104], 105), 'Closed above top')
+})
+
 test('coming back shows only what was missed, and a glance away keeps it', (t) => {
   const saved = new Map()
   globalThis.localStorage = {
@@ -173,7 +186,7 @@ test('coming back shows only what was missed, and a glance away keeps it', (t) =
   let now = 10 * step * 1000
   t.mock.method(Date, 'now', () => now)
   assert.equal(newsFrom('SOL'), 0)
-  leaveMarket('SOL', 0, now + 2000)
+  leaveMarket('SOL', 0, now)
   now += 60_000
   assert.equal(newsFrom('SOL'), 0)
   now += 600_000
@@ -188,13 +201,10 @@ test('coming back shows only what was missed, and a glance away keeps it', (t) =
   assert.equal(newsOf('SOL', known(bars)).news, true)
   assert.equal(newsOf('SOL', known(bars.slice(0, 13))).news, false)
 
-  // Leaving before its candles load, or before a finished one is confirmed, doesn't hide that visit.
-  leaveMarket('SOL', newsFrom('SOL'), 0)
+  // A look that missed it keeps the dot, and one that saw it puts it out at once.
+  leaveMarket('SOL', newsFrom('SOL'), 13 * step * 1000 - 1)
   assert.equal(newsOf('SOL', known(bars)).news, true)
-  leaveMarket('SOL', newsFrom('SOL'), 13 * step * 1000 + 1999)
-  assert.equal(newsOf('SOL', known(bars)).news, true)
-  // Having just seen it puts the dot out at once.
-  leaveMarket('SOL', newsFrom('SOL'), known(bars).confirmed)
+  leaveMarket('SOL', newsFrom('SOL'), 13 * step * 1000)
   assert.equal(newsOf('SOL', known(bars)).news, false)
 })
 

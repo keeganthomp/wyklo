@@ -117,8 +117,6 @@ function transaction(edit?: (b: AlertBook) => boolean, bump = true) {
   })
 }
 
-const ownedBy = ({ lines }: AlertBook, id: string) => Object.values(lines ?? {}).includes(id)
-
 export function capacity(active: AlertRule[]) {
   if (active.length > maxRemoteRules)
     return 'Up to ' + maxRemoteRules + ' alerts can run while Wyklo is closed.'
@@ -200,8 +198,7 @@ export class AlertStore {
     let issue = ''
     const saved = await this.update((b) => {
       if (!isAlertRule(rule)) issue = 'Check the alert amount and precision.'
-      else if (b.active.some((a) => sameTarget(a, rule) && !ownedBy(b, a.id)))
-        issue = 'You already have this alert.'
+      else if (b.active.some((a) => sameTarget(a, rule))) issue = 'You already have this alert.'
       if (!issue && b.push === 'on') issue = capacity([...b.active, rule])
       if (issue) return false
       if (from) {
@@ -228,6 +225,9 @@ export class AlertStore {
       if (moved && index < 0) return false
       const active = index < 0 ? [...b.active, rule] : b.active.with(index, rule)
       if (!isAlertRule(rule)) issue = 'Check the alert amount and precision.'
+      // Another tab may have just set one here.
+      else if (!moved && b.active.some((a) => sameTarget(a, rule)))
+        issue = 'You already have this alert.'
       else if (b.push === 'on') issue = capacity(active)
       if (issue) return false
       b.active = active
@@ -237,10 +237,10 @@ export class AlertStore {
     })
     return saved || moved ? issue : issue || this.error
   }
-  remove(id: string) {
+  remove(...ids: string[]) {
     return this.update((b) => {
       const old = b.active.length
-      b.active = b.active.filter((a) => a.id !== id)
+      b.active = b.active.filter((a) => !ids.includes(a.id))
       return b.active.length !== old
     })
   }

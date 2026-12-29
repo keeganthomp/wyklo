@@ -9,35 +9,45 @@ export interface Dot {
   visit: Visit
   x: number
   y: number
-  // It is further back than the screen shows, and this points the way.
-  away?: boolean
+  // It is off screen, and this points the way.
+  away?: 'left' | 'right' | 'up' | 'down'
 }
 const awayInset = 14
-const nameOf = ({ key }: Drawing, { id }: Visit) => key + ':' + id
+
+// Whatever is behind a dialog hasn't been seen.
+const covered = () => !!globalThis.document?.querySelector?.(':modal')
 
 // What is new on every line, and everything on the selected one.
 function visibleDots(chart: Chart): Dot[] {
-  const { selection, first, last, bottom, W, frame, newsFrom, shown } = chart
+  const { selection, bottom, W, frame, newsFrom } = chart
   const dots: Dot[] = []
-  let away: Dot | undefined
+  const away = new Map<Dot['away'], Dot>()
+  if (chart.hidden) return dots
   for (const [line, list] of chart.lineVisits) {
     const selected = selection?.line === line
     if (selected && selection.moving) continue
     for (const visit of list) {
       const news = isNews(visit, frames[frame], newsFrom)
-      if (news && visit.index < first && !shown.has(nameOf(line, visit))) {
-        const y = clamp(chart.y(visit.level), awayInset, bottom - awayInset)
-        if (!away || visit.last > away.visit.last) away = { line, visit, x: awayInset, y, away: true }
-      }
-      if (visit.index < first || visit.index > last || (!selected && !news)) continue
+      if (!selected && !news) continue
       const x = chart.x(visit.index)
       const y = chart.y(visit.level)
-      if (x >= 0 && x < W && y >= 0 && y < bottom) dots.push({ line, visit, x, y })
+      const side = x < 0 ? 'left' : x >= W ? 'right' : y < 0 ? 'up' : y >= bottom ? 'down' : undefined
+      if (!side) {
+        dots.push({ line, visit, x, y })
+        if (news && !covered()) chart.show(line, visit)
+      } else if (news && !selection && visit.last >= (away.get(side)?.visit.last ?? 0)) {
+        if (chart.hasShown(line, visit)) continue
+        away.set(side, {
+          line,
+          visit,
+          x: clamp(x, awayInset, W - awayInset),
+          y: clamp(y, awayInset, bottom - awayInset),
+          away: side,
+        })
+      }
     }
   }
-  for (const { line, visit } of dots) shown.add(nameOf(line, visit))
-  if (away && !selection) dots.push(away)
-  return dots
+  return [...dots, ...away.values()]
 }
 
 // Drawings are watched past where they end. Show where, for the selected one and any with news.
@@ -75,7 +85,9 @@ export function paintDots(chart: Chart) {
   dots.forEach(({ line, visit, x, y, away }, i) => {
     const node = nodes[i + 1] ?? chart.dotLayer!.appendChild(document.createElement('span'))
     const chosen = chart.selection?.line === line && chart.chosenVisit === visit
-    const name = away ? 'away' : (visit.outcome === 'closed' ? 'closed' : '') + (chosen ? ' chosen' : '')
+    const name = away
+      ? 'away ' + away
+      : (visit.outcome === 'closed' ? 'closed' : '') + (chosen ? ' chosen' : '')
     if (node.className !== name) node.className = name
     const label = describeVisit(visit)
     if (node.ariaLabel !== label) node.ariaLabel = label

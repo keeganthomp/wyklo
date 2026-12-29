@@ -6,6 +6,7 @@ import { dayChange, price, tone } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
 import { icon } from './icons.ts'
 import { watchPanel, showPanel, modal, item, close } from './dialogs.ts'
+import type { Chart } from '../chart/chart.ts'
 import { chartOptions } from '../chart/options.ts'
 import { hasLines, newsOf } from '../chart/visits.ts'
 import { $, on, html, rows, setText, toggle } from './dom.ts'
@@ -87,8 +88,9 @@ export function anticipate(
 export function bindWatchlist(
   market: Market,
   choose: (symbol: Ticker, frame: Frame) => void,
-  frameFor: MarketFrame,
+  chart: Pick<Chart, 'marketFrame' | 'forgetPosition' | 'hidden'>,
 ) {
+  const frameFor = (s: Ticker) => chart.marketFrame(s)
   const select = (s: Ticker) => choose(s, frameFor(s))
   const warm = (s: Ticker) => market.warm(s, frameFor(s))
   let watch = read('watch', firstWatch).filter(isTicker)
@@ -124,6 +126,7 @@ export function bindWatchlist(
     }
     button.onclick = watchlist
   }
+  const newsDot = (s: Ticker) => $('watch' + s).firstElementChild!.firstElementChild as HTMLElement
   function rebuildRows() {
     html(
       'rows',
@@ -138,7 +141,11 @@ export function bindWatchlist(
     if (!watch.length) on('empty', () => markets(true))
     watch.forEach((s) => {
       anticipate($('watch' + s), market, { symbol: s, frameFor })
-      on('watch' + s, () => select(s))
+      on('watch' + s, () => {
+        // The dot promises something new, so don't open on an old part of the chart.
+        if (!newsDot(s).hidden) chart.forgetPosition(s)
+        select(s)
+      })
     })
   }
   function updateRows() {
@@ -171,10 +178,17 @@ export function bindWatchlist(
     const history = market.cache.get(s + frame)
     if (s !== market.symbol && market.behind(s, frame) && hasLines(s)) market.keepUp(s, frame)
     const { log } = chartOptions(read('options', {}))
-    const version = [market.symbol, frame, log, history?.confirmed, history?.bars[0]?.[0]].join()
+    const version = [
+      market.symbol,
+      frame,
+      log,
+      chart.hidden,
+      history?.confirmed,
+      history?.bars[0]?.[0],
+    ].join()
     if (asset.dataset.v === version) return
     let news = false
-    if (history?.bars.length && s !== market.symbol) {
+    if (history?.bars.length && s !== market.symbol && !chart.hidden) {
       const step = frames[frame]
       const found = newsOf(s, { ...history, axis: timeline(history.bars, step), step, log })
       news = found.news
@@ -182,7 +196,7 @@ export function bindWatchlist(
       // Ask again until a sloped line can be placed.
       else asset.dataset.v = version
     } else asset.dataset.v = version
-    asset.firstElementChild!.toggleAttribute('hidden', !news)
+    newsDot(s).hidden = !news
   }
   function toggleWatch(s: Ticker) {
     watch = toggle(watch, s)

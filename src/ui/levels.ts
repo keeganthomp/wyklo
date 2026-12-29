@@ -31,8 +31,7 @@ export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) 
   function describe(level: number) {
     const lined = !chart.pinned
     const visit = lined ? chart.chosenVisit : undefined
-    const key = lineKey()
-    const set = !!key && ticket.hasAlert(key, level)
+    const set = lined && ticket.hasAlert(level)
     actions.classList.toggle('lined', lined)
     // An alert needs one price, which a sloped line or a box doesn't have.
     bell.hidden = lined && chart.selection?.line.kind !== 'horizontal'

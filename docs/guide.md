@@ -22,18 +22,18 @@ Pin a price to open **Buy** (B), **Sell** (S) or **Alert** (A) at that price. Yo
 
 ## Lines that remember
 
-Draw a horizontal line, a trend line or a box and leave. When you come back, small dots mark where price met it while you were away. A hollow dot means price held the line, or broke it and came back. A filled one means a candle closed through it and stayed there. Tap a dot or the line to read what happened and when, in UTC like the time scale. If it happened further back than the screen shows, an arrow at the left edge points to it. Tap the arrow to go there, or tap the words.
+Draw a horizontal line, a trend line or a box and leave. When you come back, small dots mark where price met it while you were away. A hollow dot means price held the line, or broke it and came back. A filled one means a candle closed through it and stayed there. Tap a dot or the line to read what happened and when, in UTC like the time scale. If it is off screen, an arrow at that edge points to it. Tap the arrow to go there, or tap the words.
 
-A trend line keeps its slope past the end you drew, and a box keeps its top and bottom edges, until you delete them. A faint dotted line shows where. Each edge of a box has its own dots.
+A trend line keeps its slope past the end you drew, and a box keeps its top and bottom edges, until you delete them. A faint dotted line shows where. Each edge of a box has its own dots. When one candle meets both edges, a close through one comes ahead of a wick to the other.
 
-Tap the bell beside a horizontal line to turn a price alert on or off there. That alert belongs to the line. It moves with the line and stays if you delete the line. Alerts you set anywhere else never move, even at the same price.
+Tap the bell beside a horizontal line to turn a price alert on or off there. That alert belongs to the line. It moves with the line and stays if you delete the line. The bell is also lit for an alert you set there any other way, and turning it off removes that alert. Those alerts never move with the line, and Wyklo says so if you drag the line away.
 
 - One dot covers one visit, which ends once four candles in a row stay clear of the line.
 - A trend line is straight on screen, on both the normal and the log scale, and dots sit exactly on it. Switching the scale changes the prices it passes through, so its dots can change too. If it starts before the oldest loaded candle, Wyklo reads back to its start before showing dots. If that is too far back and the market has gaps, it shows none.
 - Only finished candles count, once the data provider confirms them, starting with the first to open after you draw or move the line. Lines from before December 29, 2026 count from that day.
 - Dots follow the interval on screen and the candles loaded, so 15m and 1h can tell a line’s story differently. Missing candles are skipped, and the last close stands.
-- Dots you have seen are gone the next time you come back. Select the line to see them all again. Looking away for less than five minutes keeps them.
-- The watchlist marks other markets where price met one of your drawings since you last looked. It uses the interval that market will open on, so its chart shows the same thing.
+- A dot counts as seen once it has been on screen. Those are gone the next time you come back, and anything you missed stays marked. Select the line to see them all again. Looking away for less than five minutes keeps them.
+- The watchlist marks other markets where price met one of your drawings since you last looked. It uses the interval that market will open on, so its chart shows the same thing. Opening a marked market goes to its newest candles, not to where you last left it.
 - Your browser works all of this out and keeps it. Dots leave out rooms, shared charts and saved images.
 
 ## Data and execution
