@@ -1,8 +1,8 @@
-import { frames } from '../market/timeline.ts'
 import { clamp } from '../shared/format.ts'
 import type { Chart, Pixel } from './chart.ts'
 import type { Drawing } from './drawings.ts'
-import { describeVisit, isNews, type Visit } from './visits.ts'
+import { isNews, isUnread, review } from './reviews.ts'
+import { describeVisit, type Visit } from './visits.ts'
 
 export interface Dot {
   line: Drawing
@@ -19,24 +19,24 @@ const covered = () => !!globalThis.document?.querySelector?.(':modal')
 
 // What is new on every line, and everything on the selected one.
 function visibleDots(chart: Chart): Dot[] {
-  const { selection, bottom, W, frame, newsFrom } = chart
+  const { selection, bottom, W, frame, look } = chart
   const dots: Dot[] = []
   const away = new Map<Dot['away'], Dot>()
-  if (chart.hidden) return dots
+  if (chart.hidden || !look) return dots
   for (const [line, list] of chart.lineVisits) {
     const selected = selection?.line === line
     if (selected && selection.moving) continue
     for (const visit of list) {
-      const news = isNews(visit, frames[frame], newsFrom)
+      const news = isNews(look, line, frame, visit)
       if (!selected && !news) continue
       const x = chart.x(visit.index)
       const y = chart.y(visit.level)
       const side = x < 0 ? 'left' : x >= W ? 'right' : y < 0 ? 'up' : y >= bottom ? 'down' : undefined
       if (!side) {
         dots.push({ line, visit, x, y })
-        if (news && !covered()) chart.show(line, visit)
+        if (news && !covered()) review(look, line, frame, visit)
       } else if (news && !selection && visit.last >= (away.get(side)?.visit.last ?? 0)) {
-        if (chart.hasShown(line, visit)) continue
+        if (!isUnread(look, line, frame, visit)) continue
         away.set(side, {
           line,
           visit,

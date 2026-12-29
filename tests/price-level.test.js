@@ -1003,6 +1003,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
 
   await t.test('a line’s bell sets one alert, which follows the line and turns off again', async () => {
     const { default: alerts } = await import('../src/ui/alerts.ts')
+    const { close } = await import('../src/ui/dialogs.ts')
     chart.sym = 'SOL'
     alerts.changed = t.mock.fn()
     const source = { quotes: { SOL: { price: 65, tickTime: Date.now() } } }
@@ -1022,25 +1023,47 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
     await alerts.moveLine('line', 'SOL', source, 60, 70)
     assert.deepEqual(await targets(), before)
     assert.equal(ticket.hasAlert(70), false)
-    // The bell is lit for it all the same, so a tap turns it off and never adds a second.
+    // The bell is lit for it all the same. A tap neither adds a second nor removes this one, but
+    // opens the list, where it can go.
     await alerts.toggleLine('line', 'SOL', source, 60)
-    assert.equal(ticket.hasAlert(60), false)
-    assert.deepEqual(await targets(), before.slice(0, -1))
-    before.pop()
-    await alerts.toggleLine('line', 'SOL', source, 60)
+    assert.equal(get('dialog').open, true)
+    close()
+    assert.deepEqual(await targets(), before)
     assert.equal(ticket.hasAlert(60), true)
-    assert.notEqual(await new AlertStore().add({ ...own, id: crypto.randomUUID() }), '')
-    const { length: calls } = alerts.changed.mock.calls
+    // A line's own alert can land on it. Turning the bell off then takes only the line's.
+    await alerts.toggleLine('line', 'SOL', source, 55)
+    await alerts.moveLine('line', 'SOL', source, 55, 60)
+    assert.deepEqual(await targets(), [...before, 60])
+    await alerts.toggleLine('line', 'SOL', source, 60)
+    assert.deepEqual(await targets(), before)
+    assert.equal(ticket.hasAlert(60), true)
+    // Or it moves on, and the other stays.
+    await alerts.toggleLine('line', 'SOL', source, 55)
+    await alerts.moveLine('line', 'SOL', source, 55, 60)
     await alerts.moveLine('line', 'SOL', source, 60, 70)
+    assert.deepEqual(await targets(), [...before, 70])
+    assert.equal(ticket.hasAlert(60), true)
+    await alerts.moveLine('line', 'SOL', source, 70, 60)
+    assert.deepEqual(await targets(), [...before, 60])
+    await alerts.toggleLine('line', 'SOL', source, 60)
+    await alerts.toggleLine('line', 'SOL', source, 58)
+    const { length: calls } = alerts.changed.mock.calls
+    await alerts.moveLine('line', 'SOL', source, 58, 70)
     assert.ok(alerts.changed.mock.callCount() > calls)
-    assert.equal(ticket.hasAlert(60), false)
+    assert.equal(ticket.hasAlert(58), false)
     assert.equal(ticket.hasAlert(70), true)
     assert.deepEqual(await targets(), [...before, 70])
     await alerts.toggleLine('line', 'SOL', source, 70)
     assert.equal(ticket.hasAlert(70), false)
     assert.deepEqual(await targets(), before)
     // Without a fresh price there is no telling which side it starts on.
-    await alerts.toggleLine('line', 'SOL', { quotes: {} }, 60)
-    assert.equal(ticket.hasAlert(60), false)
+    await alerts.toggleLine('line', 'SOL', { quotes: {} }, 58)
+    assert.equal(ticket.hasAlert(58), false)
+    // Two alerts at one price ring once.
+    await alerts.toggleLine('line', 'SOL', source, 55)
+    await alerts.moveLine('line', 'SOL', source, 55, 60)
+    alerts.tick('SOL', 59.9)
+    while (ticket.hasAlert(60)) await new Promise(setImmediate)
+    assert.equal(get('toast').textContent, 'SOL fell to $60.000')
   })
 })

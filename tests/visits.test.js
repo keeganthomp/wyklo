@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { describeVisit, isNews, leaveMarket, newsFrom, newsOf, visits } from '../src/chart/visits.ts'
+import { isNews, isUnread, leaveMarket, lookAt, newsOf, review } from '../src/chart/reviews.ts'
+import { describeVisit, visits } from '../src/chart/visits.ts'
 import { timeline } from '../src/market/timeline.ts'
 
 const step = 900
@@ -176,36 +177,112 @@ test('a close through one edge outranks a wick to the other on the same candle',
   assert.equal(last(95, 95, [105, 95, 104], 105), 'Closed above top')
 })
 
-test('coming back shows only what was missed, and a glance away keeps it', (t) => {
+function storage(t) {
   const saved = new Map()
   globalThis.localStorage = {
     getItem: (key) => saved.get(key) ?? null,
     setItem: (key, value) => saved.set(key, value),
   }
-  t.after(() => delete globalThis.localStorage)
-  let now = 10 * step * 1000
+  // Reviews are written after a frame. Run that now, so nothing is left for the next test.
+  let write
+  globalThis.requestAnimationFrame = (cb) => (write = cb)
+  const flush = () => {
+    const { setTimeout } = globalThis
+    globalThis.setTimeout = (cb) => cb()
+    write?.()
+    globalThis.setTimeout = setTimeout
+  }
+  t.after(() => {
+    flush()
+    delete globalThis.localStorage
+    delete globalThis.requestAnimationFrame
+  })
+  return { saved, flush }
+}
+
+test('reviewed activity goes on the next look, and a glance away keeps it', (t) => {
+  const { saved, flush } = storage(t)
+  let now = 100 * step * 1000
   t.mock.method(Date, 'now', () => now)
-  assert.equal(newsFrom('SOL'), 0)
-  leaveMarket('SOL', 0, now)
+  const drawn = { ...line(100), key: 'mine' }
+  saved.set('wyklo:linesSOL', JSON.stringify([drawn]))
+  const scene = known(candles(...Array(12).fill(105), [106, 99, 105], 105))
+  const [visit] = visits(drawn, scene)
+  const look = lookAt('SOL')
+  assert.equal(isUnread(look, drawn, '15m', visit), true)
+  // Leaving without having seen it changes nothing.
+  leaveMarket(look)
+  assert.equal(newsOf('SOL', '15m', scene).news, true)
+  review(look, drawn, '15m', visit)
+  assert.equal(isNews(look, drawn, '15m', visit), true)
+  leaveMarket(look)
+  assert.equal(newsOf('SOL', '15m', scene).news, false)
   now += 60_000
-  assert.equal(newsFrom('SOL'), 0)
+  assert.equal(isNews(lookAt('SOL'), drawn, '15m', visit), true)
   now += 600_000
-  assert.equal(newsFrom('SOL'), 10 * step * 1000)
-  assert.equal(newsFrom('BTC'), 0)
-  assert.equal(isNews({ last: 9 * step }, step, newsFrom('SOL')), false)
-  assert.equal(isNews({ last: 10 * step }, step, newsFrom('SOL')), true)
+  assert.equal(isNews(lookAt('SOL'), drawn, '15m', visit), false)
+  // Looks from before each visit was kept still count, on every interval.
+  saved.set('wyklo:looks', JSON.stringify({ BTC: { from: 0, left: now, seen: 13 * step * 1000 } }))
+  assert.equal(isUnread(lookAt('BTC'), drawn, '15m', visit), false)
+  assert.equal(isUnread(lookAt('BTC'), drawn, '15m', { ...visit, last: 13 * step }), true)
+  flush()
+  // Damaged storage costs nothing but the reviews.
+  saved.set('wyklo:reviewsSOL', '{"mine:15m:":[7]}')
+  assert.equal(isUnread(lookAt('SOL'), drawn, '15m', visit), true)
+})
 
-  const bars = candles(...Array(12).fill(105), [106, 99, 105], 105)
-  assert.equal(newsOf('SOL', known(bars)).news, false)
-  saved.set('wyklo:linesSOL', JSON.stringify([line(100)]))
-  assert.equal(newsOf('SOL', known(bars)).news, true)
-  assert.equal(newsOf('SOL', known(bars.slice(0, 13))).news, false)
+test('each drawing, interval, edge and visit is reviewed on its own', (t) => {
+  storage(t)
+  const look = lookAt('SOL')
+  const [mine, other] = [
+    { ...line(100), key: 'mine' },
+    { ...line(100), key: 'other' },
+  ]
+  const at = (start, last = start, time = start, edge) => ({ start, last, time, edge })
+  const [older, newer] = [at(step), at(20 * step)]
+  review(look, mine, '15m', newer)
+  const unread = (drawing, frame, visit) => isUnread(lookAt('SOL'), drawing, frame, visit)
+  assert.equal(unread(mine, '15m', newer), false)
+  // Seeing the newer one leaves the older one, and seeing that brings nothing back.
+  assert.equal(unread(mine, '15m', older), true)
+  review(look, mine, '15m', older)
+  assert.equal(unread(mine, '15m', older), false)
+  assert.equal(unread(mine, '15m', newer), false)
+  assert.equal(unread(other, '15m', newer), true)
+  assert.equal(unread(mine, '1h', newer), true)
+  assert.equal(unread(mine, '15m', at(20 * step, 20 * step, 20 * step, 'top')), true)
+  // Another touch is the same story. A close through the line afterwards is a new one.
+  assert.equal(unread(mine, '15m', at(20 * step, 22 * step)), false)
+  const closed = at(20 * step, 23 * step, 23 * step)
+  assert.equal(unread(mine, '15m', closed), true)
+  review(look, mine, '15m', closed)
+  assert.equal(unread(mine, '15m', closed), false)
+  assert.equal(unread(mine, '15m', older), false)
+  // The list stays bounded, and what falls off never comes back.
+  for (let i = 0; i < 600; i++) review(look, mine, '15m', at((30 + i * 10) * step))
+  assert.equal(lookAt('SOL').reviews['mine:15m:'].length, 500)
+  assert.equal(unread(mine, '15m', older), false)
+  assert.equal(unread(mine, '15m', at(6020 * step)), false)
+  assert.equal(unread(mine, '15m', at(6040 * step)), true)
+})
 
-  // A look that missed it keeps the dot, and one that saw it puts it out at once.
-  leaveMarket('SOL', newsFrom('SOL'), 13 * step * 1000 - 1)
-  assert.equal(newsOf('SOL', known(bars)).news, true)
-  leaveMarket('SOL', newsFrom('SOL'), 13 * step * 1000)
-  assert.equal(newsOf('SOL', known(bars)).news, false)
+test('reviews in another tab are kept, and a drawing keeps its own for as long as it lives', (t) => {
+  const { saved } = storage(t)
+  let now = 1e12
+  t.mock.method(Date, 'now', () => now)
+  const visit = { start: step, last: step, time: step }
+  const [kept, gone] = [
+    { ...line(100), key: 'kept' },
+    { ...line(100), key: 'gone' },
+  ]
+  const [one, two] = [lookAt('SOL'), lookAt('SOL')]
+  review(one, kept, '15m', visit)
+  review(two, gone, '15m', visit)
+  assert.deepEqual(Object.keys(lookAt('SOL').reviews), ['kept:15m:', 'gone:15m:'])
+  saved.set('wyklo:linesSOL', JSON.stringify([kept]))
+  now += 40 * 86_400_000
+  review(two, kept, '1h', visit)
+  assert.deepEqual(Object.keys(lookAt('SOL').reviews), ['kept:15m:', 'kept:1h:'])
 })
 
 test('a market is judged on the interval it opens at', (t) => {
@@ -219,7 +296,7 @@ test('a market is judged on the interval it opens at', (t) => {
     [3600, 105, 106, 104, 105, 1, 0],
     [7200, 105, 106, 104, 105, 1, 0],
   ]
-  assert.equal(newsOf('SOL', known(quarters)).news, true)
-  assert.equal(newsOf('SOL', known(hours, 3600)).news, false)
+  assert.equal(newsOf('SOL', '15m', known(quarters)).news, true)
+  assert.equal(newsOf('SOL', '1h', known(hours, 3600)).news, false)
   assert.deepEqual(visits(line(100), known(hours, 3600)), [])
 })

@@ -323,10 +323,25 @@ test('alert storage across servers', withFirestore, async (t) => {
     await assert.rejects(second.sync(device, replacement), denied(410))
   })
 
+  await t.test('alerts at the same price share one push that names it', async () => {
+    const device = id()
+    const request = sync(rule(), rule(), rule({ target: 200 }))
+    await first.sync(device, request)
+    const [{ message }, ...rest] = await first.record(device, at(101))
+    assert.deepEqual(rest, [])
+    assert.deepEqual(message, { id: request.rules[0].id, at: now, s: 'SOL', above: true, target: 100 })
+    // Both still count as reached.
+    assert.equal((await second.sync(device, request)).events.length, 2)
+    await second.remove(device)
+  })
+
   await t.test('hits together share one push, and later ones get their own', async () => {
     const device = id()
     const amount = '1000'
-    const request = sync(...Array.from({ length: 24 }, () => rule()), rule({ amount }))
+    const request = sync(
+      ...Array.from({ length: 24 }, (_, i) => rule({ target: 100 - i })),
+      rule({ amount }),
+    )
     await first.sync(device, request)
     const [group, ...rest] = await both(device, at(101))
     assert.deepEqual(rest, [])

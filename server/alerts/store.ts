@@ -112,9 +112,15 @@ export function needsRecord(state: Device, marks: Marks, now = Date.now()) {
 }
 function pushFor(hits: AlertEvent[], rules: AlertRule[]): Push {
   const [{ id, at }] = hits
-  if (hits.length > 1)
-    return { id: randomUUID(), at: Math.min(...hits.map((h) => h.at)), count: hits.length }
-  const { s, above, target, amount } = rules.find((rule) => rule.id === id)!
+  // Alerts that say the same thing count once.
+  const reached: AlertRule[] = []
+  for (const hit of hits) {
+    const rule = rules.find((r) => r.id === hit.id)!
+    if (!reached.some((r) => sameTarget(r, rule))) reached.push(rule)
+  }
+  if (reached.length > 1)
+    return { id: randomUUID(), at: Math.min(...hits.map((h) => h.at)), count: reached.length }
+  const [{ s, above, target, amount }] = reached
   return amount ? { id, at, s, sale: true } : { id, at, s, above, target }
 }
 function current(value: Device | Removed | undefined): value is Device {
