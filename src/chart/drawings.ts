@@ -16,9 +16,15 @@ export interface Drawing {
   kind: Exclude<Tool, 'cross'>
   points: Point[]
   text?: string
+  // When a horizontal line was drawn or last moved, in milliseconds. Never leaves this browser.
+  at?: number
   uid?: string
   rev?: number
 }
+
+// Watch a horizontal line from now on.
+export const dated = (line: Drawing): Drawing =>
+  line.kind === 'horizontal' ? { ...line, at: Date.now() } : line
 
 // Server acknowledgements replace local objects. A rejected optimistic move
 // can share a revision with the winning edit. Brushes are immutable.

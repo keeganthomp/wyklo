@@ -1,11 +1,12 @@
 import { showChange, showPrice } from '../shared/motion.ts'
 import { assetName, assets, isTicker, listed, type Ticker } from '../market/assets.ts'
 import { fresh, stats, windowStart, type Market } from '../market/market.ts'
-import type { Candle, Frame } from '../market/timeline.ts'
+import { frames, type Candle, type Frame } from '../market/timeline.ts'
 import { dayChange, price, tone } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
 import { icon } from './icons.ts'
 import { watchPanel, showPanel, modal, item, close } from './dialogs.ts'
+import { hasNews } from '../chart/visits.ts'
 import { $, on, html, rows, setText, toggle } from './dom.ts'
 
 function spark(s: Ticker) {
@@ -128,7 +129,7 @@ export function bindWatchlist(
       rows(
         watch,
         (s) => `<button id="watch${s}" title="${assetName(s)}" class="watchrow">
-    <span>${s}<span role="img" aria-label="Cached price" title="Cached price" hidden>${icon('clock')}</span></span>
+    <span>${s}<i class="news" role="img" aria-label="Price met your line" hidden></i><span role="img" aria-label="Cached price" title="Cached price" hidden>${icon('clock')}</span></span>
     <span class="spark">${spark(s)}</span><span></span><span></span>
     <small>${assets[s].name}</small></button>`,
       ) || '<button class="minor" id="empty">Add a market</button>',
@@ -152,12 +153,25 @@ export function bindWatchlist(
       const delta = dayChange(q)
       const color = 'spark ' + tone(delta)
       if (graph.className !== color) graph.className = color
-      if (history?.bars.length) drawSpark(graph, history.bars, history.updated)
+      if (history?.bars.length) {
+        showNews(asset, s, history.bars, history.updated)
+        drawSpark(graph, history.bars, history.updated)
+      }
       showPrice(last, price(s, q.price))
       showChange(pct, q, delta)
       const size = last.textContent.length > 10 ? '11px' : ''
       if (last.style.fontSize !== size) last.style.fontSize = size
     }
+  }
+  // Worked out again only when a candle finishes, history is read again or another market opens.
+  function showNews(asset: HTMLElement, s: Ticker, bars: Candle[], updated: number) {
+    const version = [market.symbol, updated, bars.length].join()
+    if (asset.dataset.v === version) return
+    asset.dataset.v = version
+    asset.firstElementChild!.toggleAttribute(
+      'hidden',
+      s === market.symbol || !hasNews(s, bars, frames['15m']),
+    )
   }
   function toggleWatch(s: Ticker) {
     watch = toggle(watch, s)

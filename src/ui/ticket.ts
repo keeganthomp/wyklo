@@ -856,6 +856,13 @@ export function bindTicket(chart: Chart, market: Market) {
       )
     }
   }
+  // The bell beside a selected line. One tap turns its alert on or off.
+  async function toggleAlert(level: number) {
+    const s = chart.sym
+    const panel = await loadAlerts()
+    if (!panel) return offerReload()
+    await panel.toggleAt(s, market, Number(levelInput(s, level)))
+  }
   on('alerts', () => alertAt(alertLevel()))
   on('proceedsAlert', async () => {
     closeDetails()
@@ -886,6 +893,13 @@ export function bindTicket(chart: Chart, market: Market) {
     resumeMode,
     showLiveLimits,
     alertAt,
+    toggleAlert,
+    hasAlert: (level: number) => !!alerts?.at(chart.sym, Number(levelInput(chart.sym, level))),
+    // An alert set from a line goes where the line goes.
+    moveAlert(from: number, to: number) {
+      const s = chart.sym
+      void alerts?.move(s, market, Number(levelInput(s, from)), Number(levelInput(s, to)))
+    },
     orderAt,
     sharedDraft(level: number) {
       if (!paper) return notify('Switch to Paper to draft a shared price.')

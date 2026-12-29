@@ -3,6 +3,7 @@ import { hitAnchor, hitStroke, inside } from './anchors.ts'
 import type { Chart, Pixel } from './chart.ts'
 import { candleIndex, type Candle } from '../market/timeline.ts'
 import { assets } from '../market/assets.ts'
+import { hitDot } from './dots.ts'
 import type { Point } from './drawings.ts'
 import { clamp, levelInput, price } from '../shared/format.ts'
 
@@ -313,7 +314,9 @@ export function bindControls(chart: Chart) {
       const anchor = hitAnchor(chart, p, chart.touching)
       const index = anchor?.index ?? hitStroke(chart, p, chart.touching)
       if (index >= 0) {
-        chart.selection = { line: chart.drawings[index], anchor, moving: false }
+        const line = chart.drawings[index]
+        const visit = hitDot(chart, line, p, chart.touching)?.start
+        chart.selection = { line, anchor, moving: false, visit }
         drawingClick = true
       }
     }
@@ -478,6 +481,7 @@ export function bindControls(chart: Chart) {
         chart.finishEdit(point(p))
         chart.room?.viewport?.()
       }
+      chart.selected()
       chart.cursor = chart.touching ? null : p
       refresh()
       return

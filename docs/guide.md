@@ -10,6 +10,8 @@ Outside rooms, this tab remembers each market’s interval, zoom and chart posit
 
 Draw a line with two taps or one drag. The magnet starts on and remembers your choice. A ring and price label show the nearest candle body edge or wick tip in range. Line and area charts use only closing prices. Hold Alt or Option to place freely. Brushes and text always move freely. Pinching cancels a stroke, and undo cancels an unfinished drawing first.
 
+Leave a horizontal line and small dots mark where price met it while you were away. A hollow dot means price held the line, and a filled one means a candle closed through it. Tap the line or a dot to read what happened and when. One dot covers one visit, which ends after four candles in a row stay clear of the line. Only finished candles on the current interval count, starting with the first to open after you draw or move the line. Lines you drew before this existed count from December 29, 2026. Dots you have seen go away and come back when you select the line. The watchlist puts a dot beside a market whose line was met, read from its 15 minute candles. Dots cover your own lines, outside rooms and shared charts, and stay out of saved images.
+
 In crosshair mode, tap a drawing to see its handles or drag an endpoint directly. Adjust a horizontal line anywhere along its length. Move any corner of a rectangle or measurement. Freehand strokes have no handles. Release to save one edit, or cancel with Escape, a pinch or a release outside the price pane. Undo restores the previous position.
 
 Click in the price pane to pin a price. On touchscreens, hold, drag to a price, then lift. If a drawing is selected, click or tap away once to deselect it before pinning a price. To clear the pin, press Escape, tap the chart on touch, or use **×**. Pins stay local in shared charts.
@@ -18,7 +20,7 @@ With the chart focused, press Left or Right to step between candles, Up or Down 
 
 Drag a mobile sheet down by its handle or header. A quick downward flick or a longer pull dismisses it. Short, slow pulls return it to its open position. The body scrolls independently.
 
-Pin a price to open **Buy** (B), **Sell** (S) or **Alert** (A) at that price. You can also press A on a selected horizontal line or endpoint to set an alert. Alerts wait for a fresh market price. Buy and Sell open a limit order at that price with a blank amount, and never submit an order.
+Pin a price to open **Buy** (B), **Sell** (S) or **Alert** (A) at that price. Select a horizontal line and tap the bell beside it to turn an alert at that price on or off. The alert moves when you move the line, and stays if you delete it. You can also press A on a selected drawing’s endpoint or line to choose the price yourself. Alerts wait for a fresh market price. Buy and Sell open a limit order at that price with a blank amount, and never submit an order.
 
 ## Data and execution
 

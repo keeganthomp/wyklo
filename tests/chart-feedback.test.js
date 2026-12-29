@@ -273,7 +273,9 @@ function historyChart(t) {
 
 test('private undo and redo restore clear-all in one step and discard the abandoned branch', (t) => {
   const chart = historyChart(t)
-  const a = { kind: 'horizontal', points: [[1, 40]] }
+  t.mock.method(Date, 'now', () => 5000)
+  // A horizontal line remembers when it was drawn.
+  const a = { kind: 'horizontal', points: [[1, 40]], at: 5000 }
   const b = {
     kind: 'brush',
     points: [
@@ -364,8 +366,8 @@ test('private interval switches reuse strokes and undo until another tab changes
   }
   const changed = (key) => view.dispatchEvent(Object.assign(new Event('storage'), { key }))
   switchTo('15m')
-  const line = { kind: 'horizontal', points: [[1, 40]] }
-  chart.add(line)
+  chart.add({ kind: 'horizontal', points: [[1, 40]] })
+  const [line] = chart.drawings
   flush()
   t.mock.timers.tick(1)
   const reads = storage.getItem.mock.callCount()

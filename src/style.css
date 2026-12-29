@@ -539,6 +539,36 @@ dialog {
   --tint: color-mix(in srgb, var(--down) 16%, transparent);
   color: var(--down);
 }
+/* On a drawn line, the tray says what price did there. */
+#levelActions.lined :is(#levelBuy, #levelSell) {
+  display: none;
+}
+#levelActions #levelStory {
+  width: auto;
+  margin-right: 8px;
+  color: var(--ink);
+  background: none;
+  white-space: nowrap;
+  opacity: 1;
+  small {
+    margin-left: 7px;
+    color: var(--gray);
+    font-size: inherit;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+  &[data-away='before']::before {
+    content: '‹';
+    margin-right: 7px;
+  }
+  &[data-away='after']::after {
+    content: '›';
+    margin-left: 7px;
+  }
+}
+#levelAlert.set path {
+  fill: currentColor;
+}
 #roomPin,
 #levelAlert {
   color: var(--ink);
@@ -627,6 +657,35 @@ canvas {
   height: 100%;
   position: absolute;
   inset: 0;
+}
+.dots {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* Hollow where price held the line, filled where a candle closed through it. */
+.dots span {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--bg);
+  transition:
+    opacity var(--fast) ease-out,
+    box-shadow var(--fast) ease-out;
+  @starting-style {
+    opacity: 0;
+  }
+}
+.dots .closed {
+  background: var(--ink);
+}
+.dots .chosen {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 18%, transparent);
 }
 .fills {
   position: absolute;
@@ -922,6 +981,16 @@ h2 {
 .watchrow .clock {
   vertical-align: -1px;
   margin-left: 4px;
+}
+/* Price met one of your lines there. */
+.watchrow .news:not([hidden]) {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--ink);
+  vertical-align: 2px;
 }
 .watchrow.labels,
 .labels > :first-child {
@@ -1394,6 +1463,10 @@ dialog[data-view='chart'] #content button {
     transform: translate(-50%, 9px) scale(0.98);
     opacity: 0;
   }
+}
+/* A line's bell stays in view while a notice confirms it. */
+body:has(#levelActions.lined:not([hidden], .high)) #toast {
+  bottom: calc(var(--foot) + 144px);
 }
 #content .between {
   gap: 14px;

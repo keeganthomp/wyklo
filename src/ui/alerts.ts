@@ -336,11 +336,7 @@ function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'a
     }
     action.disabled = true
     const issue = await store.add({
-      id: crypto.randomUUID(),
-      s,
-      target,
-      above: target > mark,
-      waiting: false,
+      ...ruleAt(s, target, mark),
       ...(sale ? { amount: sale.amount } : {}),
     })
     action.disabled = false
@@ -348,6 +344,38 @@ function open(s: Ticker, source: Market, sale?: Sale, level?: number, sheet?: 'a
     if (visible() && $('target') === input) close()
     notify(s + (sale ? ' proceeds' : ' price') + ' alert created')
   })
+}
+const at = (s: Ticker, target: number) =>
+  store.book.active.find((a) => a.s === s && a.target === target && !a.amount)
+const ruleAt = (s: Ticker, target: number, mark: number): AlertRule => ({
+  id: crypto.randomUUID(),
+  s,
+  target,
+  above: target > mark,
+  waiting: false,
+})
+// One tap on a line's bell, with no form to fill in.
+async function toggleAt(s: Ticker, market: Market, target: number) {
+  const old = at(s, target)
+  if (old) {
+    if (await store.remove(old.id)) notify(s + ' alert removed')
+    else toast(store.error || 'This alert already changed.')
+    return
+  }
+  const mark = fresh(market.quotes[s])
+  if (mark === undefined) return toast('Wait for a fresh ' + s + ' price and try again.')
+  if (price(s, target) === price(s, mark)) return toast(s + ' is at this price now.')
+  const issue = await store.add(ruleAt(s, target, mark))
+  if (issue) return toast(issue)
+  const reach = store.book.push === 'on' ? '' : ' while Wyklo is open'
+  notify(s + ' alert on' + reach)
+}
+async function move(s: Ticker, market: Market, from: number, to: number) {
+  const old = at(s, from)
+  const mark = market.quotes[s]?.price
+  if (!old || !mark || from === to) return
+  const issue = await store.replace(old.id, ruleAt(s, to, mark))
+  if (issue) toast(issue)
 }
 // The first market tick can arrive before the lazy module and its database.
 function start(market: Market) {
@@ -357,5 +385,5 @@ function start(market: Market) {
     if (current !== undefined) observe(s, current)
   }
 }
-const panel = { tick: observe, poll, open, ready, start, openHistory: () => {} }
+const panel = { tick: observe, poll, open, ready, start, at, toggleAt, move, openHistory: () => {} }
 export default panel

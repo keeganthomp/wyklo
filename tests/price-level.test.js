@@ -153,7 +153,7 @@ test('the price bar switches edges once per crossing and respects reduced motion
   const levels = bindLevels(chart, {})
   viewport.matches = false
   bar.offsetWidth = 0
-  levels.show(chart.pinned[1])
+  levels.show()
   assert.equal(bar.animate.mock.callCount(), 0)
   assert.equal(bar.inert, false)
   bar.offsetWidth = 253
@@ -164,13 +164,54 @@ test('the price bar switches edges once per crossing and respects reduced motion
   levels.position()
   assert.equal(bar.animate.mock.callCount(), 1)
   assert.deepEqual(
-    toggle.mock.calls.map((c) => c.arguments[1]),
+    toggle.mock.calls.filter((c) => c.arguments[0] === 'high').map((c) => c.arguments[1]),
     [true, false, true],
   )
   chart.pinned = null
   levels.show()
   assert.equal(bar.inert, true)
   assert.equal(bar.hidden, true)
+})
+
+test('a selected line reads its visit, toggles its alert and hides during a drag', async (t) => {
+  const { get } = page(t)
+  const { bindLevels } = await import('../src/ui/levels.ts')
+  get('levelStory').children = [get('words'), get('when')]
+  const line = { kind: 'horizontal', points: [[1, 60]] }
+  const visit = { index: 5, time: 86400 * 365 + 3600, above: true, outcome: 'held' }
+  const chart = {
+    sym: 'SOL',
+    opts: {},
+    bars: Array(100),
+    h: 410,
+    first: 50,
+    last: 99,
+    visible: 50,
+    y: () => 100,
+    selection: { line, anchor: null, moving: false },
+    chosenVisit: visit,
+    offsetAt: () => 70,
+    moveTo: t.mock.fn(),
+    events: { custom() {} },
+  }
+  let set = false
+  const ticket = { hasAlert: () => set, toggleAlert: t.mock.fn(async () => (set = !set)) }
+  const levels = bindLevels(chart, ticket)
+  levels.show()
+  assert.equal(get('levelActions').hidden, false)
+  assert.equal(get('words').textContent, 'Held above')
+  assert.equal(get('levelStory').dataset.away, 'before')
+  get('levelStory').onclick()
+  assert.deepEqual(chart.moveTo.mock.calls[0].arguments, [50])
+
+  assert.equal(get('levelAlert').ariaPressed, 'false')
+  await get('levelAlert').onclick()
+  assert.deepEqual(ticket.toggleAlert.mock.calls[0].arguments, [60])
+  assert.equal(get('levelAlert').ariaPressed, 'true')
+
+  chart.selection.moving = true
+  levels.show()
+  assert.equal(get('levelActions').hidden, true)
 })
 
 test('ticket prices, chart levels and alerts across modes, without trading', async (t) => {
@@ -340,7 +381,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
         levels.show()
       }
       chart.pinned = [1000, 0.000012345]
-      levels.show(chart.pinned[1])
+      levels.show()
       const pending = get('levelAlert').onclick()
       chart.el = { focus: () => (document.activeElement = chart.el) }
       document.activeElement = get('levelClose')
@@ -355,7 +396,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(written(), 0)
 
       chart.pinned = [2000, 0.000012345]
-      levels.show(chart.pinned[1])
+      levels.show()
       await get('levelAlert').onclick()
       assert.equal(get('waitingAlert').dataset.symbol, 'BONK')
       assert.equal(get('dialog').dataset.sheet, 'alert')
@@ -387,7 +428,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       for (let i = 0; i < 1200; i++) {
         const text = (0.000012 + i * 1e-9).toFixed(9)
         const pin = (chart.pinned = [3000 + i, Number(text)])
-        levels.show(pin[1])
+        levels.show()
         assert.equal(get('levelPrice').textContent, '$' + text)
         assert.equal(get('levelActions').hidden, false)
         assert.equal(get('levelActions').inert, false)
@@ -959,4 +1000,24 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
       assert.equal(network.mock.callCount(), 1)
     },
   )
+
+  await t.test('a line’s bell sets one alert, which follows the line and turns off again', async () => {
+    const { default: alerts } = await import('../src/ui/alerts.ts')
+    chart.sym = 'SOL'
+    const source = { quotes: { SOL: { price: 65, tickTime: Date.now() } } }
+    await alerts.toggleAt('SOL', source, 60)
+    const { id, above } = alerts.at('SOL', 60)
+    assert.equal(above, false)
+    assert.equal(ticket.hasAlert(60), true)
+    // A moved alert can end up on the other side of the price, and is new to the server.
+    await alerts.move('SOL', source, 60, 70)
+    assert.equal(alerts.at('SOL', 60), undefined)
+    assert.equal(alerts.at('SOL', 70).above, true)
+    assert.notEqual(alerts.at('SOL', 70).id, id)
+    await alerts.toggleAt('SOL', source, 70)
+    assert.equal(ticket.hasAlert(70), false)
+    // Without a fresh price there is no telling which side it starts on.
+    await alerts.toggleAt('SOL', { quotes: {} }, 60)
+    assert.equal(ticket.hasAlert(60), false)
+  })
 })

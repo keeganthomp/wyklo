@@ -154,7 +154,9 @@ function paintSelection(chart: Chart, hit: Hit) {
       draft = moveAnchor(original, anchor, hit?.point ?? [chart.timeAt(x), chart.value(y)])
     chart.draw(o, draft)
   }
-  eachAnchor(chart, draft, (x, y, a, b) => handle(o, x, y, anchor?.x === a && anchor.y === b))
+  // A resting line has no ring, which would read as one of its dots. It drags from anywhere.
+  if (moving || draft.kind !== 'horizontal')
+    eachAnchor(chart, draft, (x, y, a, b) => handle(o, x, y, anchor?.x === a && anchor.y === b))
   o.restore()
 }
 

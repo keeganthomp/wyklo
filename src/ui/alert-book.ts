@@ -208,6 +208,16 @@ export class AlertStore {
     })
     return saved ? '' : issue || this.error || 'This alert has already changed.'
   }
+  // Aim an alert at another price. It counts as a new one, so an old hit can't end it.
+  async replace(id: string, rule: AlertRule) {
+    const saved = await this.update((b) => {
+      const index = b.active.findIndex((a) => a.id === id)
+      if (index < 0 || !isAlertRule(rule)) return false
+      b.active.splice(index, 1, ...(b.active.some((a) => sameTarget(a, rule)) ? [] : [rule]))
+      return true
+    })
+    return saved ? '' : this.error || 'This alert has already changed.'
+  }
   remove(id: string) {
     return this.update((b) => {
       const old = b.active.length
