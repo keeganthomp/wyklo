@@ -172,6 +172,9 @@ test('a close through one edge outranks a wick to the other on the same candle',
   const last = (...rows) => story('rect', box, known(candles(...rows))).at(-1)[2]
   assert.equal(last(99, 99, [103, 97, 102], 103), 'Closed above top')
   assert.equal(last(99, 99, [103, 95, 96], 95), 'Closed below bottom')
+  // A breakout that fails is newer than the close through the other edge before it.
+  assert.equal(last(97, 97, 101, [101, 97, 99], 99), 'Broke top, came back')
+  assert.equal(last(101, 101, 97, [101, 97, 99], 99), 'Broke bottom, came back')
   // Straight through both, the far edge says where price ended up.
   assert.equal(last(105, 105, [105, 95, 96], 95), 'Closed below bottom')
   assert.equal(last(95, 95, [105, 95, 104], 105), 'Closed above top')

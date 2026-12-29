@@ -148,10 +148,12 @@ function replay(
 }
 
 const weight = { held: 0, returned: 1, closed: 2 }
-// Oldest first. One candle can meet both edges of a box. Then a close through an edge outranks a
-// wick to the other, and after closes through both, the one price ended up beyond comes last.
+// Oldest first. One candle can meet both edges of a box. Then the edge where something happened last
+// comes last. If that was the same candle too, a close through an edge outranks a wick to the other,
+// and after closes through both, the one price ended up beyond comes last.
 const inOrder = (a: Visit, b: Visit) =>
   a.last - b.last ||
+  a.time - b.time ||
   weight[a.outcome] - weight[b.outcome] ||
   (a.above ? b.level - a.level : a.level - b.level)
 

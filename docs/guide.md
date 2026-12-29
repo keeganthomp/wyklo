@@ -24,7 +24,7 @@ Pin a price to open **Buy** (B), **Sell** (S) or **Alert** (A) at that price. Yo
 
 Draw a horizontal line, a trend line or a box and leave. When you come back, small dots mark where price met it while you were away. A hollow dot means price held the line, or broke it and came back. A filled one means a candle closed through it and stayed there. Tap a dot or the line to read what happened and when, in UTC like the time scale. If it is off screen, an arrow at that edge points to it. Tap the arrow to go there, or tap the words.
 
-A trend line keeps its slope past the end you drew, and a box keeps its top and bottom edges, until you delete them. A faint dotted line shows where. Each edge of a box has its own dots. When one candle meets both edges, a close through one comes ahead of a wick to the other.
+A trend line keeps its slope past the end you drew, and a box keeps its top and bottom edges, until you delete them. A faint dotted line shows where. Each edge of a box has its own dots. When one candle meets both edges, the newer event comes first, and on the same candle a close through one edge comes ahead of a wick to the other.
 
 Tap the bell beside a horizontal line to turn a price alert on or off there. That alert belongs to the line. It moves with the line and stays if you delete the line. The bell only ever removes that one. It is also lit for an alert you set there any other way, and a tap then opens your alerts, where you can remove it. Those alerts never move with the line, and Wyklo says so if you drag the line away. Two alerts at the same price ring once.
 
