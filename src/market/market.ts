@@ -1,3 +1,4 @@
+import { serverTime, setServerTime } from '../shared/clock.ts'
 import { keys } from '../shared/keys.ts'
 import { assets, isTicker, listed, type Ticker } from './assets.ts'
 import { candles, charts, decodeHistory, livePrices, type ChartHistory } from './feed.ts'
@@ -5,6 +6,7 @@ import {
   frames,
   candleIndex,
   isFrame,
+  latestCandle,
   daySeconds,
   hasTrades,
   pageOf,
@@ -14,6 +16,7 @@ import {
   historySize,
   normalize,
   trim,
+  settledMs,
   validWarmup,
   type Frame,
   type Candle,
@@ -40,6 +43,8 @@ interface History {
   // When this tab last read it, and when the server did. Zero marks a saved copy.
   updated: number
   known: number
+  // When the provider last answered. Candles that finished before this are final.
+  confirmed: number
   // Set once someone scrolls back. The oldest candles read settle the averages
   // unseen, until a page before them arrives and they can be shown.
   older?: Candle[]
@@ -161,6 +166,7 @@ export function stats(bars: Candle[]) {
   return { price: bars.at(-1)![4], open: bars[first][1], high, low, volume }
 }
 const lifetime = 15000
+const refreshMs = 30000
 // Losing a few seconds of prices to a reconnection is fine. After longer, read every candle again.
 const breakMs = 10000
 // Someone who stays this long on a chart may well open the ones beside it.
@@ -220,13 +226,11 @@ export class Market {
     opens: (opens: Partial<Record<Ticker, number>>) => this.receiveOpens(opens),
     time: (ms: number) => {
       if (!Number.isFinite(ms)) return
-      this.ahead = Date.now() - ms
+      setServerTime(ms)
       if (ms - this.heard > breakMs) this.since = ms
       this.heard = ms
     },
   })
-  // How far this device's clock runs ahead of the server's. Candles follow the server's.
-  private ahead = 0
   // Live prices have arrived without a break since then, by the server's clock.
   private since = Infinity
   private heard = -Infinity
@@ -259,13 +263,13 @@ export class Market {
   get bars() {
     return this.current?.bars || empty
   }
+  get confirmed() {
+    return this.current?.confirmed ?? 0
+  }
   get warmup() {
     return this.current?.warmup || empty
   }
   // The time by the server's clock.
-  now(at = Date.now()) {
-    return at - this.ahead
-  }
   get current() {
     return this.cache.get(this.key)
   }
@@ -456,6 +460,22 @@ export class Market {
     for (const symbol of refresh) this.watchQueue.push([symbol, '15m'])
     this.drainWatch()
   }
+  // Whether a candle has finished on this interval since the provider last answered.
+  behind(symbol: Ticker, frame: Frame) {
+    const held = this.cache.get(symbol + frame)
+    const closed = latestCandle((serverTime() - settledMs) / 1000, frames[frame]) * 1000 + settledMs
+    return !held?.updated || held.confirmed < closed
+  }
+  // Read it again, so its lines are judged on the same candles its chart opens with.
+  keepUp(symbol: Ticker, frame: Frame) {
+    const key = symbol + frame
+    const now = Date.now()
+    if (this.pending.has(key) || now - (this.asked.get(key) ?? 0) < refreshMs) return
+    if (this.pending.size >= watchConcurrency || !backgroundAllowed()) return
+    this.asked.set(key, now)
+    void this.load(symbol, frame, true, 'watch').then(() => this.update())
+  }
+  private readonly asked = new Map<string, number>()
   private drainWatch() {
     while (this.watchQueue.length && this.pending.size < watchConcurrency && backgroundAllowed()) {
       const [symbol, frame] = this.watchQueue.shift()!
@@ -475,7 +495,7 @@ export class Market {
     try {
       const saved = await savedBars(savedPath(symbol, frame), frames[frame])
       if (saved && !this.cache.has(key)) {
-        this.cache.set(key, { ...saved, updated: 0, known: 0 })
+        this.cache.set(key, { ...saved, updated: 0, known: 0, confirmed: 0 })
         if (key === this.key || frame === '15m') this.update()
       }
     } catch {
@@ -551,13 +571,13 @@ export class Market {
     const step = frames[frame]
     const held = this.cache.get(key)
     // The server keeps its last good copy through an outage. Show it as saved.
-    const updated = this.now(now) - chart.updated < step * 1000 + 120000 ? now : 0
+    const updated = serverTime(now) - chart.updated < step * 1000 + 120000 ? now : 0
     if (!updated && held) return false
-    const { known = chart.updated / 1000 } = chart
-    const next = join(held, { ...chart, known, updated }, step)
+    const { known = chart.updated / 1000, confirmed = 0 } = chart
+    const next = join(held, { ...chart, known, updated, confirmed }, step)
     const old = this.quotes[symbol]
     const price = fresh(old)
-    if (price !== undefined) updateBar(next, step, price, this.now(old!.tickTime) / 1000)
+    if (price !== undefined) updateBar(next, step, price, serverTime(old!.tickTime) / 1000)
     if (held?.updated && held.bars.at(-1)![0] > next.bars.at(-1)![0]) return false
     this.cache.set(key, { ...next, bars: merge(held, next) })
     if (updated && frame === '15m') {
@@ -621,7 +641,7 @@ export class Market {
       const entry = this.cache.get(key)
       if (!entry?.updated) continue
       const size = entry.bars.length
-      if (!updateBar(entry, frames[f], price, this.now(time) / 1000) || size === entry.bars.length)
+      if (!updateBar(entry, frames[f], price, serverTime(time) / 1000) || size === entry.bars.length)
         continue
       // Background ticks can run for days without a history refresh. Preserve
       // a full UTC session for VWAP and leave the visible chart's anchors alone.
@@ -655,7 +675,7 @@ export class Market {
     this.live.open()
     this.refreshTimer = setInterval(() => {
       if (!document.hidden) this.refresh(watched())
-    }, 30000)
+    }, refreshMs)
   }
   pause() {
     clearInterval(this.refreshTimer)

@@ -175,6 +175,7 @@ test('live ticks reuse buffers, leave history untouched and rebuild at candle bo
   const chart = Object.assign(Object.create(Chart.prototype), {
     dpr: 1,
     opts,
+    confirmed: 0,
     ticks: new Map(),
     render() {
       paints++

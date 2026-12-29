@@ -684,6 +684,23 @@ canvas {
 .dots .closed {
   background: var(--ink);
 }
+.dots .away {
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  background: var(--soft);
+  box-shadow: 0 0 0 1px var(--hair);
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 6px 5px 6px 7px;
+    border: solid var(--ink);
+    border-width: 0 0 1.5px 1.5px;
+    rotate: 45deg;
+  }
+}
 .dots .chosen {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 18%, transparent);
 }

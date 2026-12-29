@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Market, fresh, stats, windowStart } from '../src/market/market.ts'
+import { serverTime, setServerTime } from '../src/shared/clock.ts'
 import { normalize } from '../src/market/timeline.ts'
 
 const row = (time) => [time, 10, 12, 9, 11, 200]
@@ -36,6 +37,7 @@ function setup(t, seconds, reply = () => []) {
     const bars = reply(url)
     return Response.json(Array.isArray(bars) ? { updated: Date.now(), bars } : bars)
   })
+  setServerTime(Date.now())
   globalThis.document = Object.assign(new EventTarget(), { hidden: false })
   globalThis.EventSource = Stream
   Stream.all = []
@@ -188,7 +190,7 @@ test('candles open by the server’s clock when this device’s is wrong', async
   stream.send({ SOL: 13 })
   assert.deepEqual(market.bars, [row(midnight - 60), [midnight, 11, 13, 11, 13, 0]])
   assert.equal(fresh(market.quotes.SOL), 13)
-  assert.equal(market.now(), (midnight + 30) * 1000)
+  assert.equal(serverTime(), (midnight + 30) * 1000)
   // Nor does fresh history look like an outage.
   await market.load('SOL', '1m', true)
   assert.ok(market.current.updated)

@@ -1,6 +1,7 @@
 import type { Ticker } from '../market/assets.ts'
-import { candleIndex, type Candle } from '../market/timeline.ts'
+import { candleIndex, lastSettled, settledMs, type Candle } from '../market/timeline.ts'
 import { read, save } from '../shared/storage.ts'
+import type { ChartHistory } from '../market/feed.ts'
 import type { Drawing } from './drawings.ts'
 
 // What price did each time it came to a drawing.
@@ -31,6 +32,8 @@ export function bandOf({ kind, points: [[, level]] }: Drawing): Band | undefined
 // line would count as a new visit every few minutes.
 const clearCandles = 4
 
+type Candles = Pick<ChartHistory, 'bars' | 'confirmed'>
+
 // Lines from before Wyklo watched them count from the day this was released.
 const released = Date.UTC(2026, 11, 29)
 
@@ -38,9 +41,9 @@ const released = Date.UTC(2026, 11, 29)
 const sideOf = ([, , , , close]: Candle, [floor, ceiling]: [number, number]) =>
   close > ceiling ? 1 : close < floor ? -1 : 0
 
-// Replays the finished candles that opened after `since`, in milliseconds. The newest one is still
-// moving, so it waits. A gap between candles most likely had no trades, so the last close stands.
-export function replay(band: Band, bars: Candle[], since: number): Visit[] {
+// Replays the candles that opened after `since`, in milliseconds, up to the one at `end`. A gap
+// between candles most likely had no trades, so the last close stands.
+export function replay(band: Band, bars: Candle[], since: number, end: number): Visit[] {
   const found: Visit[] = []
   const first = candleIndex(bars, since / 1000) + 1
   // Lines snap to closes, so look back for the last one that shows where price came from.
@@ -48,7 +51,7 @@ export function replay(band: Band, bars: Candle[], since: number): Visit[] {
   while (start > 0 && !sideOf(bars[start], band(start))) start--
   let side = 0
   let touched = 0
-  for (let i = start; i < bars.length - 1; i++) {
+  for (let i = start; i <= end; i++) {
     const bar = bars[i]
     const [time, , high, low] = bar
     const range = band(i)
@@ -76,9 +79,11 @@ export function replay(band: Band, bars: Candle[], since: number): Visit[] {
   return found
 }
 
-export function visits(line: Drawing, bars: Candle[]) {
+// Only candles that had finished when the provider answered count. Prices since then can still be
+// corrected, and a dot must never have to be taken back.
+export function visits(line: Drawing, { bars, confirmed = 0 }: Candles, step: number) {
   const band = bandOf(line)
-  return band && replay(band, bars, line.at ?? released)
+  return band && replay(band, bars, line.at ?? released, lastSettled(bars, step, confirmed))
 }
 
 export function describeVisit({ above, outcome }: Visit) {
@@ -88,24 +93,31 @@ export function describeVisit({ above, outcome }: Visit) {
 }
 
 // When someone last looked at each market, so that coming back shows only what they missed.
-// `from` is where that look's own news began.
-type Looks = Partial<Record<Ticker, { from: number; left: number }>>
+// `from` is where that look's own news began, and `seen` is how far its finished candles went.
+type Looks = Partial<Record<Ticker, { from: number; left: number; seen?: number }>>
 // Glancing at another tab or market keeps the same news on screen.
 const glanceMs = 5 * 60_000
 export function newsFrom(symbol: Ticker, now = Date.now()) {
   const look = read<Looks>('looks', {})[symbol]
   if (!look) return 0
-  return now - look.left < glanceMs ? look.from : look.left
+  return now - look.left < glanceMs ? look.from : seenOf(look)
 }
-export const leaveMarket = (symbol: Ticker, from: number) =>
-  save('looks', { ...read<Looks>('looks', {}), [symbol]: { from, left: Date.now() } })
+const seenOf = ({ left, seen = left }: NonNullable<Looks[Ticker]>) => seen
+// Leaving before the candles arrive shows nothing, so it counts as seeing nothing.
+export function leaveMarket(symbol: Ticker, from: number, known: number) {
+  const seen = Math.max(from, known - settledMs)
+  save('looks', { ...read<Looks>('looks', {}), [symbol]: { from, left: Date.now(), seen } })
+}
 
 export const isNews = ({ last }: Visit, step: number, from: number) => (last + step) * 1000 > from
 
+export const hasLines = (symbol: Ticker) =>
+  read<Drawing[]>('lines' + symbol, []).some((line) => bandOf(line))
 // Whether a market not on screen has met one of its lines since someone last looked.
-export function hasNews(symbol: Ticker, bars: Candle[], step: number) {
-  const from = newsFrom(symbol)
+export function hasNews(symbol: Ticker, history: Candles, step: number) {
+  const look = read<Looks>('looks', {})[symbol]
+  const from = look ? seenOf(look) : 0
   return read<Drawing[]>('lines' + symbol, []).some((line) =>
-    visits(line, bars)?.some((v) => isNews(v, step, from)),
+    visits(line, history, step)?.some((v) => isNews(v, step, from)),
   )
 }

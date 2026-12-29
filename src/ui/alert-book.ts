@@ -7,7 +7,7 @@ import {
   type AlertRule,
   type AlertSync,
 } from '../shared/alert.ts'
-import { isPositive } from '../shared/checks.ts'
+import { isObject, isPositive } from '../shared/checks.ts'
 import { storageKey } from '../shared/storage.ts'
 import { isTime } from '../market/timeline.ts'
 
@@ -21,6 +21,8 @@ export interface Hit {
 interface AlertBook {
   revision: number
   active: AlertRule[]
+  // The alert each drawn line owns, by the line's key.
+  lines?: Record<string, string>
   history: Hit[]
   // The newest hit that someone has looked at.
   seen: number
@@ -60,7 +62,8 @@ function readBook(b?: AlertBook) {
     !isTime(b.expiresAt) ||
     !['off', 'on', 'removing'].includes(b.push) ||
     !Array.isArray(b.active) ||
-    !Array.isArray(b.history)
+    !Array.isArray(b.history) ||
+    (b.lines !== undefined && !isObject(b.lines))
   )
     throw Error('Unreadable alerts')
   // One alert that no longer makes sense must not stop the others.
@@ -113,6 +116,8 @@ function transaction(edit?: (b: AlertBook) => boolean, bump = true) {
     }
   })
 }
+
+const ownedBy = ({ lines }: AlertBook, id: string) => Object.values(lines ?? {}).includes(id)
 
 export function capacity(active: AlertRule[]) {
   if (active.length > maxRemoteRules)
@@ -195,7 +200,8 @@ export class AlertStore {
     let issue = ''
     const saved = await this.update((b) => {
       if (!isAlertRule(rule)) issue = 'Check the alert amount and precision.'
-      else if (b.active.some((a) => sameTarget(a, rule))) issue = 'You already have this alert.'
+      else if (b.active.some((a) => sameTarget(a, rule) && !ownedBy(b, a.id)))
+        issue = 'You already have this alert.'
       if (!issue && b.push === 'on') issue = capacity([...b.active, rule])
       if (issue) return false
       if (from) {
@@ -208,15 +214,28 @@ export class AlertStore {
     })
     return saved ? '' : issue || this.error || 'This alert has already changed.'
   }
-  // Aim an alert at another price. It counts as a new one, so an old hit can't end it.
-  async replace(id: string, rule: AlertRule) {
+  // The alert that belongs to a drawn line. Any other at the same price is left alone.
+  ofLine(line: string) {
+    const id = this.book.lines?.[line]
+    return this.book.active.find((a) => a.id === id)
+  }
+  // Set a line's alert, or aim it at the line's new price. It counts as a new one, so an old hit
+  // can't end it. With `moved`, a line without an alert stays without one.
+  async setLine(line: string, rule: AlertRule, moved = false) {
+    let issue = ''
     const saved = await this.update((b) => {
-      const index = b.active.findIndex((a) => a.id === id)
-      if (index < 0 || !isAlertRule(rule)) return false
-      b.active.splice(index, 1, ...(b.active.some((a) => sameTarget(a, rule)) ? [] : [rule]))
+      const index = b.active.findIndex((a) => a.id === b.lines?.[line])
+      if (moved && index < 0) return false
+      const active = index < 0 ? [...b.active, rule] : b.active.with(index, rule)
+      if (!isAlertRule(rule)) issue = 'Check the alert amount and precision.'
+      else if (b.push === 'on') issue = capacity(active)
+      if (issue) return false
+      b.active = active
+      const kept = Object.entries(b.lines ?? {}).filter(([, id]) => active.some((a) => a.id === id))
+      b.lines = { ...Object.fromEntries(kept), [line]: rule.id }
       return true
     })
-    return saved ? '' : this.error || 'This alert has already changed.'
+    return saved || moved ? issue : issue || this.error
   }
   remove(id: string) {
     return this.update((b) => {

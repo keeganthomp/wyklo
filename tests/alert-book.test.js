@@ -245,15 +245,31 @@ test('the newest 100 hits survive reload and the oldest drop out', async (t) => 
   assert.deepEqual(reloaded.book.active, [])
 })
 
-test('moving an alert keeps one per price and cannot revive one that already fired', async (t) => {
+test('a line moves only its own alert, never another at the same price', async (t) => {
   fixture(t)
   const store = new AlertStore()
   await store.init()
-  const [a, b] = [rule(), rule({ target: 60 })]
-  await store.add(a)
-  await store.add(b)
-  assert.equal(await store.replace(a.id, rule({ target: 60 })), '')
-  assert.deepEqual(store.book.active, [b])
-  assert.notEqual(await store.replace(a.id, rule({ target: 70 })), '')
-  assert.deepEqual(store.book.active, [b])
+  const mine = rule({ target: 60 })
+  await store.add(mine)
+  // Dragging a line that has no alert touches nothing.
+  assert.equal(await store.setLine('line', rule({ target: 70 }), true), '')
+  assert.deepEqual(store.book.active, [mine])
+  const [first, moved] = [rule({ target: 60 }), rule({ target: 70 })]
+  assert.equal(await store.setLine('line', first), '')
+  assert.equal(store.ofLine('line').id, first.id)
+  assert.equal(await store.setLine('line', moved, true), '')
+  assert.deepEqual(store.book.active, [mine, moved])
+  // Two lines at one price each keep their own.
+  const other = rule({ target: 70 })
+  assert.equal(await store.setLine('other', other), '')
+  await store.remove(moved.id)
+  assert.equal(store.ofLine('line'), undefined)
+  assert.equal(store.ofLine('other').id, other.id)
+  // An alert that fired can't come back when its line moves.
+  assert.equal(await store.setLine('line', rule({ target: 80 }), true), '')
+  assert.deepEqual(store.book.active, [mine, other])
+  // The binding survives a reload.
+  const reopened = new AlertStore()
+  await reopened.init()
+  assert.equal(reopened.ofLine('other').id, other.id)
 })

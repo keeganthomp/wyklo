@@ -1,9 +1,10 @@
 import { reducedMotion } from '../shared/motion.ts'
 import type { Chart } from '../chart/chart.ts'
 import type { bindTicket } from './ticket.ts'
-import { clamp, price, levelInput } from '../shared/format.ts'
+import { price, levelInput } from '../shared/format.ts'
 import { describeVisit } from '../chart/visits.ts'
 import { fullTime } from '../chart/time-axis.ts'
+import { serverTime } from '../shared/clock.ts'
 import { $, on, setText } from './dom.ts'
 
 const dayOf = (seconds: number) => Math.floor(seconds / 86400)
@@ -19,11 +20,17 @@ export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) 
     const { line, moving } = chart.selection ?? {}
     return line?.kind === 'horizontal' && !moving ? line.points[0][1] : undefined
   }
+  // A room names its own lines. Others can move those, so their alert stays where it was set.
+  function lineKey() {
+    const line = chart.pinned ? undefined : chart.selection?.line
+    return line?.key ?? line?.uid
+  }
   // A line says what price last did there, and one tap on its bell is enough.
   function describe(level: number) {
     const lined = !chart.pinned
     const visit = lined ? chart.chosenVisit : undefined
-    const set = lined && ticket.hasAlert(level)
+    const key = lineKey()
+    const set = !!key && ticket.hasAlert(key, level)
     actions.classList.toggle('lined', lined)
     bell.classList.toggle('set', set)
     if (lined) bell.ariaPressed = String(set)
@@ -38,7 +45,7 @@ export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) 
     story.disabled = !away
     const [words, time] = story.children as HTMLCollectionOf<HTMLElement>
     setText(words, describeVisit(visit))
-    const today = dayOf(visit.time) === dayOf(Date.now() / 1000)
+    const today = dayOf(visit.time) === dayOf(serverTime() / 1000)
     setText(time, today ? fullTime(visit.time).slice(-5) : fullTime(visit.time))
   }
   function position() {
@@ -96,15 +103,10 @@ export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) 
     const level = current()
     if (!level) return
     if (chart.pinned) return ticket.alertAt(level)
-    await ticket.toggleAlert(level)
+    const key = lineKey()
+    if (key) await ticket.toggleAlert(key, level)
   })
-  // Bring a visit that is off screen into view, and keep reading it.
-  on('levelStory', () => {
-    const visit = chart.chosenVisit
-    if (!visit) return
-    chart.events.custom()
-    chart.moveTo(clamp(chart.offsetAt(visit.index, chart.visible), 0, chart.bars.length - chart.visible))
-  })
+  on('levelStory', () => chart.showVisit())
   for (const id of ['levelBuy', 'levelSell'])
     on(id, () => {
       const level = chart.pinned?.[1]

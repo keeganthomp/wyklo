@@ -6,6 +6,8 @@ import { apiUrl } from '../shared/hosts.ts'
 
 export interface ChartHistory {
   updated: number
+  // When the provider last answered. Live prices carry a chart past this.
+  confirmed?: number
   bars: Candle[]
   warmup: number[]
 }
@@ -17,19 +19,20 @@ export const historyPath = (symbol: Ticker, frame: Frame, page?: number) =>
 
 // Averages travel beside the candles, so a tab opened before they existed can
 // still read its history.
-export const encodeHistory = ({ updated, bars, warmup }: ChartHistory) =>
+export const encodeHistory = ({ updated, confirmed, bars, warmup }: ChartHistory) =>
   JSON.stringify({
     updated,
+    confirmed,
     bars: bars.map((b) => b.slice(0, 6)),
     averages: bars.map((b) => b[6]),
     warmup,
   })
 
 type Encoded = ChartHistory & { averages?: (number | null)[] }
-export function decodeHistory({ updated, bars, averages, warmup }: Encoded): ChartHistory {
+export function decodeHistory({ updated, confirmed, bars, averages, warmup }: Encoded): ChartHistory {
   if (Array.isArray(averages) && averages.length === bars.length)
     averages.forEach((v, i) => v && bars[i].push(v))
-  return { updated, bars, warmup: validWarmup(warmup) ? warmup : [] }
+  return { updated, confirmed, bars, warmup: validWarmup(warmup) ? warmup : [] }
 }
 // The page brings the first chart when the server has it ready. A reopened tab can restore an
 // old page, so the chart is only as recent as it says.

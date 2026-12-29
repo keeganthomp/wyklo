@@ -23,7 +23,7 @@ import type { HistorySource } from './source.ts'
 export interface History {
   updated: number
   // When the provider last answered. Live prices carry a chart past this.
-  read: number
+  confirmed: number
   bars: Candle[]
   warmup: number[]
   // Old enough that its candles will never change.
@@ -189,7 +189,7 @@ export function historyCache(
     const due = Math.min(updated + refreshSeconds[frame] * 1000, close)
     const slower = stretch()
     const expires = slower > 1 ? updated + refreshSeconds[frame] * 1000 * slower : due
-    const entry: Saved = { ...copy, read: updated, due, expires }
+    const entry: Saved = { ...copy, confirmed: updated, due, expires }
     saved.set(symbol + frame, entry)
     return entry
   }
@@ -218,7 +218,7 @@ export function historyCache(
     const bars = recent.extend(symbol, entry.bars, frames[frame], entry.updated)
     return (entry.extended = {
       updated,
-      read: entry.read,
+      confirmed: entry.confirmed,
       ...trim(bars, entry.warmup, sizes[frame] ?? historySize),
     })
   }
@@ -241,7 +241,7 @@ export function historyCache(
     const settled = bars.length > 0 && updated / 1000 > to + tailSize * step
     const expires = settled ? Infinity : updated + Math.min(dayMs, rereadSteps * step * 1000)
     if (pages.size >= keptPages) pages.delete(pages.keys().next().value!)
-    const entry = { updated, read: updated, bars, warmup: [], settled, expires }
+    const entry = { updated, confirmed: updated, bars, warmup: [], settled, expires }
     pages.set(key, entry)
     return entry
   }

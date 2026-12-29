@@ -6,7 +6,7 @@ import { decodeHistory, encodeHistory, type ChartHistory } from '../../src/marke
 import { dayMs, frames, normalize, type Frame } from '../../src/market/timeline.ts'
 
 // A chart as the provider sent it, before live prices.
-export interface Copy extends ChartHistory {
+export interface Copy extends Omit<ChartHistory, 'confirmed'> {
   // How many shares one token counted as.
   per: number
   // When every candle was last read, not only the newest.

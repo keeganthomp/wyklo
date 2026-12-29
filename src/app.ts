@@ -1,3 +1,4 @@
+import { serverTime } from './shared/clock.ts'
 import { showChange, showPrice } from './shared/motion.ts'
 import type { Tool } from './chart/drawings.ts'
 import { assetName, assets, isTicker, nameParts, type Ticker } from './market/assets.ts'
@@ -123,7 +124,7 @@ const chart: Chart = new Chart(settings, {
   tool: selectTool,
   level: () => levels.show(),
   select: () => levels.show(),
-  moved: (from, to) => ticket.moveAlert(from, to),
+  moved: (key, level) => ticket.moveAlert(key, level),
   unavailable: (f) => toast('That time isn’t available on ' + f + '. Showing the nearest history.'),
   history(canUndo, canRedo) {
     $('t-undo').disabled = !canUndo
@@ -177,7 +178,7 @@ function schedule() {
     chart.count =
       range === 'All' ? bars.length : bars.length - windowStart(bars, periods[range][1] * frames[frame])
   }
-  chart.setData(symbol, frame, bars, market.warmup, market.quotes[symbol]?.price)
+  chart.setData(symbol, frame, bars, market.warmup, market.quotes[symbol]?.price, market.confirmed)
   if (revealShared && bars.length) {
     if (
       chart.room ||
@@ -225,7 +226,7 @@ function isFresh(t?: number) {
 function clock() {
   if (document.hidden) return
   scrollBack()
-  setText($('time'), new Date(market.now()).toISOString().slice(11, 16) + ' UTC')
+  setText($('time'), new Date(serverTime()).toISOString().slice(11, 16) + ' UTC')
   const q = market.quotes[symbol]
   const ok = isFresh(market.current?.updated) && fresh(q) !== undefined
   const feed = $('feed')

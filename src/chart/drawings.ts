@@ -1,3 +1,4 @@
+import { serverTime } from '../shared/clock.ts'
 import type { Chart } from './chart.ts'
 
 export const drawingModes = {
@@ -18,13 +19,18 @@ export interface Drawing {
   text?: string
   // When a horizontal line was drawn or last moved, in milliseconds. Never leaves this browser.
   at?: number
+  // Names a private drawing through every edit, so its alert can follow it. Never leaves this browser.
+  key?: string
   uid?: string
   rev?: number
 }
 
+export const keyed = (line: Drawing): Drawing =>
+  line.key ? line : { ...line, key: crypto.randomUUID() }
+
 // Watch a horizontal line from now on.
 export const dated = (line: Drawing): Drawing =>
-  line.kind === 'horizontal' ? { ...line, at: Date.now() } : line
+  line.kind === 'horizontal' ? { ...line, at: serverTime() } : line
 
 // Server acknowledgements replace local objects. A rejected optimistic move
 // can share a revision with the winning edit. Brushes are immutable.
