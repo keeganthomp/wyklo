@@ -206,6 +206,8 @@ test('a selected line reads its visit, toggles its alert and hides during a drag
 
   assert.equal(get('levelAlert').ariaPressed, 'false')
   await get('levelAlert').onclick()
+  // The change to the alert repaints the chart, which refreshes the tray.
+  levels.position()
   assert.deepEqual(ticket.toggleAlert.mock.calls[0].arguments, [60])
   assert.equal(get('levelAlert').ariaPressed, 'true')
 
@@ -218,7 +220,7 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   const { get, saved, viewport, wide } = page(t)
   const network = t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected request'))
   const { bindTicket } = await import('../src/ui/ticket.ts')
-  const chart = { sym: 'BONK', opts: {}, bars: [] }
+  const chart = { sym: 'BONK', opts: {}, bars: [], render: t.mock.fn() }
   const market = { symbol: chart.sym, quotes: { BONK: { price: 0.00001234 } }, prepare: async () => {} }
   saved.set('wyklo:account', JSON.stringify({ funds: { BONK: 1e6 }, orders: [], history: [] }))
   const ticket = bindTicket(chart, market)
@@ -1004,13 +1006,16 @@ test('ticket prices, chart levels and alerts across modes, without trading', asy
   await t.test('a line’s bell sets one alert, which follows the line and turns off again', async () => {
     const { default: alerts } = await import('../src/ui/alerts.ts')
     chart.sym = 'SOL'
+    alerts.changed = t.mock.fn()
     const source = { quotes: { SOL: { price: 65, tickTime: Date.now() } } }
     await alerts.toggleAt('SOL', source, 60)
     const { id, above } = alerts.at('SOL', 60)
     assert.equal(above, false)
     assert.equal(ticket.hasAlert(60), true)
     // A moved alert can end up on the other side of the price, and is new to the server.
+    const { length: before } = alerts.changed.mock.calls
     await alerts.move('SOL', source, 60, 70)
+    assert.ok(alerts.changed.mock.callCount() > before)
     assert.equal(alerts.at('SOL', 60), undefined)
     assert.equal(alerts.at('SOL', 70).above, true)
     assert.notEqual(alerts.at('SOL', 70).id, id)

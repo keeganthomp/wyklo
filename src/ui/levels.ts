@@ -97,7 +97,6 @@ export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) 
     if (!level) return
     if (chart.pinned) return ticket.alertAt(level)
     await ticket.toggleAlert(level)
-    if (current() === level) describe(level)
   })
   // Bring a visit that is off screen into view, and keep reading it.
   on('levelStory', () => {
