@@ -17,7 +17,6 @@ import { autoRange, type Fit } from './autoscale.ts'
 import {
   brushOutside,
   brushPreview,
-  dated,
   keyed,
   outside,
   sameStroke,
@@ -35,7 +34,7 @@ import { updateLegend } from './legend.ts'
 import { paintPanels, panelTypes, type Panel } from './panels.ts'
 import { paintBadges, paintPrices, placeBadges } from './price-axis.ts'
 import { markers } from './markers.ts'
-import { leaveMarket, newsFrom, visits, type Visit } from './visits.ts'
+import { dated, earliest, leaveMarket, newsFrom, visits, type Scene, type Visit } from './visits.ts'
 import { viewEnd, type View as SharedView } from './view.ts'
 import { label, line, paintStroke } from './ink.ts'
 import { timeLabels } from './time-axis.ts'
@@ -139,15 +138,18 @@ export class Chart {
   declare drawings: Drawing[]
   // Drawings from a shared link. They stand in for this person's own, which stay as they were.
   private shared?: Drawing[]
-  // `visit` is the start of the one being read. The newest one is until a dot is pressed.
+  // `visit` is the id of the one being read. The newest one is until a dot is pressed.
   declare selection?: {
     line: Drawing
     anchor: Anchor | null
     moving: boolean
-    visit?: number
+    visit?: string
     reveal?: boolean
   }
   private replayed?: Map<Drawing, Visit[]>
+  private replayedLog?: boolean
+  private seeking?: boolean
+  private whole = false
   // When the provider last answered for these candles.
   confirmed = 0
   newsFrom = 0
@@ -428,7 +430,15 @@ export class Chart {
     this.restored = undefined
     this.offset = 0
   }
-  setData(s: Ticker, f: Frame, bars: Candle[], warmup: number[] = [], quote?: number, confirmed = 0) {
+  setData(
+    s: Ticker,
+    f: Frame,
+    bars: Candle[],
+    warmup: number[] = [],
+    quote?: number,
+    confirmed = 0,
+    whole = false,
+  ) {
     if (!bars.length && this.bars?.length) this.unpin(false)
     if (s !== this.sym || f !== this.frame) {
       const sameMarket = s === this.sym
@@ -443,8 +453,9 @@ export class Chart {
       this.frame = f
       this.resetDrawings(sameMarket)
     }
-    if (this.confirmed !== confirmed) {
+    if (this.confirmed !== confirmed || this.whole !== whole) {
       this.confirmed = confirmed
+      this.whole = whole
       this.replayed = undefined
       this.render()
     }
@@ -831,19 +842,32 @@ export class Chart {
     if (this.sym && this.own) leaveMarket(this.sym, this.newsFrom, this.confirmed)
   }
   get lineVisits() {
-    if (this.replayed) return this.replayed
+    const { log } = this.opts
+    if (this.replayed && this.replayedLog === log) return this.replayed
     this.replayed = new Map()
-    if (this.own && !this.hidden)
-      for (const drawing of this.drawings ?? []) {
-        const list = visits(drawing, this, frames[this.frame])
-        if (list) this.replayed.set(drawing, list)
-      }
+    this.replayedLog = log
+    if (!this.own || this.hidden || !this.bars.length) return this.replayed
+    const { bars, axisTime: axis, confirmed, whole } = this
+    const scene = { bars, axis, step: frames[this.frame], log, confirmed, whole }
+    for (const drawing of this.drawings ?? []) {
+      const list = visits(drawing, scene)
+      if (list) this.replayed.set(drawing, list)
+    }
+    if (confirmed) void this.seek(scene)
     return this.replayed
+  }
+  // Read back to where the oldest sloped line starts, or it could not be placed exactly.
+  private async seek(scene: Scene) {
+    const time = earliest(this.drawings ?? [], scene)
+    if (time === undefined || this.seeking) return
+    this.seeking = true
+    await this.events.reach?.(time)
+    this.seeking = false
   }
   get chosenVisit() {
     const { selection } = this
     const list = selection && this.lineVisits.get(selection.line)
-    return list?.find((v) => v.start === selection!.visit) ?? list?.at(-1)
+    return list?.find((v) => v.id === selection!.visit) ?? list?.at(-1)
   }
   // Bring the visit being read into view, and keep reading it.
   showVisit() {

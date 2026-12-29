@@ -460,6 +460,7 @@ dialog {
   transform: translateX(-50%);
   z-index: 2;
   display: flex;
+  max-width: calc(100% - 12px);
   align-items: center;
   gap: 4px;
   padding: 4px 4px 4px 12px;
@@ -544,7 +545,11 @@ dialog {
   display: none;
 }
 #levelActions #levelStory {
+  flex-shrink: 1;
   width: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin-right: 8px;
   color: var(--ink);
   background: none;
@@ -663,6 +668,14 @@ canvas {
   inset: 0;
   overflow: hidden;
   pointer-events: none;
+}
+.dots svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--ink);
+  stroke-dasharray: 2 5;
+  opacity: 0.45;
 }
 /* Hollow where price held the line, filled where a candle closed through it. */
 .dots span {

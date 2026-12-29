@@ -14,11 +14,13 @@ export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) 
   const story = $('levelStory') as HTMLButtonElement
   const bell = $('levelAlert')
   let high = false
-  // The price the tray is about: a pinned one, or a selected horizontal line.
+  // The price the tray is about: a pinned one, a selected horizontal line, or the visit being read
+  // on any other drawing.
   function current() {
     if (chart.pinned) return chart.pinned[1]
     const { line, moving } = chart.selection ?? {}
-    return line?.kind === 'horizontal' && !moving ? line.points[0][1] : undefined
+    if (moving) return undefined
+    return line?.kind === 'horizontal' ? line.points[0][1] : chart.chosenVisit?.level
   }
   // A room names its own lines. Others can move those, so their alert stays where it was set.
   function lineKey() {
@@ -32,6 +34,8 @@ export function bindLevels(chart: Chart, ticket: ReturnType<typeof bindTicket>) 
     const key = lineKey()
     const set = !!key && ticket.hasAlert(key, level)
     actions.classList.toggle('lined', lined)
+    // An alert needs one price, which a sloped line or a box doesn't have.
+    bell.hidden = lined && chart.selection?.line.kind !== 'horizontal'
     bell.classList.toggle('set', set)
     if (lined) bell.ariaPressed = String(set)
     else bell.removeAttribute('aria-pressed')

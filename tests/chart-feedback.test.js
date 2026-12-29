@@ -245,6 +245,19 @@ function renderedChart(bars = fixtureBars(), w = 780, h = 450) {
     pinned: null,
     points: [],
     legend: { style: { setProperty() {} }, classList: { toggle() {} } },
+    dotLayer: {
+      children: [
+        {
+          firstElementChild: {
+            d: '',
+            getAttribute: () => undefined,
+            setAttribute(_, d) {
+              this.d = d
+            },
+          },
+        },
+      ],
+    },
     values: Array.from({ length: 12 }, () => ({})),
     render() {},
   })
@@ -1141,6 +1154,28 @@ test('wheel boundaries clear pins and handles without repainting an unchanged ch
   assert.equal(chart.count, 12)
   assert.ok(chart.offset > 2.3)
   assert.equal(flush(), 1)
+})
+
+test('a selected trend line or box shows where it is still watched, straight on from its end', (t) => {
+  const { chart } = editableChart(t)
+  const trail = chart.dotLayer.children[0].firstElementChild
+  chart.updateDrawings()
+  const numbers = (line) => {
+    chart.selection = { line, anchor: null, moving: false }
+    trail.d = ''
+    chart.selected()
+    return trail.d.match(/-?[\d.]+/g)?.map(Number) ?? []
+  }
+  const [trend, box] = chart.drawings
+  const [x, y, right, end] = numbers(trend)
+  assert.ok(Math.hypot(x - 240, y - 155) < 0.5)
+  assert.equal(right, chart.W)
+  assert.ok(Math.abs((end - y) / (right - x) - (155 - 70) / (240 - 70)) < 0.01)
+  assert.equal(numbers(box).length, 6)
+  chart.selection.moving = true
+  trail.d = 'old'
+  chart.selected()
+  assert.equal(trail.d, '')
 })
 
 test('one drag moves only the grabbed endpoint, snaps to a wick and undoes in one step', (t) => {

@@ -178,7 +178,15 @@ function schedule() {
     chart.count =
       range === 'All' ? bars.length : bars.length - windowStart(bars, periods[range][1] * frames[frame])
   }
-  chart.setData(symbol, frame, bars, market.warmup, market.quotes[symbol]?.price, market.confirmed)
+  chart.setData(
+    symbol,
+    frame,
+    bars,
+    market.warmup,
+    market.quotes[symbol]?.price,
+    market.confirmed,
+    market.whole,
+  )
   if (revealShared && bars.length) {
     if (
       chart.room ||

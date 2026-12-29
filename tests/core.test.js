@@ -176,6 +176,7 @@ test('live ticks reuse buffers, leave history untouched and rebuild at candle bo
     dpr: 1,
     opts,
     confirmed: 0,
+    whole: false,
     ticks: new Map(),
     render() {
       paints++

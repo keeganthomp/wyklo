@@ -70,7 +70,7 @@ const guides = [
       ],
       [
         'How do I mark a level?',
-        `Open Draw and pick a tool: ${tools}. Lines snap to the nearest candle price. Hold Alt or Option to place them freely. Leave a horizontal line and dots show where price met it while you were away.`,
+        `Open Draw and pick a tool: ${tools}. Lines snap to the nearest candle price. Hold Alt or Option to place them freely. Leave a horizontal line, a trend line or a box and dots show where price met it while you were away.`,
       ],
       [
         'Can I get a price alert?',
@@ -445,7 +445,7 @@ Sitemap: ${origin}/sitemap.xml
 - Charts ${markets} in US dollars. BTC, ETH, ZEC and HYPE follow wrapped tokens on Solana and can differ from native prices. Stocks are tokens that track a share and trade around the clock.
 - Intervals: ${frameKeys.join(', ')}
 - Indicators: ${indicators}
-- Drawing tools: ${tools}. Horizontal lines show where price held them or closed through them while you were away.
+- Drawing tools: ${tools}. Horizontal lines, trend lines and boxes show where price held them or closed through them while you were away.
 - Paper trading: market and limit orders with $10,000 in simulated dollars, saved in the browser.
 - Live trading: market and limit orders from a person’s own Solana wallet, approved one by one. Wyklo never holds the money. While a limit order is open, Jupiter does. Wyklo adds no fee of its own. It pays the network fee on market orders, and the ticket says so before anyone signs. Orders under $1 aren’t covered, and neither are limit orders, which need a little SOL. Jupiter’s fee is part of the price. ${whereStocks}
 - Price alerts: each fires once, and can send a notification when Wyklo is closed if you turn that on.
