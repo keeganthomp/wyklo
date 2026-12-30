@@ -229,7 +229,8 @@ export class Chart {
   // The prices in view before anyone stretches or moves them.
   declare fit: Fit
   declare panelHeight: number
-  panelLeft = 16
+  // How much of the left edge the open drawing toolbar covers.
+  rail = 0
   declare size: number
   declare inkFrame: number
   declare queued: number
@@ -841,6 +842,10 @@ export class Chart {
   // the market, so a visit there never counts as having looked.
   private get own() {
     return !this.room && !this.shared && !this.inPage
+  }
+  // Where panel names start.
+  get panelLeft() {
+    return this.rail + 16
   }
   // Remember when this look ended. Whatever never came on screen is still unread.
   private leave() {

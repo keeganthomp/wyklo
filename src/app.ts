@@ -77,8 +77,8 @@ function drawingTools(open: boolean) {
   if (open && chart.room && !chart.room.allowed) return toast('Ask the host for drawing access')
   chart.unpin()
   $('tools').inert = !open
-  chart.panelLeft = open ? 66 : 16
-  if (chart.panels?.length) chart.render()
+  chart.rail = open ? 50 : 0
+  chart.render()
   $('draw').setAttribute('aria-expanded', String(open))
   active($('draw'), open)
   if (!open) chart.setTool('cross')

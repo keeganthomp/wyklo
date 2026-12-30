@@ -9,7 +9,7 @@ export interface Dot {
   visit: Visit
   x: number
   y: number
-  // It is off screen, and this points the way.
+  // It is out of sight, and this points the way.
   away?: 'left' | 'right' | 'up' | 'down'
 }
 const awayInset = 14
@@ -19,7 +19,7 @@ const covered = () => !!globalThis.document?.querySelector?.(':modal')
 
 // What is new on every line, and everything on the selected one.
 function visibleDots(chart: Chart): Dot[] {
-  const { selection, bottom, W, frame, look } = chart
+  const { selection, bottom, W, frame, look, rail } = chart
   const dots: Dot[] = []
   const away = new Map<Dot['away'], Dot>()
   if (chart.hidden || !look) return dots
@@ -31,7 +31,7 @@ function visibleDots(chart: Chart): Dot[] {
       if (!selected && !news) continue
       const x = chart.x(visit.index)
       const y = chart.y(visit.level)
-      const side = x < 0 ? 'left' : x >= W ? 'right' : y < 0 ? 'up' : y >= bottom ? 'down' : undefined
+      const side = x < rail ? 'left' : x >= W ? 'right' : y < 0 ? 'up' : y >= bottom ? 'down' : undefined
       if (!side) {
         dots.push({ line, visit, x, y })
         if (news && !covered()) review(look, line, frame, visit)
@@ -40,7 +40,7 @@ function visibleDots(chart: Chart): Dot[] {
         away.set(side, {
           line,
           visit,
-          x: clamp(x, awayInset, W - awayInset),
+          x: clamp(x, rail + awayInset, W - awayInset),
           y: clamp(y, awayInset, bottom - awayInset),
           away: side,
         })
