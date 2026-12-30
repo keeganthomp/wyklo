@@ -146,7 +146,7 @@ export function bindWatchlist(
         (s) => `<button id="watch${s}" title="${assetName(s)}" class="watchrow">
     <span>${s}<i class="news" id="news${s}" hidden></i><span role="img" aria-label="Cached price" title="Cached price" hidden>${icon('clock')}</span></span>
     <span class="spark">${spark(s)}</span><span></span><span></span>
-    <small><span>${assets[s].name}</span><span></span></small></button>`,
+    <small><span>${assets[s].name}</span><span></span><span></span></small></button>`,
       ) || '<button class="minor" id="empty">Add a market</button>',
     )
     if (!watch.length) on('empty', () => markets(true))
@@ -216,16 +216,18 @@ export function bindWatchlist(
   function showActivity(row: HTMLElement, s: Ticker, log: boolean) {
     const activity = findActivity(s, log)
     const caption = row.lastElementChild as HTMLElement
+    const [title, interval, age] = caption.children
     const words = activity ? describeActivity(s, activity) : assets[s].name
-    if (caption.firstElementChild!.textContent !== words) {
-      setText(caption.firstElementChild!, words)
+    if (title.textContent !== words) {
+      setText(title, words)
       caption.classList.toggle('activity', !!activity)
       $('news' + s).hidden = !activity
       if (watchPanel.open && !reducedMotion()) caption.animate([{ opacity: 0 }, {}], 120)
     }
+    setText(interval, activity ? '· ' + activity.frame : '')
     // A candle says what happened once it closes, so count from there.
     const closed = activity && (activity.visit.time + frames[activity.frame]) * 1000
-    setText(caption.lastElementChild!, closed ? ago(serverTime() - closed) : '')
+    setText(age, closed ? ago(serverTime() - closed) : '')
   }
   function toggleWatch(s: Ticker) {
     watch = toggle(watch, s)

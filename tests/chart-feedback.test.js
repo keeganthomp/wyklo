@@ -529,6 +529,20 @@ test('a candle that closes on the way there never changes where a row leads', (t
     [n - 2, 'Closed below', false],
     [n - 3, 'Held above', true],
   ])
+
+  // Once all of it is old, dots only show while the line is selected. Pressing one still reads it,
+  // and pressing the one being read keeps it, though its visit has moved on.
+  chart.look.before = Infinity
+  chart.el = { style: {}, setPointerCapture() {} }
+  bindControls(chart)
+  const press = (index) => {
+    const { x, y } = chart.dots.find(({ visit }) => visit.index === index)
+    const at = { target: chart.el, offsetX: x, offsetY: y, timeStamp: 0, pointerId: 1, button: 0 }
+    chart.el.onpointerdown(at)
+    chart.el.onpointerup(at)
+    return chart.chosenVisit.index
+  }
+  for (const index of [n - 3, n - 2]) assert.equal(press(index), index)
   // Selecting the line instead reads the newest.
   chart.selection = { line: drawing, anchor: null, moving: false }
   chart.paint()

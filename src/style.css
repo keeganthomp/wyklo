@@ -1001,11 +1001,11 @@ h2 {
   max-height: 79px;
 }
 /* What the price is of, on a line of its own so that long names fit. When price has met a drawing
-   there, it says so instead, and how long ago. */
+   there, it says so instead, on which candles and how long ago. */
 .watchrow small {
   grid-column: 1 / -1;
   display: flex;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
   margin-top: -12px;
   text-align: left;
@@ -1013,9 +1013,12 @@ h2 {
   font-size: var(--small);
   white-space: nowrap;
   :first-child {
-    flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  :last-child {
+    margin-left: auto;
+    padding-left: 4px;
   }
 }
 .watchrow .activity :first-child {
