@@ -22,7 +22,7 @@ Pin a price to open **Buy** (B), **Sell** (S) or **Alert** (A) at that price. Yo
 
 ## Lines that remember
 
-Draw a horizontal line, a trend line or a box and leave. When you come back, small dots mark where price met it while you were away. A hollow dot means price held the line, or broke it and came back. A filled one means a candle closed through it and stayed there. Tap a dot or the line to read what happened and when, in UTC like the time scale. If it is off screen, an arrow at that edge points to it. Tap the arrow to go there, or tap the words.
+Draw a horizontal line, a trend line or a box and leave. When you come back, small dots mark where price met it while you were away. A hollow dot means price held the line, or broke it and came back. A filled one means a candle closed through it and stayed there. Tap a dot or the line to read what happened and when, in UTC like the time scale. If it is off screen or behind the open drawing toolbar, an arrow at that edge points to it. Tap the arrow to go there, or tap the words.
 
 A trend line keeps its slope past the end you drew, and a box keeps its top and bottom edges, until you delete them. A faint dotted line shows where. Each edge of a box has its own dots. Select it to read the newest event at either edge. A later touch doesn’t make an older event newer. When both happen on one candle, a close through one edge comes ahead of a wick to the other.
 

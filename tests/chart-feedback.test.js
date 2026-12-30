@@ -234,7 +234,7 @@ function renderedChart(bars = fixtureBars(), w = 780, h = 450) {
     c: context(),
     o: context(),
     opts: { type: 'candles', grid: true, enabled: Object.keys(studies) },
-    panelLeft: 62,
+    rail: 46,
     ticks: new Map(),
     w,
     h,
@@ -360,6 +360,7 @@ test('news stays new until it has been on screen, and an arrow points to it mean
   globalThis.document = { createElement() {}, querySelector: () => dialog }
   chart.paintDrawings = () => {}
   chart.look = lookAt('SOL')
+  chart.rail = 0
   t.after(() => {
     flush()
     t.mock.timers.tick(1)
@@ -391,6 +392,25 @@ test('news stays new until it has been on screen, and an arrow points to it mean
   assert.deepEqual(look(0), { away: [undefined], unread: false })
   // Panning back again points nowhere, because it has been seen.
   assert.deepEqual(look(60).away, [])
+
+  // The open drawing toolbar covers the left edge. What is behind it stays unread, and the arrow
+  // moves clear of it.
+  look(0)
+  const index = bars.findIndex((_, i) => chart.x(i) > 10)
+  assert.ok(chart.x(index) < 50)
+  const drawing = { ...chart.drawings[0], key: 'edge' }
+  const hidden = { ...visit, index, start: bars[index][0], time: bars[index][0], last: bars[index][0] }
+  chart.drawings = [drawing]
+  chart.replayed = new Map([[drawing, [hidden]]])
+  const arrow = () => chart.dots.map(({ away, x }) => [away, x])
+  chart.rail = 50
+  look(0)
+  assert.deepEqual(arrow(), [['left', 64]])
+  assert.equal(isUnread(lookAt('SOL'), drawing, '15m', hidden), true)
+  chart.rail = 0
+  look(0)
+  assert.deepEqual(arrow(), [[undefined, chart.x(index)]])
+  assert.equal(isUnread(lookAt('SOL'), drawing, '15m', hidden), false)
 
   // Of two, the arrow leads to the one that happened last, not the one touched last.
   const [third, second] = [bars.at(-3)[0], bars.at(-2)[0]]
