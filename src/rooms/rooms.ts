@@ -920,6 +920,7 @@ export function attach(
       b.firstChild!.textContent = allow ? 'View only' : 'Can draw'
     })
   })
+  const copiedTimers = new WeakMap<Element, ReturnType<typeof setTimeout>>()
   async function copyLink(copying?: Promise<void>, button = $('copyLink')) {
     const url = link()
     const input = $('shareURL')
@@ -930,7 +931,11 @@ export function attach(
       if (copying) notify('Room link copied. Send it to anyone.')
       input.hidden = true
       setText(label, 'Copied')
-      setTimeout(() => setText(label, 'Copy invite link'), 1800)
+      clearTimeout(copiedTimers.get(label))
+      copiedTimers.set(
+        label,
+        setTimeout(() => setText(label, 'Copy invite link'), 1800),
+      )
     } catch {
       if (stopped) return
       if (panel.inert) toggle(true)

@@ -9,7 +9,8 @@
 .summary:has(#feed:is([data-state='connecting'], [data-state='snapshot']))
   :is(#price, #change, #stats span):empty::before,
 .watchrow:not(.labels) > :nth-child(n + 3):empty::before,
-#matches [data-symbol] > :last-child > :empty::before {
+#matches [data-symbol] > :last-child > :empty::before,
+#content :is(#portfolioTotal, [id^='holding']):empty::before {
   content: '';
   display: inline-block;
   width: var(--digits, 7ch);
@@ -31,6 +32,7 @@
   .watchrow:not(.labels) > :nth-child(n + 3):empty::before,
   .spark:not([data-v])::before,
   #matches [data-symbol] > :last-child > :empty::before,
+  #content :is(#portfolioTotal, [id^='holding']):empty::before,
   .chart-loader::after,
   [aria-busy='true']:not(#submit),
   .waiting,

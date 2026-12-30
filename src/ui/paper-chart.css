@@ -77,13 +77,13 @@ body:has(#tradePanel[open]:not([inert])) #paperLevels {
 #paperLevels strong {
   font-weight: 500;
 }
-#paperLevels .gain,
+#paperLevels .positive,
 #paperLevels [data-side='buy'],
 #fillGuide {
   --accent: var(--up);
   color: var(--accent);
 }
-#paperLevels .loss,
+#paperLevels .negative,
 #paperLevels [data-side='sell'],
 #fillGuide.sale {
   --accent: var(--down);

@@ -35,8 +35,8 @@ test('paper and wallet snapshots reprice in place, expire and recover without re
   assert.equal(nodes.portfolioTotal.textContent, '$256.00')
   delete quotes.SOL
   updateHoldings()
-  assert.equal(nodes.holding1.textContent, 'Unavailable')
-  assert.equal(nodes.portfolioTotal.textContent, 'Unavailable')
+  assert.equal(nodes.holding1.textContent, '')
+  assert.equal(nodes.portfolioTotal.textContent, '')
   quotes.SOL = { price: 50, tickTime: Date.now() }
   updateHoldings()
   assert.equal(nodes.holding1.textContent, '$100.00')
@@ -48,7 +48,8 @@ test('paper and wallet snapshots reprice in place, expire and recover without re
   assert.match(holdingRows(live), /Cost \/ Open P&L/)
   updateHoldings(live)
   assert.equal(nodes.portfolioTotal.textContent, '$109.90')
-  assert.equal(nodes.profit0.textContent, '$10.00')
+  assert.equal(nodes.profit0.textContent, '+$10.00')
+  assert.equal(nodes.profit0.className, 'positive')
   quotes.SOL.tickTime -= 16000
   updateHoldings()
   assert.equal(nodes.holding0.textContent, 'Unavailable')
@@ -57,6 +58,7 @@ test('paper and wallet snapshots reprice in place, expire and recover without re
   quotes.SOL = { price: 40, tickTime: Date.now() }
   updateHoldings()
   assert.equal(nodes.profit0.textContent, '-$10.00')
+  assert.equal(nodes.profit0.className, 'negative')
   assert.equal(nodes.portfolioTotal.textContent, '$89.90')
 
   nodes.portfolioTotal = { textContent: 'Balances unavailable' }
@@ -69,11 +71,11 @@ test('paper totals wait for every nonzero holding, even when prices arrive out o
   const quotes = {}
   const paper = paperHoldings({ USD: 20, SOL: 3, ETH: 1, BTC: 0 }, (s) => quotes[s])
   updateHoldings(paper)
-  assert.equal(nodes.portfolioTotal.textContent, 'Unavailable')
+  assert.equal(nodes.portfolioTotal.textContent, '')
   quotes.ETH = { price: 1500 }
   updateHoldings()
   assert.equal(nodes.holding2.textContent, 'Saved · $1,500.00')
-  assert.equal(nodes.portfolioTotal.textContent, 'Unavailable')
+  assert.equal(nodes.portfolioTotal.textContent, '')
   quotes.SOL = { price: 60, tickTime: Date.now() }
   updateHoldings()
   assert.equal(nodes.portfolioLabel.textContent, 'Saved estimate')

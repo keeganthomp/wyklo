@@ -2,7 +2,7 @@ import type { Chart } from '../chart/chart.ts'
 import { type Estimate, limitOrder, marketOrder, watchQuote } from '../trading/orders.ts'
 import { assets } from '../market/assets.ts'
 import { $, moveY, setText } from './dom.ts'
-import { money, price, size, clamp, val, levelInput } from '../shared/format.ts'
+import { money, price, profit, size, clamp, val, levelInput } from '../shared/format.ts'
 import { holdingUnits } from '../trading/units.ts'
 
 const guide = $('fillGuide')
@@ -80,8 +80,7 @@ function display(chart: Chart, q: Estimate | null | undefined, buy: boolean, has
   const target = price(chart.sym, q.fill)
   label = 'Est. fill  ' + target
   setText($('fillPrice'), target)
-  const delta =
-    Math.abs(q.difference) < 0.005 ? '$0.00' : (q.difference > 0 ? '+' : '') + money(q.difference)
+  const delta = profit(q.difference)
   const fee = Number.isFinite(q.network) ? 'After costs' : 'Before network costs'
   setText(
     difference,

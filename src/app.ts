@@ -144,15 +144,18 @@ const chart: Chart = new Chart(settings, {
       'Add text',
       '<label class="field"><input id="annotation" maxlength="80" placeholder="Chart note"></label><button id="add" class="primary">Add to chart</button>',
     )
-    $('annotation').focus({ preventScroll: true })
+    const note = $('annotation')
+    const add = $('add') as HTMLButtonElement
+    add.disabled = true
+    note.oninput = () => (add.disabled = !note.value.trim())
+    note.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.isComposing) add.click()
+    }
+    note.focus({ preventScroll: true })
     on('add', () => {
-      const text = $('annotation').value.trim()
-      if (text) done(text)
+      done(note.value.trim())
       close()
     })
-    $('annotation').onkeydown = (e) => {
-      if (e.key === 'Enter') $('add').click()
-    }
   },
 })
 const market: Market = new Market(schedule, (s, p) => ticket.checkTick(s, p))
@@ -748,15 +751,16 @@ const roomContext: RoomContext = {
 }
 async function openShare() {
   if (chart.room) return chart.room.toggle()
-  if (share.disabled) return
-  share.disabled = true
+  // Disabling the button would drop the keyboard's place on it.
+  if (share.ariaBusy) return
+  share.ariaBusy = 'true'
   try {
     const { open } = await loadShare()
     await open(roomContext)
   } catch {
     toast('Sharing unavailable. Try again.')
   } finally {
-    share.disabled = false
+    share.ariaBusy = null
   }
 }
 share.onclick = openShare

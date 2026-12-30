@@ -66,13 +66,15 @@ export function modal(title: string, contents: string, sheet: ContentSheet = 'me
     dialog.dataset.sheet === sheet &&
     (dialog.dataset.view !== view || !!$('content').querySelector('[aria-busy="true"]')) &&
     !reducedMotion()
+  // Drawn again under someone reading it, a sheet stays where they are.
+  const redrawn = dialog.open && !dialog.inert && $('title').textContent === title
   const height = resize ? dialog.offsetHeight : 0
   orderResize?.cancel()
   dialog.dataset.view = view
   $('title').textContent = title
   html('content', contents)
   showPanel(dialog, sheet)
-  $('content').scrollTop = 0
+  if (!redrawn) $('content').scrollTop = 0
   if (height) {
     orderResize = dialog.animate([{ height: height + 'px' }, { height: dialog.offsetHeight + 'px' }], {
       duration: 180,

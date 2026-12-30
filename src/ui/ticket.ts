@@ -681,8 +681,12 @@ export function bindTicket(chart: Chart, market: Market) {
     function bind() {
       page.forEach((order, i) => on('manage' + i, () => edit(order)))
       if (total <= pageSize) return
-      on('prevOrders', () => openOrders(onPaper, orders, start - pageSize))
-      on('nextOrders', () => openOrders(onPaper, orders, end))
+      const turn = (to: number) => () => {
+        openOrders(onPaper, orders, to)
+        $('content').scrollTop = 0
+      }
+      on('prevOrders', turn(start - pageSize))
+      on('nextOrders', turn(end))
     }
     return { html, bind }
   }
@@ -742,6 +746,8 @@ export function bindTicket(chart: Chart, market: Market) {
       (o) => `<div class="between"><span>${describe(o)}</span>
         <span style="text-align:right">@ ${price(o.symbol, o.mark)}<small>${dateTime(o.at)}</small></span></div>`,
     )
+    // A fill can redraw this while the guide is being read.
+    const reading = $('paperGuide')?.hasAttribute('open')
     modal(
       'Paper portfolio',
       `
@@ -751,7 +757,7 @@ export function bindTicket(chart: Chart, market: Market) {
     ${account.orders.length ? '<h3>Open orders</h3>' + page.html : ''}
     ${hasLimits() ? item('Live limit orders', '', 'id="liveLimits"') : ''}
     ${pastOrders ? '<h3>Order history</h3>' + pastOrders : ''}
-    <details id="paperGuide"><summary>How paper trading works</summary>
+    <details id="paperGuide" ${reading ? 'open' : ''}><summary>How paper trading works</summary>
       <dl>
         <dt>Market</dt><dd>Fills at the estimated price, or the last price shown.</dd>
         <dt>Limit</dt><dd>Holds funds and fills on fresh prices while this tab is active.</dd>
@@ -766,9 +772,12 @@ export function bindTicket(chart: Chart, market: Market) {
     page.bind()
     if (hasLimits()) on('liveLimits', showLiveLimits)
     // Under a long history the guide opens below the fold, so follow it as it grows.
-    const guide = $('paperGuide') as HTMLDetailsElement
+    const guide = $('paperGuide')
+    let height = guide.offsetHeight
     new ResizeObserver(() => {
-      if (guide.open) $('content').scrollTop = $('content').scrollHeight
+      const grew = guide.offsetHeight > height
+      height = guide.offsetHeight
+      if (grew) $('content').scrollTop = $('content').scrollHeight
     }).observe(guide)
     on('reset', () =>
       confirmAction(
