@@ -7,8 +7,6 @@ import type { Drawing } from './drawings.ts'
 
 // What price did each time it came to a drawing.
 export interface Visit {
-  // Names the visit as later candles join it.
-  id: string
   // The candle that first touched it.
   start: number
   // The newest candle to touch or cross it.
@@ -132,9 +130,7 @@ function replay(
       let visit = found.at(-1)
       if (!visit || i - touched > clearCandles) {
         const above = side > 0
-        const id = (name ?? '') + time
         visit = {
-          id,
           start: time,
           last: time,
           index: i,

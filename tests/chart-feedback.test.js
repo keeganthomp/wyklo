@@ -6,7 +6,8 @@ import { bindControls, snapTarget } from '../src/chart/controls.ts'
 import { position } from '../src/rooms/pointers.ts'
 import { Chart } from '../src/chart/chart.ts'
 import { paintDots } from '../src/chart/dots.ts'
-import { isUnread, lookAt } from '../src/chart/reviews.ts'
+import { activityOf, describeActivity, isUnread, lookAt } from '../src/chart/reviews.ts'
+import { describeVisit } from '../src/chart/visits.ts'
 import { read, saveLater } from '../src/shared/storage.ts'
 import { fixtureBars } from './fixtures.js'
 import { studies } from '../src/chart/indicators.ts'
@@ -375,9 +376,13 @@ test('news stays new until it has been on screen, and an arrow points to it mean
   chart.confirmed = bars.at(-1)[0] * 1000 + 2000
   chart.updateDrawings()
   const [visit] = chart.lineVisits.get(chart.drawings[0])
-  const look = (offset) => {
+  // Clocks from here on move only when told to.
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const look = (offset, ms = 250) => {
     chart.offset = offset
     chart.paint()
+    now += ms
     paintDots(chart)
     return {
       away: chart.dots.map((dot) => dot.away),
@@ -417,7 +422,7 @@ test('news stays new until it has been on screen, and an arrow points to it mean
   const reveal = (seen, offset) => {
     chart.replayed = new Map([[drawing, [seen]]])
     chart.offset = offset
-    chart.reveal({ frame: '15m', line: { ...drawing }, visit: seen })
+    chart.reveal({ frame: '15m', line: { ...drawing }, visit: seen, confirmed: chart.confirmed })
     chart.paint()
   }
   reveal(hidden, 0)
@@ -437,7 +442,7 @@ test('news stays new until it has been on screen, and an arrow points to it mean
   assert.equal(chart.panY, 0)
   // A gesture before its candles arrive calls it off, and so does deleting the drawing.
   for (const cancel of [() => chart.stopMotion(), () => (chart.drawings = [])]) {
-    chart.reveal({ frame: '15m', line: drawing, visit: { ...hidden, time: 1e12 } })
+    chart.reveal({ frame: '15m', line: drawing, visit: { ...hidden, time: 1e12 }, confirmed: 1 })
     chart.paint()
     assert.ok(chart.arriving)
     cancel()
@@ -446,16 +451,23 @@ test('news stays new until it has been on screen, and an arrow points to it mean
   }
   chart.deselect()
 
-  // Whatever flies past on the way somewhere else hasn't been seen.
+  // Whatever flies past in a swipe or a jump hasn't been seen, however many frames it was on screen.
   const passed = { ...drawing, key: 'passed' }
   chart.drawings = [passed]
   chart.replayed = new Map([[passed, [hidden]]])
-  chart.motion = {}
-  look(0)
-  assert.equal(isUnread(lookAt('SOL'), passed, '15m', hidden), true)
-  chart.motion = undefined
-  look(0)
-  assert.equal(isUnread(lookAt('SOL'), passed, '15m', hidden), false)
+  const unread = () => isUnread(lookAt('SOL'), passed, '15m', hidden)
+  for (let offset = 0; offset < 0.5; offset += 0.01) look(offset, 16)
+  assert.equal(chart.dots[0].line, passed)
+  assert.equal(unread(), true)
+  // It has once the chart comes to rest, even if nothing else would paint again.
+  const { mock } = (chart.render = t.mock.fn())
+  look(0, 100)
+  assert.equal(unread(), true)
+  t.mock.timers.tick(250)
+  assert.equal(mock.callCount(), 1)
+  now += 250
+  chart.paint()
+  assert.equal(unread(), false)
 
   // Of two, the arrow leads to the one that happened last, not the one touched last.
   const [third, second] = [bars.at(-3)[0], bars.at(-2)[0]]
@@ -468,6 +480,59 @@ test('news stays new until it has been on screen, and an arrow points to it mean
   ])
   assert.deepEqual(look(60).away, ['right'])
   assert.equal(chart.dots[0].line.key, 'newer')
+})
+
+test('a candle that closes on the way there never changes where a row leads', (t) => {
+  frames(t)
+  const { chart } = renderedChart()
+  const saved = new Map()
+  globalThis.localStorage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+  }
+  chart.dotLayer.appendChild = () => ({ style: {} })
+  globalThis.document = { createElement() {}, querySelector: () => null }
+  chart.paintDrawings = () => {}
+  chart.events = { ...chart.events, custom() {}, select() {}, tool() {} }
+  chart.look = lookAt('SOL')
+  chart.rail = 0
+  t.after(() => {
+    clearTimeout(chart.restTimer)
+    delete globalThis.localStorage
+    delete globalThis.document
+  })
+  // Price holds above 100, then the next candle closes below it.
+  const { bars } = chart
+  const n = bars.length
+  const set = (i, high, low, close) => bars[i].splice(1, 4, close, high, low, close)
+  bars.forEach((_, i) => set(i, 106, 104, 105))
+  set(n - 3, 106, 99, 104)
+  set(n - 2, 104, 97, 98)
+  set(n - 1, 98, 96, 97)
+  const drawing = { kind: 'horizontal', points: [[bars[0][0], 100]], at: 1, key: 'mine' }
+  saved.set('wyklo:linesSOL', JSON.stringify([drawing]))
+  const answered = (i) => bars[i][0] * 1000 + 2000
+  const scene = { ...chart.scene, confirmed: answered(n - 2) }
+  const { activity } = activityOf('SOL', '15m', scene)
+  assert.equal(describeActivity('SOL', activity), 'Held above $100.00')
+
+  chart.drawings = [drawing]
+  chart.confirmed = answered(n - 1)
+  chart.replayed = undefined
+  chart.reveal(activity)
+  chart.paint()
+  assert.equal(chart.chosenVisit.index, n - 3)
+  assert.equal(describeVisit(chart.chosenVisit), 'Held above')
+  // The one being read keeps its dot, and what happened since gets its own.
+  const dots = () => chart.dots.map(({ visit, chosen }) => [visit.index, describeVisit(visit), chosen])
+  assert.deepEqual(dots(), [
+    [n - 2, 'Closed below', false],
+    [n - 3, 'Held above', true],
+  ])
+  // Selecting the line instead reads the newest.
+  chart.selection = { line: drawing, anchor: null, moving: false }
+  chart.paint()
+  assert.deepEqual(dots(), [[n - 2, 'Closed below', true]])
 })
 
 test('looks are remembered for a person’s own chart, never for the homepage or a room', (t) => {

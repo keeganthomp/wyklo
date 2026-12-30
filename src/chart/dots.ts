@@ -9,10 +9,14 @@ export interface Dot {
   visit: Visit
   x: number
   y: number
+  // It is the one being read.
+  chosen?: boolean
   // It is out of sight, and this points the way.
   away?: 'left' | 'right' | 'up' | 'down'
 }
 const awayInset = 14
+// How long the chart has to hold still before what is on it has been seen.
+const restMs = 250
 
 // Which way something out of sight is.
 export const awayFrom = ({ rail, W, bottom }: Chart, x: number, y: number): Dot['away'] =>
@@ -21,15 +25,29 @@ export const awayFrom = ({ rail, W, bottom }: Chart, x: number, y: number): Dot[
 // Whatever is behind a dialog hasn't been seen.
 const covered = () => !!globalThis.document?.querySelector?.(':modal')
 
+// Whatever flies past in a swipe, a zoom or a jump hasn't been seen either.
+function atRest(chart: Chart) {
+  const { offset, visible, scale, panY, sym, frame, W, bottom, rail } = chart
+  const view = [offset, visible, scale, panY, sym, frame, W, bottom, rail, covered()].join()
+  const now = performance.now()
+  if (chart.rest?.view !== view) chart.rest = { view, since: now }
+  return now - chart.rest.since >= restMs
+}
+
 // What is new on every line, and everything on the selected one.
 function visibleDots(chart: Chart): Dot[] {
   const { selection, bottom, W, frame, look, rail } = chart
   const dots: Dot[] = []
   const away = new Map<Dot['away'], Dot>()
   if (chart.hidden || !look) return dots
-  for (const [line, list] of chart.lineVisits) {
+  const rested = atRest(chart)
+  const reading = chart.chosenVisit
+  let waiting = false
+  for (const [line, found] of chart.lineVisits) {
     const selected = selection?.line === line
     if (selected && selection.moving) continue
+    // What is being read keeps its dot, even once a newer candle has moved the visit on.
+    const list = selected && reading && !found.includes(reading) ? [...found, reading] : found
     for (const visit of list) {
       const news = isNews(look, line, frame, visit)
       if (!selected && !news) continue
@@ -37,9 +55,10 @@ function visibleDots(chart: Chart): Dot[] {
       const y = chart.y(visit.level)
       const side = awayFrom(chart, x, y)
       if (!side) {
-        dots.push({ line, visit, x, y })
-        // Nor has whatever flies past on the way somewhere else.
-        if (news && !chart.motion && !covered()) review(look, line, frame, visit)
+        dots.push({ line, visit, x, y, chosen: selected && visit === reading })
+        if (!news || covered()) continue
+        if (rested) review(look, line, frame, visit)
+        else waiting = true
       } else if (news && !selection && visit.time >= (away.get(side)?.visit.time ?? 0)) {
         if (!isUnread(look, line, frame, visit)) continue
         away.set(side, {
@@ -52,6 +71,9 @@ function visibleDots(chart: Chart): Dot[] {
       }
     }
   }
+  clearTimeout(chart.restTimer)
+  // Nothing else may paint once the chart stops.
+  if (waiting) chart.restTimer = setTimeout(() => chart.render(), restMs)
   return [...dots, ...away.values()]
 }
 
@@ -87,9 +109,8 @@ export function paintDots(chart: Chart) {
   const trail = nodes[0].firstElementChild!
   if (trail.getAttribute('d') !== path) trail.setAttribute('d', path)
   while (nodes.length > dots.length + 1) nodes[nodes.length - 1].remove()
-  dots.forEach(({ line, visit, x, y, away }, i) => {
+  dots.forEach(({ visit, x, y, chosen, away }, i) => {
     const node = nodes[i + 1] ?? chart.dotLayer!.appendChild(document.createElement('span'))
-    const chosen = chart.selection?.line === line && chart.chosenVisit === visit
     const name = away
       ? 'away ' + away
       : (visit.outcome === 'closed' ? 'closed' : '') + (chosen ? ' chosen' : '')

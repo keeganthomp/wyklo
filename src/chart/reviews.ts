@@ -105,11 +105,17 @@ export function review(look: Look, line: Drawing, frame: Frame, visit: Visit) {
   saveLater(reviewsKey(look.symbol), look.reviews)
 }
 
+// An event as it stood when someone chose to read it. A candle that closes later can move the same
+// visit on, and that is another event.
+export interface Reading {
+  visit: Visit
+  // When the provider had last answered.
+  confirmed: number
+}
 // Something price did at a drawing, and the interval it was judged on.
-export interface Activity {
+export interface Activity extends Reading {
   frame: Frame
   line: Drawing
-  visit: Visit
 }
 // The newest thing to happen at a market's drawings that hasn't been on screen, and how far back to
 // read before that can be told. Only the latest at each drawing counts. Once that has been seen,
@@ -117,16 +123,17 @@ export interface Activity {
 export function activityOf(symbol: Ticker, frame: Frame, scene: Scene) {
   const look = lookAt(symbol)
   const lines = savedLines(symbol)
+  const { confirmed = 0 } = scene
   let activity: Activity | undefined
   for (const line of lines) {
     const visit = visits(line, scene)?.at(-1)
     if (!visit || !isUnread(look, line, frame, visit)) continue
-    if (!activity || inOrder(visit, activity.visit) > 0) activity = { frame, line, visit }
+    if (!activity || inOrder(visit, activity.visit) > 0) activity = { frame, line, visit, confirmed }
   }
   return { activity, missing: earliest(lines, scene) }
 }
 // For someone who can't see the drawing.
-export function describeActivity(symbol: Ticker, { line, visit }: Activity) {
+export function describeActivity(symbol: Ticker, { line, visit }: Pick<Activity, 'line' | 'visit'>) {
   if (line.kind === 'trend') return describeVisit(visit, 'trendline')
   // Past cents, zeros at the end say nothing and take up room.
   const prices = pricesOf(line).map((value) => price(symbol, value).replace(/(\.\d\d\d*?)0+$/, '$1'))

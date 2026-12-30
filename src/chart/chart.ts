@@ -37,7 +37,15 @@ import { paintPanels, panelTypes, type Panel } from './panels.ts'
 import { paintBadges, paintPrices, placeBadges } from './price-axis.ts'
 import { markers } from './markers.ts'
 import { dated, earliest, visits, type Scene, type Visit } from './visits.ts'
-import { leaveMarket, lookAt, readReviews, reviewsKey, type Activity, type Look } from './reviews.ts'
+import {
+  leaveMarket,
+  lookAt,
+  readReviews,
+  reviewsKey,
+  type Activity,
+  type Look,
+  type Reading,
+} from './reviews.ts'
 import { viewEnd, type View as SharedView } from './view.ts'
 import { label, line, paintStroke } from './ink.ts'
 import { timeLabels } from './time-axis.ts'
@@ -141,12 +149,12 @@ export class Chart {
   declare drawings: Drawing[]
   // Drawings from a shared link. They stand in for this person's own, which stay as they were.
   private shared?: Drawing[]
-  // `visit` is the id of the one being read. The newest one is until a dot is pressed.
+  // `reading` is the event someone chose, from its dot or the watchlist.
   declare selection?: {
     line: Drawing
     anchor: Anchor | null
     moving: boolean
-    visit?: string
+    reading?: Reading
     reveal?: boolean
   }
   private replayed?: Map<Drawing, Visit[]>
@@ -159,6 +167,9 @@ export class Chart {
   confirmed = 0
   look?: Look
   dots?: Dot[]
+  // The view on screen, and since when it has held still.
+  rest?: { view: string; since: number }
+  restTimer?: ReturnType<typeof setTimeout>
   dotLayer?: HTMLElement
   declare painted?: { projection: unknown[]; lines: Drawing[]; omit?: Drawing } | null
   declare projection: unknown[]
@@ -278,6 +289,7 @@ export class Chart {
       if (document.hidden) return this.leave()
       if (!this.sym) return
       this.look = lookAt(this.sym)
+      this.rest = undefined
       // Another tab may have drawn here meanwhile. Saving over its lines would lose them.
       if (this.drawingsStale && !this.points.length && !this.room) this.resetDrawings(true)
       this.render()
@@ -894,10 +906,21 @@ export class Chart {
     await this.events.reach?.(time)
     this.seeking = false
   }
+  // What the tray is about: the event someone chose, or the newest one at the selected drawing.
   get chosenVisit() {
     const { selection } = this
-    const list = selection && this.lineVisits.get(selection.line)
-    return list?.find((v) => v.id === selection!.visit) ?? list?.at(-1)
+    if (!selection) return
+    const { line: drawing, reading } = selection
+    return (reading && this.recall(drawing, reading)) ?? this.lineVisits.get(drawing)?.at(-1)
+  }
+  // Find an event again among the candles held now. If one that closed since has moved the visit
+  // on, replay only what was known when it was chosen.
+  private recall(drawing: Drawing, { visit: { edge, time }, confirmed }: Reading) {
+    const same = (v: Visit) => v.edge === edge && v.time === time
+    return (
+      this.lineVisits.get(drawing)?.find(same) ??
+      visits(drawing, { ...this.scene, confirmed })?.find(same)
+    )
   }
   // Read this once its candles are here. Any gesture before then calls it off.
   reveal(activity: Activity) {
@@ -908,19 +931,16 @@ export class Chart {
   private arrive() {
     const { arriving, scene, confirmed } = this
     if (!arriving) return false
-    const { edge, time } = arriving.visit
+    const { time } = arriving.visit
     const drawing = this.drawings.find(({ key }) => key === arriving.line.key)
-    // Its candles can have grown since, but no two visits to an edge share one.
-    const visit =
-      drawing &&
-      this.lineVisits.get(drawing)?.find((v) => v.edge === edge && v.start <= time && time <= v.last)
+    const visit = drawing && this.recall(drawing, arriving)
     // Wait only while more candles could still show it.
     const newest = scene.bars[lastSettled(scene.bars, scene.step, confirmed)]
     if (!visit && drawing && !(newest?.[0] >= time && earliest([drawing], scene) === undefined))
       return false
     this.arriving = undefined
     if (!visit) return false
-    this.selection = { line: drawing!, anchor: null, moving: false, visit: visit.id }
+    this.selection = { line: drawing!, anchor: null, moving: false, reading: arriving }
     if (awayFrom(this, this.x(visit.index), this.y(visit.level))) this.showVisit()
     return true
   }
