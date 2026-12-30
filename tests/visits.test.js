@@ -367,6 +367,14 @@ test('a row names the newest unread event across a market’s drawings', (t) => 
   const { activity } = activityOf('SOL', '15m', scene)
   review(lookAt('SOL'), top, activity.frame, activity.visit)
   assert.equal(tell(low, top), 'Held above $138.00')
+  // What came before an event already seen at the same drawing may no longer be true.
+  const broken = known(candles(140, [140, 137.9, 139], 139, 139, 139, 139, 139, 137, 137))
+  saved.set('wyklo:linesSOL', JSON.stringify([low]))
+  const [held, closed] = visits(low, broken)
+  assert.equal(describeVisit(held), 'Held above')
+  review(lookAt('SOL'), low, '15m', closed)
+  assert.equal(isUnread(lookAt('SOL'), low, '15m', held), true)
+  assert.equal(activityOf('SOL', '15m', broken).activity, undefined)
   assert.equal(tell(top), undefined)
   assert.equal(tell(), undefined)
   const say = (drawn, ...rows) =>

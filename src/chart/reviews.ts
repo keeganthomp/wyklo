@@ -112,14 +112,16 @@ export interface Activity {
   visit: Visit
 }
 // The newest thing to happen at a market's drawings that hasn't been on screen, and how far back to
-// read before that can be told.
+// read before that can be told. Only the latest at each drawing counts. Once that has been seen,
+// anything before it may no longer be true, so it is left to the dots.
 export function activityOf(symbol: Ticker, frame: Frame, scene: Scene) {
   const look = lookAt(symbol)
   const lines = savedLines(symbol)
   let activity: Activity | undefined
   for (const line of lines) {
-    const visit = visits(line, scene)?.findLast((v) => isUnread(look, line, frame, v))
-    if (visit && (!activity || inOrder(visit, activity.visit) > 0)) activity = { frame, line, visit }
+    const visit = visits(line, scene)?.at(-1)
+    if (!visit || !isUnread(look, line, frame, visit)) continue
+    if (!activity || inOrder(visit, activity.visit) > 0) activity = { frame, line, visit }
   }
   return { activity, missing: earliest(lines, scene) }
 }

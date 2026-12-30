@@ -930,8 +930,9 @@ export class Chart {
     if (!visit) return
     this.events.custom()
     const y = this.y(visit.level)
-    const fits = y >= 0 && y < this.bottom
     const offset = clamp(this.offsetAt(visit.index, this.visible), 0, this.bars.length - this.visible)
+    // Prices fit themselves to the candles in view, so a stretched scale may not show it elsewhere.
+    const fits = offset === this.offset && y >= 0 && y < this.bottom
     this.moveTo(offset, this.visible, fits ? this.scale : 1, fits ? this.panY : 0)
   }
   // Commit once, against the stroke that was grabbed, never a replacement

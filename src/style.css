@@ -1012,13 +1012,13 @@ h2 {
   color: var(--gray);
   font-size: var(--small);
   white-space: nowrap;
-  span {
+  :first-child {
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 }
-.watchrow .activity span {
+.watchrow .activity :first-child {
   color: var(--ink-hover);
 }
 /* Keep the line clear of the name below it. */

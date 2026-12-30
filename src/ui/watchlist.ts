@@ -97,7 +97,7 @@ export function bindWatchlist(
   const warm = (s: Ticker) => market.warm(s, frameFor(s))
   let watch = read('watch', firstWatch).filter(isTicker)
   // What each row says happened, and what that was worked out from.
-  const known = new Map<Ticker, { version: string; activity?: Activity }>()
+  const known = new Map<Ticker, { version: string; activity?: Activity; missing?: number }>()
   function updateStar(animate = false) {
     const star = $('star')
     const watched = watch.includes(market.symbol)
@@ -146,7 +146,7 @@ export function bindWatchlist(
         (s) => `<button id="watch${s}" title="${assetName(s)}" class="watchrow">
     <span>${s}<i class="news" id="news${s}" hidden></i><span role="img" aria-label="Cached price" title="Cached price" hidden>${icon('clock')}</span></span>
     <span class="spark">${spark(s)}</span><span></span><span></span>
-    <small><span>${assets[s].name}</span><time></time></small></button>`,
+    <small><span>${assets[s].name}</span><span></span></small></button>`,
       ) || '<button class="minor" id="empty">Add a market</button>',
     )
     if (!watch.length) on('empty', () => markets(true))
@@ -165,13 +165,14 @@ export function bindWatchlist(
   function updateRows() {
     // Rows leave as they were pressed.
     if (watchPanel.inert) return
+    const { log } = chartOptions(read('options', {}))
     for (const s of watch) {
       const row = $('watch' + s)
       row.classList.toggle('selected', s === market.symbol)
       const history = market.cache.get(s + '15m')
       // A cached close is for display only. It must never create a live quote.
       const q = market.quotes[s] ?? (history?.bars.length ? stats(history.bars) : undefined)
-      showActivity(row, s)
+      showActivity(row, s, log)
       if (!q) continue
       const [asset, graph, last, pct] = row.children as HTMLCollectionOf<HTMLSpanElement>
       asset.lastElementChild!.toggleAttribute('hidden', fresh(q) !== undefined)
@@ -189,30 +190,31 @@ export function bindWatchlist(
   }
   // Judged on the interval the market opens at, so its chart always shows what the row promised.
   // Worked out again only when history is read again or a drawing could have changed.
-  function findActivity(s: Ticker) {
+  function findActivity(s: Ticker, log: boolean) {
     const frame = frameFor(s)
     const history = market.cache.get(s + frame)
     if (s !== market.symbol && market.behind(s, frame) && hasLines(s)) market.keepUp(s, frame)
-    const { log } = chartOptions(read('options', {}))
     const shown = chart.showsLines(s)
     const version = [frame, log, shown, history?.confirmed, history?.bars[0]?.[0]].join()
-    const held = known.get(s)
-    if (held?.version === version) return held.activity
-    if (!shown || !history?.bars.length) {
-      known.set(s, { version })
-      return
+    let held = known.get(s)
+    if (held?.version !== version) {
+      const step = frames[frame]
+      held =
+        shown && history?.bars.length
+          ? {
+              version,
+              ...activityOf(s, frame, { ...history, axis: timeline(history.bars, step), step, log }),
+            }
+          : { version }
+      known.set(s, held)
     }
-    const step = frames[frame]
-    const scene = { ...history, axis: timeline(history.bars, step), step, log }
-    const { activity, missing } = activityOf(s, frame, scene)
     // Ask again until a sloped line can be placed.
-    if (missing !== undefined) void market.deepen(s, frame, missing)
-    known.set(s, { version: missing === undefined ? version : '', activity })
-    return activity
+    if (held.missing !== undefined) void market.deepen(s, frame, held.missing)
+    return held.activity
   }
   // The newest thing to happen at a drawing takes the place of the asset's name until it is seen.
-  function showActivity(row: HTMLElement, s: Ticker) {
-    const activity = findActivity(s)
+  function showActivity(row: HTMLElement, s: Ticker, log: boolean) {
+    const activity = findActivity(s, log)
     const caption = row.lastElementChild as HTMLElement
     const words = activity ? describeActivity(s, activity) : assets[s].name
     if (caption.firstElementChild!.textContent !== words) {

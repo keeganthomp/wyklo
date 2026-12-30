@@ -429,6 +429,12 @@ test('news stays new until it has been on screen, and an arrow points to it mean
   reveal(hidden, 60)
   assert.equal(chart.visible, visible)
   assert.ok(Math.abs(chart.x(hidden.index) - chart.W / 2) < chart.dx || chart.offset === 0)
+  // A stretched price scale could leave it out of sight there, so prices fit themselves again.
+  chart.scale = 6
+  chart.panY = 1
+  reveal(hidden, 60)
+  assert.equal(chart.scale, 1)
+  assert.equal(chart.panY, 0)
   // A gesture before its candles arrive calls it off, and so does deleting the drawing.
   for (const cancel of [() => chart.stopMotion(), () => (chart.drawings = [])]) {
     chart.reveal({ frame: '15m', line: drawing, visit: { ...hidden, time: 1e12 } })
