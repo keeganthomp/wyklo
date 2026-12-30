@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isNews, isUnread, leaveMarket, lookAt, newsOf, review } from '../src/chart/reviews.ts'
+import {
+  activityOf,
+  describeActivity,
+  isNews,
+  isUnread,
+  leaveMarket,
+  lookAt,
+  review,
+} from '../src/chart/reviews.ts'
 import { describeVisit, visits } from '../src/chart/visits.ts'
 import { timeline } from '../src/market/timeline.ts'
 
@@ -152,14 +160,14 @@ test('each edge of a box tells its own story', () => {
     [0, 98],
   ]
   assert.deepEqual(story('rect', box, known(candles(105, [105, 99, 99], [101, 99, 101], 105, 105))), [
-    [2, 100, 'Broke top, came back'],
+    [2, 100, 'Back above box'],
   ])
   assert.deepEqual(story('rect', box, known(candles(105, 99, 97, 96, 95))), [
-    [1, 100, 'Closed below top'],
-    [2, 98, 'Closed below bottom'],
+    [1, 100, 'Entered box'],
+    [2, 98, 'Closed below box'],
   ])
   assert.deepEqual(story('rect', box, known(candles(99, 99, [99.5, 98, 99], 99, 99))), [
-    [2, 98, 'Held above bottom'],
+    [2, 98, 'Held inside box'],
   ])
   assert.equal(visits({ kind: 'fib', points: box, at: 1 }, known(candles(1, 2))), undefined)
 })
@@ -170,16 +178,16 @@ test('a close through one edge outranks a wick to the other on the same candle',
     [step, 100],
   ]
   const last = (...rows) => story('rect', box, known(candles(...rows))).at(-1)[2]
-  assert.equal(last(99, 99, [103, 97, 102], 103), 'Closed above top')
-  assert.equal(last(99, 99, [103, 95, 96], 95), 'Closed below bottom')
+  assert.equal(last(99, 99, [103, 97, 102], 103), 'Closed above box')
+  assert.equal(last(99, 99, [103, 95, 96], 95), 'Closed below box')
   // A breakout that fails is newer than the close through the other edge before it.
-  assert.equal(last(97, 97, 101, [101, 97, 99], 99), 'Broke top, came back')
-  assert.equal(last(101, 101, 97, [101, 97, 99], 99), 'Broke bottom, came back')
+  assert.equal(last(97, 97, 101, [101, 97, 99], 99), 'Back inside box')
+  assert.equal(last(101, 101, 97, [101, 97, 99], 99), 'Back inside box')
   // Another touch of the bottom doesn't make the close through it newer than the failed breakout.
-  assert.equal(last(97, 97, 101, 99, [99, 97.5, 99], 99), 'Broke top, came back')
+  assert.equal(last(97, 97, 101, 99, [99, 97.5, 99], 99), 'Back inside box')
   // Straight through both, the far edge says where price ended up.
-  assert.equal(last(105, 105, [105, 95, 96], 95), 'Closed below bottom')
-  assert.equal(last(95, 95, [105, 95, 104], 105), 'Closed above top')
+  assert.equal(last(105, 105, [105, 95, 96], 95), 'Closed below box')
+  assert.equal(last(95, 95, [105, 95, 104], 105), 'Closed above box')
 })
 
 function storage(t) {
@@ -217,11 +225,11 @@ test('reviewed activity goes on the next look, and a glance away keeps it', (t) 
   assert.equal(isUnread(look, drawn, '15m', visit), true)
   // Leaving without having seen it changes nothing.
   leaveMarket(look)
-  assert.equal(newsOf('SOL', '15m', scene).news, true)
+  assert.equal(!!activityOf('SOL', '15m', scene).activity, true)
   review(look, drawn, '15m', visit)
   assert.equal(isNews(look, drawn, '15m', visit), true)
   leaveMarket(look)
-  assert.equal(newsOf('SOL', '15m', scene).news, false)
+  assert.equal(!!activityOf('SOL', '15m', scene).activity, false)
   now += 60_000
   assert.equal(isNews(lookAt('SOL'), drawn, '15m', visit), true)
   now += 600_000
@@ -301,7 +309,78 @@ test('a market is judged on the interval it opens at', (t) => {
     [3600, 105, 106, 104, 105, 1, 0],
     [7200, 105, 106, 104, 105, 1, 0],
   ]
-  assert.equal(newsOf('SOL', '15m', known(quarters)).news, true)
-  assert.equal(newsOf('SOL', '1h', known(hours, 3600)).news, false)
+  assert.equal(!!activityOf('SOL', '15m', known(quarters)).activity, true)
+  assert.equal(!!activityOf('SOL', '1h', known(hours, 3600)).activity, false)
   assert.deepEqual(visits(line(100), known(hours, 3600)), [])
+})
+
+test('a box says where price ended up, even when one candle spans it', () => {
+  const box = {
+    kind: 'rect',
+    points: [
+      [0, 98],
+      [step, 100],
+    ],
+    at: 1,
+  }
+  // Prices wander on a coarse grid, so candles often touch, cross and span both edges.
+  let seed = 7
+  const next = (n) => (seed = (seed * 48271) % 2147483647) % n
+  let close = 99
+  const bars = candles(
+    ...Array.from({ length: 5000 }, () => {
+      close = Math.min(108, Math.max(90, close + (next(5) - 2) / 2 + (next(40) ? 0 : 3 - next(7))))
+      return [close + next(4) / 2, close - next(4) / 2, close]
+    }),
+  )
+  const found = visits(box, known(bars))
+  const words = new Set()
+  for (const visit of found) {
+    const settled = bars[visit.index][4]
+    const place = settled > 100 ? 'above' : settled < 98 ? 'below' : 'inside'
+    assert.equal(visit.place, place)
+    assert.ok(describeVisit(visit).includes(place) || describeVisit(visit) === 'Entered box')
+    words.add(describeVisit(visit))
+  }
+  assert.ok(words.size === 9, [...words].join())
+})
+
+test('a row names the newest unread event across a market’s drawings', (t) => {
+  const { saved } = storage(t)
+  const drawing = (key, kind, ...points) => ({ kind, points, at: 1, key })
+  const top = drawing('top', 'horizontal', [0, 142.5])
+  const low = drawing('low', 'horizontal', [0, 138])
+  const box = drawing('box', 'rect', [step, 138], [2 * step, 142])
+  const slope = drawing('slope', 'trend', [0, 138], [step, 138.01])
+  const scene = known(candles(140, 140, [140, 137.9, 139], 139, 143, 143, 143))
+  const tell = (...lines) => {
+    saved.set('wyklo:linesSOL', JSON.stringify(lines))
+    const { activity } = activityOf('SOL', '15m', scene)
+    return activity && describeActivity('SOL', activity)
+  }
+  assert.equal(tell(low), 'Held above $138.00')
+  assert.equal(tell(slope), 'Held above trendline')
+  assert.equal(tell(box), 'Closed above box')
+  assert.equal(tell(top, low), 'Closed above $142.50')
+  assert.equal(tell(low, top), 'Closed above $142.50')
+  // Once that is seen, the older one is still waiting.
+  const { activity } = activityOf('SOL', '15m', scene)
+  review(lookAt('SOL'), top, activity.frame, activity.visit)
+  assert.equal(tell(low, top), 'Held above $138.00')
+  // What came before an event already seen at the same drawing may no longer be true.
+  const broken = known(candles(140, [140, 137.9, 139], 139, 139, 139, 139, 139, 137, 137))
+  saved.set('wyklo:linesSOL', JSON.stringify([low]))
+  const [held, closed] = visits(low, broken)
+  assert.equal(describeVisit(held), 'Held above')
+  review(lookAt('SOL'), low, '15m', closed)
+  assert.equal(isUnread(lookAt('SOL'), low, '15m', held), true)
+  assert.equal(activityOf('SOL', '15m', broken).activity, undefined)
+  assert.equal(tell(top), undefined)
+  assert.equal(tell(), undefined)
+  const say = (drawn, ...rows) =>
+    describeActivity('SOL', { line: drawn, visit: visits(drawn, known(candles(...rows))).at(-1) })
+  assert.equal(say({ ...low, points: [[0, 138.125]] }, 140, [139, 138, 139], 139), 'Held above $138.125')
+  assert.equal(say(low, 140, 137, 139, 139), 'Broke below $138.00, came back')
+  assert.equal(say(box, 145, 145, 140, 140), 'Entered $138.00–$142.00 box')
+  assert.equal(say(box, 140, 140, 143, 140, 140), 'Back inside box')
 })

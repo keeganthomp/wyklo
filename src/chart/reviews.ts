@@ -1,9 +1,19 @@
 import type { Ticker } from '../market/assets.ts'
 import { frames, type Frame } from '../market/timeline.ts'
 import { isObject } from '../shared/checks.ts'
+import { price } from '../shared/format.ts'
 import { read, save, saveLater } from '../shared/storage.ts'
-import type { Drawing } from './drawings.ts'
-import { earliest, endOf, visits, type Scene, type Visit } from './visits.ts'
+import { savedLines, type Drawing } from './drawings.ts'
+import {
+  describeVisit,
+  earliest,
+  endOf,
+  inOrder,
+  pricesOf,
+  visits,
+  type Scene,
+  type Visit,
+} from './visits.ts'
 
 // One visit that has been on screen: its first and last candle then, in seconds, and when it was
 // last new there, in milliseconds.
@@ -95,13 +105,32 @@ export function review(look: Look, line: Drawing, frame: Frame, visit: Visit) {
   saveLater(reviewsKey(look.symbol), look.reviews)
 }
 
-// Whether a market not on screen has met one of its drawings unseen, and how far back to read
-// before that can be told.
-export function newsOf(symbol: Ticker, frame: Frame, scene: Scene) {
+// Something price did at a drawing, and the interval it was judged on.
+export interface Activity {
+  frame: Frame
+  line: Drawing
+  visit: Visit
+}
+// The newest thing to happen at a market's drawings that hasn't been on screen, and how far back to
+// read before that can be told. Only the latest at each drawing counts. Once that has been seen,
+// anything before it may no longer be true, so it is left to the dots.
+export function activityOf(symbol: Ticker, frame: Frame, scene: Scene) {
   const look = lookAt(symbol)
-  const lines = read<Drawing[]>('lines' + symbol, [])
-  return {
-    news: lines.some((line) => visits(line, scene)?.some((v) => isUnread(look, line, frame, v))),
-    missing: earliest(lines, scene),
+  const lines = savedLines(symbol)
+  let activity: Activity | undefined
+  for (const line of lines) {
+    const visit = visits(line, scene)?.at(-1)
+    if (!visit || !isUnread(look, line, frame, visit)) continue
+    if (!activity || inOrder(visit, activity.visit) > 0) activity = { frame, line, visit }
   }
+  return { activity, missing: earliest(lines, scene) }
+}
+// For someone who can't see the drawing.
+export function describeActivity(symbol: Ticker, { line, visit }: Activity) {
+  if (line.kind === 'trend') return describeVisit(visit, 'trendline')
+  // Past cents, zeros at the end say nothing and take up room.
+  const prices = pricesOf(line).map((value) => price(symbol, value).replace(/(\.\d\d\d*?)0+$/, '$1'))
+  if (line.kind === 'horizontal') return describeVisit(visit, prices[0])
+  const entered = visit.outcome === 'closed' && visit.place === 'inside'
+  return describeVisit(visit, entered ? prices.join('–') + ' box' : 'box')
 }

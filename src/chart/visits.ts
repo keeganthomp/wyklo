@@ -20,6 +20,8 @@ export interface Visit {
   // The side price came from.
   above: boolean
   outcome: 'held' | 'closed' | 'returned'
+  // Where that candle closed.
+  place: 'above' | 'inside' | 'below'
   // Which side of a box it was.
   edge?: 'top' | 'bottom'
 }
@@ -37,6 +39,8 @@ interface Edge {
   name?: Visit['edge']
   from: number
   level(index: number): number
+  // The other side of a box.
+  far?: number
 }
 
 // The kinds that are watched, and the day each was released. Drawings from before count from then.
@@ -59,6 +63,9 @@ function missing({ kind, points }: Drawing, { bars, step, whole }: Scene) {
   return start < oldest && oldest - start <= reachSize * step ? start : undefined
 }
 
+// The top and bottom of a box, lowest first.
+export const pricesOf = ({ points }: Drawing) => points.map(([, value]) => value).sort((a, b) => a - b)
+
 function edgesOf(drawing: Drawing, scene: Scene): Edge[] {
   const { kind, points } = drawing
   const [[time, price], [endTime, endPrice] = points[0]] = points
@@ -67,11 +74,13 @@ function edgesOf(drawing: Drawing, scene: Scene): Edge[] {
   const start = axis.index(time)
   const end = axis.index(endTime)
   const from = Math.ceil(Math.min(start, end))
-  if (kind === 'rect')
+  if (kind === 'rect') {
+    const [low, high] = pricesOf(drawing)
     return [
-      { name: 'top', from, level: () => Math.max(price, endPrice) },
-      { name: 'bottom', from, level: () => Math.min(price, endPrice) },
+      { name: 'top', from, level: () => high, far: low },
+      { name: 'bottom', from, level: () => low, far: high },
     ]
+  }
   // A vertical line has no side.
   if (start === end || missing(drawing, scene) !== undefined) return []
   // Too far back to read. Without gaps the spacing is known anyway. With them it would be a guess.
@@ -98,7 +107,7 @@ const sideOf = (price: number, level: number) =>
 // Replays the finished candles that opened after `since`, in milliseconds. A gap between candles
 // most likely had no trades, so the last close stands.
 function replay(
-  { name, from, level }: Edge,
+  { name, from, level, far }: Edge,
   { bars, step, confirmed = 0 }: Scene,
   since: number,
 ): Visit[] {
@@ -108,6 +117,10 @@ function replay(
   // Lines snap to closes, so look back for the last one that shows where price came from.
   let start = Math.min(Math.max(0, first - 1), bars.length)
   while (start > 0 && start <= end && !sideOf(bars[start][4], level(start))) start--
+  // Past one edge, a close is inside the box unless it is past the other one too.
+  const inward = name && (name === 'top' ? -1 : 1)
+  const placeOf = (close: number, next: number) =>
+    next === inward && sideOf(close, far!) !== inward ? 'inside' : next > 0 ? 'above' : 'below'
   let side = 0
   let touched = 0
   for (let i = start; i <= end; i++) {
@@ -129,12 +142,14 @@ function replay(
           level: at,
           above,
           outcome: 'held',
+          place: placeOf(close, next),
           edge: name,
         }
         found.push(visit)
       }
       if (crossed) {
         visit.outcome = next > 0 === visit.above ? 'returned' : 'closed'
+        visit.place = placeOf(close, next)
         visit.index = i
         visit.time = time
         visit.level = at
@@ -151,7 +166,7 @@ const weight = { held: 0, returned: 1, closed: 2 }
 // Oldest first, by when each happened and not by later touches. One candle can meet both edges of a
 // box. Then a close through an edge outranks a wick to the other, and after closes through both, the
 // one price ended up beyond comes last.
-const inOrder = (a: Visit, b: Visit) =>
+export const inOrder = (a: Visit, b: Visit) =>
   a.time - b.time ||
   weight[a.outcome] - weight[b.outcome] ||
   (a.above ? b.level - a.level : a.level - b.level)
@@ -165,14 +180,14 @@ export function visits(drawing: Drawing, scene: Scene) {
     .sort(inOrder)
 }
 
-export function describeVisit({ above, outcome, edge }: Visit) {
-  const what = edge ? ' ' + edge : ''
-  if (outcome === 'held') return (above ? 'Held above' : 'Held below') + what
-  if (outcome === 'closed') return (above ? 'Closed below' : 'Closed above') + what
-  // Short enough for a phone. The dot shows which edge it was and the candles which way.
-  return (edge ? 'Broke' + what : above ? 'Broke below' : 'Broke above') + ', came back'
+// What happened, for someone looking at the drawing. A `name` says which drawing it was.
+export function describeVisit({ above, outcome, place, edge }: Visit, name = edge && 'box') {
+  const what = name ? ' ' + name : ''
+  if (outcome === 'held') return 'Held ' + place + what
+  if (outcome === 'closed') return (place === 'inside' ? 'Entered' : 'Closed ' + place) + what
+  if (edge) return 'Back ' + place + what
+  return 'Broke ' + (above ? 'below' : 'above') + what + ', came back'
 }
-
 // When its newest candle finished, in milliseconds.
 export const endOf = ({ last }: Visit, step: number) => (last + step) * 1000
 export const hasLines = (symbol: Ticker) =>

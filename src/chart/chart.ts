@@ -8,6 +8,7 @@ import {
   candleIndex,
   daySeconds,
   historySize,
+  lastSettled,
   latestCandle,
   timeline,
   frames,
@@ -18,6 +19,7 @@ import {
   brushOutside,
   brushPreview,
   keyed,
+  savedLines,
   outside,
   sameStroke,
   type Drawing,
@@ -29,18 +31,18 @@ import { type Study, type Series, type SeriesKey, createSeries } from './indicat
 import { paintCandles, type Pane } from './candles.ts'
 import { bindControls, clampScale, type snapTarget } from './controls.ts'
 import { clearCrosshair, paintCrosshair } from './crosshair.ts'
-import { paintDots, type Dot } from './dots.ts'
+import { awayFrom, paintDots, type Dot } from './dots.ts'
 import { updateLegend } from './legend.ts'
 import { paintPanels, panelTypes, type Panel } from './panels.ts'
 import { paintBadges, paintPrices, placeBadges } from './price-axis.ts'
 import { markers } from './markers.ts'
 import { dated, earliest, visits, type Scene, type Visit } from './visits.ts'
-import { leaveMarket, lookAt, readReviews, reviewsKey, type Look } from './reviews.ts'
+import { leaveMarket, lookAt, readReviews, reviewsKey, type Activity, type Look } from './reviews.ts'
 import { viewEnd, type View as SharedView } from './view.ts'
 import { label, line, paintStroke } from './ink.ts'
 import { timeLabels } from './time-axis.ts'
 import { reducedMotion } from '../shared/motion.ts'
-import { read, save, saveLater, storageKey } from '../shared/storage.ts'
+import { read, saveLater, storageKey } from '../shared/storage.ts'
 import { clamp, price } from '../shared/format.ts'
 import { $ } from '../ui/dom.ts'
 
@@ -150,6 +152,8 @@ export class Chart {
   private replayed?: Map<Drawing, Visit[]>
   private replayedLog?: boolean
   private seeking?: boolean
+  // What the watchlist promised, until the candles that show it are here.
+  private arriving?: Activity
   private whole = false
   // When the provider last answered for these candles.
   confirmed = 0
@@ -753,7 +757,10 @@ export class Chart {
     this.switching = false
     const panels = h < 280 ? [] : this.panels
     const page = this.inPage?.(w)
-    const pane = this.project(W, H, count, panels.length, page)
+    let pane = this.project(W, H, count, panels.length, page)
+    const arrived = this.arrive()
+    // A long way is one jump. Start there, rather than flash the newest candles first.
+    if (arrived) pane = this.project(W, H, count, panels.length, page)
     if (pin) this.pinPrice(...pin)
     if (anchor) this.restored = { offset: this.offset, count, pin: this.pinned }
     const { newest } = pane
@@ -768,6 +775,7 @@ export class Chart {
     paintPanels(this, panels)
     this.projectDrawings()
     paintDots(this)
+    if (arrived) this.events.select?.()
     if (!this.fills && (this.opts.trades || this.room?.trades?.length))
       this.fills = markers(this, this.events.trades())
     this.fills?.paint()
@@ -856,19 +864,26 @@ export class Chart {
     const view = this.views?.get(symbol)
     if (view) this.views!.set(symbol, { frame: view.frame, count: view.count, scale: 1, panY: 0 })
   }
+  // Whether a market's chart would show this person's own drawings.
+  showsLines(symbol: Ticker) {
+    return !this.hidden && !this.room && !(this.shared && symbol === this.sym)
+  }
+  private get scene(): Scene {
+    const { bars, axisTime: axis, confirmed, whole, opts } = this
+    return { bars, axis, step: frames[this.frame], log: opts.log, confirmed, whole }
+  }
   get lineVisits() {
     const { log } = this.opts
     if (this.replayed && this.replayedLog === log) return this.replayed
     this.replayed = new Map()
     this.replayedLog = log
     if (!this.own || !this.bars.length) return this.replayed
-    const { bars, axisTime: axis, confirmed, whole } = this
-    const scene = { bars, axis, step: frames[this.frame], log, confirmed, whole }
+    const { scene } = this
     for (const drawing of this.drawings ?? []) {
       const list = visits(drawing, scene)
       if (list) this.replayed.set(drawing, list)
     }
-    if (confirmed) void this.seek(scene)
+    if (this.confirmed) void this.seek(scene)
     return this.replayed
   }
   // Read back to where the oldest sloped line starts, or it could not be placed exactly.
@@ -884,14 +899,40 @@ export class Chart {
     const list = selection && this.lineVisits.get(selection.line)
     return list?.find((v) => v.id === selection!.visit) ?? list?.at(-1)
   }
+  // Read this once its candles are here. Any gesture before then calls it off.
+  reveal(activity: Activity) {
+    this.setTool('cross')
+    this.arriving = activity
+    this.render()
+  }
+  private arrive() {
+    const { arriving, scene, confirmed } = this
+    if (!arriving) return false
+    const { edge, time } = arriving.visit
+    const drawing = this.drawings.find(({ key }) => key === arriving.line.key)
+    // Its candles can have grown since, but no two visits to an edge share one.
+    const visit =
+      drawing &&
+      this.lineVisits.get(drawing)?.find((v) => v.edge === edge && v.start <= time && time <= v.last)
+    // Wait only while more candles could still show it.
+    const newest = scene.bars[lastSettled(scene.bars, scene.step, confirmed)]
+    if (!visit && drawing && !(newest?.[0] >= time && earliest([drawing], scene) === undefined))
+      return false
+    this.arriving = undefined
+    if (!visit) return false
+    this.selection = { line: drawing!, anchor: null, moving: false, visit: visit.id }
+    if (awayFrom(this, this.x(visit.index), this.y(visit.level))) this.showVisit()
+    return true
+  }
   // Bring the visit being read into view, and keep reading it.
   showVisit() {
     const visit = this.chosenVisit
     if (!visit) return
     this.events.custom()
     const y = this.y(visit.level)
-    const fits = y >= 0 && y < this.bottom
     const offset = clamp(this.offsetAt(visit.index, this.visible), 0, this.bars.length - this.visible)
+    // Prices fit themselves to the candles in view, so a stretched scale may not show it elsewhere.
+    const fits = offset === this.offset && y >= 0 && y < this.bottom
     this.moveTo(offset, this.visible, fits ? this.scale : 1, fits ? this.panY : 0)
   }
   // Commit once, against the stroke that was grabbed, never a replacement
@@ -1064,22 +1105,13 @@ export class Chart {
     if (!sameMarket || this.room || this.drawingsStale) {
       this.past = []
       this.future = []
-      this.drawings = this.room ? [] : (this.shared ?? this.savedLines())
+      this.drawings = this.room ? [] : (this.shared ?? savedLines(this.sym))
       this.replayed = undefined
       this.drawingsStale = false
     }
     this.cursor = this.snapped = this.preview = null
     this.points = []
     this.historyChanged()
-  }
-  // Drawings from before they had keys get one the first time they are read. Saved at once, so
-  // that two tabs can't name the same line differently.
-  private savedLines() {
-    const saved = read<Drawing[]>('lines' + this.sym, [])
-    if (saved.every((l) => l.key)) return saved
-    const lines = saved.map(keyed)
-    save('lines' + this.sym, lines)
-    return lines
   }
   private historyChanged() {
     this.drafting = !!this.points.length
@@ -1160,7 +1192,7 @@ export class Chart {
   }
   stopMotion() {
     this.glide = null
-    this.motion = this.zooming = undefined
+    this.motion = this.zooming = this.arriving = undefined
   }
   // Every candle needs a screen pixel of its own, or the last one drawn hides its neighbors.
   private widest(width: number) {

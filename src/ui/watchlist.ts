@@ -1,14 +1,15 @@
-import { showChange, showPrice } from '../shared/motion.ts'
+import { reducedMotion, showChange, showPrice } from '../shared/motion.ts'
+import { serverTime } from '../shared/clock.ts'
 import { assetName, assets, isTicker, listed, type Ticker } from '../market/assets.ts'
 import { fresh, stats, windowStart, type Market } from '../market/market.ts'
 import { frames, timeline, type Candle, type Frame } from '../market/timeline.ts'
-import { dayChange, price, tone } from '../shared/format.ts'
-import { read, save } from '../shared/storage.ts'
+import { ago, dayChange, price, tone } from '../shared/format.ts'
+import { read, save, storageKey } from '../shared/storage.ts'
 import { icon } from './icons.ts'
 import { watchPanel, showPanel, modal, item, close } from './dialogs.ts'
 import type { Chart } from '../chart/chart.ts'
 import { chartOptions } from '../chart/options.ts'
-import { newsOf } from '../chart/reviews.ts'
+import { activityOf, describeActivity, reviewsKey, type Activity } from '../chart/reviews.ts'
 import { hasLines } from '../chart/visits.ts'
 import { $, on, html, rows, setText, toggle } from './dom.ts'
 
@@ -89,12 +90,14 @@ export function anticipate(
 export function bindWatchlist(
   market: Market,
   choose: (symbol: Ticker, frame: Frame) => void,
-  chart: Pick<Chart, 'marketFrame' | 'forgetPosition' | 'hidden'>,
+  chart: Pick<Chart, 'marketFrame' | 'forgetPosition' | 'showsLines' | 'reveal'>,
 ) {
   const frameFor = (s: Ticker) => chart.marketFrame(s)
   const select = (s: Ticker) => choose(s, frameFor(s))
   const warm = (s: Ticker) => market.warm(s, frameFor(s))
   let watch = read('watch', firstWatch).filter(isTicker)
+  // What each row says happened, and what that was worked out from.
+  const known = new Map<Ticker, { version: string; activity?: Activity; missing?: number }>()
   function updateStar(animate = false) {
     const star = $('star')
     const watched = watch.includes(market.symbol)
@@ -109,6 +112,8 @@ export function bindWatchlist(
     })
     void market.prepare(market.frame)
     if (!$('rows').childElementCount) rebuildRows()
+    // Drawings and what has been seen of them only change while this is closed, or in another tab.
+    known.clear()
     updateRows()
     showPanel(watchPanel, 'watchlist')
   }
@@ -116,6 +121,12 @@ export function bindWatchlist(
     if (!watchPanel.open && watch.length) market.watch([])
   }
   watchPanel.addEventListener('close', stopWatching)
+  window.addEventListener('storage', ({ key }) => {
+    const sources = watch.flatMap((s) => ['lines' + s, reviewsKey(s)]).map(storageKey)
+    if (key !== null && !sources.includes(key)) return
+    known.clear()
+    if (watchPanel.open) updateRows()
+  })
   for (const id of ['markets', 'mobileWatch']) {
     const button = $(id)
     button.onpointerdown = (e) => {
@@ -127,36 +138,41 @@ export function bindWatchlist(
     }
     button.onclick = watchlist
   }
-  const newsDot = (s: Ticker) => $('watch' + s).firstElementChild!.firstElementChild as HTMLElement
   function rebuildRows() {
     html(
       'rows',
       rows(
         watch,
         (s) => `<button id="watch${s}" title="${assetName(s)}" class="watchrow">
-    <span>${s}<i class="news" role="img" aria-label="Price met your drawing" hidden></i><span role="img" aria-label="Cached price" title="Cached price" hidden>${icon('clock')}</span></span>
+    <span>${s}<i class="news" id="news${s}" hidden></i><span role="img" aria-label="Cached price" title="Cached price" hidden>${icon('clock')}</span></span>
     <span class="spark">${spark(s)}</span><span></span><span></span>
-    <small>${assets[s].name}</small></button>`,
+    <small><span>${assets[s].name}</span><span></span></small></button>`,
       ) || '<button class="minor" id="empty">Add a market</button>',
     )
     if (!watch.length) on('empty', () => markets(true))
     watch.forEach((s) => {
       anticipate($('watch' + s), market, { symbol: s, frameFor })
       on('watch' + s, () => {
-        // The dot promises something new, so don't open on an old part of the chart.
-        if (!newsDot(s).hidden) chart.forgetPosition(s)
-        select(s)
+        const activity = known.get(s)?.activity
+        if (!activity) return select(s)
+        // Set off from the newest candles, at the zoom this market was left at.
+        chart.forgetPosition(s)
+        choose(s, activity.frame)
+        chart.reveal(activity)
       })
     })
   }
   function updateRows() {
+    // Rows leave as they were pressed.
+    if (watchPanel.inert) return
+    const { log } = chartOptions(read('options', {}))
     for (const s of watch) {
       const row = $('watch' + s)
       row.classList.toggle('selected', s === market.symbol)
       const history = market.cache.get(s + '15m')
       // A cached close is for display only. It must never create a live quote.
       const q = market.quotes[s] ?? (history?.bars.length ? stats(history.bars) : undefined)
-      showNews(row.firstElementChild as HTMLElement, s)
+      showActivity(row, s, log)
       if (!q) continue
       const [asset, graph, last, pct] = row.children as HTMLCollectionOf<HTMLSpanElement>
       asset.lastElementChild!.toggleAttribute('hidden', fresh(q) !== undefined)
@@ -172,32 +188,44 @@ export function bindWatchlist(
       if (last.style.fontSize !== size) last.style.fontSize = size
     }
   }
-  // Judged on the interval the market opens at, so its chart always shows what the dot promised.
-  // Worked out again only when history is read again or another market opens.
-  function showNews(asset: HTMLElement, s: Ticker) {
+  // Judged on the interval the market opens at, so its chart always shows what the row promised.
+  // Worked out again only when history is read again or a drawing could have changed.
+  function findActivity(s: Ticker, log: boolean) {
     const frame = frameFor(s)
     const history = market.cache.get(s + frame)
     if (s !== market.symbol && market.behind(s, frame) && hasLines(s)) market.keepUp(s, frame)
-    const { log } = chartOptions(read('options', {}))
-    const version = [
-      market.symbol,
-      frame,
-      log,
-      chart.hidden,
-      history?.confirmed,
-      history?.bars[0]?.[0],
-    ].join()
-    if (asset.dataset.v === version) return
-    let news = false
-    if (history?.bars.length && s !== market.symbol && !chart.hidden) {
+    const shown = chart.showsLines(s)
+    const version = [frame, log, shown, history?.confirmed, history?.bars[0]?.[0]].join()
+    let held = known.get(s)
+    if (held?.version !== version) {
       const step = frames[frame]
-      const found = newsOf(s, frame, { ...history, axis: timeline(history.bars, step), step, log })
-      news = found.news
-      if (found.missing !== undefined) void market.deepen(s, frame, found.missing)
-      // Ask again until a sloped line can be placed.
-      else asset.dataset.v = version
-    } else asset.dataset.v = version
-    newsDot(s).hidden = !news
+      held =
+        shown && history?.bars.length
+          ? {
+              version,
+              ...activityOf(s, frame, { ...history, axis: timeline(history.bars, step), step, log }),
+            }
+          : { version }
+      known.set(s, held)
+    }
+    // Ask again until a sloped line can be placed.
+    if (held.missing !== undefined) void market.deepen(s, frame, held.missing)
+    return held.activity
+  }
+  // The newest thing to happen at a drawing takes the place of the asset's name until it is seen.
+  function showActivity(row: HTMLElement, s: Ticker, log: boolean) {
+    const activity = findActivity(s, log)
+    const caption = row.lastElementChild as HTMLElement
+    const words = activity ? describeActivity(s, activity) : assets[s].name
+    if (caption.firstElementChild!.textContent !== words) {
+      setText(caption.firstElementChild!, words)
+      caption.classList.toggle('activity', !!activity)
+      $('news' + s).hidden = !activity
+      if (watchPanel.open && !reducedMotion()) caption.animate([{ opacity: 0 }, {}], 120)
+    }
+    // A candle says what happened once it closes, so count from there.
+    const closed = activity && (activity.visit.time + frames[activity.frame]) * 1000
+    setText(caption.lastElementChild!, closed ? ago(serverTime() - closed) : '')
   }
   function toggleWatch(s: Ticker) {
     watch = toggle(watch, s)

@@ -412,6 +412,51 @@ test('news stays new until it has been on screen, and an arrow points to it mean
   assert.deepEqual(arrow(), [[undefined, chart.x(index)]])
   assert.equal(isUnread(lookAt('SOL'), drawing, '15m', hidden), false)
 
+  // A row in the watchlist leads to its event. What is in view already stays where it is.
+  chart.events = { ...chart.events, custom: t.mock.fn(), select: t.mock.fn(), tool() {} }
+  const reveal = (seen, offset) => {
+    chart.replayed = new Map([[drawing, [seen]]])
+    chart.offset = offset
+    chart.reveal({ frame: '15m', line: { ...drawing }, visit: seen })
+    chart.paint()
+  }
+  reveal(hidden, 0)
+  assert.equal(chart.chosenVisit, hidden)
+  assert.equal(chart.offset, 0)
+  assert.equal(chart.events.select.mock.callCount() > 0, true)
+  // Otherwise it goes there at the same zoom.
+  const { visible } = chart
+  reveal(hidden, 60)
+  assert.equal(chart.visible, visible)
+  assert.ok(Math.abs(chart.x(hidden.index) - chart.W / 2) < chart.dx || chart.offset === 0)
+  // A stretched price scale could leave it out of sight there, so prices fit themselves again.
+  chart.scale = 6
+  chart.panY = 1
+  reveal(hidden, 60)
+  assert.equal(chart.scale, 1)
+  assert.equal(chart.panY, 0)
+  // A gesture before its candles arrive calls it off, and so does deleting the drawing.
+  for (const cancel of [() => chart.stopMotion(), () => (chart.drawings = [])]) {
+    chart.reveal({ frame: '15m', line: drawing, visit: { ...hidden, time: 1e12 } })
+    chart.paint()
+    assert.ok(chart.arriving)
+    cancel()
+    chart.paint()
+    assert.equal(chart.arriving, undefined)
+  }
+  chart.deselect()
+
+  // Whatever flies past on the way somewhere else hasn't been seen.
+  const passed = { ...drawing, key: 'passed' }
+  chart.drawings = [passed]
+  chart.replayed = new Map([[passed, [hidden]]])
+  chart.motion = {}
+  look(0)
+  assert.equal(isUnread(lookAt('SOL'), passed, '15m', hidden), true)
+  chart.motion = undefined
+  look(0)
+  assert.equal(isUnread(lookAt('SOL'), passed, '15m', hidden), false)
+
   // Of two, the arrow leads to the one that happened last, not the one touched last.
   const [third, second] = [bars.at(-3)[0], bars.at(-2)[0]]
   const older = { ...visit, start: third, time: third, last: bars.at(-1)[0] }
