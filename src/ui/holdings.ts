@@ -1,6 +1,6 @@
 import { isTicker, type Currency, type Ticker } from '../market/assets.ts'
 import { fresh, type Quote } from '../market/market.ts'
-import { money, quantity } from '../shared/format.ts'
+import { money, profit, profitTone, quantity } from '../shared/format.ts'
 import { read, save } from '../shared/storage.ts'
 import { $, rows, setText } from './dom.ts'
 import { icon } from './icons.ts'
@@ -10,6 +10,8 @@ interface Holding {
   units?: number
   readonly value: number
   readonly saved?: boolean
+  // Still on its first price, so it waits rather than fails.
+  readonly waiting?: boolean
   cost?: number
 }
 
@@ -30,6 +32,9 @@ export function paperHoldings(
         get saved() {
           const q = quote(s)
           return !!q && fresh(q) === undefined
+        },
+        get waiting() {
+          return !quote(s)
         },
       }
     })
@@ -74,7 +79,9 @@ export const pendingHoldings = () =>
 export const rememberLines = (holdings: Holding[]) =>
   save('holdingLines', holdings.length + holdings.filter(hasCost).length)
 
-function valuation(value: number, saved?: boolean) {
+// Left empty, a figure shows its skeleton.
+function valuation(value: number, saved?: boolean, waiting?: boolean) {
+  if (waiting) return ''
   return Number.isFinite(value) ? (saved ? 'Saved · ' : '') + money(value) : 'Unavailable'
 }
 
@@ -86,13 +93,19 @@ export function updateHoldings(snapshot?: Holding[]) {
   if (!holdings) return
   let sum = 0
   let hasSaved = false
-  holdings.forEach(({ symbol, value, cost, saved }, i) => {
+  let isWaiting = false
+  holdings.forEach((row, i) => {
+    const { value, cost, saved, waiting } = row
     sum += value
     if (saved) hasSaved = true
-    setText($('holding' + i), valuation(value, saved))
-    if (symbol !== 'USD' && cost !== undefined) setText($('profit' + i), money(value - cost))
+    if (waiting) isWaiting = true
+    setText($('holding' + i), valuation(value, saved, waiting))
+    if (!hasCost(row)) return
+    const open = $('profit' + i)
+    setText(open, profit(value - cost!))
+    open.className = profitTone(value - cost!)
   })
   const label = $('portfolioLabel')
   if (label) setText(label, hasSaved && Number.isFinite(sum) ? 'Saved estimate' : 'Estimated value')
-  setText(total, valuation(sum))
+  setText(total, valuation(sum, false, isWaiting))
 }

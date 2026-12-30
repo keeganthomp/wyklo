@@ -47,7 +47,7 @@ function drawing(symbol: Ticker, bars: Candle[]) {
 }
 
 const day = (bar: Candle) => date.format(bar[0] * 1000)
-const tone = (value: number) => (value < 0 ? 'down' : 'up')
+const tone = (value: number) => (sign(value) === 'negative' ? 'down' : 'up')
 
 // Crawlers and AI agents rarely run scripts, so the figures are in the page itself.
 export function marketQuote(symbol: Ticker, { bars, updated }: History, now = Date.now()) {

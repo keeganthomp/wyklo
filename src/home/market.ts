@@ -1,6 +1,6 @@
 import type { Ticker } from '../market/assets.ts'
 import { livePrices } from '../market/feed.ts'
-import { percent, price } from '../shared/format.ts'
+import { percent, price, tone } from '../shared/format.ts'
 
 // The page arrives with its figures in place. This only keeps them current.
 const quote = document.querySelector<HTMLElement>('.quote')
@@ -25,7 +25,7 @@ if (quote) {
     if (change) {
       const moved = (value / Number(change.dataset.open) - 1) * 100
       change.textContent = percent(moved)
-      change.className = moved < 0 ? 'down' : 'up'
+      change.className = tone(moved) === 'negative' ? 'down' : 'up'
     }
     for (const [id, pick] of [
       ['high', Math.max],

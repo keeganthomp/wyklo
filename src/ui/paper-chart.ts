@@ -1,6 +1,15 @@
 import type { Chart } from '../chart/chart.ts'
 import type { Ticker } from '../market/assets.ts'
-import { clamp, levelInput, money, number, price, quantity, size } from '../shared/format.ts'
+import {
+  clamp,
+  levelInput,
+  number,
+  price,
+  profit,
+  profitTone,
+  quantity,
+  size,
+} from '../shared/format.ts'
 import { paperPosition, type PaperAccount, type PaperOrder } from '../trading/paper.ts'
 import { limitBook, limitSlots } from './paper-levels.ts'
 import { $, moveY, setText } from './dom.ts'
@@ -149,9 +158,9 @@ const empty = limitBook([])
 export function paperChart(chart: Chart, actions: Actions) {
   const root = $('paperLevels')
   const position = marker(root, 'entryLevel')
-  const profit = document.createElement('strong')
+  const gain = document.createElement('strong')
   const label = document.createElement('span')
-  position.button.append(label, profit)
+  position.button.append(label, gain)
   position.button.onclick = actions.sell
   const receipt = marker(root, 'fillLevel', document.createElement('output'))
   receipt.line.hidden = true
@@ -210,11 +219,8 @@ export function paperChart(chart: Chart, actions: Actions) {
     mark = value
     if (!holding?.entry) return
     const pnl = mark ? (mark - holding.entry) * holding.units : undefined
-    setText(
-      profit,
-      pnl === undefined ? '' : (pnl >= 0.005 ? '+' : '') + money(Math.abs(pnl) < 0.005 ? 0 : pnl),
-    )
-    profit.className = !pnl || Math.abs(pnl) < 0.005 ? '' : pnl > 0 ? 'gain' : 'loss'
+    setText(gain, pnl === undefined ? '' : profit(pnl))
+    gain.className = pnl === undefined ? '' : profitTone(pnl)
   }
   return {
     paint,
@@ -227,7 +233,7 @@ export function paperChart(chart: Chart, actions: Actions) {
       const orders = account?.orders.filter((o) => o.symbol === s)
       book = orders?.length ? limitBook(orders) : undefined
       mark = undefined
-      setText(profit, '')
+      setText(gain, '')
       position.button.style.translate = ''
       if (holding) {
         setText(label, holding.entry ? 'Avg ' + price(s, holding.entry) : quantity(s, holding.units))

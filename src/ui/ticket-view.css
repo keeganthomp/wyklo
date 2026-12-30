@@ -121,6 +121,15 @@
   margin: 0;
   color: var(--gray);
 }
+/* Beside the price, the name stays whole while the note after the price shortens. A long name still
+   leaves room for the figure. */
+#tradePanel.paper #ticket .sectionhead:has(small#mode) > :first-child {
+  flex: 1;
+}
+#tradePanel.paper .sectionhead:has(small#mode) #orderTitle {
+  flex: none;
+  max-width: calc(100% - 4.4em);
+}
 /* Stack the price beside the mode switch unless it already has its own row. */
 @media (height > 540px), (width >= 640px), (width < 380px) {
   #tradePanel.paper #ticket .sectionhead:has(button#mode) > :first-child {
@@ -137,7 +146,6 @@
 }
 #tradePanel.paper #ticket .dismiss {
   background: none;
-  margin-right: -8px;
 }
 #tradePanel.paper #ticket .dismiss .i {
   width: 18px;
