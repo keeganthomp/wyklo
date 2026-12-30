@@ -178,7 +178,7 @@ test('a selected line reads its visit, toggles its alert and hides during a drag
   const { bindLevels } = await import('../src/ui/levels.ts')
   get('levelStory').children = [get('words'), get('when')]
   const line = { kind: 'horizontal', points: [[1, 60]], key: 'mine' }
-  const visit = { index: 5, time: 86400 * 365 + 3600, above: true, outcome: 'held' }
+  const visit = { index: 5, time: 86400 * 365 + 3600, above: true, place: 'above', outcome: 'held' }
   const chart = {
     sym: 'SOL',
     opts: {},

@@ -14,6 +14,10 @@ export interface Dot {
 }
 const awayInset = 14
 
+// Which way something out of sight is.
+export const awayFrom = ({ rail, W, bottom }: Chart, x: number, y: number): Dot['away'] =>
+  x < rail ? 'left' : x >= W ? 'right' : y < 0 ? 'up' : y >= bottom ? 'down' : undefined
+
 // Whatever is behind a dialog hasn't been seen.
 const covered = () => !!globalThis.document?.querySelector?.(':modal')
 
@@ -31,10 +35,11 @@ function visibleDots(chart: Chart): Dot[] {
       if (!selected && !news) continue
       const x = chart.x(visit.index)
       const y = chart.y(visit.level)
-      const side = x < rail ? 'left' : x >= W ? 'right' : y < 0 ? 'up' : y >= bottom ? 'down' : undefined
+      const side = awayFrom(chart, x, y)
       if (!side) {
         dots.push({ line, visit, x, y })
-        if (news && !covered()) review(look, line, frame, visit)
+        // Nor has whatever flies past on the way somewhere else.
+        if (news && !chart.motion && !covered()) review(look, line, frame, visit)
       } else if (news && !selection && visit.time >= (away.get(side)?.visit.time ?? 0)) {
         if (!isUnread(look, line, frame, visit)) continue
         away.set(side, {

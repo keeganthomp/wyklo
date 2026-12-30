@@ -1,3 +1,5 @@
+import type { Ticker } from '../market/assets.ts'
+import { read, save } from '../shared/storage.ts'
 import type { Chart } from './chart.ts'
 
 export const drawingModes = {
@@ -26,6 +28,16 @@ export interface Drawing {
 
 export const keyed = (line: Drawing): Drawing =>
   line.key ? line : { ...line, key: crypto.randomUUID() }
+
+// Drawings from before they had keys get one the first time they are read. Saved at once, so
+// that two tabs can't name the same line differently.
+export function savedLines(symbol: Ticker) {
+  const saved = read<Drawing[]>('lines' + symbol, [])
+  if (saved.every((l) => l.key)) return saved
+  const lines = saved.map(keyed)
+  save('lines' + symbol, lines)
+  return lines
+}
 
 // Server acknowledgements replace local objects. A rejected optimistic move
 // can share a revision with the winning edit. Brushes are immutable.
