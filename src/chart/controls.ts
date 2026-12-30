@@ -291,6 +291,22 @@ export function bindControls(chart: Chart) {
     chart.zoom(pinch / scale, pos(e as MouseEvent)[0])
     pinch = scale
   })
+  // The drawing under a press, and the event if it was on a dot.
+  function pick(p: Pixel): Chart['selection'] {
+    if (chart.tool !== 'cross' || !chart.drawings?.length) return
+    const anchor = hitAnchor(chart, p, chart.touching)
+    const index = anchor?.index ?? hitStroke(chart, p, chart.touching)
+    const stroke = chart.drawings[index]
+    const dot = hitDot(chart, p, chart.touching, stroke)
+    const line = dot?.line ?? stroke
+    if (!line) return
+    const reveal = !!dot?.away
+    const held = line === stroke && !reveal ? anchor : null
+    // The event being read may only exist as of when it was chosen.
+    const kept = dot?.chosen ? chart.selection?.reading : undefined
+    const reading = kept ?? (dot && { visit: dot.visit, confirmed: chart.confirmed })
+    return { line, anchor: held, moving: false, reading, reveal }
+  }
   el.onpointerdown = (e) => {
     if (!chart.bars.length || !chart.x || chart.awaitingProjection) return
     if (onControl(e) || touches.size >= 2 || e.button > 0) return
@@ -304,26 +320,14 @@ export function bindControls(chart: Chart) {
     if (chart.pinned) chart.unpin(false)
     chart.cursor = p
     pointer(e)
+    // Letting go of a drawing hides its older dots, so look at what was pressed first, and keep hold
+    // of the same one so they don't blink.
+    const picked = pick(p)
     // A gesture that clears a drawing can still pan or select another stroke,
     // but must not also pin a price on release.
-    if (chart.selection) {
-      chart.deselect()
-      drawingClick = true
-    }
-    if (chart.tool === 'cross' && chart.drawings?.length) {
-      const anchor = hitAnchor(chart, p, chart.touching)
-      const index = anchor?.index ?? hitStroke(chart, p, chart.touching)
-      const stroke = chart.drawings[index]
-      const dot = hitDot(chart, p, chart.touching, stroke)
-      const line = dot?.line ?? stroke
-      if (line) {
-        const reveal = !!dot?.away
-        const held = line === stroke && !reveal ? anchor : null
-        const reading = dot && { visit: dot.visit, confirmed: chart.confirmed }
-        chart.selection = { line, anchor: held, moving: false, reading, reveal }
-        drawingClick = true
-      }
-    }
+    if (chart.selection || picked) drawingClick = true
+    if (picked?.line !== chart.selection?.line) chart.deselect()
+    chart.selection = picked
     dragState = beginDrag(p, e.timeStamp, e.pointerType === 'touch' && chart.tool === 'cross')
     if (!drawingClick && inside(chart, ...p)) {
       if (dragState.touch) dragState.inspectAt = e.timeStamp + holdMs
