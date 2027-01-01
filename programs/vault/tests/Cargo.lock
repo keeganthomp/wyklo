@@ -1333,15 +1333,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "itertools"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
-dependencies = [
- "either",
-]
-
-[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1466,15 +1457,15 @@ dependencies = [
 
 [[package]]
 name = "litesvm"
-version = "0.18.5"
+version = "0.18.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ecc31a40e7a626eaa91e656ec4c7d2edd93ac8e952105af622fbf51e9aebba95"
+checksum = "cbdcccf20461055e8eed5b3161ef246a85aa1dcc86f5f0ed0278c9e8a3e8a6a4"
 dependencies = [
  "agave-feature-set",
  "agave-reserved-account-keys",
  "ansi_term",
  "indexmap",
- "itertools 0.15.0",
+ "itertools 0.14.0",
  "log",
  "solana-account",
  "solana-address 2.10.0",
